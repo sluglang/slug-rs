@@ -104,20 +104,24 @@ This is a server API built on TCP, not an HTTP client API.
 ```text
 type Request = {
     method: str, path: str, query: map<str, str>,
-    headers: map<str, str>, params: map<str, str>
+    headers: map<str, str>, params: map<str, str>, body: bytes|nil
 }
+type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|chan|nil}
+type Response = str|Answer
+type Handler = fn<Response, Request>
+type Route = [str, str, Handler]
 type Options = {
     idleTimeout: num|nil, headerTimeout: num|nil,
     maxHeaderBytes: num|nil, maxBodyBytes: num|nil,
     maxConnections: num|nil
 }
-serve = fn(listener:tcp.Listener, handler:fn, options:Options = {}):nil
+serve = fn(listener:tcp.Listener, handler:Handler, options:Options = {}):nil
 body = fn(request:Request, maxBytes:num|nil = nil):bytes
 read = fn(request:Request, maxBytes:num):bytes|nil
 multipart = fn(request:Request, maxBytes:num):map
 form = fn(request:Request):map<str, str>
 mediaType = fn(name:str):str
-router = fn(routes:list):fn
+router = fn(routes:list<Route>):Handler
 ```
 
 `serve` runs until its TCP listener closes. It calls the handler for each
@@ -131,6 +135,10 @@ or bytes for streaming; close the channel to end the response. Client
 disconnect closes that channel, so further sends fail. Invalid responses or
 handler errors produce a 500 response unless an `http.reject` specifies another
 status.
+
+A handler's parameter is a `Request`, a record type: annotate it
+`http.Request`, not `map`, which a record type is not assignable to. A
+request built by hand, as a test builds one, can give its body as `body`.
 
 `router` takes `[method, pattern, handler]` entries. Patterns support `:name`
 segments and a trailing `*rest`. The first matching route wins; GET also
@@ -152,14 +160,27 @@ or oversized bodies can throw `http.reject` with a 400, 415, or 413 status.
 
 ```text
 resource Database
+type Value = num|str|bytes|nil
+type Row = map<str, Value>
 open = fn(path:str):Database
 close = fn(database:Database):num
 exec = fn(database:Database, sql:str, ...parameters:any|nil):num
-query = fn(database:Database, sql:str, ...parameters:any|nil):list<map>
+query = fn<T>(database:Database, sql:str, ...parameters:any|nil):list<T>
 ```
 
 `open(":memory:")` creates an in-memory database. `exec` executes one statement
-and returns affected rows; `query` returns all rows as column-name maps.
+and returns affected rows; `query` returns all rows as column-name maps, of
+the row type the caller gives, by an annotation or a type argument, and
+checks them against it when they arrive:
+
+```slug
+val rows:list<{id: num, name: str}> = sqlite.query(db, "SELECT id, name FROM t")
+val counts = sqlite.query<{n: num}>(db, "SELECT count(*) AS n FROM t")
+```
+
+A row that does not match throws `annotation_mismatch` at the call. Give a
+nullable column `|nil`, as `{note: str|nil}`, and use `sqlite.Row` for rows of
+columns not known in advance.
 Bind values to `?` placeholders by passing positional parameters after SQL;
 do not interpolate application data into SQL. Supported bindings are `nil`,
 numbers, strings, and bytes. Rows map SQL NULL to `nil`, integer/real to
@@ -173,7 +194,7 @@ resource Statement
 prepare = fn(database:sqlite.Database, sql:str):Statement
 close = fn(statement:Statement):num
 exec = fn(statement:Statement, ...parameters:any|nil):num
-query = fn(statement:Statement, ...parameters:any|nil):list<map>
+query = fn<T>(statement:Statement, ...parameters:any|nil):list<T>
 ```
 
 Prepared statements can be reused; execution resets them and clears their
@@ -238,12 +259,14 @@ signatures return `false`. Messages may be any length. It does not export signin
 [`slug.text.mustache` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.text.mustache.clutch/modules/mustache.slug):
 
 ```text
-parse = fn(template:str):map
-render = fn(template:str|map, data:any|nil, partials:map<str, str> = {}):str
+type Template = {mustache: list<Node>}
+parse = fn(template:str):Template
+render = fn(template:str|Template, data:any|nil, partials:map<str, str> = {}):str
 ```
 
-Parse once and reuse the resulting template map with `render`, or pass template
-text directly. Normal interpolations are HTML-escaped; triple braces and `&`
+Parse once and reuse the resulting `Template` with `render`, or pass template
+text directly. `data` may be any value: maps with string keys, lists, strings,
+numbers, booleans, and `nil` render; a template looks names up only in maps. Normal interpolations are HTML-escaped; triple braces and `&`
 interpolations insert unescaped content. Missing partials render as empty text;
 malformed templates or partials throw `mustache.syntax`.
 

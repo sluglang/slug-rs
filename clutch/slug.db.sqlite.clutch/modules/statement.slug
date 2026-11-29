@@ -79,7 +79,7 @@ val bindAll = fn(statement:Statement, parameters:list, index:num):nil {
     }
 }
 
-val columnValue = fn(statement:Statement, column:num):num|str|bytes|nil {
+val columnValue = fn(statement:Statement, column:num):sqlite.Value {
     match columnTypeRaw(statement, column) {
         1 => columnIntRaw(statement, column)
         2 => columnFloatRaw(statement, column)
@@ -93,8 +93,8 @@ val row = fn(
     statement:Statement,
     column:num,
     count:num,
-    values:map<str, num|str|bytes|nil>,
-):map<str, num|str|bytes|nil> {
+    values:sqlite.Row,
+):sqlite.Row {
     if (column == count) {
         values
     } else {
@@ -105,8 +105,8 @@ val row = fn(
 
 val rows = fn(
     statement:Statement,
-    collected:list<map<str, num|str|bytes|nil>>,
-):list<map<str, num|str|bytes|nil>> {
+    collected:list<sqlite.Row>,
+):list<sqlite.Row> {
     val status = stepRaw(statement)
     if (status == SQLITE_DONE) {
         collected
@@ -172,14 +172,19 @@ export val exec = fn(statement:Statement, ...parameters:any|nil):num {
  * Executes `statement` with positional parameters and returns all result rows.
  *
  * Rows use the same column-name maps and SQLite-to-Slug value conversion as
- * `slug.db.sqlite.query`. The statement is reset and its bindings are cleared
- * after the query completes, so it may be reused.
+ * `slug.db.sqlite.query`, and are of the row type `T` the caller expects,
+ * checked when they arrive. The statement is reset and its bindings are
+ * cleared after the query completes, so it may be reused.
  */
-export val query = fn(statement:Statement, ...parameters:any|nil):list<map> {
+export val query = fn<T>(statement:Statement, ...parameters:any|nil):list<T> {
     defer {
         resetRaw(statement)
         clearRaw(statement)
     }
     bindAll(statement, parameters, 1)
-    rows(statement, [])
+    rowsAs(rows(statement, []))
 }
+
+// The rows as the caller's row type. Nothing here can test that type, so the
+// caller checks the rows it is given.
+val rowsAs = fn<T>(rows:any|nil):T { rows }

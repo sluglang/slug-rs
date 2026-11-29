@@ -4975,7 +4975,11 @@ fn list_append_result(list: &Type, value: &Type, span: &SourceSpan) -> Result<Ty
         }
         return invalid_operation(":+", list, value, span);
     }
-    if is_dynamic_operation_type(list) || is_dynamic_operation_type(value) {
+    // A value the list's elements already accept, as any value for a
+    // `list<any|nil>`, keeps its element type; another dynamic one leaves
+    // the result a list of unknown elements, checked where it is used.
+    let accepted = matches!(list, Type::List(Some(element)) if value.is_assignable_to(element));
+    if is_dynamic_operation_type(list) || (is_dynamic_operation_type(value) && !accepted) {
         return Ok(Type::List(None));
     }
     match list {
@@ -7339,6 +7343,15 @@ fn check_generic_result(
         &selected.result,
         CheckPlace::CallResult,
     );
+    // The check tests nothing of the enclosing function's own type
+    // parameters, so where they appear in the result, the enclosing
+    // function's result is unproven too, and its callers check it.
+    if selected
+        .result
+        .contains_part(&|part| matches!(part, Type::Generic(_)))
+    {
+        environment.mark_result_unproven();
+    }
 }
 
 /// Whether `value` may hold a function whose type the checker has but
@@ -9260,6 +9273,32 @@ mod tests {
             let error = compiles(body).expect_err(body);
             assert!(error.message.contains(message), "{body}: {}", error.message);
         }
+    }
+
+    #[test]
+    fn a_generic_result_made_by_an_unproven_generic_call_is_checked_by_its_caller() {
+        // `rowsOf` returns `cast`'s result, which nothing in it could test:
+        // its own caller checks it, as it would `cast`'s.
+        let source = "val cast = fn<U>(v:any|nil):U { v }\n\
+             val rowsOf = fn<T>(data:any|nil):list<T> { cast(data) }\n\
+             val rows:list<{id: num}> = rowsOf([{id: \"x\"}])\n";
+        let checks = recorded_checks(source);
+        assert!(
+            checks.iter().any(|(line, place, expected)| *line == 3
+                && matches!(place, CheckPlace::CallResult)
+                && expected == "list<{id: num}>"),
+            "{checks:?}"
+        );
+    }
+
+    #[test]
+    fn appending_a_value_a_lists_elements_accept_keeps_their_type() {
+        let compiles = |body: &str| super::super::compile("test.slug", body);
+        compiles("val xs:list<any|nil> = []\nval v:any|nil = 1\nval ys:list<any|nil> = xs :+ v\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        // One they do not accept leaves a list checked where it is used.
+        compiles("val xs:list<num> = [1]\nval v:any|nil = 2\nval ys:list<num> = xs :+ v\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]

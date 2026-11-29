@@ -734,6 +734,15 @@ impl Environment {
         }
     }
 
+    /// Marks the result of the function being checked unproven: a value the
+    /// checker could not prove, of a type that mentions its type
+    /// parameters, may reach it.
+    pub(super) fn mark_result_unproven(&self) {
+        if let Some(function) = &self.function {
+            function.borrow_mut().result_unproven = true;
+        }
+    }
+
     /// Whether the function being checked has an unproven result.
     pub(super) fn result_unproven(&self) -> bool {
         self.function

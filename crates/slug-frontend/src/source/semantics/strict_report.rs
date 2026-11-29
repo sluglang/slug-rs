@@ -295,8 +295,9 @@ impl Survey<'_> {
                     | Binary::Or
                     | Binary::Coalesce
                     | Binary::Pipeline
-            ) && (self.type_of(left).is_some_and(is_any)
-                || self.type_of(right).is_some_and(is_any)) =>
+            ) && ((!matches!(operator, Binary::Prepend) && self.type_of(left).is_some_and(is_any))
+                // The value `:+` and `+:` add is only stored.
+                || (!matches!(operator, Binary::Append) && self.type_of(right).is_some_and(is_any))) =>
             {
                 "operator"
             }

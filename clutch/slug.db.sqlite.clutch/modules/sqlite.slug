@@ -11,6 +11,17 @@
 
 export resource Database
 
+/**
+ * A column's value: SQLite NULL, integer, real, text, and blob columns are
+ * `nil`, `num`, `str`, and `bytes`.
+ */
+export type Value = num|str|bytes|nil
+
+/**
+ * A row as SQLite gives it, keyed by its SQL column names.
+ */
+export type Row = map<str, Value>
+
 // Typed native bindings, declared in this clutch's manifest.
 foreign openRaw = fn(path:str):list
 foreign errorRaw = fn(database:Database):str
@@ -73,12 +84,17 @@ export val exec = fn(database:Database, sql:str, ...parameters:any|nil):num {
 }
 
 /**
- * Executes a query with positional parameters and returns all rows.
+ * Executes a query with positional parameters and returns all rows, each of
+ * the row type `T` the caller expects.
  *
  * Each row is a map keyed by its SQL column names. SQLite NULL, integer, real,
  * text, and blob columns become Slug `nil`, `num`, `str`, and `bytes` values.
+ * The caller gives the rows' type, by an annotation or a type argument, and
+ * the rows are checked against it when they arrive: `val rows:list<{id: num,
+ * name: str}> = sqlite.query(db, "SELECT id, name FROM t")`, or `Row` for
+ * rows of any columns.
  */
-export val query = fn(database:Database, sql:str, ...parameters:any|nil):list<map> {
+export val query = fn<T>(database:Database, sql:str, ...parameters:any|nil):list<T> {
     val statement = import("slug.db.sqlite.statement")
     val prepared = statement.prepare(database, sql)
     defer statement.close(prepared)

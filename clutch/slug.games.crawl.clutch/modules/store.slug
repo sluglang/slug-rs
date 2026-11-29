@@ -83,7 +83,7 @@ val object = fn(value:json.Json):map {
 }
 
 val metaOf = fn(db:sqlite.Database, key:str) {
-    match sqlite.query(db, "SELECT value FROM meta WHERE key = ?", key) {
+    match sqlite.query<{value: str}>(db, "SELECT value FROM meta WHERE key = ?", key) {
         [row] => json.parse(row.value)
         _ => nil
     }
@@ -99,7 +99,7 @@ export val open = fn(path:str):Result<sqlite.Database, StoreError> {
     val db = sqlite.open(path)
     // Writes go to a log beside the database, so a save is quick and a
     // reader never waits.
-    sqlite.query(db, "PRAGMA journal_mode = WAL")
+    sqlite.query<sqlite.Row>(db, "PRAGMA journal_mode = WAL")
     sqlite.exec(db, "PRAGMA synchronous = NORMAL")
     map(TABLES, fn(sql) { sqlite.exec(db, sql) })
     match metaOf(db, "version") {
@@ -190,16 +190,16 @@ export val write = fn(db:sqlite.Database, changes:Changes) {
  */
 export val read = fn(db:sqlite.Database):Result<map, StoreError> {
     if (!has(db)) { return Result.Error { error: StoreError.Missing } }
-    val levels = reduce(sqlite.query(db, "SELECT key, state FROM chunks"), {}, fn(acc, row) {
+    val levels = reduce(sqlite.query<{key: str, state: str}>(db, "SELECT key, state FROM chunks"), {}, fn(acc, row) {
         acc + {[row.key]: json.parse(row.state)}
     })
-    val memories = reduce(sqlite.query(db, "SELECT player, chunk, rows FROM memories"), {}, fn(acc, row) {
+    val memories = reduce(sqlite.query<{player: str, chunk: str, rows: str}>(db, "SELECT player, chunk, rows FROM memories"), {}, fn(acc, row) {
         acc + {[row.player]: (acc[row.player] ?? {}) + {[row.chunk]: json.parse(row.rows)}}
     })
-    val players = reduce(sqlite.query(db, "SELECT id, state FROM players"), {}, fn(acc, row) {
+    val players = reduce(sqlite.query<{id: str, state: str}>(db, "SELECT id, state FROM players"), {}, fn(acc, row) {
         acc + {[row.id]: object(json.parse(row.state)) + {memory: memories[row.id] ?? {}}}
     })
-    val populations = reduce(sqlite.query(db, "SELECT key, counts FROM populations"), {}, fn(acc, row) {
+    val populations = reduce(sqlite.query<{key: str, counts: str}>(db, "SELECT key, counts FROM populations"), {}, fn(acc, row) {
         acc + {[row.key]: json.parse(row.counts)}
     })
     Result.Ok { value: {world: metaOf(db, "world"), rng: metaOf(db, "rng"), levels: levels, players: players, populations: populations} }

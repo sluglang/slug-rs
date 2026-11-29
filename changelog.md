@@ -138,6 +138,29 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Typed boundaries for HTTP, SQLite, and Mustache:
+  - `slug.net.http` exports `Response`, a string or an `Answer` of status,
+    headers, and body; `Handler`, what `serve` calls and `router` builds;
+    and `Route`. `Request` lists `body`, for requests built by hand. A
+    handler's request is a `Request`, so a handler that annotates it `map`
+    no longer compiles: annotate it `http.Request`. `router` takes its
+    request as a `Request`, which a merge can set `params` on.
+  - `slug.db.sqlite`'s `query`, and its statement's, are generic in the row
+    type: the caller gives it, as `val rows:list<{id: num}> =
+    sqlite.query(db, sql)` or `sqlite.query<{id: num}>(db, sql)`, and the
+    rows are checked against it when they arrive. `Value` and `Row` are
+    exported, for a column and a row of any columns.
+  - `slug.text.mustache` exports `Template`, what `parse` returns; its
+    tokens and nodes are tagged unions, and `render` takes data of any
+    value, reading it by matching, so a typed view model is not checked
+    against a recursive type on every render.
+- A generic function whose result is made by an unproven generic call, as
+  `fn<T>(...):list<T> { cast(data) }`, now has an unproven result too, so
+  its callers check it; before, a value of the wrong type passed through.
+- `xs :+ v` keeps the list's element type when the elements accept `v`, as
+  any value for a `list<any|nil>`, rather than giving a bare `list`; the
+  strict report no longer counts the value `:+` and `+:` store as an
+  operation on `any`.
 - Crawl's empire events are typed: a chronicle or annals entry is an
   `empire.Event`, a union of seventeen record types by `kind`, and a
   player's deed by `deed` too. `note` and `record` take whole events with

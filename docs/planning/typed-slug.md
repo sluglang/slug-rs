@@ -1042,8 +1042,47 @@ preconditions above as the condition for switching; its path is:
     - A module whose native library is missing compiles with its types
       unknown, so the error surfaces far away, as a literal in `level.slug`
       that does not refine.
-- [ ] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
-  boundaries.
+- [x] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
+  boundaries (2026-11-29).
+  - SQLite rows are typed at the call, the user's choice: `query` is
+    `fn<T>(...):list<T>`, its rows passed through a private `fn<T>(rows:any|nil):T`,
+    so its result is unproven and the caller checks the rows against the
+    row type it gives, once, as they arrive. Doing so found that a generic
+    result made by an unproven generic call was treated as proven, so a
+    wrong row passed silently: such a call now marks its enclosing
+    function's result unproven. A call with no expected row type leaves
+    `T` unknown, which the report lists and the switch rejects.
+  - HTTP exports `Response`, `Answer`, `Handler`, and `Route`; `normalize`
+    checks only what a type cannot, a status's range and header syntax.
+    The router's note was stale: a merge sets a listed field, so its
+    request is a `Request`. Typing the routes gives a route's function
+    literal a `Request` parameter, so code that passes it on as `map`
+    fails: Crawl's web was retyped, and Orble's `routes.slug` and
+    `auth.slug` (five `request:map`) need the same.
+  - Mustache's tokens and nodes are tagged unions, `Token` and a recursive
+    `Node`, and `parse` returns `Template`. Its data was first a recursive
+    `Data = nil|bool|num|str|list<Data>|map<str, Data>`, but a bare-`map`
+    view model was then deep-checked on every render: `crawl-pages` and
+    `crawl-crowd` ran 1.36x, with 23% of the time in `matches_type_in`. A
+    record-typed view model would not be a `map<str, Data>` either, since
+    a record type also describes structs. So `render` takes `any|nil`, the
+    top type, and reads it only by matching, which is strict as it is.
+    That found `:+` dropping a list's element type for an `any` value it
+    accepts, and the report counting the stored value as an operation on
+    `any`. Mustache's report is now empty.
+  - The A/B against the boundaries untyped: 0.98x to 1.01x for the Crawl
+    workloads and `http-server`.
+  - Open, and older than this: `slug report modules/sqlite.slug`, with
+    `sqlite.slug` as the entry, fails with "expected sqlite.Database, got
+    sqlite.Database". It and `statement` import each other, and the entry's
+    own resource does not match the one `statement` sees. Imported, as
+    every program imports it, it compiles.
+  - The Orble check here compiled each file alone, which does not resolve
+    Orble's imports: 17 of 33 files failed in both trees, hiding that
+    Orble's entry, `make report`, does not compile at HEAD either:
+    `orble.webauthn` passes `slug.fmt.json`'s `Json` result to a `map`.
+    Check Orble with `slug report src/main.slug` and `slug tests/all.slug`
+    from its root.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and
   agent guides until the report is empty.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents

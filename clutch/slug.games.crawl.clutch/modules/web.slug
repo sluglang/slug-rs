@@ -61,7 +61,7 @@ val data = import("slug.games.crawl.data")
 val bestiary = import("slug.games.crawl.bestiary")
 val level = import("slug.games.crawl.level")
 val town = import("slug.games.crawl.town")
-val {map, filter, contains, reduce, range, or, compact} = import("slug.std")
+val {map, filter, contains, reduce, range, or, compact, must} = import("slug.std")
 val {chars, fromBytes} = import("slug.string")
 val math = import("slug.math")
 val mustache = import("slug.text.mustache")
@@ -359,7 +359,7 @@ val PARTS = reduce(PART_NAMES, {}, fn(acc, name) { acc + {[name]: mustache.parse
 val PARTIALS = PART_TEXT + {game: GAME_TEXT, "pack-item": fromBytes(asset("pack-item.mustache"))}
 
 // The HTML of part `name` drawing `data`.
-val partHtml = fn(name:str, data:map):str { mustache.render(PARTS[name], data, PARTIALS) }
+val partHtml = fn(name:str, data:map):str { mustache.render(must(PARTS[name], "no part " + name), data, PARTIALS) }
 
 // The window of the player with `id` at `p`: where it was, unless it is new,
 // on another depth, another size, or no longer holds them, in which case
@@ -691,17 +691,17 @@ export val gameHtml = fn(id:str):str { mustache.render(GAME, view(id), PARTIALS)
 
 // --- Serving -----------------------------------------------------------------
 
-val html = fn(body:str):map {
+val html = fn(body:str):http.Answer {
     {status: 200, headers: {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}, body: body}
 }
 
 // A static file from the clutch's assets.
-val file = fn(name:str, body:bytes):map {
+val file = fn(name:str, body:bytes):http.Answer {
     {status: 200, headers: {"Content-Type": http.mediaType(name), "Cache-Control": "no-cache"}, body: body}
 }
 
 // The id in the request's `crawl` cookie, or nil.
-val cookieId = fn(request:map):str|nil {
+val cookieId = fn(request:http.Request):str|nil {
     val pairs = map(split(request.headers.cookie ?? "", ";"), fn(part) { split(trim(part), "=") })
     val ours = filter(pairs, fn(pair) { len(pair) == 2 && pair[0] == "crawl" })
     if (len(ours) == 0) { nil } else { ours[0][1] }
@@ -709,7 +709,7 @@ val cookieId = fn(request:map):str|nil {
 
 // Answers `request` with `respond(id)` for the browser's player: the one its
 // cookie names, or a new player, whose cookie the response sets.
-val asPlayer = fn(request:map, respond:fn):map {
+val asPlayer = fn(request:http.Request, respond:fn<http.Answer, str>):http.Answer {
     val known = match cookieId(request) {
         id: str => if (game.playing(id)) { id } else { nil }
         _ => nil
@@ -725,7 +725,7 @@ val asPlayer = fn(request:map, respond:fn):map {
     }
 }
 
-val onKey = fn(request:map):map {
+val onKey = fn(request:http.Request):http.Answer {
     asPlayer(request, fn(id) {
         val fields = http.form(request)
         val key = fields.key ?? ""
@@ -735,7 +735,7 @@ val onKey = fn(request:map):map {
 }
 
 // Says the form's `text` aloud, to everyone in sight.
-val onSay = fn(request:map):map {
+val onSay = fn(request:http.Request):http.Answer {
     asPlayer(request, fn(id) {
         val text = http.form(request).text ?? ""
         if (len(trim(text)) > 0) { press(id, "say", false, text) }
@@ -744,7 +744,7 @@ val onSay = fn(request:map):map {
 }
 
 // Gives the player the name in the form's `name`.
-val onName = fn(request:map):map {
+val onName = fn(request:http.Request):http.Answer {
     asPlayer(request, fn(id) {
         val name = http.form(request).name ?? ""
         if (len(trim(name)) > 0) { press(id, "name", false, name) }
@@ -755,7 +755,7 @@ val onName = fn(request:map):map {
 // Uses a pack item the way its kind is used, eating food or wielding a
 // weapon, or with `action` "drop", drops it: queues the command's key, then
 // the item's letter for the prompt it asks.
-val onUse = fn(request:map):map {
+val onUse = fn(request:http.Request):http.Answer {
     asPlayer(request, fn(id) {
         val fields = http.form(request)
         val letter = fields.letter ?? ""
@@ -774,12 +774,7 @@ val onUse = fn(request:map):map {
 // as the page is open, and with it what the caches held, about a thousand
 // squares for each page in a crowded town. A key needs none of that, and
 // each task started costs a turn in the scheduler's queue behind the tick.
-val apart = fn(work:fn):map {
-    match await(spawn { work() }) {
-        response: map => response
-        _ => {status: 500}
-    }
-}
+val apart = fn(work:fn<http.Answer>):http.Answer { await(spawn { work() }) }
 
 // A number from the query, held between `low` and `high`, or `fallback`.
 val bounded = fn(text, low:num, high:num, fallback:num):num {
@@ -791,7 +786,7 @@ val bounded = fn(text, low:num, high:num, fallback:num):num {
 
 // A stream of the player's game as server-sent events, starting with how it
 // is now, drawn through a window `cols` by `rows` from the query.
-val onEvents = fn(request:map):map { apart(fn() {
+val onEvents = fn(request:http.Request):http.Answer { apart(fn() {
     asPlayer(request, fn(id) {
         val cols = bounded(request.query.cols, 20, level.WIDTH, level.WIDTH)
         val rows = bounded(request.query.rows, 8, level.HEIGHT, level.HEIGHT)
@@ -812,7 +807,7 @@ val onEvents = fn(request:map):map { apart(fn() {
  * `/crawl.css`, and `/crawl.js` the clutch's assets; and `POST /key`,
  * `POST /use`, `POST /say`, and `POST /name` play.
  */
-export val handler = fn():fn {
+export val handler = fn():http.Handler {
     http.router([
         ["GET", "/", fn(request) { apart(fn() { asPlayer(request, fn(id) { html(mustache.render(PAGE, view(id), PARTIALS)) }) }) }],
         ["GET", "/htmx.js", fn(request) { file("htmx.js", asset("htmx.js")) }],
