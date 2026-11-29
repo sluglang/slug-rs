@@ -18,13 +18,16 @@ slug-<version>-<platform>/
   bin/slug, bin/slug-repl
   lib/
   clutch/manifest.toml, clutch/<name>.clutch/
+  agent-docs/
   LICENSE.md, README.md
 ```
 
 `slug` uses the directory above its `bin/` as its home when `$SLUG_HOME` is
 unset, so an unpacked archive runs as it is, also through a symlink to
 `bin/slug`. Each clutch ships its modules and assets with the native library
-staged for that platform, not its tests or vendored sources.
+staged for that platform, not its tests or vendored sources. `agent-docs/`
+is the repository's agent documentation package, for copying into a Slug
+application ([agent-docs/README.md](../../agent-docs/README.md)).
 `scripts/package-release.py` assembles the archive.
 
 `slug` is the profile-guided build (`scripts/pgo-build.py`), and `slug

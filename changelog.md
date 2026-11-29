@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Releases: the archive now includes `agent-docs/`, the documentation package
+  to copy into a Slug application for its agents.
+
 - **Breaking:** `copy` is removed. `value copy { field: new }` is now the
   compile error `removed_syntax`, whose fix rewrites it as
   `value + { field: new }`, adding parentheses where `+` groups differently,

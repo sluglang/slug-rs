@@ -6,7 +6,8 @@ start from [AGENTS.md.template](AGENTS.md.template).
 
 ## Copy into a project
 
-From this repository, replacing the destination with your application's path:
+From this repository, or from the `agent-docs/` directory of an unpacked
+release archive, replacing the destination with your application's path:
 
 ```sh
 cp -R agent-docs/slug-lang /path/to/application/slug-lang
