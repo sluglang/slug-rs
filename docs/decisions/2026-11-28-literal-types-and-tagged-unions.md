@@ -4,7 +4,8 @@
 
 Accepted on 2026-11-28. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md). The literal types themselves, with
-their run-time checks, are implemented; narrowing is next.
+their run-time checks, and narrowing by a tag, are implemented; Crawl's
+tagged data is next.
 
 ## Context
 

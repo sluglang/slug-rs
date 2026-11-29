@@ -3682,6 +3682,27 @@ fn check_expression_inner(
                 // The type a value can still have on reaching each case, after
                 // every earlier unguarded case that matches it whole.
                 let mut unmatched = Some(subject_type.clone());
+                // For a match over a tag, as `match item.kind`, the binding
+                // whose tag it is and the members it may still be.
+                let mut tagged = match subject.as_deref().map(|subject| &subject.kind) {
+                    Some(ExprKind::Index { collection, index }) => match &collection.kind {
+                        ExprKind::Name(name) => environment
+                            .lookup(name)
+                            .filter(|binding| binding.declared.is_none())
+                            .filter(|binding| {
+                                matches!(binding.value_type.unfolded(), Type::Union(_))
+                            })
+                            .map(|binding| {
+                                (
+                                    name.clone(),
+                                    index.as_ref().clone(),
+                                    binding.value_type.clone(),
+                                )
+                            }),
+                        _ => None,
+                    },
+                    _ => None,
+                };
                 for case in cases {
                     let reaching_type = unmatched.clone().unwrap_or_else(|| subject_type.clone());
                     let mut scoped = environment.clone();
@@ -3703,6 +3724,12 @@ fn check_expression_inner(
                             // `nil` is the only value of its type, so its
                             // literal covers the type whole.
                             irrefutable_constraints.push(Some(Type::Nil));
+                        } else if let Pattern::Literal(Value::Str(text)) = &pattern.pattern
+                            && lists_literal(&reaching_type, text)
+                        {
+                            // So does a string of a literal type the subject
+                            // lists.
+                            irrefutable_constraints.push(Some(Type::Text(text.to_string())));
                         }
                         bind_case_pattern(
                             &pattern.pattern,
@@ -3727,10 +3754,41 @@ fn check_expression_inner(
                                     {
                                         type_subtract(&unmatched, &Type::Nil)
                                     }
+                                    (Pattern::Literal(Value::Str(text)), _)
+                                        if lists_literal(&unmatched, text) =>
+                                    {
+                                        type_subtract(&unmatched, &Type::Text(text.to_string()))
+                                    }
                                     _ => Some(unmatched),
                                 }
                             },
                         );
+                    }
+                    // A case of string literals narrows the tag's binding to
+                    // the members whose tag it may be; any other case, to
+                    // those no earlier case matched.
+                    if let Some((name, index, remaining_members)) = &mut tagged {
+                        let texts = case
+                            .patterns
+                            .iter()
+                            .map(|pattern| match &pattern.pattern {
+                                Pattern::Literal(Value::Str(text)) => Some(text.as_ref()),
+                                _ => None,
+                            })
+                            .collect::<Option<Vec<_>>>();
+                        let narrowed = match &texts {
+                            Some(texts) => tag_split(remaining_members, index, texts),
+                            None => Some((remaining_members.clone(), remaining_members.clone())),
+                        };
+                        if let Some((matched, rest)) = narrowed {
+                            apply_flow_facts(
+                                &mut scoped,
+                                vec![FlowFact::Binding(name.clone(), matched)],
+                            );
+                            if case.guard.is_none() && texts.is_some() {
+                                *remaining_members = rest;
+                            }
+                        }
                     }
                     let mut case_subject_type = None;
                     if let Some(Expr {
@@ -4066,6 +4124,21 @@ fn check_expression_inner(
             }
             ExprKind::Index { collection, index } => {
                 let collection_expression = collection;
+                // A statically imported module's exports are known, so one
+                // it does not have is an error here, not `nil` when it runs.
+                if let ExprKind::Name(module) = &collection_expression.kind
+                    && let ExprKind::Value(Value::Str(member)) = &index.kind
+                    && let Some(binding) = environment.lookup(module)
+                    && binding.module_binding
+                    && !binding.members.contains_key(member.as_ref())
+                {
+                    return Err(SourceError::semantic(
+                        SourceErrorCode::UnknownName,
+                        format!("module `{module}` has no export `{member}`"),
+                        expression.span.clone(),
+                    )
+                    .with_extent(expression));
+                }
                 let collection = check_expression(collection, environment, type_parameters)?;
                 let index_type = check_expression(index, environment, type_parameters)?;
                 if let Type::Tuple(elements) = &collection
@@ -4104,6 +4177,17 @@ fn check_expression_inner(
                     && let Some(field) = collection.record_field(name)
                 {
                     return Ok(field.clone());
+                }
+                // A field every member of a union of records lists is of any
+                // of their types for it, as a tag is.
+                if let ExprKind::Value(Value::Str(name)) = &index.kind
+                    && let Type::Union(members) = collection.unfolded()
+                    && let Some(fields) = members
+                        .iter()
+                        .map(|member| member.unfolded().record_field(name).cloned())
+                        .collect::<Option<Vec<_>>>()
+                {
+                    return Ok(Type::union(fields));
                 }
                 Ok(expression_binding(expression, environment)
                     .map(|binding| binding.value_type)
@@ -5117,7 +5201,11 @@ fn tuple_tails(expected: &Type, value: &Expr, environment: &Environment) -> Opti
         return Some(Type::Never);
     }
     match &value.kind {
-        ExprKind::List(_) => Some(as_expected_tuple(expected, value, recorded?, environment)),
+        // A record literal, a string literal, and a list literal each take
+        // what is expected of them.
+        ExprKind::List(_) | ExprKind::Map(_) | ExprKind::Value(Value::Str(_)) => {
+            Some(as_expected_tuple(expected, value, recorded?, environment))
+        }
         ExprKind::Block(values) => tuple_tails(expected, values.last()?, environment),
         ExprKind::If {
             then_branch,
@@ -5515,6 +5603,117 @@ enum FlowFact {
 /// The facts a condition establishes when it holds and when it does not.
 /// Both sides of a holding `&&` hold, and neither side of a failing `||`
 /// does; `!` swaps them.
+/// What a test of the tag of `name`, an immutable binding of a union of
+/// record or tuple types, at `index`, a field name or a constant position,
+/// against one of `texts` leaves it: the members whose tag may be one of
+/// them, and the members whose tag may be something else. `None` when the
+/// test narrows nothing.
+fn tag_narrowing(
+    name: &str,
+    index: &Expr,
+    texts: &[&str],
+    environment: &Environment,
+) -> Option<(Type, Type)> {
+    let binding = environment.lookup(name)?;
+    if binding.declared.is_some() {
+        return None;
+    }
+    tag_split(&binding.value_type, index, texts)
+}
+
+/// Whether `value_type` lists the literal type of `text`, itself or as a
+/// member of a union.
+fn lists_literal(value_type: &Type, text: &str) -> bool {
+    let is = |member: &Type| matches!(member, Type::Text(literal) if literal == text);
+    match value_type.unfolded() {
+        Type::Union(members) => members.iter().any(is),
+        other => is(&other),
+    }
+}
+
+/// `value_type`, a union of record or tuple types, split by its tag at
+/// `index` against `texts`, as `tag_narrowing` does.
+fn tag_split(value_type: &Type, index: &Expr, texts: &[&str]) -> Option<(Type, Type)> {
+    let Type::Union(members) = value_type.unfolded() else {
+        return None;
+    };
+    let tag_of = |member: &Type| -> Option<Type> {
+        match (member.unfolded(), &index.kind) {
+            (Type::Record { .. }, ExprKind::Value(Value::Str(field))) => {
+                member.unfolded().record_field(field).cloned()
+            }
+            (Type::Tuple(elements), ExprKind::Value(Value::Int(position))) => {
+                usize::try_from(*position)
+                    .ok()
+                    .and_then(|at| elements.get(at).cloned())
+            }
+            _ => None,
+        }
+    };
+    let mut matched = Vec::new();
+    let mut rest = Vec::new();
+    for member in &members {
+        if let Some(tag) = tag_of(member) {
+            {
+                let accepts = texts
+                    .iter()
+                    .any(|text| Type::Text((*text).to_string()).is_assignable_to(&tag));
+                // Only a tag of exactly the tested texts is ruled out of the
+                // rest; `str` may be any of them or another.
+                let only_these = match &tag {
+                    Type::Text(text) => texts.contains(&text.as_str()),
+                    Type::Union(values) => values.iter().all(
+                        |value| matches!(value, Type::Text(text) if texts.contains(&text.as_str())),
+                    ),
+                    _ => false,
+                };
+                if accepts {
+                    matched.push(member.clone());
+                }
+                if !only_these {
+                    rest.push(member.clone());
+                }
+            }
+        } else {
+            // A member without the tag could be anything there.
+            matched.push(member.clone());
+            rest.push(member.clone());
+        }
+    }
+    (matched.len() < members.len() || rest.len() < members.len())
+        .then(|| (Type::union(matched), Type::union(rest)))
+}
+
+/// The facts a tag tested against a literal gives, as `item.kind ==
+/// "potion"`, which narrows a union of records or tuples to the members it
+/// may be; `None` for any other test.
+fn tag_facts(
+    left: &Expr,
+    operator: Binary,
+    right: &Expr,
+    environment: &Environment,
+) -> Option<(FlowFacts, FlowFacts)> {
+    let (tested, text) = match (&left.kind, &right.kind) {
+        (_, ExprKind::Value(Value::Str(text))) => (left, text),
+        (ExprKind::Value(Value::Str(text)), _) => (right, text),
+        _ => return None,
+    };
+    let ExprKind::Index { collection, index } = &tested.kind else {
+        return None;
+    };
+    let ExprKind::Name(name) = &collection.kind else {
+        return None;
+    };
+    let (matched, rest) = tag_narrowing(name, index, &[text.as_ref()], environment)?;
+    let matched = vec![FlowFact::Binding(name.clone(), matched)];
+    let rest = vec![FlowFact::Binding(name.clone(), rest)];
+    Some(if matches!(operator, Binary::Equal) {
+        (matched, rest)
+    } else {
+        (rest, matched)
+    })
+}
+
 fn condition_facts(expression: &Expr, environment: &Environment) -> (FlowFacts, FlowFacts) {
     super::stack::grow(|| {
         match &expression.kind {
@@ -5563,6 +5762,9 @@ fn condition_facts(expression: &Expr, environment: &Environment) -> (FlowFacts, 
         };
         if !matches!(operator, Binary::Equal | Binary::NotEqual) {
             return (Vec::new(), Vec::new());
+        }
+        if let Some(facts) = tag_facts(left, *operator, right, environment) {
+            return facts;
         }
         let tested = match (&left.kind, &right.kind) {
             (_, ExprKind::Value(Value::Nil)) => left,
@@ -6091,8 +6293,56 @@ fn check_case_pattern(
     })
 }
 
+/// The members of `value_type`, a union of tuple or record types, that
+/// `pattern`, a list or map pattern with string literals among its items or
+/// values, may match, when that is fewer than all.
+fn pattern_members(pattern: &Pattern, value_type: &Type) -> Option<Type> {
+    let Type::Union(members) = value_type.unfolded() else {
+        return None;
+    };
+    let accepts = |tag: Option<&Type>, text: &str| {
+        tag.is_none_or(|tag| Type::Text(text.to_string()).is_assignable_to(tag))
+    };
+    let matching = members
+        .iter()
+        .filter(|member| match (pattern, member.unfolded()) {
+            (Pattern::List { items, rest }, Type::Tuple(elements)) => {
+                (if rest.is_none() {
+                    elements.len() == items.len()
+                } else {
+                    elements.len() >= items.len()
+                }) && items
+                    .iter()
+                    .zip(&elements)
+                    .all(|(item, element)| match item {
+                        Pattern::Literal(Value::Str(text)) => accepts(Some(element), text),
+                        _ => true,
+                    })
+            }
+            (Pattern::Map { entries, .. }, record @ Type::Record { .. }) => {
+                entries.iter().all(|(key, value)| match (key, value) {
+                    (MapPatternKey::String(name), Pattern::Literal(Value::Str(text))) => {
+                        accepts(record.record_field(name), text)
+                    }
+                    _ => true,
+                })
+            }
+            // Any other member, or pattern, may match.
+            _ => true,
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    (!matching.is_empty() && matching.len() < members.len()).then(|| Type::union(matching))
+}
+
 fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Environment) {
     super::stack::grow(|| {
+        // A list or map pattern with string literals in it narrows a union
+        // of tuples or records to the members it may match, as `["buy", n]`
+        // does `["buy", num]|["sell", str]` to its first.
+        if let Some(narrowed) = pattern_members(pattern, value_type) {
+            return bind_case_pattern(pattern, &narrowed, environment);
+        }
         match pattern {
             Pattern::Binding(name) => {
                 environment.declare(name.clone(), SemanticBinding::value(value_type.clone()));
@@ -8710,6 +8960,9 @@ mod tests {
              val acts:list<Act> = [[\"buy\", 1], [\"sell\", \"a\"]]\n",
             "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
              val i:Item = {kind: \"gold\", amount: 3}\n",
+            // A result's `match` cases end in records of the union's members.
+            "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
+             val make = fn():Item { match 1 { 1 => {kind: \"gold\", amount: 3}\n _ => {kind: \"potion\", type: 0} } }\n",
         ] {
             assert_eq!(check_count(source), 0, "{source}");
         }
@@ -8742,6 +8995,57 @@ mod tests {
             let error = super::super::compile("test.slug", source).expect_err(source);
             assert!(error.message.contains(message), "{}", error.message);
         }
+    }
+
+    #[test]
+    fn a_union_of_records_or_tuples_narrows_by_its_tag() {
+        const TYPES: &str = "type Potion = {kind: \"potion\", type: num}\n\
+            type Gold = {kind: \"gold\", amount: num}\n\
+            type Item = Potion|Gold\n\
+            type Act = [\"buy\", num]|[\"sell\", str]\n";
+        let compiles = |body: &str| super::super::compile("test.slug", &format!("{TYPES}{body}"));
+        // Each is a `num` where narrowed, which a `str` result rejects; a
+        // narrowed member's fields are its own.
+        for body in [
+            "val f = fn(i:Item):str { if (i.kind == \"potion\") { i.type } else { \"\" } }\n",
+            "val f = fn(i:Item):str { if (i.kind != \"potion\") { i.amount } else { \"\" } }\n",
+            "val f = fn(i:Item):str { match i.kind { \"potion\" => \"\"\n _ => i.amount } }\n",
+            "val f = fn(i:Item):str { match i { {kind: \"potion\", type: t} => t\n _ => \"\" } }\n",
+            "val f = fn(a:Act):str { if (a[0] == \"buy\") { a[1] } else { \"\" } }\n",
+            "val f = fn(a:Act):str { match a { [\"buy\", n] => n\n _ => \"\" } }\n",
+        ] {
+            let error = compiles(body).expect_err(body);
+            assert!(
+                error.message.contains("got num"),
+                "{body}: {}",
+                error.message
+            );
+        }
+        // A match over every tag is exhaustive; one that misses a tag is not,
+        // and a tag no member has is unreachable.
+        compiles(
+            "val f = fn(i:Item):num { match i.kind { \"potion\" => i.type\n \"gold\" => i.amount } }\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        let missing = compiles("val f = fn(i:Item):num { match i.kind { \"potion\" => 1 } }\n")
+            .expect_err("gold is not covered");
+        assert!(
+            missing.message.contains("missing \"gold\""),
+            "{}",
+            missing.message
+        );
+        let unreachable = compiles(
+            "val f = fn(i:Item):num { match i.kind { \"potion\" => 1\n \"gold\" => 2\n \"food\" => 3 } }\n",
+        )
+        .expect_err("food is no tag");
+        assert!(
+            unreachable.message.contains("unreachable"),
+            "{}",
+            unreachable.message
+        );
+        // A `str` is matched as before.
+        compiles("val f = fn(s:str):num { match s { \"a\" => 1\n _ => 2 } }\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]

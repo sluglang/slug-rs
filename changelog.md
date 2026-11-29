@@ -138,6 +138,22 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Reading an export a statically imported module does not have, as
+  `std.keys` (`keys` is a builtin, not a `slug.std` export), is an error when
+  the program compiles, not `nil` when it runs.
+- Crawl's items are typed by kind: `level.Item` is a union of `Gold`,
+  `Potion`, `Scroll`, `Food`, `Weapon`, and `Armour`, each with only its own
+  fields, and `level.typeOf` is gone; the engine and towns read an item's
+  `type`, `bonus`, or `amount` in the cases of a match over its kind, or
+  after testing it.
+- A union of record or tuple types narrows by a tag: `item.kind ==
+  "potion"`, `match item.kind { "potion" => ... }`, the pattern `{kind:
+  "potion", type: t}`, and `["buy", n]` for `["buy", num]|["sell", str]` each
+  make the binding the members they may match, and `_` the rest. A match
+  over a tag that covers every member needs no `_`, and one over a union of
+  string literals, as `"a"|"b"`, is exhaustive with a case for each; a case
+  of a tag no member has is unreachable. A field every member of a union of
+  records lists reads as any of their types for it.
 - String literal types: `"potion"` in an annotation is the type of that one
   string, assignable to `str`, and literal types make unions, as
   `"GET"|"POST"`, tuples, as `["buy", num]`, and record fields, as `{kind:

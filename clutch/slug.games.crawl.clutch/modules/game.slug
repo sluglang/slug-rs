@@ -572,23 +572,23 @@ val nameOf = fn(item:level.Item, count:num):str {
     val n = "" + count + " "
     match item.kind {
         "food" => if (many) { n + "food rations" } else { "a food ration" }
-        "weapon" => "a " + sign(item.bonus ?? 0) + " " + data.weapons[level.typeOf(item)].name
-        "armour" => sign(item.bonus ?? 0) + " " + data.armours[level.typeOf(item)].name
+        "weapon" => "a " + sign(item.bonus) + " " + data.weapons[item.type].name
+        "armour" => sign(item.bonus) + " " + data.armours[item.type].name
         "potion" => {
             if (identified(item)) {
-                val name = data.potions[level.typeOf(item)].name
+                val name = data.potions[item.type].name
                 if (many) { n + "potions of " + name } else { "a potion of " + name }
             } else {
-                val colour = world.colours[level.typeOf(item)]
+                val colour = world.colours[item.type]
                 if (many) { n + colour + " potions" } else { an(colour + " potion") }
             }
         }
         "scroll" => {
             if (identified(item)) {
-                val name = data.scrolls[level.typeOf(item)].name
+                val name = data.scrolls[item.type].name
                 if (many) { n + "scrolls of " + name } else { "a scroll of " + name }
             } else {
-                val title = "\"" + world.titles[level.typeOf(item)] + "\""
+                val title = "\"" + world.titles[item.type] + "\""
                 if (many) { n + "scrolls titled " + title } else { "a scroll titled " + title }
             }
         }
@@ -624,7 +624,12 @@ val packLine = fn(e:Entry):str {
 }
 
 val stacks = fn(a:level.Item, b:level.Item):bool {
-    a.kind == b.kind && (a.kind == "food" || ((a.kind == "potion" || a.kind == "scroll") && a.type == b.type))
+    match a.kind {
+        "food" => b.kind == "food"
+        "potion" => b.kind == "potion" && a.type == b.type
+        "scroll" => b.kind == "scroll" && a.type == b.type
+        _ => false
+    }
 }
 
 // Adds `item` to the pack: onto a stack it belongs to, or under the lowest
@@ -695,7 +700,7 @@ val armourTotal = fn():num {
         0
     } else {
         val item = player.pack[i].item
-        data.armours[level.typeOf(item)].armour + (item.bonus ?? 0)
+        if (item.kind == "armour") { data.armours[item.type].armour + item.bonus } else { 0 }
     }
 }
 
@@ -707,8 +712,8 @@ val pickUp = fn() {
         val item = site().items[i].item
         if (item.kind == "gold") {
             setHere(site() + {items: site().items[:i] + site().items[i + 1:]})
-            setPlayer(player + {gold: player.gold + (item.amount ?? 0)})
-            say("You found " + (item.amount ?? 0) + " gold pieces.")
+            setPlayer(player + {gold: player.gold + item.amount})
+            say("You found " + item.amount + " gold pieces.")
         } else {
             match addToPack(item) {
                 letter: str => {
@@ -2220,8 +2225,9 @@ val attack = fn(i:num) {
     val kind = kindOf(m)
     val p = player
     val w = packIndex(p.weapon)
-    val dice = if (w < 0) { [1, 2] } else { data.weapons[level.typeOf(player.pack[w].item)].damage }
-    val bonus = if (w < 0) { 0 } else { player.pack[w].item.bonus ?? 0 }
+    val held = if (w < 0) { nil } else { player.pack[w].item }
+    val dice = if (held != nil && held.kind == "weapon") { data.weapons[held.type].damage } else { [1, 2] }
+    val bonus = if (held != nil && held.kind == "weapon") { held.bonus } else { 0 }
     if (hits(p.level, strengthHit(p.str) + bonus, kind.armour)) {
         val roll = rng.roll(dice[0], dice[1]) + bonus + strengthDamage(p.str)
         val damage = if (roll < 0) { 0 } else { roll }
@@ -2414,10 +2420,10 @@ val read = fn(type:num) {
             val item = player.pack[i].item
             val known = player.known
             player = player + {
-                known: if (item.kind == "potion") {
-                    known + {potions: known.potions :+ level.typeOf(item)}
-                } else {
-                    known + {scrolls: known.scrolls :+ level.typeOf(item)}
+                known: match item.kind {
+                    "potion" => known + {potions: known.potions :+ item.type}
+                    "scroll" => known + {scrolls: known.scrolls :+ item.type}
+                    _ => known
                 },
             }
             say(packLine(player.pack[i]))
@@ -2450,8 +2456,11 @@ val read = fn(type:num) {
             say("Your hands tingle.")
         } else {
             val e = player.pack[i]
-            setEntry(e.letter, e + {item: e.item + {bonus: (e.item.bonus ?? 0) + 1}})
-            say("Your " + data.weapons[level.typeOf(e.item)].name + " glows blue for a moment.")
+            val item = e.item
+            if (item.kind == "weapon") {
+                setEntry(e.letter, e + {item: item + {bonus: item.bonus + 1}})
+                say("Your " + data.weapons[item.type].name + " glows blue for a moment.")
+            }
         }
     } else {
         val i = packIndex(p.armour)
@@ -2459,8 +2468,11 @@ val read = fn(type:num) {
             say("Your skin crawls.")
         } else {
             val e = player.pack[i]
-            setEntry(e.letter, e + {item: e.item + {bonus: (e.item.bonus ?? 0) + 1}})
-            say("Your " + data.armours[level.typeOf(e.item)].name + " glows silver for a moment.")
+            val item = e.item
+            if (item.kind == "armour") {
+                setEntry(e.letter, e + {item: item + {bonus: item.bonus + 1}})
+                say("Your " + data.armours[item.type].name + " glows silver for a moment.")
+            }
         }
     }
 }
@@ -2492,15 +2504,19 @@ val useWith = fn(spec:struct<ItemCommand>, c:str, letter:str) {
                 endTurn()
             }
             "q" => {
+                val item = e.item
+                if (item.kind != "potion") { return nil }
                 takeOne(letter)
-                val type = level.typeOf(e.item)
+                val type = item.type
                 player = player + {known: player.known + {potions: if (contains(player.known.potions, type)) { player.known.potions } else { player.known.potions :+ type }}}
                 quaff(type)
                 endTurn()
             }
             "r" => {
+                val item = e.item
+                if (item.kind != "scroll") { return nil }
                 takeOne(letter)
-                val type = level.typeOf(e.item)
+                val type = item.type
                 player = player + {known: player.known + {scrolls: if (contains(player.known.scrolls, type)) { player.known.scrolls } else { player.known.scrolls :+ type }}}
                 read(type)
                 endTurn()
@@ -2663,8 +2679,8 @@ val bountiesHere = fn():{bounties: list<empire.Bounty>, gold: num, kills: num, r
 // What a ware is called: by what it is, since a dealer knows.
 val wareName = fn(item:level.Item):str {
     match item.kind {
-        "potion" => "a potion of " + data.potions[level.typeOf(item)].name
-        "scroll" => "a scroll of " + data.scrolls[level.typeOf(item)].name
+        "potion" => "a potion of " + data.potions[item.type].name
+        "scroll" => "a scroll of " + data.scrolls[item.type].name
         _ => nameOf(item, 1)
     }
 }
@@ -2766,8 +2782,8 @@ val deal = fn(c:level.Character, act:list) {
                 // A ware bought is known for what it is.
                 val known = player.known
                 setPlayer(player + {known: match ware.kind {
-                    "potion" => known + {potions: if (contains(known.potions, ware.type)) { known.potions } else { known.potions :+ level.typeOf(ware) }}
-                    "scroll" => known + {scrolls: if (contains(known.scrolls, ware.type)) { known.scrolls } else { known.scrolls :+ level.typeOf(ware) }}
+                    "potion" => known + {potions: if (contains(known.potions, ware.type)) { known.potions } else { known.potions :+ ware.type }}
+                    "scroll" => known + {scrolls: if (contains(known.scrolls, ware.type)) { known.scrolls } else { known.scrolls :+ ware.type }}
                     _ => known
                 }})
                 say("You buy " + wareName(ware) + " for " + cost + " gold.")

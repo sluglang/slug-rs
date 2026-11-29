@@ -2440,8 +2440,11 @@ fn does_not_export_builtin_channel_lifecycle_functions_from_slug_channel() {
 
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
+        // An export the module does not have is an error when it compiles.
+        let name = member.split('(').next().unwrap_or_default();
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("cannot call nil"),
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("module `channel` has no export `{name}`")),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );

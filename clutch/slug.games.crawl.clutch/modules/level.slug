@@ -34,22 +34,34 @@ export type Spot = {x: num, y: num}
 export type Room = {x: num, y: num, w: num, h: num, gone: bool, dark: bool}
 
 /**
- * An item: its `kind` ("gold", "potion", "scroll", "food", "weapon", or
- * "armour"), its `type` (an index into its kind's table in
- * `slug.games.crawl.data`) unless gold or food, a weapon's or armour's
- * `bonus`, and gold's `amount`.
+ * Gold, `amount` pieces of it.
  */
-export type Item = {kind: str, type: num|nil, bonus: num|nil, amount: num|nil}
+export type Gold = {kind: "gold", amount: num}
 
 /**
- * The `type` of `item`, an index into its kind's table, for an item of a
- * kind that has one; throws for gold or food.
+ * A potion or scroll of `type`, an index into its kind's table in
+ * `slug.games.crawl.data`.
  */
-export val typeOf = fn(item:Item):num {
-    val t = item.type
-    if (t == nil) { throw Error {type: "crawl.item", msg: item.kind + " has no type"} }
-    t
-}
+export type Potion = {kind: "potion", type: num}
+export type Scroll = {kind: "scroll", type: num}
+
+/**
+ * A food ration.
+ */
+export type Food = {kind: "food"}
+
+/**
+ * A weapon or armour of `type`, an index into its kind's table, and its
+ * `bonus`.
+ */
+export type Weapon = {kind: "weapon", type: num, bonus: num}
+export type Armour = {kind: "armour", type: num, bonus: num}
+
+/**
+ * An item, one of the kinds above by its `kind`: a match over `item.kind`
+ * gives each case its kind's fields.
+ */
+export type Item = Gold|Potion|Scroll|Food|Weapon|Armour
 
 /**
  * An item lying at a square; `dropped` when a player left it there.
@@ -239,7 +251,7 @@ export val monsterIn = fn(lv:Chunk, name:str):Monster {
  */
 export val lootIn = fn(lv:Chunk, depth:num):Thing {
     val spot = freeSpot(lv)
-    val item = if (depth > 0 && rng.below(2) == 0) { {kind: "gold", amount: rng.below(50 + 10 * depth) + 2} } else { newItem() }
+    val item:Item = if (depth > 0 && rng.below(2) == 0) { {kind: "gold", amount: rng.below(50 + 10 * depth) + 2} } else { newItem() }
     {x: spot.x, y: spot.y, item: item}
 }
 

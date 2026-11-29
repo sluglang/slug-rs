@@ -79,6 +79,18 @@ one that a record type does not list may hold anything. A nil test narrows a
 field of an immutable binding as it does a map's: `if (p.guild != nil) {
 p.guild }` reads a `str`. A map pattern binds a listed field with its type.
 
+A union of record types narrows by a field whose types are string
+literals, a tag, as nil tests narrow: for an immutable binding `i` of
+`{kind: "potion", type: num}|{kind: "gold", amount: num}`, `i.kind ==
+"potion"` makes `i` the first member in its branch and the second
+otherwise, and so does each case of `match i.kind { "potion" => ... }`,
+with `_` the members no earlier case matched. A match over a tag that
+covers every member needs no `_`, and a case no member's tag accepts is
+unreachable. A map pattern with a literal value, `{kind: "potion", type:
+t}`, binds as the members it may match, and a list pattern does the same
+for a union of tuples, as `["buy", n]` for `["buy", num]|["sell", str]`. A
+field every member of a union lists reads as any of their types for it.
+
 Generic aliases make generic record types, as `type Box<T> = {value: T}`, and
 a generic function's type arguments are inferred from a record's field types:
 `unbox({value: "s"})` for `fn<T>(box:Box<T>):T` gives `str`. A recursive alias

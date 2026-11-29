@@ -988,8 +988,24 @@ preconditions above as the condition for switching; its path is:
     widened to `str` in operations; checked at run time by a new match
     constraint, `MatchType::Text`, which artifacts encode as kind 22; and a
     diagnostic, where a `str` meets a literal type, of when a string is one.
-  - [ ] Narrowing by a field or element, in `match`, `==`, and patterns;
-    exhaustive matches over a tag.
+  - [x] Narrowing by a field or element, in `==` and `!=` (`tag_narrowing`
+    beside nil tests), the cases of a `match` over a tag, and map and list
+    patterns (`pattern_members`); a string literal case covers its literal
+    where the subject lists it, so a match over a tag or a literal union is
+    exhaustive with a case for each; and a field every member of a union of
+    records lists reads as the union of their types for it.
+  - [ ] Exhaustiveness of a match over a union by its patterns, as
+    `{kind: "potion", type: t}` and `{kind: "gold", amount}` with no `_`.
+  - [x] Crawl's items: `level.Item` is a union of six kinds, `level.typeOf`
+    is gone, and the engine and towns read a kind's fields where they test
+    it. The sites that assumed a kind, the worn armour, the wielded weapon,
+    and the enchanted or quaffed item, test it now. Two gaps found and
+    fixed: a function's result refined a tuple literal through `if`,
+    `match`, and block tails but not a record or string literal; and an
+    export a module lacked, `level.typeOf` once removed, read as `nil`
+    rather than an error. A `||` of two tag tests narrows nothing, so
+    `stacks` became a match.
+  - [ ] Crawl's empire events and menu actions typed with them.
 - [ ] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
   boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and

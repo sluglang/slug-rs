@@ -258,7 +258,10 @@ nil = "nil" ;
 type_annotation = type_term , { "|" , type_term } ;
 type_term = type_constructor , [ "<" , type_annotation , { "," , type_annotation } , ">" ] ;
 type_constructor = type_path | "fn" | "[" , [ type_annotation , { "," , type_annotation } ] , "]"
-                 | record_type ;
+                 | record_type
+                 | string ;
+(* A string is a literal type, the type of that one string; it may not
+   interpolate. *)
 (* A record type has at least one field. As in map keys, a reserved word other
    than true and false names a field; a quoted string may not interpolate. *)
 record_type = "{" , { NEWLINE } , record_field , { member_sep , record_field } ,

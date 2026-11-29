@@ -346,11 +346,11 @@ val ARMOUR_PRICES = [40, 70, 140, 250]
 export val price = fn(item:level.Item):num {
     val base = match item.kind {
         "food" => 10
-        "potion" => POTION_PRICES[level.typeOf(item)]
-        "scroll" => SCROLL_PRICES[level.typeOf(item)]
-        "weapon" => WEAPON_PRICES[level.typeOf(item)] + 20 * (item.bonus ?? 0)
-        "armour" => ARMOUR_PRICES[level.typeOf(item)] + 20 * (item.bonus ?? 0)
-        _ => 0
+        "potion" => POTION_PRICES[item.type]
+        "scroll" => SCROLL_PRICES[item.type]
+        "weapon" => WEAPON_PRICES[item.type] + 20 * item.bonus
+        "armour" => ARMOUR_PRICES[item.type] + 20 * item.bonus
+        "gold" => 0
     }
     math.max(1, base)
 }

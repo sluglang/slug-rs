@@ -787,6 +787,10 @@ val { map, filter } = import("slug.std")
 var {*} = import("slug.channel")
 ```
 
+A field of a module binding from a static `import`, as `math.inc`, names one
+of the module's exported values; a name the module does not export is a
+static error at the read, not `nil` when it runs.
+
 Imports are live bindings, rather than snapshots. Reading an imported
 non-function export observes its current binding in the defining module.
 Modules are cached before top-level execution, so cyclic imports are allowed.
@@ -1230,7 +1234,12 @@ where a union of tuple or record types is expected is the first member it
 conforms to. A `val k = "potion"` is a `str`, and a type argument inferred
 from a literal is a `str`. A value of a literal type takes part in
 operations as a `str`. At run time a check of a literal type tests that the
-value is that string.
+value is that string. A union of record or tuple types narrows by a tag, a
+field or constant position whose types are string literals, in `==` and
+`!=` tests, the cases of a `match` over it, and map and list patterns, as
+[Record Types](record-types.md) describes; a match over a tag is exhaustive
+when it covers every member, and a string literal case covers that literal
+of a subject that lists it.
 
 Reading `m[k]` from a `map<K, V>` gives `V|nil`, since `k` may be missing,
 except where the checker knows `k` is one of `m`'s keys: `m` is named by an

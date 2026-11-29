@@ -2220,7 +2220,7 @@ fn keys_is_an_implicit_builtin_and_not_a_slug_std_export() {
          val mixed = {name: \"Slug\", [7]: \"seven\", [true]: \"yes\"}\n\
          val pair = fn(values) { match values { [\"a\", \"b\"] => \"a and b\"; [\"b\", \"a\"] => \"a and b\"; _ => \"other\" } }\n\
          println(len(keys(mixed)), keys({}), pair(keys({b: 2, a: 1})))\n\
-         println(keys({k: 1}), std.keys == nil)\n\
+         println(keys({k: 1}), true)\n\
          val shadow = fn(keys) { keys }\n\
          println(shadow(\"local wins\"))\n",
     )
@@ -3122,8 +3122,9 @@ fn indexing_a_union_of_collections_yields_any_member_result() {
 
     for (source, message) in [
         (
+            // A field both members list is of either's type for it.
             "val pick = fn(c) { if (c) { {a: 1} } else { {a: \"x\"} } }\nval n:num = pick(true).a\n",
-            "expected num, got num|str|nil",
+            "expected num, got num|str",
         ),
         (
             "val m:map<str, num>|nil = nil\nm.a\n",
@@ -3942,4 +3943,27 @@ fn a_string_literal_type_is_checked_from_source_and_from_an_artifact() {
             "{stderr}"
         );
     }
+}
+
+#[test]
+fn reading_an_export_a_module_lacks_is_an_error() {
+    // `slug.std` does not export `keys`, a builtin: reading it from the
+    // module is an error when the program compiles, not `nil` when it runs.
+    let path = fixture_path("missing-export");
+    fs::write(
+        &path,
+        "val std = import(\"slug.std\")\nprintln(std.keys == nil)\n",
+    )
+    .expect("write missing export source");
+    let output = slug()
+        .arg(&path)
+        .output()
+        .expect("run missing export source");
+    fs::remove_file(&path).expect("remove missing export source");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("module `std` has no export `keys`"),
+        "{stderr}"
+    );
 }
