@@ -16,7 +16,7 @@
  * ```
  */
 
-foreign bytesRaw = fn(count:num):list
+foreign bytesRaw = fn(count:num):[num, bytes|nil]
 
 val {toHex} = import("slug.bytes")
 
@@ -33,7 +33,7 @@ export val bytes = fn(count:num):bytes {
         throw Error {type: "random.range", msg: "bytes needs a count from 1 to 256"}
     }
     match bytesRaw(count) {
-        [0, data] => data
+        [0, data] => data ?? 0x""
         _ => throw Error {type: "random.os", msg: "the operating system gave no random bytes"}
     }
 }

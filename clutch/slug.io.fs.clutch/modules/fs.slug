@@ -56,7 +56,7 @@ export type WatchBatch = {paths: list<str>, rescan: bool}
 
 // Typed native bindings, declared in this clutch's manifest. Each queues work
 // for the I/O thread, which sends one reply list through `reply`.
-foreign openRaw = fn(path:str, mode:num, reply:chan<list>):list
+foreign openRaw = fn(path:str, mode:num, reply:chan<list>):[num, File|nil]
 foreign readRaw = fn(file:File, maxBytes:num, reply:chan<list>):num
 foreign readLineRaw = fn(file:File, reply:chan<list>):num
 foreign writeRaw = fn(file:File, data:bytes, reply:chan<list>):num
@@ -71,7 +71,7 @@ foreign removeRaw = fn(path:str, reply:chan<list>):num
 foreign removeAllRaw = fn(path:str, reply:chan<list>):num
 foreign temporaryDirectoryRaw = fn(prefix:str, reply:chan<list>):num
 foreign separatorRaw = fn():str
-foreign watchCreateRaw = fn(path:str, recursive:num, ready:chan<bool>):list
+foreign watchCreateRaw = fn(path:str, recursive:num, ready:chan<bool>):[num, WatchHandle|nil]
 foreign watchExcludeRaw = fn(watch:WatchHandle, path:str):num
 foreign watchStartRaw = fn(watch:WatchHandle, reply:chan<list>):num
 foreign watchDrainRaw = fn(watch:WatchHandle, reply:chan<list>):num

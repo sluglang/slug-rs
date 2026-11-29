@@ -95,11 +95,16 @@ val known = fn(key:str):str {
 }
 
 /**
+ * What `open` may be told, each optional, as `open` describes.
+ */
+export type Options = {rotate: bool|nil, scale: num|nil}
+
+/**
  * Opens the display for frames of `width` by `height` bits; `width` must be a
  * multiple of 8. Options: `rotate` (default false) shows frames turned for an
  * upright monitor, and `scale` (default 2) enlarges the window.
  */
-export val open = fn(title:str, width:num, height:num, options = {}):nil {
+export val open = fn(title:str, width:num, height:num, options:Options = {}):nil {
     val rotate = if (options.rotate ?? false) { 1 } else { 0 }
     checked(openRaw(title, width, height, rotate, options.scale ?? 2), "the display")
 }

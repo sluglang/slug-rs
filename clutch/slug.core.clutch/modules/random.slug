@@ -25,8 +25,8 @@ export type Generator = {
     below: fn<num, num>,
     between: fn<num, num, num>,
     float: fn<num>,
-    pick: fn<any|nil, list>,
-    shuffle: fn<list, list>,
+    pick: fn<any|nil, list<any|nil>>,
+    shuffle: fn<list<any|nil>, list<any|nil>>,
     state: fn<num>,
 }
 
@@ -85,7 +85,7 @@ export val generator = fn(seed:num):Generator {
         next() / 4294967296.0
     }
 
-    val pick = fn(items:list):any|nil {
+    val pick = fn(items:list<any|nil>):any|nil {
         if (len(items) == 0) {
             throw Error {type: "random.range", msg: "pick needs a non-empty list"}
         }
@@ -93,8 +93,8 @@ export val generator = fn(seed:num):Generator {
     }
 
     // Fisher-Yates, from the end.
-    val shuffle = fn(items:list):list {
-        val go = fn(i:num, xs:list):list {
+    val shuffle = fn(items:list<any|nil>):list<any|nil> {
+        val go = fn(i:num, xs:list<any|nil>):list<any|nil> {
             if (i < 1) { xs } else {
                 val j = below(i + 1)
                 val swapped = if (i == j) { xs } else {

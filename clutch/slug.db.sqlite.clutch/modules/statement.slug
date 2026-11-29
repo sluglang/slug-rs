@@ -12,7 +12,7 @@ val sqlite = import("slug.db.sqlite")
 export resource Statement
 
 // Typed native bindings, declared in this clutch's manifest.
-foreign prepareRaw = fn(database:sqlite.Database, sql:str):list
+foreign prepareRaw = fn(database:sqlite.Database, sql:str):[num, Statement|nil]
 foreign databaseErrorRaw = fn(database:sqlite.Database):str
 foreign errorRaw = fn(statement:Statement):str
 foreign changesRaw = fn(statement:Statement):num
@@ -29,8 +29,8 @@ foreign columnTypeRaw = fn(statement:Statement, column:num):num
 foreign columnNameRaw = fn(statement:Statement, column:num):str
 foreign columnIntRaw = fn(statement:Statement, column:num):num
 foreign columnFloatRaw = fn(statement:Statement, column:num):num
-foreign columnTextRaw = fn(statement:Statement, column:num):list
-foreign columnBytesRaw = fn(statement:Statement, column:num):list
+foreign columnTextRaw = fn(statement:Statement, column:num):[str|nil]
+foreign columnBytesRaw = fn(statement:Statement, column:num):[bytes|nil]
 foreign closeRaw = fn(statement:Statement):num
 
 // SQLite result codes and fundamental column types.
@@ -50,7 +50,7 @@ val fail = fn(statement:Statement) {
  * Binds one parameter. A whole number in the 64-bit integer range binds as a
  * SQLite integer; any other number binds as a real.
  */
-val bindValue = fn(statement:Statement, index:num, value):num {
+val bindValue = fn(statement:Statement, index:num, value:any|nil):num {
     match value {
         nil => bindNullRaw(statement, index)
         text:str => bindTextRaw(statement, index, text)
@@ -66,7 +66,7 @@ val bindValue = fn(statement:Statement, index:num, value):num {
     }
 }
 
-val bindAll = fn(statement:Statement, parameters:list, index:num):nil {
+val bindAll = fn(statement:Statement, parameters:list<any|nil>, index:num):nil {
     match parameters {
         [] => nil
         [value, ...rest] => {
@@ -125,15 +125,16 @@ val rows = fn(
  * Close the statement before closing its database, normally with `defer`.
  */
 export val prepare = fn(database:sqlite.Database, sql:str):Statement {
-    match prepareRaw(database, sql) {
-        [0, prepared] => prepared
-        [_, prepared] => {
+    val [status, prepared] = prepareRaw(database, sql)
+    match prepared {
+        handle:Statement => if (status == 0) { handle } else {
             val message = databaseErrorRaw(database)
-            if (prepared != nil) {
-                closeRaw(prepared)
-            }
+            closeRaw(handle)
             throw Error {type: "sqlite.error", msg: message}
         }
+        // SQLite prepares nothing, and reports no error, for SQL that holds
+        // only whitespace or comments.
+        _ => throw Error {type: "sqlite.error", msg: if (status == 0) { "the SQL holds no statement" } else { databaseErrorRaw(database) }}
     }
 }
 

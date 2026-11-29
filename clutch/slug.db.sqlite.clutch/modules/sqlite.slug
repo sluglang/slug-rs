@@ -23,7 +23,7 @@ export type Value = num|str|bytes|nil
 export type Row = map<str, Value>
 
 // Typed native bindings, declared in this clutch's manifest.
-foreign openRaw = fn(path:str):list
+foreign openRaw = fn(path:str):[num, Database|nil]
 foreign errorRaw = fn(database:Database):str
 foreign hasStatementsRaw = fn(database:Database):bool
 foreign closeRaw = fn(database:Database):num
@@ -35,14 +35,14 @@ foreign closeRaw = fn(database:Database):num
  * returned handle.
  */
 export val open = fn(path:str):Database {
-    match openRaw(path) {
-        [0, database] => database
-        [_, nil] => throw Error {type: "sqlite.error", msg: "cannot open database"}
-        [_, database] => {
-            val message = errorRaw(database)
-            closeRaw(database)
+    val [status, database] = openRaw(path)
+    match database {
+        handle:Database => if (status == 0) { handle } else {
+            val message = errorRaw(handle)
+            closeRaw(handle)
             throw Error {type: "sqlite.error", msg: message}
         }
+        _ => throw Error {type: "sqlite.error", msg: "cannot open database"}
     }
 }
 

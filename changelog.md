@@ -138,6 +138,28 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Strict typing migration, first batch (the core library and the small
+  clutches):
+  - A `select` is typed: a receive from a `chan<T>` gives `T|nil`, an
+    `await` of a `task<T>` its `T`, a send, a timer, and the default `nil`,
+    and a function literal handler takes the case's value as its
+    parameter. Before, every `select` was unknown. A case that typed code
+    made unreachable, as a `_` after a typed match, is now reported.
+  - A foreign function with `out` parameters may declare its result as the
+    tuple of its values, as `[bool, str|nil]` for `(i64 code, out str
+    character) -> bool`; the loader checks it against the manifest, and the
+    core library, `slug.crypto`, `slug.db.sqlite`, `slug.io.fs`,
+    `slug.net.tcp`, and `slug.random.secure` declare theirs so.
+  - An inner function without type parameters of its own may name its
+    enclosing function's, as `fn(i:num, ys:list<T>)` inside `fn<T>`: there
+    `T` is the enclosing function's, a fixed type.
+  - `m - k` takes a key of a `map<K, V>`'s own key type, so `slug.std`'s
+    `remove` takes `k:K`.
+  - `slug.fmt.json` exports `Options`, what `parse` and `parseStrict` take:
+    an unknown option is now a compile error, where it threw `json.options`.
+  - `sqlite.prepare` of SQL that holds no statement, only whitespace or
+    comments, throws `sqlite.error`; it returned `nil` as a statement.
+  - `slug.arcade` exports `Options`, what `open` takes.
 - Typed boundaries for HTTP, SQLite, and Mustache:
   - `slug.net.http` exports `Response`, a string or an `Answer` of status,
     headers, and body; `Handler`, what `serve` calls and `router` builds;

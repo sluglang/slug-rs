@@ -1085,6 +1085,48 @@ preconditions above as the condition for switching; its path is:
     from its root.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and
   agent guides until the report is empty.
+  - Surveyed 2026-11-29 over every tracked `.slug` file but the eval
+    results, each reported as the entry with its absolute path: 3,931
+    findings, 2,189 unknown, 962 inferred parameters, 464 bare annotations,
+    316 operations on `any`. By area: eval projects 1,082, benchmarks 907
+    (the untyped twins, which stay until the switch), Crawl's tests 792,
+    eval tasks 197, Crawl 183, `slug.core`'s tests 135, `slug.text.markdown`
+    134, library code in all 445.
+  - First batch, the core library and small clutches (2026-11-29): library
+    findings 445 to 378, all 3,931 to 3,775. What it needed of the
+    language:
+    - `select` was unknown in every form: 14 findings, in `slug.channel`,
+      `slug.net.tcp`, and the timers. Its cases are now typed.
+    - Foreign results with `out` parameters had to be `list`, so 24 native
+      calls gave unknown elements; the manifest says their shape, so they
+      are now tuples the loader checks. A NULL pointer is `nil`, so each
+      site narrows: the empty text or bytes it means, `?? ""`, or a match
+      on the handle. `sqlite.prepare` returned a `nil` statement for SQL of
+      only comments, now an error.
+    - An inner function could not name its enclosing function's type
+      parameter; now it can, as a fixed type.
+    - `m - k` did not take a key of type `K`.
+    - Typed `select` found `tcp`'s timeout matches leaving `num|str`, and
+      made a conformance fixture's `_` case unreachable.
+  - Left open by the batch:
+    - `slug.io.fs`'s I/O replies stay `chan<list>`: each operation replies
+      in its own shapes, told apart by numeric tags, which have no literal
+      types. Typing them wants number literal types or string tags from the
+      native side.
+    - The test runner (`lib/test.slug`, `lib/slug/test/runner.slug`) reads
+      `describe`'s result, a builtin the contract does not declare, so it
+      is unknown; typing the runner wants `describe` declared.
+    - A record field cannot hold a generic function, so
+      `slug.random.Generator`'s `pick` and `shuffle` stay
+      `fn<any|nil, list<any|nil>>`.
+    - A typed binding cannot appear inside a list pattern, as `[true, c:
+      str]`, which the narrowing of native results would use.
+    - `json.Options` as a record: until the switch, an untyped caller's
+      unknown option is no longer reported, since a record accepts extra
+      fields.
+    - Compiling a program checks only the functions it reaches; a module's
+      unreached ones are checked when it is the entry. Run the per-file
+      scan, not just the suites, after a library change.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents
   finish them.
 - [ ] Switch: what the report lists is a source error, and the gradual

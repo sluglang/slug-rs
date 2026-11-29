@@ -74,15 +74,15 @@ get = fn<K, V>(m:map<K, V>, k:K):V|nil
 hasKey = fn<K, V>(m:map<K, V>, k:K):bool
 must = fn<T>(value:T|nil, message:str = "expected a value, got nil"):T
 put = fn<K, V>(m:map<K, V>, k:K, v:V):map<K, V>
-remove = fn<K, V>(m:map<K, V>, k:any|nil):map<K, V>
+remove = fn<K, V>(m:map<K, V>, k:K):map<K, V>
 map = fn<T, U>(vs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U>
 each = fn<T>(vs:list<T>, f:fn<any|nil, T>):nil
 filter = fn<T>(vs:list<T>, f:fn<bool, T>, acc:list<T> = []):list<T>
 reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A
-flatMap = fn<T>(vs:list<T>, f:fn<any|nil, T>):list
+flatMap = fn<T>(vs:list<T>, f:fn<any|nil, T>):list<any|nil>
 compact = fn<T>(xs:list<T|nil>, acc:list<T> = []):list<T>
 find = fn<T>(xs:list<T>, f:fn<bool, T>):T|nil
-contains = fn(xs:list, v:any|nil):bool
+contains = fn(xs:list<any|nil>, v:any|nil):bool
 sort = fn<T>(xs:list<T>, less:fn<bool, T, T>):list<T>
 any = fn<T>(xs:list<T>, f:fn<bool, T>):bool
 all = fn<T>(xs:list<T>, f:fn<bool, T>):bool
@@ -195,15 +195,16 @@ errors. See the source for each operation's range checks.
 ```text
 type Json = nil|bool|num|str|list<Json>|map<str, Json>
 DEFAULT_MAX_DEPTH = 1000
-parse = fn(text:str, options:map = {}):Json
-parseStrict = fn(text:str, options:map = {}):Json
+type Options = {maxDepth: num|nil}
+parse = fn(text:str, options:Options = {}):Json
+parseStrict = fn(text:str, options:Options = {}):Json
 stringify = fn(value:any|nil):str
 ```
 
 Narrow `Json` before using it as a list or map. `parseStrict` also rejects
 duplicate object keys at any depth. Parsing accepts `options.maxDepth`, a
-positive integer; unknown options or invalid depth settings throw
-`json.options`. Invalid syntax throws `json.parse`; excessive depth throws
+positive integer; another option is a compile error, and an invalid depth
+throws `json.options`. Invalid syntax throws `json.parse`; excessive depth throws
 `json.limit`. `stringify` produces compact JSON with map keys sorted, and
 throws `json.type` for unsupported values, including bytes, structs, enums,
 functions, or maps with non-string keys.

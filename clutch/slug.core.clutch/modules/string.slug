@@ -12,9 +12,9 @@
 
 // Typed native bindings, declared in this clutch's manifest.
 foreign ordRaw = fn(character:str):num
-foreign chrRaw = fn(code:num):list
-foreign fromBytesRaw = fn(data:bytes):list
-foreign toBytesRaw = fn(text:str):list
+foreign chrRaw = fn(code:num):[bool, str|nil]
+foreign fromBytesRaw = fn(data:bytes):[bool, str|nil]
+foreign toBytesRaw = fn(text:str):[bytes|nil]
 // slug.bytes.find's native search, bound directly for split: going through
 // the module costs a call for every part.
 foreign findRaw = fn(data:bytes, needle:bytes, from:num):num
@@ -46,7 +46,7 @@ export val chr = fn(code:num):str {
         throw Error {type: "string.range", msg: "chr requires an integer code"}
     }
     match chrRaw(code) {
-        [true, character] => character
+        [true, character] => character ?? ""
         _ => throw Error {type: "string.range", msg: "chr requires a Unicode scalar value"}
     }
 }
@@ -60,7 +60,7 @@ export val chr = fn(code:num):str {
 @testWith([0x"6869"], "hi", [0x""], "", [0x"c3a9e282ac"], "é€")
 export val fromBytes = fn(data:bytes):str {
     match fromBytesRaw(data) {
-        [true, text] => text
+        [true, text] => text ?? ""
         _ => throw Error {type: "string.utf8", msg: "the bytes are not valid UTF-8"}
     }
 }
@@ -70,7 +70,7 @@ export val fromBytes = fn(data:bytes):str {
  */
 @testWith(["hi"], 0x"6869", [""], 0x"", ["é€"], 0x"c3a9e282ac")
 export val toBytes = fn(text:str):bytes {
-    toBytesRaw(text)[0]
+    toBytesRaw(text)[0] ?? 0x""
 }
 
 // `values` sorted, bottom up: each pass merges neighbouring sorted runs of
@@ -222,9 +222,9 @@ export val split = fn(text:str, separator:str):list<str> {
     val go = fn(start:num, parts:list<str>):list<str> {
         val at = findRaw(data, needle, start)
         if (at < 0) {
-            parts :+ fromBytesRaw(data[start:])[1]
+            parts :+ (fromBytesRaw(data[start:])[1] ?? "")
         } else {
-            recur(at + width, parts :+ fromBytesRaw(data[start:at])[1])
+            recur(at + width, parts :+ (fromBytesRaw(data[start:at])[1] ?? ""))
         }
     }
     go(0, [])

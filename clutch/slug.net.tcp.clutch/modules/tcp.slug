@@ -19,20 +19,20 @@ resource ConnectingHandle
 resource ConnectionHandle
 
 // Typed native bindings, declared in this clutch's manifest.
-foreign listenRaw = fn(host:str, port:num, backlog:num, ready:chan<num>):list
+foreign listenRaw = fn(host:str, port:num, backlog:num, ready:chan<num>):[num, ListenerHandle|nil, num]
 foreign localPortRaw = fn(listener:ListenerHandle):num
-foreign adoptRaw = fn(listener:ListenerHandle):list
+foreign adoptRaw = fn(listener:ListenerHandle):[num, ConnectionHandle|nil]
 foreign closeListenerRaw = fn(listener:ListenerHandle):nil
-foreign connectRaw = fn(host:str, port:num, timeout:num, done:chan<num>):list
-foreign finishConnectRaw = fn(connecting:ConnectingHandle):list
+foreign connectRaw = fn(host:str, port:num, timeout:num, done:chan<num>):[num, ConnectingHandle|nil, num]
+foreign finishConnectRaw = fn(connecting:ConnectingHandle):[num, ConnectionHandle|nil, num]
 foreign closeConnectingRaw = fn(connecting:ConnectingHandle):nil
 foreign closeConnectionRaw = fn(connection:ConnectionHandle):nil
-foreign startRaw = fn(connection:ConnectionHandle, chunks:chan, writable:chan<num>):list
-foreign writeRaw = fn(connection:ConnectionHandle, data:bytes):list
-foreign writeTextRaw = fn(connection:ConnectionHandle, text:str):list
-foreign waitWritableRaw = fn(connection:ConnectionHandle):list
+foreign startRaw = fn(connection:ConnectionHandle, chunks:chan, writable:chan<num>):[num, num]
+foreign writeRaw = fn(connection:ConnectionHandle, data:bytes):[num, num, num]
+foreign writeTextRaw = fn(connection:ConnectionHandle, text:str):[num, num, num]
+foreign waitWritableRaw = fn(connection:ConnectionHandle):[num, num, num]
 foreign setWriteTimeoutRaw = fn(connection:ConnectionHandle, milliseconds:num):nil
-foreign shutdownWriteRaw = fn(connection:ConnectionHandle):list
+foreign shutdownWriteRaw = fn(connection:ConnectionHandle):[num, num]
 foreign peerRaw = fn(connection:ConnectionHandle):str
 foreign messageRaw = fn(status:num, detail:num):str
 
@@ -82,6 +82,15 @@ val connection = fn(handle:ConnectionHandle):Connection {
     }
 }
 
+// The handle a native call made, `handle`, when it succeeded with status 0;
+// otherwise the call's failure, with its status and detail.
+val made = fn<H>(status:num, handle:H|nil, detail:num):H {
+    match handle {
+        nil => fail(status, detail)
+        made => if (status == 0) { made } else { fail(status, detail) }
+    }
+}
+
 val requirePort = fn(port:num) {
     if (int(port) != port || port < 0 || port > 65535) {
         throw Error {type: "net.address", msg: "a port is an integer from 0 to 65535"}
@@ -98,10 +107,8 @@ export val listen = fn(host:str, port:num, backlog:num = 128):Listener {
     requirePort(port)
     // Each accepted connection is one tick; at 64 untaken, accepting pauses.
     val ready:chan<num> = chan(64)
-    match listenRaw(host, port, backlog, ready) {
-        [0, handle, _] => ListenerSchema {handle: handle, ready: ready}
-        [status, _, detail] => fail(status, detail)
-    }
+    val [status, handle, detail] = listenRaw(host, port, backlog, ready)
+    ListenerSchema {handle: made(status, handle, detail), ready: ready}
 }
 
 /**
@@ -121,7 +128,10 @@ val adopt = fn(listener:Listener):Connection|nil {
         }
     }
     match adoptRaw(listener.handle) {
-        [0, handle] => connection(handle)
+        [0, handle] => match handle {
+            nil => nil
+            adopted => connection(adopted)
+        }
         _ => nil
     }
 }
@@ -142,10 +152,11 @@ export val accept = fn(listener:Listener, timeout:num|nil = nil):Connection|nil 
     }
     match tick {
         nil => nil
-        "timeout" => throw Error {type: "net.timeout", msg: "no connection arrived in time"}
         0 => adopt(listener)
         // A fatal accept error, as -errno; the channel closes after it.
-        code => fail(4, -code)
+        code:num => fail(4, -code)
+        // The timer's "timeout".
+        _ => throw Error {type: "net.timeout", msg: "no connection arrived in time"}
     }
 }
 
@@ -157,17 +168,12 @@ export val accept = fn(listener:Listener, timeout:num|nil = nil):Connection|nil 
 export val connect = fn(host:str, port:num, timeout:num = 10000):Connection {
     requirePort(port)
     val done:chan<num> = chan(1)
-    match connectRaw(host, port, timeout, done) {
-        [0, connecting, _] => {
-            defer closeConnectingRaw(connecting)
-            select { recv done }
-            match finishConnectRaw(connecting) {
-                [0, handle, _] => connection(handle)
-                [status, _, detail] => fail(status, detail)
-            }
-        }
-        [status, _, detail] => fail(status, detail)
-    }
+    val [status, pending, detail] = connectRaw(host, port, timeout, done)
+    val connecting = made(status, pending, detail)
+    defer closeConnectingRaw(connecting)
+    select { recv done }
+    val [finished, handle, reason] = finishConnectRaw(connecting)
+    connection(made(finished, handle, reason))
 }
 
 /**
@@ -188,10 +194,11 @@ export val read = fn(connection:Connection, timeout:num|nil = nil):bytes|nil {
     }
     match chunk {
         nil => nil
-        "timeout" => throw Error {type: "net.timeout", msg: "nothing arrived in time"}
         data:bytes => data
         // A failed receive, as its errno; the channel closes after it.
         error:num => fail(4, error)
+        // The timer's "timeout".
+        _ => throw Error {type: "net.timeout", msg: "nothing arrived in time"}
     }
 }
 

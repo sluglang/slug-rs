@@ -543,3 +543,58 @@ fn a_function_is_thread_safe_only_when_declared() {
     assert_eq!(location, "native.functions.\"m\".f.thread_safe");
     assert_eq!(message, "must be a boolean");
 }
+
+#[test]
+fn a_binding_with_outs_takes_a_tuple_of_its_results() {
+    use slug_loader::ForeignDeclaration;
+    use slug_native_manifest::check_foreign_declarations;
+
+    let manifest = NativeManifest::from_clutch_source(
+        r#"
+[native]
+profile = "core"
+headers = ["db.h"]
+
+[native.resources.db.Database]
+type = "sqlite3"
+release = { symbol = "db_close", signature = "(handle<Database>) -> void" }
+
+[native.functions."db"]
+open = { symbol = "db_open", signature = "(cstr path, out handle<Database> database, out i64 detail) -> i32" }
+"#,
+    )
+    .expect("valid manifest");
+    let open = |result: &str| {
+        [ForeignDeclaration {
+            name: "open".into(),
+            parameters: vec![slug_loader::ForeignParameter {
+                name: "path".into(),
+                annotation: Some("str".into()),
+                variadic: false,
+                has_default: false,
+            }],
+            result: Some(result.into()),
+        }]
+    };
+    for accepted in [
+        "list",
+        "(num,Database|nil,num)",
+        "(num,nil|Database,num)",
+        "(num,Database,num)",
+    ] {
+        check_foreign_declarations(&manifest, "db", &open(accepted))
+            .unwrap_or_else(|error| panic!("{accepted}: {error}"));
+    }
+    for rejected in [
+        "(num,Database|nil)",
+        "(str,Database|nil,num)",
+        "(num,num,num)",
+    ] {
+        let error =
+            check_foreign_declarations(&manifest, "db", &open(rejected)).expect_err(rejected);
+        assert!(
+            error.contains("needs `list` or `(num,Database|nil,num)`"),
+            "{rejected}: {error}"
+        );
+    }
+}

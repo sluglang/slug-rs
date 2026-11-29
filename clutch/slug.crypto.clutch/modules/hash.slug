@@ -33,8 +33,8 @@ val {toHex} = import("slug.bytes")
 foreign newRaw = fn():Sha256|nil
 foreign updateRaw = fn(hash:Sha256, data:bytes):num
 foreign updateTextRaw = fn(hash:Sha256, text:str):num
-foreign finishRaw = fn(hash:Sha256):list
-foreign ofRaw = fn(data:bytes):list
+foreign finishRaw = fn(hash:Sha256):[num, bytes|nil]
+foreign ofRaw = fn(data:bytes):[bytes|nil]
 
 val finished = fn() {
     throw Error {type: "hash.finished", msg: "this hash is already finished"}
@@ -71,7 +71,7 @@ export val update = fn(hash:Sha256, data:bytes|str):nil {
  */
 export val finish = fn(hash:Sha256):bytes {
     match finishRaw(hash) {
-        [0, digest] => digest
+        [0, digest] => digest ?? 0x""
         _ => finished()
     }
 }
@@ -88,7 +88,7 @@ export val sha256Of = fn(data:bytes|str):bytes {
         }
         raw:bytes => {
             val [digest] = ofRaw(raw)
-            digest
+            digest ?? 0x""
         }
     }
 }

@@ -2589,13 +2589,21 @@ fn function_type(
     })
 }
 
+/// The type parameters a function literal's annotations name: its own, or,
+/// when it declares none, those of the function it is written in, whose
+/// parameters are fixed types inside that function's body.
+fn scoped_type_parameters<'a>(own: &'a [String], enclosing: &'a [String]) -> &'a [String] {
+    if own.is_empty() { enclosing } else { own }
+}
+
 fn callable_signature(
     expression: &Expr,
     span: &SourceSpan,
     environment: &Environment,
+    enclosing: &[String],
 ) -> Result<Option<CallableSignature>, SourceError> {
     let ExprKind::Function {
-        type_parameters,
+        type_parameters: own,
         parameters,
         return_annotation,
         body,
@@ -2603,6 +2611,7 @@ fn callable_signature(
     else {
         return Ok(None);
     };
+    let type_parameters = scoped_type_parameters(own, enclosing);
     let constraints = parameter_constraints(parameters, body, environment)?;
     let inferred_alternatives = inferred_overload_alternatives(parameters, body, &constraints)?;
     let mut inferred_parameters = solved_parameter_types(&constraints);
@@ -2620,6 +2629,8 @@ fn callable_signature(
         environment,
         Some(&inferred_parameters),
     )?;
+    // The enclosing function's parameters are fixed here, not its own.
+    signature.generic_arity = own.len();
     if !expected {
         signature.inferred_alternatives = inferred_alternatives;
     }
@@ -3028,7 +3039,7 @@ fn check_expression_inner(
                     expect_down(value, &expected, environment);
                 }
                 let callable = if let Pattern::Binding(name) = pattern {
-                    callable_signature(value, &expression.span, environment)?
+                    callable_signature(value, &expression.span, environment, type_parameters)?
                         .map(|signature| (name.clone(), signature))
                 } else {
                     None
@@ -3172,11 +3183,13 @@ fn check_expression_inner(
                 Ok(value_type)
             }
             ExprKind::Function {
-                type_parameters: function_type_parameters,
+                type_parameters: own_type_parameters,
                 parameters,
                 return_annotation,
                 body,
             } => {
+                let function_type_parameters =
+                    scoped_type_parameters(own_type_parameters, type_parameters);
                 let constraints = parameter_constraints(parameters, body, environment)?;
                 let inferred_alternatives =
                     inferred_overload_alternatives(parameters, body, &constraints)?;
@@ -3195,6 +3208,9 @@ fn check_expression_inner(
                     environment,
                     Some(&inferred_parameters),
                 )?;
+                // The enclosing function's parameters are fixed here, not
+                // its own.
+                signature.generic_arity = own_type_parameters.len();
                 if !expected {
                     signature.inferred_alternatives = inferred_alternatives;
                 }
@@ -3626,29 +3642,49 @@ fn check_expression_inner(
             ExprKind::Select(cases) => {
                 let mut results = Vec::new();
                 for case in cases {
-                    match &case.kind {
-                        SelectCaseKind::Receive(value)
-                        | SelectCaseKind::After(value)
-                        | SelectCaseKind::Await(value) => {
+                    // The value the case selects with: what a receive takes,
+                    // or `nil` once the channel is closed; a task's result;
+                    // and `nil` for a send, a timer, or the default.
+                    let selected = match &case.kind {
+                        SelectCaseKind::Receive(value) => {
+                            match check_expression(value, environment, type_parameters)?.unfolded()
+                            {
+                                Type::Channel(Some(element)) => {
+                                    Type::union([element.as_ref().clone(), Type::Nil])
+                                }
+                                _ => Type::Unknown,
+                            }
+                        }
+                        SelectCaseKind::Await(value) => {
+                            match check_expression(value, environment, type_parameters)?.unfolded()
+                            {
+                                Type::Task(Some(result)) => result.as_ref().clone(),
+                                _ => Type::Unknown,
+                            }
+                        }
+                        SelectCaseKind::After(value) => {
                             check_expression(value, environment, type_parameters)?;
+                            Type::Nil
                         }
                         SelectCaseKind::Send { channel, value } => {
                             check_expression(channel, environment, type_parameters)?;
                             check_expression(value, environment, type_parameters)?;
+                            Type::Nil
                         }
-                        SelectCaseKind::Default => {}
-                    }
-                    results.push(
-                        case.handler
-                            .as_ref()
-                            .map(|handler| {
-                                let handler =
-                                    check_expression(handler, environment, type_parameters)?;
-                                Ok(callable_result_type(&handler))
-                            })
-                            .transpose()?
-                            .unwrap_or(Type::Unknown),
-                    );
+                        SelectCaseKind::Default => Type::Nil,
+                    };
+                    results.push(match &case.handler {
+                        None => selected,
+                        Some(handler) => {
+                            // A function literal handler takes the selected
+                            // value as its parameter.
+                            if matches!(handler.kind, ExprKind::Function { .. }) {
+                                environment.expect_parameters(handler.span.clone(), vec![selected]);
+                            }
+                            let handler = check_expression(handler, environment, type_parameters)?;
+                            callable_result_type(&handler)
+                        }
+                    });
                 }
                 Ok(Type::union(results))
             }
@@ -4948,7 +4984,10 @@ fn subtract_result(left: &Type, right: &Type, span: &SourceSpan) -> Result<Type,
             .or_else(|_| invalid_operation("-", left, right, span));
     }
     if matches!(left, Type::Map(_)) {
-        if is_dynamic_operation_type(right) || is_map_key_type(right) {
+        // A key of the map's own key type, as a type parameter `K` for a
+        // `map<K, V>`, removes as any key does.
+        let own_key = matches!(left, Type::Map(Some((key, _))) if right.is_assignable_to(key));
+        if is_dynamic_operation_type(right) || is_map_key_type(right) || own_key {
             return Ok(left.clone());
         }
         return invalid_operation("-", left, right, span);
@@ -9273,6 +9312,55 @@ mod tests {
             let error = compiles(body).expect_err(body);
             assert!(error.message.contains(message), "{body}: {}", error.message);
         }
+    }
+
+    #[test]
+    fn a_select_is_of_the_values_its_cases_select_with() {
+        let compiles = |body: &str| super::super::compile("test.slug", body);
+        for (body, message) in [
+            (
+                "val c:chan<num> = chan(1)\nval v:bool = select { recv c }\n",
+                "got num|nil",
+            ),
+            ("val v:bool = select { after 1 }\n", "got nil"),
+            (
+                "val c:chan<num> = chan(1)\nval v:bool = select { recv c /> fn(x) { x }\n after 5 /> fn(_) { \"t\" } }\n",
+                "got num|str|nil",
+            ),
+        ] {
+            let error = compiles(body).expect_err(body);
+            assert!(error.message.contains(message), "{body}: {}", error.message);
+        }
+    }
+
+    #[test]
+    fn an_inner_function_names_its_enclosing_functions_type_parameters() {
+        let compiles = |body: &str| super::super::compile("test.slug", body);
+        compiles(
+            "val first = fn<T>(xs:list<T>):T|nil {\n\
+               val go = fn(i:num, ys:list<T>):T|nil { if (i < len(ys)) { ys[i] } else { nil } }\n\
+               go(0, xs)\n\
+             }\n\
+             val n:num|nil = first([1, 2])\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        // There `T` is the enclosing function's, fixed: not one to infer.
+        let error = compiles("val f = fn<T>(x:T):T {\n val g = fn(y:T):T { y }\n g(1)\n}\n")
+            .expect_err("1 is not a T");
+        assert!(
+            error.message.contains("expected T, got num"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_key_of_a_maps_own_key_type_removes() {
+        super::super::compile(
+            "test.slug",
+            "val remove = fn<K, V>(m:map<K, V>, k:K):map<K, V> { m - k }\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]

@@ -1668,6 +1668,14 @@ select {
 }
 ```
 
+A case selects with a value: a receive from a `chan<T>`, the value it takes,
+a `T`, or `nil` once the channel is closed and drained; an `await` of a
+`task<T>`, its `T`; a send, a timer, and the default, `nil`. A case with no
+handler gives its value, and a function literal handler takes it as its
+parameter, so a `select` is of the union of what its cases give:
+`select { recv c /> fn(x) { x }; after 5 /> fn(_) { "t" } }` for a
+`chan<num>` is a `num|str|nil`.
+
 `after` takes a non-negative integer delay in milliseconds and selects with
 `nil` when that delay has elapsed. A timer case is never immediately ready:
 even `after 0` parks, and resumes on the scheduler's next round, after the

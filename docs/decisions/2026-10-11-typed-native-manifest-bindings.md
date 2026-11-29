@@ -193,10 +193,17 @@ must be annotated, and:
 | `void` result | `nil` |
 | `cstr` result | `str` or `str\|nil` |
 | `handle<R>` result | `R\|nil` |
-| any `out` parameter | `list` (the C result followed by each `out` value) |
+| any `out` parameter | `list` (the C result followed by each `out` value), or that tuple: `[num, R\|nil]` |
 
 A `cstr` result annotated `str` without `nil` fails with `native.type` if the
 call returns NULL.
+
+Amended 2026-11-29, for the strict typing migration: a result with `out`
+parameters may be annotated as the tuple of its values, the C result, if not
+`void`, then each `out` value, each by the table above. A pointer value, text,
+bytes, or a handle, is `nil` when NULL, so its element may be written with or
+without `|nil`; without it, the result's runtime check fails on a NULL. So
+`(i64 code, out str character) -> bool` is `[bool, str|nil]`.
 
 At run time an integer parameter accepts only a Slug integer, and a float
 parameter accepts an integer or a float. A value outside the C type's range

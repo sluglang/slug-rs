@@ -43,6 +43,12 @@ val ESCAPED = 0x"225c000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1
  */
 export type Json = nil|bool|num|str|list<Json>|map<str, Json>
 
+/**
+ * What `parse` and `parseStrict` may be told: `maxDepth`, the most arrays and
+ * objects a document may have open at once.
+ */
+export type Options = {maxDepth: num|nil}
+
 // ---------------------------------------------------------------------------
 // Errors
 
@@ -84,15 +90,7 @@ val optionsError = fn(message:str) {
 
 // The most arrays and objects a document may have open at once, from the
 // options of `parse` or `parseStrict`.
-val maxDepthOf = fn(options:map):num {
-    val names = keys(options)
-    val known = fn(i:num) {
-        if (i < len(names)) {
-            if (names[i] != "maxDepth") { optionsError("unknown option `${names[i]}`") }
-            recur(i + 1)
-        }
-    }
-    known(0)
+val maxDepthOf = fn(options:Options):num {
     match options.maxDepth {
         nil => DEFAULT_MAX_DEPTH
         d:num if (d >= 1 && int(d) == d) => d
@@ -674,7 +672,7 @@ val parseObject = fn(
     if (i < n && t[i] == "}") { [{}, i + 1] } else { objectMembers(t, n, i, {}, strict, room, max) }
 }
 
-val parseDocument = fn(text:str, strict:bool, options:map):Json {
+val parseDocument = fn(text:str, strict:bool, options:Options):Json {
     val max = maxDepthOf(options)
     val n = len(text)
     val [value, end] = parseValue(text, n, skipWs(text, n, 0), strict, max, max)
@@ -694,8 +692,8 @@ val parseDocument = fn(text:str, strict:bool, options:map):Json {
  * at once; default `DEFAULT_MAX_DEPTH` (1000). A deeper document throws an
  * `Error` with `type` "json.limit" and `data` `{limit: "depth", max, offset}`,
  * where `offset` is the index of the bracket that opens one level too many.
- * An unknown option or a `maxDepth` that is not a positive integer throws one
- * with `type` "json.options".
+ * A `maxDepth` that is not a positive integer throws one with `type`
+ * "json.options".
  */
 @testWith(
     ["{\"a\": [1, 2.5, \"x\"], \"b\": null}"], {a: [1, 2.5, "x"], b: nil},
@@ -703,7 +701,7 @@ val parseDocument = fn(text:str, strict:bool, options:map):Json {
     ["2.5E-3"], 0.0025,
     ["\"\\u00e9\\ud83d\\ude00\""], "é😀"
 )
-export val parse = fn(text:str, options:map = {}):Json { parseDocument(text, false, options) }
+export val parse = fn(text:str, options:Options = {}):Json { parseDocument(text, false, options) }
 
 /**
  * Returns the Slug value for the JSON document `text`, rejecting any object,
@@ -721,7 +719,7 @@ export val parse = fn(text:str, options:map = {}):Json { parseDocument(text, fal
     ["{\"a\": {\"b\": null}, \"c\": [{\"b\": 1}]}"], {a: {b: nil}, c: [{b: 1}]},
     ["[1, \"x\"]"], [1, "x"]
 )
-export val parseStrict = fn(text:str, options:map = {}):Json { parseDocument(text, true, options) }
+export val parseStrict = fn(text:str, options:Options = {}):Json { parseDocument(text, true, options) }
 
 // ---------------------------------------------------------------------------
 // Serialization
@@ -763,12 +761,13 @@ val emitString = fn(s:str, out:str):str {
     go(0, 0, out + "\"")
 }
 
-val requireStringKeys = fn(ks:list, i:num = 0) {
-    if (i < len(ks)) {
-        match ks[i] {
-            _:str => recur(ks, i + 1)
-            _ => typeFail("a map with a non-string key")
-        }
+// The keys `ks`, each a string, or a `json.type` failure at the first that
+// is not.
+val stringKeys = fn(ks:list<any|nil>, i:num = 0, out:list<str> = []):list<str> {
+    if (i == len(ks)) { return out }
+    match ks[i] {
+        k:str => recur(ks, i + 1, out :+ k)
+        _ => typeFail("a map with a non-string key")
     }
 }
 
@@ -785,7 +784,7 @@ val emit = fn(value:any|nil, out:str):str {
     }
 }
 
-val emitList = fn(l:list, i:num, out:str):str {
+val emitList = fn(l:list<any|nil>, i:num, out:str):str {
     if (i == len(l)) {
         out + "]"
     } else if (i == 0) {
@@ -795,10 +794,8 @@ val emitList = fn(l:list, i:num, out:str):str {
     }
 }
 
-val emitMap = fn(m:map, out:str):str {
-    val ks = keys(m)
-    requireStringKeys(ks)
-    val sorted = sort(ks)
+val emitMap = fn(m:map<any|nil, any|nil>, out:str):str {
+    val sorted = sort(stringKeys(keys(m)))
     val go = fn(i:num, acc:str):str {
         if (i == len(sorted)) {
             acc + "}"

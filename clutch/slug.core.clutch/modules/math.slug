@@ -6,7 +6,7 @@
  */
 
 // Typed native bindings, declared in this clutch's manifest.
-foreign addRaw = fn(left:num, right:num):list
+foreign addRaw = fn(left:num, right:num):[bool, num]
 foreign sqrtRaw = fn(value:num):num
 
 /**

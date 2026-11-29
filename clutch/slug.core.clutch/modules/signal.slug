@@ -34,13 +34,14 @@ val KINDS = {int: 1, term: 2}
  * of type `signal.error` when the system will not let it watch.
  */
 export val notify = fn(names:list<str>):chan<str> {
-    val kinds = (fn(i:num, bits:num):num {
+    val gather = fn(i:num, bits:num):num {
         if (i == len(names)) { return bits }
         match KINDS[names[i]] {
             bit: num => recur(i + 1, bits | bit)
             _ => throw Error {type: "signal.name", msg: "no signal called " + names[i] + "; there are int and term"}
         }
-    })(0, 0)
+    }
+    val kinds = gather(0, 0)
     if (kinds == 0) { throw Error {type: "signal.name", msg: "notify needs at least one signal"} }
     val events:chan<str> = chan(4)
     if (notifyRaw(kinds, events) != 0) {

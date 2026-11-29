@@ -11,7 +11,7 @@ val main = fn() {
     }
     val r = select { await t }
     println(r.point.x + r.point.y)
-    println(match r.point { p: Point => "point"; _ => "other" })
+    println(match r.point { p: Point => "point" })
     println(r.shape == Shape.Line)
     println(len(r.items))
     println(r.times(5))

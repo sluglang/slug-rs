@@ -75,7 +75,7 @@ export val assertNear = fn(actual:num, expected:num, tolerance:num, message:str 
  * Checks that calling `work` throws, and returns what it threw. With `type`,
  * the thrown value must be an error of that type, such as `"math.range"`.
  */
-export val assertThrows = fn(work:fn, type:str|nil = nil):any|nil {
+export val assertThrows = fn(work:fn<any|nil>, type:str|nil = nil):any|nil {
     val outcome = attempt(work)
     if (outcome.threw == false) {
         fail("expected an error", type ?? "an error", outcome.value)
@@ -104,7 +104,7 @@ export val assertType = fn<T>(value:any|nil):T { value }
  * Calls `work` and returns `{threw: false, value}` with its result, or
  * `{threw: true, value}` with what it threw.
  */
-export val attempt = fn(work:fn):{threw: bool, value: any|nil} {
+export val attempt = fn(work:fn<any|nil>):{threw: bool, value: any|nil} {
     defer onerror(error) {
         return {threw: true, value: error}
     }
@@ -116,7 +116,7 @@ export val attempt = fn(work:fn):{threw: bool, value: any|nil} {
  * A tag whose argument count is odd gives none, and `check` reports that.
  */
 @testWith([{name: "testWith", arguments: [[1, 2], 3, [0, 0], 0]}], [{arguments: [1, 2], expected: 3}, {arguments: [0, 0], expected: 0}])
-export val examples = fn(tag:{arguments: list}):list<{arguments: any|nil, expected: any|nil}> {
+export val examples = fn(tag:{arguments: list<any|nil>}):list<{arguments: any|nil, expected: any|nil}> {
     val values = tag.arguments
     val go = fn(
         i:num,
@@ -159,7 +159,7 @@ export val check = fn(function:fn, arguments:any|nil, expected:any|nil):Failure|
  * Runs a function tagged `@test`, returning `nil` when it passes and
  * otherwise a failure map, as `check` returns.
  */
-export val runTest = fn(function:fn):Failure|nil {
+export val runTest = fn(function:fn<any|nil>):Failure|nil {
     val outcome = attempt(function)
     if (outcome.threw) {
         describeThrown(outcome.value)

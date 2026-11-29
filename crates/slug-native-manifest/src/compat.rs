@@ -95,6 +95,12 @@ fn check_declaration(
         .parameters
         .iter()
         .any(|parameter| parameter.direction == Direction::Out);
+    if has_out
+        && let Some(annotation) = declaration.result.as_deref()
+        && let Some(elements) = tuple_elements(annotation)
+    {
+        return check_tuple_result(&name, binding, annotation, &elements);
+    }
     let accepted = if has_out {
         vec!["list".to_owned()]
     } else {
@@ -110,6 +116,86 @@ fn check_declaration(
         declaration.result.as_deref(),
         &accepted.iter().map(String::as_str).collect::<Vec<_>>(),
     )
+}
+
+/// The elements of a tuple annotation, `(a,b|c)`, split at its top-level
+/// commas; `None` for any other annotation.
+fn tuple_elements(annotation: &str) -> Option<Vec<&str>> {
+    let inner = annotation.strip_prefix('(')?.strip_suffix(')')?;
+    let mut elements = Vec::new();
+    let (mut depth, mut start) = (0_i32, 0);
+    for (index, character) in inner.char_indices() {
+        match character {
+            '<' | '(' | '{' => depth += 1,
+            '>' | ')' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                elements.push(&inner[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    elements.push(&inner[start..]);
+    Some(elements)
+}
+
+/// Checks a tuple result annotation against a binding with `out` parameters,
+/// whose result is a list of its return value, if any, then each `out`. A
+/// pointer result, text, bytes, or a handle, is `nil` when NULL, so it may be
+/// annotated with or without `|nil`: without it, the result's runtime check
+/// fails on a NULL.
+fn check_tuple_result(
+    name: &str,
+    binding: &Binding,
+    annotation: &str,
+    elements: &[&str],
+) -> Result<(), String> {
+    let results = binding
+        .signature
+        .result
+        .iter()
+        .chain(
+            binding
+                .signature
+                .parameters
+                .iter()
+                .filter(|parameter| parameter.direction == Direction::Out)
+                .map(|parameter| &parameter.native_type),
+        )
+        .collect::<Vec<_>>();
+    let expected = results
+        .iter()
+        .map(|native| {
+            let plain = argument_annotation(native);
+            match native {
+                NativeType::Str { .. }
+                | NativeType::Cstr { .. }
+                | NativeType::Bytes { .. }
+                | NativeType::Handle { .. } => vec![union(&[&plain, "nil"]), plain],
+                _ => vec![plain],
+            }
+        })
+        .collect::<Vec<_>>();
+    let needed = format!(
+        "({})",
+        expected
+            .iter()
+            .map(|accepted| accepted[0].as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    if elements.len() != expected.len()
+        || !elements.iter().zip(&expected).all(|(element, accepted)| {
+            accepted
+                .iter()
+                .any(|expected| annotation_matches(element, expected))
+        })
+    {
+        return Err(format!(
+            "foreign `{name}` result is annotated `{annotation}`, but its native binding needs `list` or `{needed}`"
+        ));
+    }
+    Ok(())
 }
 
 fn argument_annotation(native_type: &NativeType) -> String {

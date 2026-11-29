@@ -13,8 +13,8 @@
 // Typed native bindings, declared in this clutch's manifest.
 foreign findRaw = fn(data:bytes, needle:bytes, from:num):num
 foreign findAnyRaw = fn(data:bytes, set:bytes, from:num):num
-foreign toHexRaw = fn(data:bytes):list
-foreign fromHexRaw = fn(text:str):list
+foreign toHexRaw = fn(data:bytes):[bool, str|nil]
+foreign fromHexRaw = fn(text:str):[num, bytes|nil]
 
 // What a native search's negative result means: -1 is not found, nil, and
 // -2 is a `from` outside the bytes, a range error. Checked only after the
@@ -86,7 +86,7 @@ val outOfMemory = fn(work:str) {
 )
 export val toHex = fn(data:bytes):str {
     match toHexRaw(data) {
-        [true, text] => text
+        [true, text] => text ?? ""
         _ => outOfMemory("write hexadecimal")
     }
 }
@@ -104,7 +104,7 @@ export val toHex = fn(data:bytes):str {
 )
 export val fromHex = fn(text:str):bytes {
     match fromHexRaw(text) {
-        [status, data] if status == HEX_OK => data
+        [status, data] if status == HEX_OK => data ?? 0x""
         [status, _] if status == HEX_NO_MEMORY => outOfMemory("read hexadecimal")
         [status, _] if status == HEX_ODD => throw Error {type: "bytes.hex", msg: "fromHex needs two digits a byte, not an odd number"}
         [at, _] => throw Error {type: "bytes.hex", msg: "fromHex found a character that is not a hexadecimal digit at byte $at"}

@@ -146,8 +146,6 @@ val limitsDepth = fn() {
 
 @test
 val checksOptions = fn() {
-    assertThrows(fn() { json.parse("1", {depth: 3}) }, "json.options")
     assertThrows(fn() { json.parse("1", {maxDepth: 0}) }, "json.options")
     assertThrows(fn() { json.parse("1", {maxDepth: 2.5}) }, "json.options")
-    assertThrows(fn() { json.parseStrict("1", {maxDepth: "3"}) }, "json.options")
 }
