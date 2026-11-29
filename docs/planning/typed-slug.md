@@ -744,9 +744,16 @@ removed `nil`s, now written with `compact`, and one wrong annotation.
 
   A/B against the previous commit, PGO, 7 rounds: `crawl-pages` and
   `crawl-crowd` 0.88x, most workloads level, `crawl-game` 1.03x and the
-  hold-outs `expression-evaluator` and `text-wrap` 1.02x (open: where the
-  call-site checks of inferred parameters cost more than the entry checks
-  they replace). Typed mustache is now within 3% of untyped with native code
+  hold-outs `expression-evaluator` and `text-wrap` 1.02x. Measured again
+  on 2026-11-28, after Crawl was typed, as one release binary against the
+  same with no call proven, 7 rounds over every workload: `crawl-game`
+  1.00x, `expression-evaluator` 1.00x, `text-wrap` 1.01x, no workload
+  slower beyond its spread, and `crawl-ticks` 0.91x, `crawl-history`
+  0.81x, `crawl-pages` 0.59x, `crawl-crowd` 0.41x; geomean 0.94x tuned,
+  0.90x hold-out. The call-site checks no longer cost more than the entry
+  checks they replace, which later work that kept typed state proven
+  (trusted literals, checked `var`s keeping their type, predeclared
+  caches) likely explains. Typed mustache is now within 3% of untyped with native code
   and 1% without, on `crawl-pages`.
   - [ ] Check an append's new element, not the whole list: `out :+ x` with
     `out` proven `list<T>` and `x` unknown could check `x` alone.
