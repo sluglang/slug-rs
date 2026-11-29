@@ -966,9 +966,14 @@ preconditions above as the condition for switching; its path is:
   bare `map`, not the field's declared type; and a record literal checked
   against a record type did not refine its fields, so `{m: {}}` for
   `{m: map<str, num>}` was checked.
-- [ ] Close the gaps it shows in the language: narrowing a union of records
-  by a field's value, lists of differing shapes, typed HTTP, Mustache, and
-  SQLite boundaries, and narrowing `any`.
+- [x] Settle the decision's open questions: a bare collection holds
+  `any|nil`, an interactive session is typed as a growing module with the
+  host's names typed by its contract, `must` and `assertType` narrow, the
+  evaluation references are typed, and the untyped benchmark twins go at
+  the switch.
+- [ ] Close the gaps it shows in the language: `must` and `assertType`,
+  narrowing a union of records by a field's value, lists of differing
+  shapes, and typed HTTP, Mustache, and SQLite boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and
   agent guides until the report is empty.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents

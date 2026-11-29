@@ -51,6 +51,30 @@ Slug is strictly typed. There is one mode, not strict and gradual modules.
 - **Unannotated code stays allowed wherever inference types it.** A
   parameter needs an annotation only when its uses do not determine its
   type, as now for exported functions.
+- **A bare collection annotation holds values of any type.** `list` is
+  `list<any|nil>`, `map` is `map<any, any|nil>`, `task` and `chan` carry
+  `any|nil`, and `fn` is a function of unknown parameters whose result is
+  `any|nil`. What is read from one is narrowed before use, as any other
+  `any|nil`. Calling a bare `fn` checks nothing of its arguments, so code
+  names a function's type where it knows it. Most of the repository's bare
+  annotations are better given their element types; the bare forms stay
+  for data whose shape is open.
+- **An interactive session is typed as a module that grows,** each entry
+  checked against what came before, so every value in it has a static type.
+  A name the host adds while the session runs is `any|nil`, unless the host
+  gives its type with it, as the `slug.builtin` contract gives the
+  builtins'; the session protocol carries those types.
+- **Code narrows a nilable value it knows is present with `must`,**
+  `fn<T>(value:T|nil):T`, which throws when it is `nil`; tests use it most,
+  for fields such as `lv.characters` that the test set up. A value of
+  unknown type a test inspects, as a decoded snapshot, is narrowed to a
+  type it names by an assertion that does so, `assertType(value, T)`, which
+  fails the test when the value is not one. Both are added before the
+  migration; the tests' reads through `any` move to them.
+- **The agent evaluation references are typed** with everything else: they
+  are what agents aim at, and the projects' tasks say that a solution must
+  type. **The untyped benchmark twins** measure what annotations cost; they
+  stay until the switch, to show it costs nothing, and then go.
 
 ## Path
 
@@ -63,7 +87,7 @@ Slug is strictly typed. There is one mode, not strict and gradual modules.
    records by a field's value, which wants singleton string types or
    easier enums; Crawl's menu actions, lists of different shapes; typed
    boundaries for HTTP requests, Mustache contexts, and SQLite rows; and
-   narrowing that is pleasant to write for `any`.
+   `must` and `assertType`, for narrowing that is pleasant to write.
 3. **Migrate** the standard library, every clutch, the eval projects, the
    tests, and the agent guides until the report is empty.
 4. **Switch.** The checker rejects what the report lists, and the gradual
@@ -92,14 +116,13 @@ strict report only lists what will need changing. At the switch, each place
 it lists is a source error, and the repository's programs have been
 migrated before it.
 
-## Open questions
+## Questions resolved
 
-- What a bare `list`, `map`, or `fn` annotation means under strict typing:
-  `list<any|nil>`, or no longer written.
-- How an interactive session, whose names and values a host may add while
-  it runs, is typed.
-- Whether tests get a lighter way to narrow, such as an assertion that
-  narrows.
+On 2026-11-28, before the migration, the record's open questions were
+settled as the decision above now says: what a bare collection annotation
+means, how an interactive session is typed, and how tests narrow, with the
+place of the evaluation references and untyped benchmarks, which the survey
+raised.
 
 ## Alternatives
 
@@ -110,3 +133,12 @@ migrated before it.
 - **Decide after the agent evaluations.** Measures agent friction first,
   but the decision is about the language's direction, and the evaluations
   can show what the diagnostics need without deciding it.
+- **No bare collection annotations.** Every collection would name its
+  element type, which is the clearest, but open data such as a JSON
+  document or a log line would spell `list<any|nil>` everywhere, and the
+  bare form already reads as that.
+- **A bare collection as inference's to fill,** as now. It is gradual typing
+  under another name: what fills it is what the checker could not type.
+- **Only `assertType` for tests.** One way to narrow, but most loose reads
+  in the tests are of a nilable field the test set up, which `must` says in
+  less.
