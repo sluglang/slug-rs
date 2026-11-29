@@ -2000,9 +2000,16 @@ fn analyze_expressions(
     // read its annotated values and `var`s declared after them.
     predeclare_functions(expressions, &mut environment);
     predeclare_annotated(expressions, &mut environment);
-    for expression in expressions {
-        let _ = check_expression_with_flow(expression, &mut environment, &[])?;
-        record_exports(expression, &environment, &mut exports, &mut types);
+    // Function bodies are checked on demand: after every value, so a body
+    // sees the module's values whatever their order, and before anything
+    // that names them, so a call before a declaration has its result.
+    let mut order = ModuleOrder::new(expressions);
+    for index in order.values_then_functions() {
+        order.check(index, expressions, &mut |expression| {
+            let _ = check_expression_with_flow(expression, &mut environment, &[])?;
+            record_exports(expression, &environment, &mut exports, &mut types);
+            Ok(())
+        })?;
     }
     let schemas = exported_schemas(&exports, &types, &environment);
     Ok(environment.analysis(ModuleSnapshot {
@@ -2010,6 +2017,148 @@ fn analyze_expressions(
         types,
         schemas,
     }))
+}
+
+/// The order a module's top-level expressions are checked in: its values in
+/// source order, then its functions, each function first when something
+/// checked names it, and the functions it names before it. A function whose
+/// check is under way when it is named again, as in mutual recursion, is
+/// seen as predeclared.
+struct ModuleOrder {
+    /// The declarations of each function the module declares, by name; an
+    /// overload set has several.
+    functions: HashMap<String, Vec<usize>>,
+    /// The module functions each expression names, by index.
+    names: Vec<Vec<String>>,
+    is_function: Vec<bool>,
+    state: Vec<CheckState>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum CheckState {
+    Waiting,
+    Checking,
+    Checked,
+}
+
+impl ModuleOrder {
+    fn new(expressions: &[Expr]) -> Self {
+        let mut functions: HashMap<String, Vec<usize>> = HashMap::new();
+        let is_function = expressions
+            .iter()
+            .enumerate()
+            .map(|(index, expression)| match &expression.kind {
+                ExprKind::Declare {
+                    pattern: Pattern::Binding(name),
+                    value,
+                    mutable: false,
+                    ..
+                } if matches!(value.kind, ExprKind::Function { .. }) => {
+                    functions.entry(name.clone()).or_default().push(index);
+                    true
+                }
+                _ => false,
+            })
+            .collect();
+        let names = expressions
+            .iter()
+            .map(|expression| {
+                let mut found = Vec::new();
+                named_functions(expression, &functions, &[], &mut found);
+                found
+            })
+            .collect();
+        Self {
+            functions,
+            names,
+            is_function,
+            state: vec![CheckState::Waiting; expressions.len()],
+        }
+    }
+
+    /// The expressions' indexes, values first, in source order.
+    fn values_then_functions(&self) -> Vec<usize> {
+        let (functions, values): (Vec<usize>, Vec<usize>) =
+            (0..self.is_function.len()).partition(|index| self.is_function[*index]);
+        values.into_iter().chain(functions).collect()
+    }
+
+    /// Checks the expression at `index`, after the functions it names, with
+    /// `check`, unless it has been or is being checked.
+    fn check(
+        &mut self,
+        index: usize,
+        expressions: &[Expr],
+        check: &mut dyn FnMut(&Expr) -> Result<(), SourceError>,
+    ) -> Result<(), SourceError> {
+        if self.state[index] != CheckState::Waiting {
+            return Ok(());
+        }
+        self.state[index] = CheckState::Checking;
+        let named = self.names[index]
+            .iter()
+            .flat_map(|name| self.functions.get(name).cloned().unwrap_or_default())
+            .filter(|other| *other != index)
+            .collect::<Vec<_>>();
+        for other in named {
+            self.check(other, expressions, check)?;
+        }
+        check(&expressions[index])?;
+        self.state[index] = CheckState::Checked;
+        Ok(())
+    }
+}
+
+/// The names of `functions` that `expression` mentions anywhere in it,
+/// each once, but where a parameter or a local declaration of the same name
+/// in a function around it is meant: a local declaration counts for the
+/// whole function it is in.
+fn named_functions(
+    expression: &Expr,
+    functions: &HashMap<String, Vec<usize>>,
+    bound: &[String],
+    found: &mut Vec<String>,
+) {
+    super::stack::grow(|| {
+        if let ExprKind::Function {
+            parameters, body, ..
+        } = &expression.kind
+        {
+            let mut inner = bound.to_vec();
+            inner.extend(parameters.iter().map(|parameter| parameter.name.clone()));
+            local_names(body, &mut inner);
+            for parameter in parameters {
+                if let Some(default) = &parameter.default {
+                    named_functions(default, functions, &inner, found);
+                }
+            }
+            return named_functions(body, functions, &inner, found);
+        }
+        if let ExprKind::Name(name) = &expression.kind
+            && functions.contains_key(name)
+            && !bound.contains(name)
+            && !found.contains(name)
+        {
+            found.push(name.clone());
+        }
+        expression.for_each_child(|child| named_functions(child, functions, bound, found));
+    });
+}
+
+/// The names `expression` declares, outside the functions nested in it.
+fn local_names(expression: &Expr, names: &mut Vec<String>) {
+    super::stack::grow(|| {
+        match &expression.kind {
+            ExprKind::Function { .. } => return,
+            ExprKind::Declare { pattern, .. } => {
+                let mut declared = Vec::new();
+                pattern_binding_names(pattern, &mut declared);
+                names.extend(declared.into_iter().cloned());
+            }
+            _ => {}
+        }
+        expression.for_each_child(|child| local_names(child, names));
+    });
 }
 
 /// The schemas that exported values and type aliases name, so importers can
@@ -2988,10 +3137,11 @@ fn check_expression_inner(
                     }
                     bind_semantic_pattern(pattern, &binding, environment);
                     if *mutable {
+                        let declared_here = annotation.is_some();
                         let mut names = Vec::new();
                         pattern_binding_names(pattern, &mut names);
                         for name in names {
-                            environment.declare_mutable(name, &expression.span);
+                            environment.declare_mutable(name, &expression.span, declared_here);
                         }
                     }
                 }
@@ -8382,6 +8532,47 @@ mod tests {
             ),
             0
         );
+    }
+
+    #[test]
+    fn a_function_is_checked_when_first_needed() {
+        // A call before the callee's declaration has its result, and a body
+        // reads a value declared after it as its type; each is a `num` here,
+        // which a `str` does not accept.
+        for source in [
+            "val early = fn() { later(1) }\nval later = fn(n:num) { n + 1 }\nval s:str = early()\n",
+            "val reads = fn() { LIMIT + 1 }\nval LIMIT = 3\nval s:str = reads()\n",
+        ] {
+            let error = super::super::compile("test.slug", source).expect_err(source);
+            assert!(
+                error.message.contains("expected str, got num"),
+                "{}",
+                error.message
+            );
+        }
+        // A function's own parameter of a module function's name is that
+        // parameter, not a call of the function.
+        assert_eq!(
+            check_count(
+                "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
+                   [[], ...] => v\n\
+                   [[h, ...t], ...] => recur(t, f(v, h), f)\n\
+                 }\n\
+                 val f = fn():list<num> { reduce([1, 2], [], fn(acc, x) { acc :+ x }) }\n"
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn an_annotated_var_keeps_the_tuples_its_annotation_names() {
+        // Only an unannotated `var` from a tuple literal holds a list.
+        super::super::compile(
+            "test.slug",
+            "var c:map<str, list<[str, num]>> = {}\n\
+             val get = fn(k:str):list<[str, num]> { c[k] ?? [] }\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]

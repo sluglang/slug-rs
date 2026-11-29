@@ -953,7 +953,12 @@ impl Environment {
     /// one, except that a `nil` initializer declares `nil` with the type of
     /// the first assignment a trial check found, or else `any|nil`: `nil`
     /// there means no value yet, not a value that is always `nil`.
-    pub(super) fn declare_mutable(&mut self, name: &str, declaration: &SourceSpan) {
+    pub(super) fn declare_mutable(
+        &mut self,
+        name: &str,
+        declaration: &SourceSpan,
+        annotated: bool,
+    ) {
         let in_trial = self.in_trial();
         let site = (declaration.clone(), name.to_string());
         let inferred = self.nil_starts.borrow().inferred.get(&site).cloned();
@@ -973,8 +978,10 @@ impl Environment {
                 binding.nil_start = Some(NilStart { site, assignments });
             }
             // A `var`'s later values need not keep its first value's length
-            // or keys.
-            binding.value_type = binding.value_type.widen_literals();
+            // or keys, unless its annotation says they do.
+            if !annotated {
+                binding.value_type = binding.value_type.widen_literals();
+            }
             binding.declared = Some(binding.value_type.clone());
         }
     }

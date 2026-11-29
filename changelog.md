@@ -132,6 +132,11 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- A module's function bodies are checked after its values and before what
+  calls them, not in source order: a call of a function declared further
+  down has its result, and a function reads a module value declared after
+  it as that value's type. An annotated `var` keeps its annotation's tuple
+  types; only an unannotated one, from a tuple literal, holds a list.
 - A strict report, for surveying the move to [strict typing
   only](docs/decisions/2026-11-28-strict-typing-only.md): with
   `SLUG_STRICT_REPORT` naming a file, each module the checker accepts

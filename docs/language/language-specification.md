@@ -183,7 +183,9 @@ another in any order, as at module level. Using such a function directly
 before its declaration has run, or using another binding before the block
 declares it, is a static error at the use. A module's function may read a
 module-level `val` or `var` declared after it, which holds its value by the
-time the function runs; one with a type annotation reads as that type. A name that is not declared, and
+time the function runs, and reads it as its type: a module's function bodies
+are checked after its other declarations. A function called before its
+declaration gives the result its body does. A name that is not declared, and
 is not one the runtime provides to every module, is a static error that
 suggests the names in scope it most likely misspells. The runtime provides
 the names its `slug.builtin` contract declares, and the VM's `cfg`, `int`,

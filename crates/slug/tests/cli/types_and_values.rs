@@ -3892,8 +3892,10 @@ fn the_strict_report_lists_what_strict_typing_would_reject() {
         "\"kind\": \"bare\", \"detail\": \"list parameter `xs`\"",
         "\"kind\": \"parameter\", \"detail\": \"x\"",
         "\"kind\": \"any\", \"detail\": \"read\"",
-        "\"detail\": \"module value `later` read before it is declared\"",
     ] {
         assert!(text.contains(expected), "{expected} not in {text}");
     }
+    // A function's body is checked after the module's values, so `later`,
+    // declared below `early`, is known in it.
+    assert!(!text.contains("later"), "{text}");
 }

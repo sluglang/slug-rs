@@ -915,26 +915,25 @@ preconditions above as the condition for switching; its path is:
 
   Survey, 2026-11-28, `slug report` over every `.slug` file in the
   repository (246 compile; the 15 that do not are fixtures that must fail
-  and the four known exceptions), findings counted once per place:
+  and the four known exceptions), findings counted once per place, after
+  function bodies were checked on demand (below):
 
   | Area | unknown | parameter | bare | any | Total |
   | --- | ---: | ---: | ---: | ---: | ---: |
   | `slug.core` | 14 | 1 | 17 | 2 | 34 |
-  | Other clutches | 280 | 66 | 175 | 12 | 533 |
-  | Clutch tests | 732 | 125 | 116 | 291 | 1,264 |
-  | Eval references | 748 | 408 | 155 | 5 | 1,316 |
-  | Benchmarks | 492 | 401 | 44 | 8 | 945 |
+  | Other clutches | 255 | 66 | 175 | 12 | 508 |
+  | Clutch tests | 706 | 125 | 116 | 291 | 1,238 |
+  | Eval references | 728 | 408 | 155 | 5 | 1,296 |
+  | Benchmarks | 472 | 401 | 44 | 8 | 925 |
   | Elsewhere (`lib`, firmware, docs) | 24 | 13 | 15 | 2 | 54 |
 
   What it shows, most first:
-  1. **Order, not missing types, is most of the unknowns.** A function
-     called before its declaration has an unknown result unless annotated,
-     and a module value read before its declaration is unknown: 636 reads
-     of 61 values, mostly the two state `var`s of the Crawl eval reference
-     and its benchmark twin, and many of the 1,151 unknown calls, as `say`,
-     `takeOne`, and `expect`. The checker could type function bodies on
-     demand, when a call or read first needs a result, rather than in
-     source order. This is a checker change, with no code to migrate.
+  1. **Untyped state.** 618 reads of a module value of unknown type,
+     mostly an unannotated `var` from an empty literal, as the Crawl eval
+     reference's `var state = {}` (196 reads) and its benchmark twin's `g`
+     (173); and many of the 1,087 unknown calls are of functions whose
+     bodies work on such state, as `say`. Annotating a program's state is
+     the largest single migration, as it was for Crawl.
   2. **The tests read state loosely,** through `any` (291) and helpers of
      bare types, as decided when Crawl was typed; they need narrowing, or a
      lighter way to narrow, such as an assertion that narrows.
@@ -945,6 +944,22 @@ preconditions above as the condition for switching; its path is:
      references; each needs its element types or a decision on what a bare
      collection means.
   5. **`slug.core` is nearly clean:** 34 findings.
+
+  The first count read a module value of unknown type as one read before
+  its declaration, and so put the order of checking first. Checking
+  function bodies on demand, below, fixed what order did cost: 91 findings
+  (3,782 to 3,691), a call before its callee's declaration and a module
+  value read in a function declared above it.
+
+- [x] Check function bodies on demand: a module's values first, in source
+  order, then its functions, each after the module functions it names and
+  before anything that names it, with one in mutual recursion seen as
+  predeclared. A function's call before its declaration has its result,
+  and its body reads a value declared after it as its type. A parameter or
+  local of a module function's name is not taken for it. Doing so found an
+  annotated `var` widened like an unannotated one, its annotation's tuples
+  made lists, so `var c:map<str, list<[str, num]>>` read lists; only an
+  unannotated `var` from a literal is widened now.
 
   Found while building it, both fixed: a binding annotated with a record
   type kept the member bindings of the map literal it was declared from, so `val m = d.m` for `var d:D = {m: {}}` read the empty literal's

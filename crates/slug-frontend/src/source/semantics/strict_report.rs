@@ -82,9 +82,8 @@ struct Survey<'a> {
     /// The names called, which name functions: a function's name has no
     /// value type, as the call does.
     callees: HashSet<(u32, u32)>,
-    /// The module's own top-level names, unknown where read before their
-    /// declarations when unannotated.
-    module_values: HashSet<String>,
+    /// The module's own top-level names, with where each is declared.
+    module_values: std::collections::HashMap<String, (u32, u32)>,
     /// The unannotated parameters of each enclosing function literal, with
     /// the literal, where one inference left open is reported.
     parameters: Vec<(Expr, Vec<String>)>,
@@ -252,10 +251,14 @@ impl Survey<'_> {
                 if let Some(literal) = literal {
                     return self.note_once(&literal, "parameter", name.clone());
                 }
-                if !self.module_values.contains(name) {
+                let Some(declared) = self.module_values.get(name) else {
                     return;
+                };
+                if (expression.span.line, expression.span.column) < *declared {
+                    format!("module value `{name}` read before it is declared")
+                } else {
+                    format!("module value `{name}` of unknown type")
                 }
-                format!("module value `{name}` read before it is declared")
             }
             ExprKind::Call { callee, .. } => format!("call of `{}`", callee_name(callee)),
             ExprKind::Index { index, .. } => match &index.kind {
@@ -303,15 +306,15 @@ impl Survey<'_> {
     }
 }
 
-/// The names the module declares at its top level.
-fn module_values(expressions: &[Expr]) -> HashSet<String> {
+/// The names the module declares at its top level, with where.
+fn module_values(expressions: &[Expr]) -> std::collections::HashMap<String, (u32, u32)> {
     expressions
         .iter()
         .filter_map(|expression| match &expression.kind {
             ExprKind::Declare {
                 pattern: super::ast::Pattern::Binding(name),
                 ..
-            } => Some(name.clone()),
+            } => Some((name.clone(), (expression.span.line, expression.span.column))),
             _ => None,
         })
         .collect()
