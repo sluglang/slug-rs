@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Releases: the archive now includes `agent-docs/`, the documentation package
+  to copy into a Slug application for its agents. Its docs now write the
+  runner as `slug`, the path an application records, and give both a release
+  installation's `<home>/bin/slug` and a source checkout's
+  `$SLUG_HOME/target/release/slug`; they named only the latter.
+
 - **Breaking:** `copy` is removed. `value copy { field: new }` is now the
   compile error `removed_syntax`, whose fix rewrites it as
   `value + { field: new }`, adding parentheses where `+` groups differently,

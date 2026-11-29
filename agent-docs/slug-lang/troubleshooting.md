@@ -1,7 +1,7 @@
 # Troubleshooting a Slug application
 
 Start with the smallest failing application command. Run it from the documented
-working directory with the existing `$SLUG_HOME/target/release/slug`. Preserve
+working directory with the existing runner the application records. Preserve
 its arguments, exit status, and diagnostic location. Fix the first relevant
 source error before investigating downstream behavior.
 
@@ -13,10 +13,11 @@ cannot support the task, report what is missing and ask how to proceed.
 
 | Symptom | What to check | Next step |
 |---|---|---|
-| `SLUG_HOME` is unset, or the runner is missing or not executable | Check the existing environment and `test -x "$SLUG_HOME/target/release/slug"`. | Report the missing setting or executable and ask for the intended installation. Do not guess a location or fall back to `PATH` or a debug build. |
+| No runner is recorded, or it is missing or not executable | Check the recorded path with `test -x`: `<home>/bin/slug` for a release installation, `$SLUG_HOME/target/release/slug` for a source checkout (which needs `SLUG_HOME` set). | Report the missing setting or executable and ask for the intended installation. Do not guess a location or fall back to a different `slug` on `PATH` or a debug build. |
 | The shell cannot start the release runner | Check the exact executable path and shell error; confirm its platform matches the host. | Report the launch failure and obtain confirmation before changing the installation. |
 | The entry program cannot be read (`entry_read`) | Check `pwd` and the entry path supplied to the runner. | Run from the application directory or supply the correct entry path. |
 | An import cannot be found (`module_not_found`) | Check spelling, case, and the nearest `slug.toml`. `app.greeting` maps to `src/app/greeting.slug` in a project. | Put application modules under `src/`; inspect the installed library and clutch manifests for library modules. The project root itself is not an import search directory. |
+| Library imports fail from a release installation | Check whether `SLUG_HOME` is set to another directory; it takes precedence over the library beside `bin/`. | Unset `SLUG_HOME` or point it at the installation's `<home>`, with the user's confirmation. |
 | A module fails to load (`module`) | Read its nested diagnostic `cause`; the imported source may have a parse or type error. | Fix the reported module source or API use. Do not treat every module error as a missing installation. |
 | A clutch cannot activate, or a native library cannot load (`clutch`, sometimes `module`) | Inspect the named clutch's installed `clutch.toml`, platform library, and diagnostic. | Report the missing library, incompatible platform, or dependency. Obtain confirmation before staging clutches or changing the installation. |
 | An exported name or callable is unavailable | Read the installed module's exported declarations and exact signature. Compare its revision with this package's `VERSION`. | Use that installed API or report the capability gap. Upstream `main` may describe a newer API. |
@@ -56,7 +57,7 @@ cannot support the task, report what is missing and ask how to proceed.
 From the application directory, substitute its actual entry and arguments:
 
 ```sh
-"$SLUG_HOME/target/release/slug" --diagnostic-format=json src/main.slug
+slug --diagnostic-format=json src/main.slug
 ```
 
 The runner writes fatal JSON diagnostics to standard error. Program output

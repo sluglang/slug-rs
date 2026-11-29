@@ -10,13 +10,15 @@ directory above it is the Slug home they find without `$SLUG_HOME`:
       bin/slug, bin/slug-repl
       lib/
       clutch/manifest.toml, clutch/<name>.clutch/...
+      agent-docs/
       LICENSE.md, README.md
 
 Each clutch ships its manifest, modules, and assets with the native library
 staged for this platform (`scripts/stage-native-clutches.sh` builds them
 first); its tests, vendored sources, and other platforms' builds stay out. A
 clutch whose native library was not staged here still ships, and reports
-that at import. The archive is a `.zip` on Windows and a `.tar.gz` elsewhere;
+that at import. `agent-docs/` is the documentation package to copy into a
+Slug application for its agents. The archive is a `.zip` on Windows and a `.tar.gz` elsewhere;
 its SHA-256 is written beside it, and its path is printed.
 """
 
@@ -109,6 +111,7 @@ def main():
         source = os.path.join(clutches, entry)
         if entry.endswith(".clutch") and os.path.isfile(os.path.join(source, "clutch.toml")):
             copy_clutch(source, os.path.join(home, "clutch", entry), target)
+    shutil.copytree(os.path.join(ROOT, "agent-docs"), os.path.join(home, "agent-docs"), ignore=ignore_junk)
     for document in ("LICENSE.md", "README.md"):
         shutil.copy2(os.path.join(ROOT, document), home)
 

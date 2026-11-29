@@ -2,23 +2,32 @@
 
 ## Runner and library
 
-Use the existing executable at `$SLUG_HOME/target/release/slug` and its matching
-library installation. `SLUG_HOME` points to the directory containing `lib/`,
-`clutch/`, and `target/release/slug`; it is not the application directory.
-Check the configured installation before running application commands:
+Use the existing Slug runner and its matching library installation. These
+docs write the runner as `slug`; substitute the path the application records
+in its `AGENTS.md` unless `slug` on `PATH` is that runner. It is one of:
+
+- A release installation: `<home>/bin/slug`, where `<home>` is the unpacked
+  `slug-<version>-<platform>/` directory holding `bin/`, `lib/`, and
+  `clutch/`. The runner finds its library beside `bin/`, so `SLUG_HOME` should
+  be unset or name `<home>`; a `SLUG_HOME` set elsewhere takes precedence.
+- A source checkout: `$SLUG_HOME/target/release/slug`, where `SLUG_HOME` is
+  the checkout holding `lib/` and `clutch/`. This runner needs `SLUG_HOME`.
+
+Neither home is the application directory. Check the recorded runner before
+running application commands, substituting its path:
 
 ```sh
-: "${SLUG_HOME:?SLUG_HOME must point to the existing Slug installation}"
-test -x "$SLUG_HOME/target/release/slug"
-"$SLUG_HOME/target/release/slug" --help
+test -x /path/to/slug-0.5.0-macos-aarch64/bin/slug    # a release installation
+test -x slug              # a source checkout
+slug --version
 ```
 
 Do not download, clone, install, build, rebuild, or substitute another Slug
-runtime without explicit user confirmation. Do not fall back to a `slug` found
-on `PATH` or a debug build. If `SLUG_HOME` is unset, the executable is missing
-or unusable, or a required clutch is unavailable, report the setup issue and
-ask the user to confirm how to proceed. Do not rebuild or stage native clutches
-without confirmation either.
+runtime without explicit user confirmation. Do not fall back to a different
+`slug` found on `PATH` or a debug build. If no runner is recorded, the
+executable is missing or unusable, or a required clutch is unavailable, report
+the setup issue and ask the user to confirm how to proceed. Do not rebuild or
+stage native clutches without confirmation either.
 
 The public [language repository](https://github.com/sluglang/slug-rs) is a
 reference for documentation and API discovery; linking it does not authorize
@@ -56,8 +65,8 @@ project providers. These directory names are fixed. Create only what you need.
 ## Run and test
 
 ```sh
-"$SLUG_HOME/target/release/slug" src/main.slug
-"$SLUG_HOME/target/release/slug" tests/all.slug
+slug src/main.slug
+slug tests/all.slug
 ```
 
 The runner evaluates the entry module, then invokes a local top-level `main`.
@@ -148,7 +157,7 @@ greeting = "Welcome"
 ```
 
 ```sh
-"$SLUG_HOME/target/release/slug" src/main.slug --app.greeting=Hello
+slug src/main.slug --app.greeting=Hello
 ```
 
 `cfg`'s fallback controls basic string conversion, not validation. Conversion
@@ -158,7 +167,7 @@ See the runnable [configuration example](examples/README.md).
 For machine-readable runner errors:
 
 ```sh
-"$SLUG_HOME/target/release/slug" --diagnostic-format=json src/main.slug
+slug --diagnostic-format=json src/main.slug
 ```
 
 Runner flags go before the program path; program options go after it. Resolve

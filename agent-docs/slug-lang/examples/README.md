@@ -1,9 +1,9 @@
 # Runnable examples
 
 Each directory is a separate project with its own `slug.toml`. Run these
-commands from this `examples/` directory with `SLUG_HOME` pointing to the
-existing installation and its `target/release/slug` executable. See
-[setup](../getting-started.md) first; do not download or build a replacement
+commands from this `examples/` directory with the existing runner, written
+`slug` here. See [setup](../getting-started.md#runner-and-library) first for
+its path; do not download or build a replacement
 without explicit user confirmation.
 The module example uses the core clutch; the file example also uses the
 filesystem clutch. All successful commands below exit with status 0.
@@ -11,7 +11,7 @@ filesystem clutch. All successful commands below exit with status 0.
 ## A first program
 
 ```sh
-"$SLUG_HOME/target/release/slug" hello/src/main.slug
+slug hello/src/main.slug
 ```
 
 Expected output: `Hello, Slug!`.
@@ -19,8 +19,8 @@ Expected output: `Hello, Slug!`.
 ## Logic in a module, tested in one process
 
 ```sh
-"$SLUG_HOME/target/release/slug" modules/src/main.slug
-"$SLUG_HOME/target/release/slug" modules/tests/all.slug
+slug modules/src/main.slug
+slug modules/tests/all.slug
 ```
 
 Expected output: `Hello, Slug!`, then
@@ -37,8 +37,8 @@ execute them. The installation must contain `lib/slug/test/runner.slug`.
 
 ```sh
 cd files
-"$SLUG_HOME/target/release/slug" src/main.slug
-"$SLUG_HOME/target/release/slug" src/main.slug --example.lines.path=assets/lines.txt
+slug src/main.slug
+slug src/main.slug --example.lines.path=assets/lines.txt
 ```
 
 Both print `2`. The path is relative to the shell's working directory, so
@@ -47,7 +47,7 @@ at runtime; it does not embed it with `asset`. From `files/`, check failure
 propagation too:
 
 ```sh
-"$SLUG_HOME/target/release/slug" src/main.slug --example.lines.path=assets/missing.txt
+slug src/main.slug --example.lines.path=assets/missing.txt
 ```
 
 Expect a runtime error and exit status 1. No handler suppresses the open failure.

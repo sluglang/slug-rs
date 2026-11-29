@@ -6,7 +6,8 @@ start from [AGENTS.md.template](AGENTS.md.template).
 
 ## Copy into a project
 
-From this repository, replacing the destination with your application's path:
+From this repository, or from the `agent-docs/` directory of an unpacked
+release archive, replacing the destination with your application's path:
 
 ```sh
 cp -R agent-docs/slug-lang /path/to/application/slug-lang
@@ -34,8 +35,9 @@ Validate all Slug fences in `slug-lang/language.md` as standalone programs.
 Check API-reference signatures manually against the corresponding exported
 source declarations, and run their explicitly runnable Slug examples. Signature
 blocks marked `text` omit bodies and are not programs.
-Run the commands in `slug-lang/examples/README.md` with the existing
-`$SLUG_HOME/target/release/slug` and matching installed clutches. Downloading,
+Run the commands in `slug-lang/examples/README.md` with an existing runner,
+`$SLUG_HOME/target/release/slug` from this checkout or a release
+installation's `bin/slug`, and matching installed clutches. Downloading,
 building, or substituting a runtime, or staging native clutches, requires
 explicit user confirmation. Check expected output and exit status,
 including the missing-file case. Review links and run `git diff --check`.
