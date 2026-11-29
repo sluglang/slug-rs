@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted.
+Accepted. Revised by [strict typing only](2026-11-28-strict-typing-only.md):
+strict typing is adopted, and unannotated code is the dynamic part of a
+program only until the switch.
 
 ## Context
 

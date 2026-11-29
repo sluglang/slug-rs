@@ -31,6 +31,8 @@ mod semantic;
 mod stack;
 #[path = "lowering/state.rs"]
 mod state;
+#[path = "semantics/strict_report.rs"]
+mod strict_report;
 #[path = "semantics/typecheck.rs"]
 mod typecheck;
 #[path = "semantics/updates.rs"]
@@ -788,6 +790,7 @@ fn compile_expressions(
 ) -> Result<CompiledSource, SourceError> {
     stack::grow(|| {
         let analysis = typecheck::analyze_with_imports(&expressions, imports, module_name)?;
+        strict_report::write_if_asked(path, &expressions, &analysis);
         updates::check_lost_updates(&expressions)?;
         forks::check_forks(&expressions, false)?;
         let mut compiler = Compiler::new(path, expressions, &analysis).with_assets(assets);

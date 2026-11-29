@@ -1,0 +1,428 @@
+//! The strict report: what strict typing would reject in a checked module,
+//! for surveying a migration (see
+//! `docs/decisions/2026-11-28-strict-typing-only.md`). With
+//! `SLUG_STRICT_REPORT` naming a file, each module the checker accepts
+//! appends a JSON line there for each finding:
+//!
+//! - `unknown`: where an unknown type starts, an expression of wholly
+//!   unknown type whose parts are known, as a call of an untyped function, a read of a
+//!   field a record does not list, or a name; `parameter` when the name is
+//!   an unannotated parameter inference left open.
+//! - `any`: an operation on a value of type `any`, which strict typing
+//!   requires narrowing before.
+//! - `bare`: an annotation naming `list`, `map`, `fn`, `struct`, `task`, or
+//!   `chan` without type arguments.
+//!
+//! It reads only what the checker recorded, after it has run, and does
+//! nothing unless asked.
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+use std::io::Write as _;
+
+use slug_vm::Value;
+
+use super::{
+    ast::{Binary, Expr, ExprKind, Parameter, TypeAnnotation},
+    environment::SemanticAnalysis,
+    semantic::Type,
+};
+
+struct Finding {
+    line: u32,
+    column: u32,
+    kind: &'static str,
+    detail: String,
+}
+
+/// Appends the report's findings for the module at `path` to the file
+/// `SLUG_STRICT_REPORT` names, if it names one.
+pub(super) fn write_if_asked(path: &str, expressions: &[Expr], analysis: &SemanticAnalysis) {
+    let Some(out) = std::env::var_os("SLUG_STRICT_REPORT") else {
+        return;
+    };
+    let mut survey = Survey {
+        analysis,
+        modules: imported_modules(expressions),
+        module_values: module_values(expressions),
+        callees: HashSet::new(),
+        parameters: Vec::new(),
+        findings: Vec::new(),
+        seen: HashSet::new(),
+    };
+    for expression in expressions {
+        survey.visit(expression);
+    }
+    let mut text = String::new();
+    for finding in &survey.findings {
+        let _ = writeln!(
+            text,
+            "{{\"path\": {}, \"line\": {}, \"column\": {}, \"kind\": \"{}\", \"detail\": {}}}",
+            quoted(path),
+            finding.line,
+            finding.column,
+            finding.kind,
+            quoted(&finding.detail)
+        );
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(out)
+    {
+        let _ = file.write_all(text.as_bytes());
+    }
+}
+
+struct Survey<'a> {
+    analysis: &'a SemanticAnalysis,
+    /// The names the module binds to imported modules, which are modules,
+    /// not values of a type.
+    modules: HashSet<String>,
+    /// The names called, which name functions: a function's name has no
+    /// value type, as the call does.
+    callees: HashSet<(u32, u32)>,
+    /// The module's own top-level names, unknown where read before their
+    /// declarations when unannotated.
+    module_values: HashSet<String>,
+    /// The unannotated parameters of each enclosing function literal, with
+    /// the literal, where one inference left open is reported.
+    parameters: Vec<(Expr, Vec<String>)>,
+    findings: Vec<Finding>,
+    seen: HashSet<(u32, u32, &'static str)>,
+}
+
+impl Survey<'_> {
+    fn note(&mut self, expression: &Expr, kind: &'static str, detail: String) {
+        let (line, column) = (expression.span.line, expression.span.column);
+        if self.seen.insert((line, column, kind)) {
+            self.findings.push(Finding {
+                line,
+                column,
+                kind,
+                detail,
+            });
+        }
+    }
+
+    /// Notes `kind` at `expression` once for each `detail`, as a parameter
+    /// once for its function.
+    fn note_once(&mut self, expression: &Expr, kind: &'static str, detail: String) {
+        let (line, column) = (expression.span.line, expression.span.column);
+        if !self.findings.iter().any(|finding| {
+            finding.line == line
+                && finding.column == column
+                && finding.kind == kind
+                && finding.detail == detail
+        }) {
+            self.findings.push(Finding {
+                line,
+                column,
+                kind,
+                detail,
+            });
+        }
+    }
+
+    fn type_of(&self, expression: &Expr) -> Option<&Type> {
+        self.analysis.expression_types.get(&expression.span)
+    }
+
+    /// Whether `expression` is of unknown type: not a module, nor an
+    /// `import`, which have none.
+    fn unknown(&self, expression: &Expr) -> bool {
+        match &expression.kind {
+            ExprKind::Name(name) if self.modules.contains(name) => false,
+            ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if name == "import") => {
+                false
+            }
+            _ => self.type_of(expression).is_some_and(unknownish),
+        }
+    }
+
+    /// Whether `expression`'s type is wholly unknown, where an unknown
+    /// starts; one that only holds an unknown part, as a value of a record
+    /// type with a bare `map` field, has it from that annotation.
+    fn wholly_unknown(&self, expression: &Expr) -> bool {
+        self.unknown(expression)
+            && matches!(
+                self.type_of(expression),
+                Some(Type::Unknown | Type::List(None) | Type::Map(None) | Type::Function(None))
+            )
+            // A literal is of its own type; one recorded unknown shares its
+            // place with what holds it, as a field name with its read.
+            && !matches!(expression.kind, ExprKind::Declare { .. } | ExprKind::Value(_))
+    }
+
+    fn visit(&mut self, expression: &Expr) {
+        match &expression.kind {
+            ExprKind::Function {
+                parameters,
+                return_annotation,
+                ..
+            } => {
+                self.annotations(expression, parameters, return_annotation.as_ref());
+                self.parameters.push((
+                    Expr::new(
+                        ExprKind::Block(Vec::new()),
+                        expression.span.clone(),
+                        expression.end,
+                    ),
+                    parameters
+                        .iter()
+                        .filter(|parameter| parameter.annotation.is_none())
+                        .map(|parameter| parameter.name.clone())
+                        .collect(),
+                ));
+                expression.for_each_child(|child| self.visit(child));
+                self.parameters.pop();
+                return;
+            }
+            ExprKind::Declare {
+                annotation: Some(annotation),
+                ..
+            } => {
+                if let Some(bare) = bare_name(annotation) {
+                    self.note(expression, "bare", bare.to_string());
+                }
+            }
+            ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Name(_)) => {
+                self.callees.insert((callee.span.line, callee.span.column));
+            }
+            _ => {}
+        }
+        self.origin(expression);
+        self.any_operation(expression);
+        expression.for_each_child(|child| self.visit(child));
+    }
+
+    fn annotations(
+        &mut self,
+        expression: &Expr,
+        parameters: &[Parameter],
+        result: Option<&TypeAnnotation>,
+    ) {
+        for parameter in parameters {
+            if let Some(bare) = parameter.annotation.as_ref().and_then(bare_name) {
+                self.note(
+                    expression,
+                    "bare",
+                    format!("{bare} parameter `{}`", parameter.name),
+                );
+            }
+        }
+        if let Some(bare) = result.and_then(bare_name) {
+            self.note(expression, "bare", format!("{bare} result"));
+        }
+    }
+
+    /// An expression of unknown type whose parts, those the checker
+    /// recorded apart from it, are known.
+    fn origin(&mut self, expression: &Expr) {
+        if !self.wholly_unknown(expression) || is_empty_literal(expression) {
+            return;
+        }
+        let mut parts_known = true;
+        expression.for_each_child(|child| {
+            if child.span != expression.span && self.unknown(child) {
+                parts_known = false;
+            }
+        });
+        if !parts_known {
+            return;
+        }
+        let detail = match &expression.kind {
+            ExprKind::Name(_)
+                if self
+                    .callees
+                    .contains(&(expression.span.line, expression.span.column)) =>
+            {
+                return;
+            }
+            ExprKind::Name(name) => {
+                // A parameter, once for its function; a module value read
+                // before its declaration; a local is unknown from its value,
+                // which is reported where it is declared.
+                let literal = self
+                    .parameters
+                    .iter()
+                    .rev()
+                    .find(|(_, names)| names.contains(name))
+                    .map(|(literal, _)| literal.clone());
+                if let Some(literal) = literal {
+                    return self.note_once(&literal, "parameter", name.clone());
+                }
+                if !self.module_values.contains(name) {
+                    return;
+                }
+                format!("module value `{name}` read before it is declared")
+            }
+            ExprKind::Call { callee, .. } => format!("call of `{}`", callee_name(callee)),
+            ExprKind::Index { index, .. } => match &index.kind {
+                ExprKind::Value(Value::Str(field)) => format!("read of `{field}`"),
+                _ => "index".to_string(),
+            },
+            ExprKind::Binary { operator, .. } => format!("operator {operator:?}"),
+            other => expression_kind(other),
+        };
+        self.note(expression, "unknown", detail);
+    }
+
+    /// An operation strict typing would reject until its operand of type
+    /// `any` is narrowed: a read, a call, or arithmetic.
+    fn any_operation(&mut self, expression: &Expr) {
+        let detail = match &expression.kind {
+            ExprKind::Index { collection, .. } if self.type_of(collection).is_some_and(is_any) => {
+                "read"
+            }
+            ExprKind::Call { callee, .. }
+                if callee.span != expression.span && self.type_of(callee).is_some_and(is_any) =>
+            {
+                "call"
+            }
+            ExprKind::Binary {
+                left,
+                operator,
+                right,
+            } if !matches!(
+                operator,
+                Binary::Equal
+                    | Binary::NotEqual
+                    | Binary::And
+                    | Binary::Or
+                    | Binary::Coalesce
+                    | Binary::Pipeline
+            ) && (self.type_of(left).is_some_and(is_any)
+                || self.type_of(right).is_some_and(is_any)) =>
+            {
+                "operator"
+            }
+            _ => return,
+        };
+        self.note(expression, "any", detail.to_string());
+    }
+}
+
+/// The names the module declares at its top level.
+fn module_values(expressions: &[Expr]) -> HashSet<String> {
+    expressions
+        .iter()
+        .filter_map(|expression| match &expression.kind {
+            ExprKind::Declare {
+                pattern: super::ast::Pattern::Binding(name),
+                ..
+            } => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The names bound at module level to `import(...)`.
+fn imported_modules(expressions: &[Expr]) -> HashSet<String> {
+    expressions
+        .iter()
+        .filter_map(|expression| match &expression.kind {
+            ExprKind::Declare {
+                pattern: super::ast::Pattern::Binding(name),
+                value,
+                ..
+            } if matches!(&value.kind, ExprKind::Call { callee, .. }
+                if matches!(&callee.kind, ExprKind::Name(callee) if callee == "import")) =>
+            {
+                Some(name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `value_type` is, or holds, what the checker could not type: an
+/// unknown, or a collection, function, task, or channel of unknown parts.
+fn unknownish(value_type: &Type) -> bool {
+    match value_type {
+        Type::Unknown
+        | Type::List(None)
+        | Type::Map(None)
+        | Type::Function(None)
+        | Type::Task(None)
+        | Type::Channel(None) => true,
+        Type::List(Some(element)) | Type::Task(Some(element)) | Type::Channel(Some(element)) => {
+            unknownish(element)
+        }
+        Type::Map(Some((key, value))) => unknownish(key) || unknownish(value),
+        Type::Function(Some(types)) | Type::Tuple(types) | Type::Union(types) => {
+            types.iter().any(unknownish)
+        }
+        Type::Record { fields, .. } => fields.iter().any(|(_, field)| unknownish(field)),
+        _ => false,
+    }
+}
+
+/// Whether `value_type` is `any`, or `any|nil`: a value of no known kind.
+fn is_any(value_type: &Type) -> bool {
+    match value_type {
+        Type::Any => true,
+        Type::Union(members) => members.iter().any(|member| matches!(member, Type::Any)),
+        _ => false,
+    }
+}
+
+fn is_empty_literal(expression: &Expr) -> bool {
+    matches!(&expression.kind, ExprKind::List(items) if items.is_empty())
+        || matches!(&expression.kind, ExprKind::Map(entries) if entries.is_empty())
+}
+
+/// The first collection named without its type arguments in `annotation`.
+fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
+    match annotation {
+        TypeAnnotation::Name(name) => matches!(
+            name.as_str(),
+            "list" | "map" | "fn" | "struct" | "task" | "chan"
+        )
+        .then_some(name.as_str()),
+        TypeAnnotation::Apply { arguments, .. }
+        | TypeAnnotation::Tuple(arguments)
+        | TypeAnnotation::Union(arguments) => arguments.iter().find_map(bare_name),
+        TypeAnnotation::Record(fields) => fields.iter().find_map(|(_, field)| bare_name(field)),
+    }
+}
+
+fn callee_name(callee: &Expr) -> String {
+    match &callee.kind {
+        ExprKind::Name(name) => name.clone(),
+        ExprKind::Index { collection, index } => match (&collection.kind, &index.kind) {
+            (ExprKind::Name(module), ExprKind::Value(Value::Str(member))) => {
+                format!("{module}.{member}")
+            }
+            _ => "a value".to_string(),
+        },
+        _ => "a value".to_string(),
+    }
+}
+
+/// The kind of expression `kind` is, as its variant's name.
+fn expression_kind(kind: &ExprKind) -> String {
+    let text = format!("{kind:?}");
+    text.split(|character: char| !character.is_alphanumeric())
+        .next()
+        .unwrap_or("expression")
+        .to_string()
+}
+
+/// `text` as a JSON string.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            character if (character as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", character as u32);
+            }
+            character => out.push(character),
+        }
+    }
+    out.push('"');
+    out
+}

@@ -2959,6 +2959,17 @@ fn check_expression_inner(
                     {
                         identity.name.clone_from(name);
                     }
+                    // A record type annotation says what each field holds,
+                    // which the map literal it was declared from need not:
+                    // `var d:D = {m: {}}` holds `D`'s field types, not the
+                    // empty literal's.
+                    if declared
+                        .as_ref()
+                        .is_some_and(|declared| matches!(declared.unfolded(), Type::Record { .. }))
+                        && matches!(value.kind, ExprKind::Map(_))
+                    {
+                        binding.members.clear();
+                    }
                     if let Some(declared) = declared {
                         binding.value_type = declared;
                     }
@@ -4788,6 +4799,32 @@ fn as_expected_map_values(
             _ => None,
         };
         return refined.filter(|refined| refined.is_proven_assignable_to(expected));
+    }
+    // A record literal where a record type is expected: each field's value
+    // as the field's type wants, as `{m: {}}` for `{m: map<str, num>}`.
+    if let (Type::Record { fields: wanted, .. }, ExprKind::Map(entries), Type::Record { .. }) =
+        (expected.unfolded(), &value.kind, actual)
+        && !actual.is_proven_assignable_to(expected)
+    {
+        let fields = entries
+            .iter()
+            .map(|(key, entry)| {
+                let ExprKind::Value(Value::Str(name)) = &key.kind else {
+                    return None;
+                };
+                let actual = environment.recorded_expression_type(&entry.span)?;
+                let refined = match wanted
+                    .iter()
+                    .find(|(field, _)| field.as_str() == name.as_ref())
+                {
+                    Some((_, field)) => as_expected_tuple(field, entry, actual, environment),
+                    None => actual,
+                };
+                Some((name.to_string(), refined))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        return Some(Type::record(fields, true))
+            .filter(|refined| refined.is_proven_assignable_to(expected));
     }
     None
 }
@@ -8328,6 +8365,23 @@ mod tests {
              val r:[num, num] = reduce([1, 2], start, fn(acc, x) { [acc[0] + x, acc[1] + 1] })\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_field_of_an_annotated_var_is_of_its_declared_type() {
+        // Not of the literal's that the `var` started from: `{}` is a bare
+        // `map`, which a typed reader would check.
+        assert_eq!(
+            check_count(
+                "type D = {m: map<str, list<str>>}\n\
+                 var d:D = {m: {}}\n\
+                 val f = fn():map<str, list<str>> {\n\
+                   val m = d.m\n\
+                   m\n\
+                 }\n"
+            ),
+            0
+        );
     }
 
     #[test]

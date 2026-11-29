@@ -895,15 +895,71 @@ removed `nil`s, now written with `compact`, and one wrong annotation.
   - A record type is not a `map`, so every bare `map` annotation that met a
     `Chunk` or a `Player` had to say which, test helpers included, and a
     `match` case `x: map` on one became a nil test.
-- [ ] Specify opt-in strict modules, where everything must type and unknown
-  data is narrowed from `any|nil`.
-- [ ] Run the agent evaluation projects in strict and gradual modes and
-  compare fix attempts and completion.
+- [x] ~~Specify opt-in strict modules.~~ Decided instead: [strict typing
+  only](../decisions/2026-11-28-strict-typing-only.md), one mode, with
+  gradual typing removed once the repository is migrated.
 
-### 9. Strict by default
+### 9. Strict typing only
 
-- [ ] Decide against the preconditions above. If they hold, make strict the
-  default with a migration path; if not, record why gradual typing stays.
+The [decision](../decisions/2026-11-28-strict-typing-only.md) replaces the
+preconditions above as the condition for switching; its path is:
+
+- [x] A strict report: every place in a module the checker cannot type, and
+  why, surveyed over the repository. With `SLUG_STRICT_REPORT` naming a
+  file, each module the checker accepts appends a JSON line there for each
+  finding (`crates/slug-frontend/src/source/semantics/strict_report.rs`):
+  where an unknown type starts (`unknown`), an unannotated parameter
+  inference leaves open (`parameter`, once per function), a bare `list`,
+  `map`, `fn`, `struct`, `task`, or `chan` annotation (`bare`), and an
+  operation on `any` (`any`). It reads only what the checker recorded.
+
+  Survey, 2026-11-28, `slug report` over every `.slug` file in the
+  repository (246 compile; the 15 that do not are fixtures that must fail
+  and the four known exceptions), findings counted once per place:
+
+  | Area | unknown | parameter | bare | any | Total |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | `slug.core` | 14 | 1 | 17 | 2 | 34 |
+  | Other clutches | 280 | 66 | 175 | 12 | 533 |
+  | Clutch tests | 732 | 125 | 116 | 291 | 1,264 |
+  | Eval references | 748 | 408 | 155 | 5 | 1,316 |
+  | Benchmarks | 492 | 401 | 44 | 8 | 945 |
+  | Elsewhere (`lib`, firmware, docs) | 24 | 13 | 15 | 2 | 54 |
+
+  What it shows, most first:
+  1. **Order, not missing types, is most of the unknowns.** A function
+     called before its declaration has an unknown result unless annotated,
+     and a module value read before its declaration is unknown: 636 reads
+     of 61 values, mostly the two state `var`s of the Crawl eval reference
+     and its benchmark twin, and many of the 1,151 unknown calls, as `say`,
+     `takeOne`, and `expect`. The checker could type function bodies on
+     demand, when a call or read first needs a result, rather than in
+     source order. This is a checker change, with no code to migrate.
+  2. **The tests read state loosely,** through `any` (291) and helpers of
+     bare types, as decided when Crawl was typed; they need narrowing, or a
+     lighter way to narrow, such as an assertion that narrows.
+  3. **The eval references and benchmarks are untyped by design:** agents
+     wrote them gradual, and the benchmarks' untyped twins measure
+     annotations' cost. Under strict typing both are typed or dropped.
+  4. **Bare annotations,** 522, are in the clutches, the tests, and the
+     references; each needs its element types or a decision on what a bare
+     collection means.
+  5. **`slug.core` is nearly clean:** 34 findings.
+
+  Found while building it, both fixed: a binding annotated with a record
+  type kept the member bindings of the map literal it was declared from, so `val m = d.m` for `var d:D = {m: {}}` read the empty literal's
+  bare `map`, not the field's declared type; and a record literal checked
+  against a record type did not refine its fields, so `{m: {}}` for
+  `{m: map<str, num>}` was checked.
+- [ ] Close the gaps it shows in the language: narrowing a union of records
+  by a field's value, lists of differing shapes, typed HTTP, Mustache, and
+  SQLite boundaries, and narrowing `any`.
+- [ ] Migrate the standard library, clutches, eval projects, tests, and
+  agent guides until the report is empty.
+- [ ] Run the agent evaluation projects, to check the diagnostics let agents
+  finish them.
+- [ ] Switch: what the report lists is a source error, and the gradual
+  machinery goes.
 
 ## Risks
 

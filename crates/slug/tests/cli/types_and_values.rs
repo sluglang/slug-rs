@@ -3858,3 +3858,42 @@ fn a_struct_type_names_a_schema_an_imported_module_exports() {
         "{stderr}"
     );
 }
+
+#[test]
+fn the_strict_report_lists_what_strict_typing_would_reject() {
+    let path = fixture_path("strict-report");
+    let report = fixture_path("strict-report-out");
+    fs::write(
+        &path,
+        "val f = fn(xs:list):num { len(xs) }\n\
+         val g = fn(x) { x }\n\
+         val h = fn(a:any):any { a.name }\n\
+         val early = fn():num { later + 1 }\n\
+         val later = 2\n\
+         println(f([1]), g(1), early())\n",
+    )
+    .expect("write strict report source");
+    let _ = fs::remove_file(&report);
+    let output = slug()
+        .arg("report")
+        .arg(&path)
+        .env("SLUG_STRICT_REPORT", &report)
+        .output()
+        .expect("run strict report");
+    let text = fs::read_to_string(&report).unwrap_or_default();
+    fs::remove_file(&path).expect("remove strict report source");
+    let _ = fs::remove_file(&report);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for expected in [
+        "\"kind\": \"bare\", \"detail\": \"list parameter `xs`\"",
+        "\"kind\": \"parameter\", \"detail\": \"x\"",
+        "\"kind\": \"any\", \"detail\": \"read\"",
+        "\"detail\": \"module value `later` read before it is declared\"",
+    ] {
+        assert!(text.contains(expected), "{expected} not in {text}");
+    }
+}

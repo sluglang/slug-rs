@@ -126,6 +126,16 @@
   ranges over its keys, as `filter(keys(m), fn(k) { m[k] ... })` does.
   Crawl's hot folds start from `[]` and `{}` again, and pass `insert` and
   `item` by name.
+- A field of a binding annotated with a record type is of the field's
+  declared type, not of the literal the binding was declared from: `val m =
+  d.m` for `var d:D = {m: {}}` reads `D`'s field type, where it read a bare
+  `map`.
+  A record literal checked against a record type refines its fields, so an
+  empty `{}` or a list literal in one is of the field's type.
+- A strict report, for surveying the move to [strict typing
+  only](docs/decisions/2026-11-28-strict-typing-only.md): with
+  `SLUG_STRICT_REPORT` naming a file, each module the checker accepts
+  appends a JSON line there for each place strict typing would reject.
 - `struct<data.Monster>` names a schema an imported module exports. A
   function literal given to a generic function whose other arguments say
   what it returns gives that, so `reduce(xs, start, fn(acc, x) { [acc[0] + x,
