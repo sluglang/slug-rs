@@ -3899,3 +3899,47 @@ fn the_strict_report_lists_what_strict_typing_would_reject() {
     // declared below `early`, is known in it.
     assert!(!text.contains("later"), "{text}");
 }
+
+#[test]
+fn a_string_literal_type_is_checked_from_source_and_from_an_artifact() {
+    // A value of unknown type annotated with a literal type is checked to be
+    // that string, as the source runs and as its compiled artifact does.
+    let path = fixture_path("literal-type");
+    let artifact = path.with_extension("cslug");
+    fs::write(
+        &path,
+        "val dyn = fn(x) { x }\n\
+         val ok:\"GET\"|\"POST\" = dyn(\"GET\")\n\
+         println(ok)\n\
+         val bad:\"GET\"|\"POST\" = dyn(\"PUT\")\n",
+    )
+    .expect("write literal type source");
+    let source = slug().arg(&path).output().expect("run literal type source");
+    let compile = slug()
+        .args([
+            "compile",
+            path.to_str().unwrap(),
+            artifact.to_str().unwrap(),
+        ])
+        .output()
+        .expect("compile literal type artifact");
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let compiled = slug()
+        .args(["run", artifact.to_str().unwrap()])
+        .output()
+        .expect("run literal type artifact");
+    fs::remove_file(&path).expect("remove literal type source");
+    fs::remove_file(&artifact).expect("remove literal type artifact");
+    for output in [source, compiled] {
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "GET\n");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("expected \"GET\"|\"POST\", got str"),
+            "{stderr}"
+        );
+    }
+}

@@ -981,6 +981,15 @@ preconditions above as the condition for switching; its path is:
   decided: string literal types, and unions of records and tuples narrowed
   by a field or element, for tagged data, Crawl's items, events, and menu
   actions among it, which also covers lists of differing shapes.
+  - [x] The type form, `Type::Text`, assignable to `str`; a literal of it
+    where one is expected, through the same refinement that makes a list
+    literal a tuple, extended to arguments with a known parameter type, a
+    tuple's elements, and the members of a union of tuples or records;
+    widened to `str` in operations; checked at run time by a new match
+    constraint, `MatchType::Text`, which artifacts encode as kind 22; and a
+    diagnostic, where a `str` meets a literal type, of when a string is one.
+  - [ ] Narrowing by a field or element, in `match`, `==`, and patterns;
+    exhaustive matches over a tag.
 - [ ] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
   boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and

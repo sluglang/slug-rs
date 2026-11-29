@@ -139,6 +139,9 @@ pub(super) enum Type {
     Bool,
     Num,
     Str,
+    /// A string literal type, as `"potion"`: the one string it names. It is
+    /// a `str`.
+    Text(String),
     Bytes,
     Resource(ResourceIdentity),
     /// An enum's values; for a generic enum, with its type arguments, empty
@@ -298,6 +301,7 @@ impl Clone for Type {
             Self::Bool => Self::Bool,
             Self::Num => Self::Num,
             Self::Str => Self::Str,
+            Self::Text(text) => Self::Text(text.clone()),
             Self::Bytes => Self::Bytes,
             Self::Resource(identity) => Self::Resource(identity.clone()),
             Self::Enum(identity, arguments) => Self::Enum(identity.clone(), arguments.clone()),
@@ -793,6 +797,7 @@ impl Type {
             | Self::Bool
             | Self::Num
             | Self::Str
+            | Self::Text(_)
             | Self::Bytes
             | Self::Resource(_)
             | Self::Function(None)
@@ -912,6 +917,20 @@ impl Type {
             0 => Self::Never,
             1 => flattened.pop().expect("one normalized union member"),
             _ => Self::Union(flattened),
+        }
+    }
+
+    /// The type with each string literal type at its top, or in a union
+    /// there, as `str`, as operations take it.
+    pub(super) fn widen_text(&self) -> Self {
+        match self {
+            Self::Text(_) => Self::Str,
+            Self::Union(members)
+                if members.iter().any(|member| matches!(member, Self::Text(_))) =>
+            {
+                Self::union(members.iter().map(Self::widen_text))
+            }
+            other => other.clone(),
         }
     }
 
@@ -1172,6 +1191,8 @@ impl Type {
                 self.is_enum_value_of(expected, expected_arguments)
             }
             Self::Schema => matches!(self, Self::Schema),
+            // A string literal type is a `str`.
+            Self::Str => matches!(self, Self::Text(_)),
             Self::Struct(expected, expected_arguments) => match self {
                 Self::Struct(actual, actual_arguments) => {
                     expected.is_none()
@@ -1377,6 +1398,7 @@ impl fmt::Display for Type {
             Self::Bool => formatter.write_str("bool"),
             Self::Num => formatter.write_str("num"),
             Self::Str => formatter.write_str("str"),
+            Self::Text(text) => write!(formatter, "{text:?}"),
             Self::Bytes => formatter.write_str("bytes"),
             Self::Resource(identity) => formatter.write_str(&identity.name),
             Self::Enum(identity, arguments) => {
@@ -1524,6 +1546,7 @@ pub(super) fn resolve_annotation(
     span: &SourceSpan,
 ) -> Result<Type, SourceError> {
     super::stack::grow(|| match annotation {
+        TypeAnnotation::Literal(text) => Ok(Type::Text(text.clone())),
         TypeAnnotation::Name(name) => Ok(resolve_name(name, type_parameters)),
         TypeAnnotation::Apply { name, arguments } => {
             resolve_application(name, arguments, type_parameters, span)
@@ -1599,7 +1622,7 @@ fn reject_alias_applications(
                     reject_alias_applications(annotation, span, environment)?;
                 }
             }
-            TypeAnnotation::Name(_) => {}
+            TypeAnnotation::Name(_) | TypeAnnotation::Literal(_) => {}
         }
         Ok(())
     })

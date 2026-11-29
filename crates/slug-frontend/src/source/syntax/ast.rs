@@ -494,6 +494,8 @@ pub(super) enum TypeAnnotation {
     Union(Vec<TypeAnnotation>),
     /// `{name: str, hp: num}`: fields in source order.
     Record(Vec<(String, TypeAnnotation)>),
+    /// `"potion"`: the type of the one string `potion`.
+    Literal(String),
 }
 #[derive(Clone, Debug)]
 pub(super) struct MatchCase {

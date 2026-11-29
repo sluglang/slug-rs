@@ -1197,7 +1197,8 @@ type_annotation = union_member , { "|" , union_member } ;
 union_member    = named_type , [ "<" , type_annotation ,
                   { "," , type_annotation } , ">" ]
                 | tuple_type
-                | record_type ;
+                | record_type
+                | string ;
 named_type      = type_path | "fn" ;
 type_path       = identifier , { "." , identifier } ;
 tuple_type      = "[" , [ type_annotation , { "," , type_annotation } ] , "]" ;
@@ -1213,6 +1214,23 @@ other keys or fields it has; a map without a key reads `nil` there. A map
 literal whose keys are all distinct string constants has a record type as
 well as its map type. [Record Types](record-types.md) defines conformance,
 field reads, and record match constraints.
+
+A string literal, as `"potion"`, is a type in an annotation: the type of
+that one string. It is assignable to `str`, which is not assignable to it,
+and it may not interpolate. Literal types combine in unions, as
+`"GET"|"POST"`, and in tuples and record fields, as `["buy", num]` and
+`{kind: "potion", type: num}`. A string literal expression is a `str`,
+except where it is checked against an expected type that includes a literal
+type of it: a declaration's annotation, a parameter, a declared result,
+`return`, a function literal's expected result, and the elements, fields,
+and values of list, map, and record literals checked against those. There it
+is that literal type, so `{kind: "potion", type: 0}` given where `{kind:
+"potion", type: num}` is expected conforms, and a list or map literal given
+where a union of tuple or record types is expected is the first member it
+conforms to. A `val k = "potion"` is a `str`, and a type argument inferred
+from a literal is a `str`. A value of a literal type takes part in
+operations as a `str`. At run time a check of a literal type tests that the
+value is that string.
 
 Reading `m[k]` from a `map<K, V>` gives `V|nil`, since `k` may be missing,
 except where the checker knows `k` is one of `m`'s keys: `m` is named by an

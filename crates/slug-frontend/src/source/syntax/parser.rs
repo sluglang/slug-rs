@@ -1203,6 +1203,7 @@ impl Parser {
                 | TokenKind::LBrace
                 | TokenKind::RBrace
                 | TokenKind::Colon
+                | TokenKind::Interpolated(_)
                 | TokenKind::Fn
                 | TokenKind::Struct
                 | TokenKind::Nil => {}
@@ -2533,6 +2534,19 @@ impl Parser {
                 }
                 TokenKind::Nil => TypeAnnotation::Name("nil".into()),
                 TokenKind::LBrace => return self.record_type(&token),
+                // A string literal is the type of that one string.
+                TokenKind::Interpolated(parts) => match parts.as_slice() {
+                    [] => TypeAnnotation::Literal(String::new()),
+                    [StringPart::Text(text)] => TypeAnnotation::Literal(text.clone()),
+                    _ => {
+                        return Err(SourceError::at(
+                            SourceErrorCode::ExpectedSyntax,
+                            "a string literal type cannot interpolate",
+                            token.span,
+                        )
+                        .with_end(token.end));
+                    }
+                },
                 _ => {
                     return Err(SourceError::at(
                         SourceErrorCode::ExpectedSyntax,

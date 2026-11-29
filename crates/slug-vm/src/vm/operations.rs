@@ -633,6 +633,9 @@ fn matches_type_in(
         MatchType::Bool => Ok(matches!(value, Value::Bool(_))),
         MatchType::Num => Ok(matches!(value, Value::Int(_) | Value::Float(_))),
         MatchType::Str => Ok(matches!(value, Value::Str(_))),
+        MatchType::Text(text) => {
+            Ok(matches!(value, Value::Str(value) if value.as_ref() == text.as_str()))
+        }
         MatchType::Bytes => Ok(matches!(value, Value::Bytes(_))),
         MatchType::Resource { module, name } => {
             Ok(matches!(value, Value::NativeResource(resource) if resource.has_type(module, name)))
@@ -893,6 +896,7 @@ fn match_type_text(constraint: &MatchType) -> String {
         MatchType::Bool => "bool".into(),
         MatchType::Num => "num".into(),
         MatchType::Str => "str".into(),
+        MatchType::Text(text) => format!("{text:?}"),
         MatchType::Bytes => "bytes".into(),
         MatchType::Resource { name, .. } | MatchType::Enum { name, .. } => name.clone(),
         MatchType::List(None) => "list".into(),

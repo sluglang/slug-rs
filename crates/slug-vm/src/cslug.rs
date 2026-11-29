@@ -1096,11 +1096,7 @@ fn encode_match_type(value: &MatchType, depth: usize, output: &mut Vec<u8>) -> R
         }
         MatchType::Record(fields) => {
             output.push(16);
-            uleb(fields.len(), output);
-            for (name, value) in fields {
-                string(name, output);
-                encode_match_type(value, depth + 1, output)?;
-            }
+            encode_match_fields(fields, depth, output)?;
         }
         MatchType::Tuple(elements) => {
             output.push(17);
@@ -1117,6 +1113,10 @@ fn encode_match_type(value: &MatchType, depth: usize, output: &mut Vec<u8>) -> R
             output.push(19);
             uleb(*index, output);
         }
+        MatchType::Text(text) => {
+            output.push(22);
+            string(text, output);
+        }
         MatchType::DeclaredStruct { path, line, column } => {
             output.push(21);
             string(path, output);
@@ -1126,12 +1126,22 @@ fn encode_match_type(value: &MatchType, depth: usize, output: &mut Vec<u8>) -> R
         MatchType::Fields(base, fields) => {
             output.push(20);
             encode_match_type(base, depth + 1, output)?;
-            uleb(fields.len(), output);
-            for (name, value) in fields {
-                string(name, output);
-                encode_match_type(value, depth + 1, output)?;
-            }
+            encode_match_fields(fields, depth, output)?;
         }
+    }
+    Ok(())
+}
+
+/// A record's or a struct's fields, each its name and type.
+fn encode_match_fields(
+    fields: &[(String, MatchType)],
+    depth: usize,
+    output: &mut Vec<u8>,
+) -> Result<(), Error> {
+    uleb(fields.len(), output);
+    for (name, value) in fields {
+        string(name, output);
+        encode_match_type(value, depth + 1, output)?;
     }
     Ok(())
 }
@@ -2117,6 +2127,7 @@ impl<'a> Reader<'a> {
                 let column = position("match struct declaration column")?;
                 Ok(MatchType::DeclaredStruct { path, line, column })
             }
+            22 => Ok(MatchType::Text(self.string("match text type")?)),
             _ => Err(Error::InvalidStructure("match type kind".into())),
         }
     }

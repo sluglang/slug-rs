@@ -138,6 +138,16 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- String literal types: `"potion"` in an annotation is the type of that one
+  string, assignable to `str`, and literal types make unions, as
+  `"GET"|"POST"`, tuples, as `["buy", num]`, and record fields, as `{kind:
+  "potion", type: num}`. A string literal is of a literal type where one is
+  expected, in an annotation, an argument, a result, or the elements and
+  fields of literals under those, and otherwise a `str`; a list or map
+  literal where a union of tuples or records is expected is the first
+  member it conforms to. A check of a literal type tests the string at run
+  time, from source and from a compiled artifact. Narrowing a union by a
+  field's value follows.
 - `slug.std` adds `must(value)`, which gives a value known to be present
   its non-`nil` type and throws an `Error` of type `must` when it is `nil`;
   `slug.test` adds `assertType<T>(value)`, which checks that a value of

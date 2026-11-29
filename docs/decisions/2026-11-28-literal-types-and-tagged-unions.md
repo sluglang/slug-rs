@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted on 2026-11-28; not yet implemented. Part of the path of [strict
-typing only](2026-11-28-strict-typing-only.md).
+Accepted on 2026-11-28. Part of the path of [strict typing
+only](2026-11-28-strict-typing-only.md). The literal types themselves, with
+their run-time checks, are implemented; narrowing is next.
 
 ## Context
 

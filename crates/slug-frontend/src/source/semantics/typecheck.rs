@@ -4471,6 +4471,11 @@ fn binary_result(
     if matches!(left, Type::Never) || matches!(right, Type::Never) {
         return Ok(Type::Never);
     }
+    if matches!(operator, Binary::Coalesce) {
+        return Ok(coalesce_result(left, right));
+    }
+    // A string literal type takes part in operations as the `str` it is.
+    let (left, right) = (&left.widen_text(), &right.widen_text());
     match operator {
         Binary::Or | Binary::And | Binary::Equal | Binary::NotEqual => Ok(Type::Bool),
         Binary::Coalesce => Ok(coalesce_result(left, right)),
@@ -4515,6 +4520,7 @@ fn bitwise_result(left: &Type, right: &Type, span: &SourceSpan) -> Result<Type, 
 }
 
 fn prefix_result(operator: Prefix, value: &Type, span: &SourceSpan) -> Result<Type, SourceError> {
+    let value = &value.widen_text();
     if matches!(value, Type::Never) {
         return Ok(Type::Never);
     }
@@ -4878,6 +4884,16 @@ fn list_append_result(list: &Type, value: &Type, span: &SourceSpan) -> Result<Ty
     }
 }
 
+/// The literal type of `text` in `expected`, itself or a member of it.
+fn expected_literal(expected: &Type, text: &str) -> Option<Type> {
+    let is = |member: &Type| matches!(member, Type::Text(literal) if literal == text);
+    match expected.unfolded() {
+        literal if is(&literal) => Some(literal),
+        Type::Union(members) => members.into_iter().find(|member| is(member)),
+        _ => None,
+    }
+}
+
 /// An empty literal where a list or map is expected, as that type: it has
 /// no elements to be otherwise, so `[]` is a `list<str>` where one is wanted.
 fn as_expected_empty(expected: &Type, value: &Expr) -> Option<Type> {
@@ -4978,6 +4994,30 @@ fn as_expected_tuple(
     actual: Type,
     environment: &Environment,
 ) -> Type {
+    // A string literal where a literal type of it is expected is that type,
+    // as `"potion"` for `{kind: "potion"}`'s field.
+    if let ExprKind::Value(Value::Str(text)) = &value.kind
+        && let Some(literal) = expected_literal(expected, text.as_ref())
+    {
+        return literal;
+    }
+    // A list or map literal where a union of tuples or records is expected is
+    // the first member it refines to, as `["sell", "a"]` for `["buy",
+    // num]|["sell", str]`.
+    if let Type::Union(members) = expected.unfolded()
+        && matches!(value.kind, ExprKind::List(_) | ExprKind::Map(_))
+        && !actual.is_proven_assignable_to(expected)
+    {
+        for member in members
+            .iter()
+            .filter(|member| matches!(member.unfolded(), Type::Tuple(_) | Type::Record { .. }))
+        {
+            let refined = as_expected_tuple(member, value, actual.clone(), environment);
+            if refined.is_proven_assignable_to(member) {
+                return refined;
+            }
+        }
+    }
     if let Some(refined) = as_expected_empty(expected, value)
         .or_else(|| as_expected_map_values(expected, value, &actual, environment))
     {
@@ -5050,7 +5090,12 @@ fn as_expected_tuple(
                     {
                         Some(wanted.clone())
                     }
-                    _ => environment.recorded_expression_type(&element.span),
+                    // An element is what its position wants of it, as a
+                    // literal its literal type.
+                    Some(wanted) => environment
+                        .recorded_expression_type(&element.span)
+                        .map(|actual| as_expected_tuple(wanted, element, actual, environment)),
+                    None => environment.recorded_expression_type(&element.span),
                 }
             }
             ListElement::Spread(_) => None,
@@ -5116,6 +5161,7 @@ fn constant_index(index: &Expr, length: usize) -> Option<usize> {
 }
 
 fn index_result(collection: &Type, index: &Type, span: &SourceSpan) -> Result<Type, SourceError> {
+    let (collection, index) = (&collection.widen_text(), &index.widen_text());
     if is_dynamic_operation_type(collection) || is_dynamic_operation_type(index) {
         return Ok(Type::Unknown);
     }
@@ -5163,6 +5209,7 @@ fn index_result(collection: &Type, index: &Type, span: &SourceSpan) -> Result<Ty
 }
 
 fn slice_result(collection: &Type, span: &SourceSpan) -> Result<Type, SourceError> {
+    let collection = &collection.widen_text();
     if is_dynamic_operation_type(collection) {
         return Ok(Type::Unknown);
     }
@@ -5221,6 +5268,7 @@ fn is_closed_coverage_type(value_type: &Type) -> bool {
         | Type::Bool
         | Type::Num
         | Type::Str
+        | Type::Text(_)
         | Type::Bytes
         | Type::Resource(_)
         | Type::Enum(..)
@@ -6187,7 +6235,25 @@ fn check_call(
                     environment,
                 );
             }
-            actuals.push(check_argument(argument, environment, type_parameters)?);
+            let actual = check_argument(argument, environment, type_parameters)?;
+            // An argument is what its parameter wants of it, where that is
+            // known before inference: a literal its literal type, a list
+            // literal its tuple.
+            let actual = match (&sole_signature, argument) {
+                (Some(signature), CallArgument::Positional(value)) => {
+                    match signature.parameters.get(piped_count + position) {
+                        Some(parameter)
+                            if !parameter.variadic
+                                && first_generic_parameter(&parameter.value_type).is_none() =>
+                        {
+                            as_expected_tuple(&parameter.value_type, value, actual, environment)
+                        }
+                        _ => actual,
+                    }
+                }
+                _ => actual,
+            };
+            actuals.push(actual);
         }
         // A call through a generic function's function-typed parameter must
         // pass exactly what it takes, for the function to be parametric.
@@ -7372,6 +7438,7 @@ fn first_generic_parameter(value_type: &Type) -> Option<usize> {
         | Type::Bool
         | Type::Num
         | Type::Str
+        | Type::Text(_)
         | Type::Bytes
         | Type::Resource(_)
         | Type::List(None)
@@ -7759,6 +7826,15 @@ fn require(expected: &Type, actual: &Type, span: &SourceSpan) -> Result<(), Sour
         let detail = actual
             .record_mismatch(expected)
             .map_or_else(String::new, |detail| format!(": {detail}"));
+        // A `str` where a literal type is wanted was a string the checker
+        // could not see as one, as a name bound to a literal.
+        let literal = if expected_display.contains('"') && actual_display.contains("str") {
+            "; a string is of a literal type only where it is written as that literal, \
+             or annotated as one"
+        } else {
+            ""
+        };
+        let detail = format!("{detail}{literal}");
         Err(SourceError::semantic(
             SourceErrorCode::TypeMismatch,
             format!("expected {expected_display}, got {actual_display}{detail}"),
@@ -8620,6 +8696,52 @@ mod tests {
         assert!(
             super::super::compile("test.slug", "val f = fn<T>(value:num):T { value }\n").is_err()
         );
+    }
+
+    #[test]
+    fn a_string_literal_takes_the_literal_type_expected_of_it() {
+        // Where a literal type is expected, a string literal is one: in a
+        // declaration, an argument, a tuple's element, a record's field, a
+        // union's member, and a literal's result; none needs a check.
+        for source in [
+            "val m:\"GET\"|\"POST\" = \"GET\"\n",
+            "val t:[\"buy\", num] = [\"buy\", 2]\n",
+            "type Act = [\"buy\", num]|[\"sell\", str]\n\
+             val acts:list<Act> = [[\"buy\", 1], [\"sell\", \"a\"]]\n",
+            "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
+             val i:Item = {kind: \"gold\", amount: 3}\n",
+        ] {
+            assert_eq!(check_count(source), 0, "{source}");
+        }
+        // An argument takes its parameter's literal type, and a literal type
+        // takes part in operations as a `str`.
+        for source in [
+            "val f = fn(m:\"a\"|\"b\"):num { len(m) }\nval n:num = f(\"a\")\n",
+            "type M = \"GET\"|\"POST\"\nval f = fn(m:M):str { m + \"!\" }\nval s = f(\"GET\")\n",
+        ] {
+            super::super::compile("test.slug", source)
+                .unwrap_or_else(|error| panic!("{source}: {}", error.message));
+        }
+        // Elsewhere a string is a `str`, which a literal type does not
+        // accept, and another literal is not one the type lists.
+        for (source, message) in [
+            (
+                "val m:\"GET\"|\"POST\" = \"PUT\"\n",
+                "expected \"GET\"|\"POST\", got str",
+            ),
+            (
+                "val k = \"potion\"\nval p:{kind: \"potion\"} = {kind: k}\n",
+                "a string is of a literal type only where it is written as that literal",
+            ),
+            (
+                "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
+                 val i:Item = {kind: \"gold\", type: 3}\n",
+                "got {kind: str, type: num}",
+            ),
+        ] {
+            let error = super::super::compile("test.slug", source).expect_err(source);
+            assert!(error.message.contains(message), "{}", error.message);
+        }
     }
 
     #[test]

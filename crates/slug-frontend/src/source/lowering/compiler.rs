@@ -2855,6 +2855,7 @@ fn lower_match_type(
         Type::Bool => Ok(MatchType::Bool),
         Type::Num => Ok(MatchType::Num),
         Type::Str => Ok(MatchType::Str),
+        Type::Text(text) => Ok(MatchType::Text(text.clone())),
         Type::Bytes => Ok(MatchType::Bytes),
         Type::Resource(identity) => Ok(MatchType::Resource {
             module: identity.runtime_module().into(),

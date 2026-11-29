@@ -756,6 +756,7 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
     };
     match annotation {
         ast::TypeAnnotation::Name(name) => name.clone(),
+        ast::TypeAnnotation::Literal(text) => format!("{text:?}"),
         ast::TypeAnnotation::Apply { name, arguments } => format!("{name}<{}>", join(arguments)),
         ast::TypeAnnotation::Tuple(elements) => format!("({})", join(elements)),
         ast::TypeAnnotation::Record(fields) => {
