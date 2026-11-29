@@ -2693,7 +2693,13 @@ val sellable = fn(c:level.Character):list<Entry> {
 
 // A menu's entry: the key that chooses it, its label, and what choosing it
 // does, as `choose` takes it.
-type Choice = {key: str, label: str, act: list}
+type Choice = {key: str, label: str, act: Act}
+
+// What choosing a menu entry does: buy or sell a ware, go to a page, close
+// the menu, or say, give, or ask for something.
+type Act = ["buy", num]|["sell", str]|["page", str]|["close"]
+    |["rumour"]|["claim"]|["talk"]|["fallen"]|["meal"]|["bed"]
+    |["phrase", num]|["item", str]|["gold", num]
 
 // A menu: its title and its entries.
 type Shown = {title: str, entries: list<Choice>}
@@ -2768,7 +2774,7 @@ val pay = fn(cost:num, what:str):bool {
 }
 
 // Does what character `c`'s menu entry `act` says. The menu stays open.
-val deal = fn(c:level.Character, act:list) {
+val deal = fn(c:level.Character, act:Act) {
     match act {
         ["buy", i] => {
             val ware = town.wares(c.role)[i]
@@ -2960,7 +2966,7 @@ val giveGold = fn(id:str, amount:num) {
 
 // Does what menu entry `act` says, for the player the menu is about, if
 // they are still beside the acting player.
-val choose = fn(act:list) {
+val choose = fn(act:Act) {
     val m = player.menu
     if (m == nil) { return nil }
     val at = m.character

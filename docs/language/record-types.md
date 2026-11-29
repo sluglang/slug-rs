@@ -91,6 +91,14 @@ t}`, binds as the members it may match, and a list pattern does the same
 for a union of tuples, as `["buy", n]` for `["buy", num]|["sell", str]`. A
 field every member of a union lists reads as any of their types for it.
 
+A match over a union of tagged records or tuples is exhaustive when its
+cases cover every member, by tag or by pattern: a pattern of a tag and
+bindings, as `{kind: "gold", amount}` or `["sell", s]`, covers the members
+it may match, so `match act { ["buy", n] => ... ["sell", s] => ... }` needs
+no `_`, and a `_` after cases that cover every member is unreachable. A
+pattern with another constraint, as `{kind: "potion", type: 0}`, covers
+nothing alone.
+
 Generic aliases make generic record types, as `type Box<T> = {value: T}`, and
 a generic function's type arguments are inferred from a record's field types:
 `unbox({value: "s"})` for `fn<T>(box:Box<T>):T` gives `str`. A recursive alias

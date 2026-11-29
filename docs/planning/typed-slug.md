@@ -994,8 +994,10 @@ preconditions above as the condition for switching; its path is:
     where the subject lists it, so a match over a tag or a literal union is
     exhaustive with a case for each; and a field every member of a union of
     records lists reads as the union of their types for it.
-  - [ ] Exhaustiveness of a match over a union by its patterns, as
-    `{kind: "potion", type: t}` and `{kind: "gold", amount}` with no `_`.
+  - [x] Exhaustiveness of a match over a union by its patterns, as
+    `{kind: "potion", type: t}` and `{kind: "gold", amount}` with no `_`: a
+    union of tagged records or tuples is a closed type, and a pattern of a
+    tag and bindings covers the members it may match.
   - [x] Crawl's items: `level.Item` is a union of six kinds, `level.typeOf`
     is gone, and the engine and towns read a kind's fields where they test
     it. The sites that assumed a kind, the worn armour, the wielded weapon,
@@ -1005,7 +1007,15 @@ preconditions above as the condition for switching; its path is:
     export a module lacked, `level.typeOf` once removed, read as `nil`
     rather than an error. A `||` of two tag tests narrows nothing, so
     `stacks` became a match.
-  - [ ] Crawl's empire events and menu actions typed with them.
+  - [x] Crawl's menu actions: `Act`, a union of tuples. Typing them found
+    that an expected type did not reach a call in a record field, as a
+    menu's `entries: map(...)`: only a declaration's annotation gave a call
+    its result. Now `expect_down` gives a declaration's, a declared
+    result's, and a function literal's expected type to the calls,
+    function literals, and literals that make the value; an argument's
+    parameter type gives it only to literals, since `len`'s
+    `str|bytes|list|map` seeded a fold with the whole union.
+  - [ ] Crawl's empire events typed with them.
 - [ ] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
   boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and

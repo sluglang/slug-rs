@@ -2754,6 +2754,14 @@ fn check_function_body_in_scope(
             })
             .transpose()?;
         scoped.enter_function(expected.clone(), parameter_checks);
+        // What the result is expected to be reaches the calls and literals
+        // that make it before they are checked.
+        if let Some(wanted) = expected
+            .clone()
+            .or_else(|| environment.expected_literal_result(span))
+        {
+            expect_down(result_expression(body), &wanted, &scoped);
+        }
         // A generic function's calls through its function-typed parameters
         // are watched: passing them only what they take, and never letting
         // them escape, makes it parametric.
@@ -3017,26 +3025,7 @@ fn check_expression_inner(
                         environment,
                     )
                 {
-                    match (&value.kind, &expected) {
-                        (ExprKind::Function { .. }, Type::Function(Some(types))) => {
-                            if let Some((_, parameters)) = types.split_first() {
-                                environment
-                                    .expect_parameters(value.span.clone(), parameters.to_vec());
-                            }
-                        }
-                        (ExprKind::Call { .. }, _) => {
-                            environment.expect_result(value.span.clone(), expected);
-                        }
-                        (
-                            ExprKind::Binary {
-                                operator: Binary::Pipeline,
-                                right,
-                                ..
-                            },
-                            _,
-                        ) => environment.expect_result(right.span.clone(), expected),
-                        _ => {}
-                    }
+                    expect_down(value, &expected, environment);
                 }
                 let callable = if let Pattern::Binding(name) = pattern {
                     callable_signature(value, &expression.span, environment)?
@@ -3724,6 +3713,12 @@ fn check_expression_inner(
                             // `nil` is the only value of its type, so its
                             // literal covers the type whole.
                             irrefutable_constraints.push(Some(Type::Nil));
+                        } else if let Some(covered) =
+                            pattern_covers(&pattern.pattern, &reaching_type)
+                        {
+                            // A pattern of a union's tag and bindings covers
+                            // the members it may match.
+                            irrefutable_constraints.push(Some(covered));
                         } else if let Pattern::Literal(Value::Str(text)) = &pattern.pattern
                             && lists_literal(&reaching_type, text)
                         {
@@ -3753,6 +3748,14 @@ fn check_expression_inner(
                                         if value.kind() == ValueKind::Nil =>
                                     {
                                         type_subtract(&unmatched, &Type::Nil)
+                                    }
+                                    (pattern, _)
+                                        if pattern_covers(pattern, &unmatched).is_some() =>
+                                    {
+                                        type_subtract(
+                                            &unmatched,
+                                            &pattern_covers(pattern, &unmatched).expect("checked"),
+                                        )
                                     }
                                     (Pattern::Literal(Value::Str(text)), _)
                                         if lists_literal(&unmatched, text) =>
@@ -4978,6 +4981,90 @@ fn expected_literal(expected: &Type, text: &str) -> Option<Type> {
     }
 }
 
+/// Records what `expected` says of the parts of `value` that take an expected
+/// type, before `value` is checked: a call's result, a pipeline's call, a
+/// function literal's parameters and result, and, through the fields,
+/// elements, and branches of literals, `if`s, `match`es, and blocks, theirs.
+fn expect_down(value: &Expr, expected: &Type, environment: &Environment) {
+    // A union of kinds, as `str|list`, constrains a call's result rather than
+    // saying what to infer it as.
+    let precise = !matches!(expected.unfolded(), Type::Union(members)
+        if members.iter().filter(|member| !matches!(member, Type::Nil)).count() > 1
+            && !members.iter().all(|member| matches!(member.unfolded(), Type::Record { .. } | Type::Tuple(_) | Type::Text(_) | Type::Nil)));
+    super::stack::grow(|| match &value.kind {
+        ExprKind::Call { .. } if precise => {
+            environment.expect_result(value.span.clone(), expected.clone());
+        }
+        ExprKind::Binary {
+            operator: Binary::Pipeline,
+            right,
+            ..
+        } if precise => environment.expect_result(right.span.clone(), expected.clone()),
+        ExprKind::Function { .. } => {
+            if let Type::Function(Some(types)) = expected.unfolded()
+                && let Some((result, parameters)) = types.split_first()
+            {
+                environment.expect_parameters(value.span.clone(), parameters.to_vec());
+                if first_generic_parameter(result).is_none() {
+                    environment.expect_literal_result(value.span.clone(), result.clone());
+                }
+            }
+        }
+        ExprKind::Map(entries) => {
+            let expected = expected.unfolded();
+            for (key, entry) in entries {
+                let wanted = match (&expected, &key.kind) {
+                    (Type::Record { .. }, ExprKind::Value(Value::Str(name))) => {
+                        expected.record_field(name).cloned()
+                    }
+                    (Type::Map(Some((_, value))), _) => Some(value.as_ref().clone()),
+                    _ => None,
+                };
+                if let Some(wanted) = wanted {
+                    expect_down(entry, &wanted, environment);
+                }
+            }
+        }
+        ExprKind::List(items) => {
+            let expected = expected.unfolded();
+            for (index, item) in items.iter().enumerate() {
+                let ListElement::Value(item) = item else {
+                    continue;
+                };
+                let wanted = match &expected {
+                    Type::List(Some(element)) => Some(element.as_ref().clone()),
+                    Type::Tuple(elements) => elements.get(index).cloned(),
+                    _ => None,
+                };
+                if let Some(wanted) = wanted {
+                    expect_down(item, &wanted, environment);
+                }
+            }
+        }
+        ExprKind::Block(values) => {
+            if let Some(last) = values.last() {
+                expect_down(last, expected, environment);
+            }
+        }
+        ExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            expect_down(then_branch, expected, environment);
+            if let Some(else_branch) = else_branch {
+                expect_down(else_branch, expected, environment);
+            }
+        }
+        ExprKind::Match { cases, .. } => {
+            for case in cases {
+                expect_down(&case.value, expected, environment);
+            }
+        }
+        _ => {}
+    });
+}
+
 /// An empty literal where a list or map is expected, as that type: it has
 /// no elements to be otherwise, so `[]` is a `list<str>` where one is wanted.
 fn as_expected_empty(expected: &Type, value: &Expr) -> Option<Type> {
@@ -5365,7 +5452,11 @@ fn is_closed_coverage_type(value_type: &Type) -> bool {
         | Type::Function(None)
         | Type::Task(None)
         | Type::Channel(None) => true,
-        Type::Union(members) => members.iter().all(is_closed_coverage_type),
+        // A union of records or tuples tagged by literals, as an item's
+        // kinds, is closed: its members are what a match covers.
+        Type::Union(members) => members
+            .iter()
+            .all(|member| is_closed_coverage_type(member) || is_tagged(member)),
         Type::Never
         | Type::Unknown
         | Type::Any
@@ -5572,6 +5663,48 @@ fn covers_struct(pattern: &Pattern, schema: &SemanticBinding) -> bool {
         }
         pattern => is_irrefutable_pattern(pattern),
     }
+}
+
+/// Whether `value_type` is a record or tuple with a field or element of a
+/// string literal type, a tag.
+fn is_tagged(value_type: &Type) -> bool {
+    match value_type.unfolded() {
+        Type::Record { fields, .. } => fields
+            .iter()
+            .any(|(_, field)| matches!(field, Type::Text(_))),
+        Type::Tuple(elements) => elements
+            .iter()
+            .any(|element| matches!(element, Type::Text(_))),
+        _ => false,
+    }
+}
+
+/// The members of `value_type` a list or map pattern covers whole: those it
+/// may match, when its parts other than string literals are bindings or
+/// wildcards, which match any value.
+fn pattern_covers(pattern: &Pattern, value_type: &Type) -> Option<Type> {
+    let parts_irrefutable = match pattern {
+        // A rest, discarded or bound, takes whatever is left.
+        Pattern::List { items, .. } => items.iter().all(|item| {
+            is_irrefutable_pattern(item) || matches!(item, Pattern::Literal(Value::Str(_)))
+        }),
+        Pattern::Map { entries, .. } => entries.iter().all(|(_, value)| {
+            is_irrefutable_pattern(value) || matches!(value, Pattern::Literal(Value::Str(_)))
+        }),
+        _ => false,
+    };
+    if !parts_irrefutable {
+        return None;
+    }
+    let members = match value_type.unfolded() {
+        Type::Union(members) => members,
+        other => vec![other],
+    };
+    let covered = members
+        .into_iter()
+        .filter(|member| is_tagged(member) && pattern_may_match(pattern, member))
+        .collect::<Vec<_>>();
+    (!covered.is_empty()).then(|| Type::union(covered))
 }
 
 fn is_irrefutable_pattern(pattern: &Pattern) -> bool {
@@ -6300,39 +6433,46 @@ fn pattern_members(pattern: &Pattern, value_type: &Type) -> Option<Type> {
     let Type::Union(members) = value_type.unfolded() else {
         return None;
     };
-    let accepts = |tag: Option<&Type>, text: &str| {
-        tag.is_none_or(|tag| Type::Text(text.to_string()).is_assignable_to(tag))
-    };
     let matching = members
         .iter()
-        .filter(|member| match (pattern, member.unfolded()) {
-            (Pattern::List { items, rest }, Type::Tuple(elements)) => {
-                (if rest.is_none() {
-                    elements.len() == items.len()
-                } else {
-                    elements.len() >= items.len()
-                }) && items
-                    .iter()
-                    .zip(&elements)
-                    .all(|(item, element)| match item {
-                        Pattern::Literal(Value::Str(text)) => accepts(Some(element), text),
-                        _ => true,
-                    })
-            }
-            (Pattern::Map { entries, .. }, record @ Type::Record { .. }) => {
-                entries.iter().all(|(key, value)| match (key, value) {
-                    (MapPatternKey::String(name), Pattern::Literal(Value::Str(text))) => {
-                        accepts(record.record_field(name), text)
-                    }
-                    _ => true,
-                })
-            }
-            // Any other member, or pattern, may match.
-            _ => true,
-        })
+        .filter(|member| pattern_may_match(pattern, member))
         .cloned()
         .collect::<Vec<_>>();
     (!matching.is_empty() && matching.len() < members.len()).then(|| Type::union(matching))
+}
+
+/// Whether a list or map pattern may match a value of `member`, a tuple or
+/// record type, by the string literals among its items or values: each one
+/// is of a type the member has there.
+fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
+    let accepts = |tag: Option<&Type>, text: &str| {
+        tag.is_none_or(|tag| Type::Text(text.to_string()).is_assignable_to(tag))
+    };
+    match (pattern, member.unfolded()) {
+        (Pattern::List { items, rest }, Type::Tuple(elements)) => {
+            (if rest.is_none() {
+                elements.len() == items.len()
+            } else {
+                elements.len() >= items.len()
+            }) && items
+                .iter()
+                .zip(&elements)
+                .all(|(item, element)| match item {
+                    Pattern::Literal(Value::Str(text)) => accepts(Some(element), text),
+                    _ => true,
+                })
+        }
+        (Pattern::Map { entries, .. }, record @ Type::Record { .. }) => {
+            entries.iter().all(|(key, value)| match (key, value) {
+                (MapPatternKey::String(name), Pattern::Literal(Value::Str(text))) => {
+                    accepts(record.record_field(name), text)
+                }
+                _ => true,
+            })
+        }
+        // Any other member, or pattern, may match.
+        _ => true,
+    }
 }
 
 fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Environment) {
@@ -6484,6 +6624,16 @@ fn check_call(
                     expected_result.as_ref(),
                     environment,
                 );
+                // A parameter's type known before inference reaches what
+                // makes the argument.
+                if let CallArgument::Positional(value) = argument
+                    && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_))
+                    && let Some(parameter) = signature.parameters.get(piped_count + position)
+                    && !parameter.variadic
+                    && first_generic_parameter(&parameter.value_type).is_none()
+                {
+                    expect_down(value, &parameter.value_type, environment);
+                }
             }
             let actual = check_argument(argument, environment, type_parameters)?;
             // An argument is what its parameter wants of it, where that is
@@ -9045,6 +9195,55 @@ mod tests {
         );
         // A `str` is matched as before.
         compiles("val f = fn(s:str):num { match s { \"a\" => 1\n _ => 2 } }\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_match_over_a_tagged_union_is_exhaustive_by_its_patterns() {
+        const TYPES: &str = "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
+            type Act = [\"buy\", num]|[\"sell\", str]\n";
+        let compiles = |body: &str| super::super::compile("test.slug", &format!("{TYPES}{body}"));
+        for body in [
+            "val f = fn(a:Act):num { match a { [\"buy\", n] => n\n [\"sell\", s] => len(s) } }\n",
+            "val f = fn(i:Item):num { match i { {kind: \"potion\", type: t} => t\n {kind: \"gold\", amount} => amount } }\n",
+            // A pattern with another constraint covers nothing alone.
+            "val f = fn(i:Item):num { match i { {kind: \"potion\", type: 0} => 0\n _ => 1 } }\n",
+        ] {
+            compiles(body).unwrap_or_else(|error| panic!("{body}: {}", error.message));
+        }
+        for (body, message) in [
+            (
+                "val f = fn(a:Act):num { match a { [\"buy\", n] => n } }\n",
+                "missing [\"sell\", str]",
+            ),
+            (
+                "val f = fn(i:Item):num { match i { {kind: \"potion\", type: t} => t } }\n",
+                "missing {amount: num, kind: \"gold\"}",
+            ),
+            (
+                "val f = fn(i:Item):num { match i { {kind: \"potion\", type: t} => t\n {kind: \"gold\", amount} => amount\n _ => 9 } }\n",
+                "unreachable",
+            ),
+        ] {
+            let error = compiles(body).expect_err(body);
+            assert!(error.message.contains(message), "{body}: {}", error.message);
+        }
+    }
+
+    #[test]
+    fn an_expected_type_reaches_the_calls_and_literals_that_make_a_value() {
+        // A declared result's record field made by a call gives the call its
+        // result, and so the function literal given to it its tuple.
+        let source = "val map = fn<T, U>(vs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U> match {\n\
+               [[], ...] => acc\n\
+               [[h, ...t], ...] => recur(t, f, acc :+ f(h))\n\
+             }\n\
+             type Act = [\"buy\", num]|[\"sell\", str]\n\
+             type Menu = {entries: list<{key: str, act: Act}>}\n\
+             val menu = fn():Menu {\n\
+               {entries: map([1, 2], fn(i) { {key: \"k\", act: [\"buy\", i]} })}\n\
+             }\n";
+        super::super::compile("test.slug", source)
             .unwrap_or_else(|error| panic!("{}", error.message));
     }
 

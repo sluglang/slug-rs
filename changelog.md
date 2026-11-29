@@ -138,6 +138,17 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- A match over a union of tagged records or tuples is exhaustive by its
+  patterns: `{kind: "gold", amount}` or `["sell", s]` covers the members it
+  may match, so cases for every member need no `_`, a missing member is
+  reported, and a `_` after full coverage is unreachable.
+- An expected type reaches the calls and literals that make a value before
+  they are checked: a declared result's record field made by `map(xs, fn(x)
+  { ... })` gives `map` its result and the function literal its own, so a
+  list literal there is the tuple expected.
+- Crawl's menu actions are typed: a menu entry's `act` is a union of tuples,
+  `["buy", num]|["sell", str]|["page", str]|...`, which `choose` and `deal`
+  match.
 - Reading an export a statically imported module does not have, as
   `std.keys` (`keys` is a builtin, not a `slug.std` export), is an error when
   the program compiles, not `nil` when it runs.

@@ -1238,8 +1238,18 @@ value is that string. A union of record or tuple types narrows by a tag, a
 field or constant position whose types are string literals, in `==` and
 `!=` tests, the cases of a `match` over it, and map and list patterns, as
 [Record Types](record-types.md) describes; a match over a tag is exhaustive
-when it covers every member, and a string literal case covers that literal
-of a subject that lists it.
+when it covers every member, by tag or by patterns of a tag and bindings,
+and a string literal case covers that literal of a subject that lists it.
+
+Where the type an expression must have is known before it is checked, in a
+declaration's annotation, a function's declared result, or a function
+literal's expected result, it reaches the calls, function literals, and
+literals that make the value, through record fields, list elements, and
+the branches of `if`, `match`, and blocks: so `{entries: map(xs, fn(x) {
+{act: ["buy", x]} })}` for a declared `{entries: list<{act: Act}>}` gives
+`map` its result and the literal its tuple. An argument's parameter type
+reaches only its literals, since a parameter of several kinds, as
+`str|list`, constrains a call rather than saying what it gives.
 
 Reading `m[k]` from a `map<K, V>` gives `V|nil`, since `k` may be missing,
 except where the checker knows `k` is one of `m`'s keys: `m` is named by an
