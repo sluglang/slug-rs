@@ -210,9 +210,9 @@ val warsAreToldInWords = fn() {
     val e = {factions: [{name: "the Gnash Pack"}, {name: "the Stonebrow Clan"}], annals: [], chronicle: []}
     val tell = fn(event:map):str { empire.tell(7, e, {step: 4, by: 0, against: 1, at: "1,1,1"} + event) }
     assertEqual(tell({kind: "declared"}), "The Gnash Pack went to war with the Stonebrow Clan.")
-    assertEqual(tell({kind: "peace", gains: [3, 1]}), "The Gnash Pack made peace with the Stonebrow Clan, the richer by two lands.")
-    assertEqual(tell({kind: "peace", gains: [0, 1]}), "The Gnash Pack made peace with the Stonebrow Clan, the poorer by one land.")
-    assertEqual(tell({kind: "peace", gains: [1, 1]}), "The Gnash Pack and the Stonebrow Clan made peace, with no land won.")
+    assertEqual(tell({kind: "peace", began: 0, gains: [3, 1]}), "The Gnash Pack made peace with the Stonebrow Clan, the richer by two lands.")
+    assertEqual(tell({kind: "peace", began: 0, gains: [0, 1]}), "The Gnash Pack made peace with the Stonebrow Clan, the poorer by one land.")
+    assertEqual(tell({kind: "peace", began: 0, gains: [1, 1]}), "The Gnash Pack and the Stonebrow Clan made peace, with no land won.")
     assertEqual(tell({kind: "war", gains: [2, 0], last: 9}), "The Gnash Pack fought the Stonebrow Clan until the summer of year 3, and took two lands from them.")
     assertEqual(tell({kind: "war", gains: [0, 0], last: 9}), "The Gnash Pack fought the Stonebrow Clan until the summer of year 3, and neither won any land.")
     assertEqual(tell({kind: "rose"}), "The Gnash Pack rose again " + empire.placeName(7, "1,1,1") + ".")

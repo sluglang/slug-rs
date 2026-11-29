@@ -4891,6 +4891,23 @@ fn check_field_update(
 /// value's type. `None` when `left` is no record type or `right` no literal
 /// of constant keys.
 fn record_merge(left: &Type, right: &Type, span: &SourceSpan) -> Result<Option<Type>, SourceError> {
+    // A union of record types merges into each member, as `event + {leader:
+    // l}` for an event of any kind that lists `leader`.
+    if let Type::Union(members) = left.unfolded()
+        && matches!(right, Type::Record { map: true, .. })
+        && members
+            .iter()
+            .all(|member| matches!(member.unfolded(), Type::Record { map: false, .. }))
+    {
+        let merged = members
+            .iter()
+            .map(|member| {
+                record_merge(member, right, span)
+                    .map(|merged| merged.unwrap_or_else(|| member.clone()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(Some(Type::union(merged)));
+    }
     let record = left.unfolded();
     let (
         Type::Record { fields, map: false },
@@ -5767,8 +5784,12 @@ fn lists_literal(value_type: &Type, text: &str) -> bool {
 /// `value_type`, a union of record or tuple types, split by its tag at
 /// `index` against `texts`, as `tag_narrowing` does.
 fn tag_split(value_type: &Type, index: &Expr, texts: &[&str]) -> Option<(Type, Type)> {
-    let Type::Union(members) = value_type.unfolded() else {
-        return None;
+    // One record or tuple is a union of one, as the last member a match's
+    // earlier cases leave.
+    let (members, single) = match value_type.unfolded() {
+        Type::Union(members) => (members, false),
+        member @ (Type::Record { .. } | Type::Tuple(_)) => (vec![member], true),
+        _ => return None,
     };
     let tag_of = |member: &Type| -> Option<Type> {
         match (member.unfolded(), &index.kind) {
@@ -5812,6 +5833,9 @@ fn tag_split(value_type: &Type, index: &Expr, texts: &[&str]) -> Option<(Type, T
             matched.push(member.clone());
             rest.push(member.clone());
         }
+    }
+    if single && matched.is_empty() {
+        return None;
     }
     (matched.len() < members.len() || rest.len() < members.len())
         .then(|| (Type::union(matched), Type::union(rest)))
@@ -8111,9 +8135,17 @@ fn infer_union(
         let actual = remaining.remove(index);
         infer(expected, &actual, substitutions, span)?;
     }
+    let untouched = matches!(actual, Type::Union(members) if members.len() == remaining.len());
     for expected in expected {
         if let Type::Generic(index) = expected {
-            let actual = Type::union(remaining.drain(..));
+            // What no other member took is the rest of the union; all of it,
+            // already normalized, when none did.
+            let actual = if untouched && !remaining.is_empty() {
+                remaining.clear();
+                actual.clone()
+            } else {
+                Type::union(remaining.drain(..))
+            };
             if !matches!(actual, Type::Never) {
                 infer(&Type::Generic(*index), &actual, substitutions, span)?;
             }
@@ -9228,6 +9260,39 @@ mod tests {
             let error = compiles(body).expect_err(body);
             assert!(error.message.contains(message), "{body}: {}", error.message);
         }
+    }
+
+    #[test]
+    fn a_merge_into_a_union_of_records_sets_each_members_field() {
+        const TYPES: &str = "type E = {kind: \"a\", by: num, leader: str|nil}|{kind: \"b\", who: str, leader: str|nil}\n";
+        let compiles = |body: &str| super::super::compile("test.slug", &format!("{TYPES}{body}"));
+        compiles("val f = fn(e:E):E { e + {leader: \"x\"} }\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        // A field one member lacks is not set on any.
+        let error = compiles("val f = fn(e:E):E { e + {who: \"x\"} }\n").expect_err("a has no who");
+        assert!(
+            error.message.contains("has no field `who`"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_matchs_last_tag_case_narrows_to_the_one_member_left() {
+        // The earlier cases leave one member, which is not a union.
+        let source = "type D = {kind: \"deed\", deed: \"slew\", what: str}|{kind: \"deed\", deed: \"weakened\", against: num}\n\
+             val f = fn(e:D):str {\n\
+               match e.deed {\n\
+                 \"slew\" => e.what\n\
+                 \"weakened\" => { val x:bool = e.against\n \"\" }\n\
+               }\n\
+             }\n";
+        let error = super::super::compile("test.slug", source).expect_err("against is a num");
+        assert!(
+            error.message.contains("expected bool, got num"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]

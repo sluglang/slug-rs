@@ -53,8 +53,8 @@ val NEWS_AGE = 12
 // over the square of one more than its distance, and over its age plus a
 // year; nothing once it is too far or too old. Events saved without a
 // place are heard everywhere.
-val newsWeight = fn(event:map, here:str, now:num):num {
-    val d = distance(event.at ?? here, here)
+val newsWeight = fn(event:empire.Event, here:str, now:num):num {
+    val d = distance(placeOf(event) ?? here, here)
     val age = math.max(0, now - event.step)
     if (d > NEWS_RANGE || age > NEWS_AGE) { 0 } else {
         math.div((SIZE[event.kind] ?? 1) * 1000, (1 + d) * (1 + d) * (4 + age))
@@ -62,19 +62,45 @@ val newsWeight = fn(event:map, here:str, now:num):num {
 }
 
 // How heavily the legend of `event` weighs at `here`: by size and distance.
-val legendWeight = fn(event:map, here:str):num {
-    val d = distance(event.at ?? here, here)
+val legendWeight = fn(event:empire.Event, here:str):num {
+    val d = distance(placeOf(event) ?? here, here)
     if (d > LEGEND_RANGE) { 0 } else { math.div((SIZE[event.kind] ?? 1) * 100, (1 + d) * (1 + d)) }
+}
+
+// Where `event` happened; a succession happens nowhere in particular.
+val placeOf = fn(event:empire.Event):str|nil {
+    match event.kind {
+        "succeeded" => nil
+        _ => event.at
+    }
+}
+
+// The sieges among the events `annals`, and the deaths, oldest first.
+val siegesIn = fn(annals:list<empire.Event>):list<empire.Siege> {
+    reduce(annals, [], fn(acc:list<empire.Siege>, a:empire.Event):list<empire.Siege> {
+        match a.kind {
+            "siege" => acc :+ a
+            _ => acc
+        }
+    })
+}
+val deathsIn = fn(annals:list<empire.Event>):list<empire.Death> {
+    reduce(annals, [], fn(acc:list<empire.Death>, a:empire.Event):list<empire.Death> {
+        match a.kind {
+            "death" => acc :+ a
+            _ => acc
+        }
+    })
 }
 
 // One of `xs`, drawn as `weigh` weighs them, or nil when none weighs
 // anything.
-val draw = fn(xs:list, weigh:fn):map|nil {
+val draw = fn<T>(xs:list<T>, weigh:fn<num, T>):T|nil {
     val weights = map(xs, weigh)
     val total = reduce(weights, 0, fn(sum, w) { sum + w })
     if (total == 0) { return nil }
     val r = rng.below(total)
-    val pick = fn(i:num, before:num):map {
+    val pick = fn(i:num, before:num) {
         if (before + weights[i] > r) { xs[i] } else { recur(i + 1, before + weights[i]) }
     }
     pick(0, 0)
@@ -85,21 +111,21 @@ val draw = fn(xs:list, weigh:fn):map|nil {
  * Sootfang Warren in the summer of year 53, after holding out six times
  * since the autumn of year 46. They say its cellars were never emptied."
  */
-export val legend = fn(seed:num, e:empire.Empire, event:map):str {
+export val legend = fn(seed:num, e:empire.Empire, event:empire.Event):str {
     val when = empire.whenOf(event)
-    val name = event.name ?? "A settlement"
-    val by = empire.factionName(e, event.by)
-    val held = event.held ?? 0
-    val last = empire.dateOf(event.last ?? event.step)
     match event.kind {
-        "siege" => if (event.fell) {
-            name + " fell to " + by + " in " + last
-                + (if (held == 0) { "" } else { ", after holding out " + empire.times(held) + " since " + when })
-                + ". They say its cellars were never emptied."
-        } else {
-            name + " held against " + by
-                + (if (held <= 1) { " in " + when } else { " " + empire.times(held) + ", from " + when + " to " + last })
-                + ". Its walls still bear the marks."
+        "siege" => {
+            val by = empire.factionName(e, event.by)
+            val last = empire.dateOf(event.last)
+            if (event.fell) {
+                event.name + " fell to " + by + " in " + last
+                    + (if (event.held == 0) { "" } else { ", after holding out " + empire.times(event.held) + " since " + when })
+                    + ". They say its cellars were never emptied."
+            } else {
+                event.name + " held against " + by
+                    + (if (event.held <= 1) { " in " + when } else { " " + empire.times(event.held) + ", from " + when + " to " + last })
+                    + ". Its walls still bear the marks."
+            }
         }
         _ => "In " + when + ", " + empire.clause(seed, e, event)
     }
@@ -119,8 +145,8 @@ export val news = fn(seed:num, e:empire.Empire, here:str):str|nil {
 // One of the chronicle's events heard at `here`, as a clause.
 val heard = fn(seed:num, e:empire.Empire, here:str):str|nil {
     match draw(e.chronicle, fn(event) { newsWeight(event, here, e.step) }) {
-        event: map => empire.clause(seed, e, event)
-        _ => nil
+        nil => nil
+        event => empire.clause(seed, e, event)
     }
 }
 
@@ -130,8 +156,8 @@ val heard = fn(seed:num, e:empire.Empire, here:str):str|nil {
  */
 export val legendNear = fn(seed:num, e:empire.Empire, here:str):str|nil {
     match draw(e.annals ?? [], fn(event) { legendWeight(event, here) }) {
-        event: map => legend(seed, e, event)
-        _ => nil
+        nil => nil
+        event => legend(seed, e, event)
     }
 }
 
@@ -169,9 +195,9 @@ export val threat = fn(seed:num, e:empire.Empire, here:str):str|nil {
 
 // The sieges in the annals of the settlement standing in `here`, if one
 // does.
-val siegesOf = fn(e:empire.Empire, here:str):list {
+val siegesOf = fn(e:empire.Empire, here:str):list<empire.Siege> {
     match e.fixed[here] {
-        name: str => filter(e.annals ?? [], fn(a) { a.kind == "siege" && a.name == name && !a.fell })
+        name: str => filter(siegesIn(e.annals), fn(a) { a.name == name && !a.fell })
         _ => []
     }
 }
@@ -251,6 +277,20 @@ export val bountyReason = fn(seed:num, e:empire.Empire, here:str):str|nil {
         + ". Every one of theirs you put down weakens them."
 }
 
+// Whether faction `i` fought in event `ev`, or lost its leader, or was
+// thinned by a player's hunting.
+val fought = fn(ev:empire.Event, i:num):bool {
+    match ev.kind {
+        "settled", "death" => false
+        "succeeded" => ev.by == i
+        "deed" => match ev.deed {
+            "weakened" => ev.against == i
+            _ => false
+        }
+        _ => ev.by == i || ev.against == i
+    }
+}
+
 /**
  * Why a dealer at `here` charges what they do: their holder's war, or its
  * latest fight while it counts as at war, or its greed or generosity; nil
@@ -265,7 +305,7 @@ export val prices = fn(seed:num, e:empire.Empire, here:str):str|nil {
                 _ => nil
             }
             if (empire.atWar(e, i)) {
-                val fights = filter(e.chronicle, fn(ev) { ev.kind != "settled" && (ev.by == i || ev.against == i) })
+                val fights = filter(e.chronicle, fn(ev) { fought(ev, i) })
                 if (len(fights) == 0) { "Prices are up. There's fighting." } else {
                     "Prices are up since " + empire.clause(seed, e, fights[len(fights) - 1])
                 }
@@ -296,11 +336,10 @@ export val epitaph = fn(grave:{name: str, level: num, cause: str, step: num}):st
  * depths under the Ashmoor, in the summer of year 102."
  */
 export val fallen = fn(seed:num, e:empire.Empire, n:num):list<str> {
-    val deaths = filter(e.annals ?? [], fn(a) { a.kind == "death" })
+    val deaths = deathsIn(e.annals)
     val newest = map(range(math.min(n, len(deaths))), fn(k) { deaths[len(deaths) - 1 - k] })
     map(newest, fn(d) {
-        (d.who ?? "Someone") + ", level " + (d.level ?? 1) + ", " + (d.cause ?? "died") + " "
-            + empire.placeName(seed, d.at ?? "0,0,1") + ", in " + empire.whenOf(d) + "."
+        d.who + ", level " + d.level + ", " + d.cause + " " + empire.placeName(seed, d.at) + ", in " + empire.whenOf(d) + "."
     })
 }
 
@@ -365,14 +404,14 @@ export val arriving = fn(seed:num, e:empire.Empire, key:str):str {
  * for one standing, the sieges its walls held.
  */
 export val settlementPast = fn(e:empire.Empire, name:str, ruin:bool):str|nil {
-    val sieges = filter(e.annals ?? [], fn(a) { a.kind == "siege" && a.name == name })
+    val sieges = filter(siegesIn(e.annals), fn(a) { a.name == name })
     if (len(sieges) == 0) { return nil }
     val last = sieges[len(sieges) - 1]
     if (ruin) {
         if (!last.fell) { return nil }
-        "A broken stone by the gate reads: sacked by " + empire.factionName(e, last.by) + " in " + empire.dateOf(last.last ?? last.step) + "."
+        "A broken stone by the gate reads: sacked by " + empire.factionName(e, last.by) + " in " + empire.dateOf(last.last) + "."
     } else {
-        val held = reduce(sieges, 0, fn(n, a) { n + (a.held ?? 0) })
+        val held = reduce(sieges, 0, fn(n, a) { n + a.held })
         val one = all(sieges, fn(a) { a.by == last.by })
         if (one) {
             "Its walls bear the marks of " + possessive(empire.factionName(e, last.by)) + " assaults, held off " + empire.times(held) + "."

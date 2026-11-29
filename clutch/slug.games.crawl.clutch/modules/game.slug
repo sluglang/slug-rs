@@ -1465,7 +1465,7 @@ val enter = fn(cx:num, cy:num, depth:num, place:fn<level.Spot, level.Chunk>) {
     // The first to come this deep is remembered.
     if (chronicled() && depth > (world.deepest ?? DESCENT_FROM)) {
         world = world + {deepest: depth}
-        chronicle({kind: "deed", deed: "descent", depth: depth})
+        chronicle({step: world.empire.step, kind: "deed", deed: "descent", who: chronicler(), at: whereabouts(), depth: depth})
         say("No one has come this deep before.")
     }
     if (arriving) { strewRemains() }
@@ -1860,7 +1860,7 @@ val strengthDamage = fn(str:num):num {
 // faction where it happened, at the empire's next step, and counts towards
 // the bounties posted for the region.
 val counted = fn(name:str) {
-    if (contains(RENOWNED, name)) { chronicle({kind: "deed", deed: "slew", what: name}) }
+    if (contains(RENOWNED, name)) { chronicle({step: world.empire.step, kind: "deed", deed: "slew", who: chronicler(), at: whereabouts(), what: name}) }
     if (empire.peopleOf(name) == nil) { return nil }
     val p = player
     val territory = empire.territoryOf(p.cx, p.cy, p.depth)
@@ -1879,11 +1879,13 @@ val season = fn():num { world.empire.step }
 
 // The world with a player's death or deed `event` recorded in its history,
 // where it is in the acting player's land.
-val chronicle = fn(event:map) {
-    if (chronicled()) {
-        world = world + {empire: empire.record(world.empire, {who: player.name ?? "someone", at: empire.territoryOf(player.cx, player.cy, player.depth)} + event)}
-    }
+val chronicle = fn(event:empire.Event) {
+    if (chronicled()) { world = world + {empire: empire.record(world.empire, event)} }
 }
+
+// Who the player is, to the chronicle, and the territory they are in.
+val chronicler = fn():str { player.name ?? "someone" }
+val whereabouts = fn():str { empire.territoryOf(player.cx, player.cy, player.depth) }
 
 // Up to `n` free squares around (x, y) in chunk `lv`, nearest first, out to
 // four squares away: open ground with nothing on it, and not stairs.
@@ -1921,7 +1923,7 @@ val die = fn(cause:str) {
     val spots = freeAround(lv + {graves: (lv.graves ?? []) :+ grave}, p.x, p.y, len(things))
     val laid = map(range(len(spots)), fn(k) { {x: spots[k].x, y: spots[k].y, item: things[k], dropped: true} })
     setHere(lv + {items: lv.items + laid, graves: (lv.graves ?? []) :+ grave})
-    chronicle({kind: "death", level: p.level, cause: told, depth: p.depth})
+    chronicle({step: world.empire.step, kind: "death", who: chronicler(), at: whereabouts(), level: p.level, cause: told, depth: p.depth})
     player = player + {dead: true, pack: [], gold: 0}
     say("You die.")
     say(cause + " on depth " + player.depth + ".")
@@ -2822,7 +2824,7 @@ val deal = fn(c:level.Character, act:Act) {
                 if (here.gold >= BOUNTY_DEED) {
                     val place = site().place
                     val fort = if (place != nil) { place.name } else { "a fort" }
-                    chronicle({kind: "deed", deed: "bounty", gold: here.gold, kills: here.kills, name: fort})
+                    chronicle({step: world.empire.step, kind: "deed", deed: "bounty", who: chronicler(), at: whereabouts(), gold: here.gold, kills: here.kills, name: fort})
                 }
             }
         }

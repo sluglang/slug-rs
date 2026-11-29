@@ -88,6 +88,36 @@ export type Faction = {
 export type War = {by: num, against: num, began: num, at: str, strength: list<num>, gains: list<num>}
 
 /**
+ * An event, of a shape for each kind, as the module's summary describes. A
+ * faction's event names the leader who led it, when it had one.
+ */
+export type Event = Settled|Took|Repelled|Declared|Peace|Rose|Broken|Succeeded
+    |Sacked|Withstood|Siege|Fought|Death|Slew|Claimed|Descent|Weakened
+
+export type Settled = {step: num, kind: "settled", by: num, at: str, leader: str|nil}
+export type Took = {step: num, kind: "took", by: num, against: num, at: str, leader: str|nil}
+export type Repelled = {step: num, kind: "repelled", by: num, against: num, at: str, leader: str|nil}
+export type Declared = {step: num, kind: "declared", by: num, against: num, at: str, leader: str|nil}
+export type Peace = {step: num, kind: "peace", by: num, against: num, at: str, began: num, gains: list<num>, leader: str|nil}
+export type Rose = {step: num, kind: "rose", by: num, against: num|nil, at: str, leader: str|nil}
+export type Broken = {step: num, kind: "broken", by: num, against: num, at: str, fallen: str|nil, leader: str|nil}
+export type Succeeded = {step: num, kind: "succeeded", by: num, who: str, leader: str, how: str}
+export type Sacked = {step: num, kind: "sacked", by: num, against: num, at: str, name: str, besieger: str|nil, leader: str|nil}
+export type Withstood = {step: num, kind: "held", by: num, against: num, at: str, name: str, besieger: str|nil, leader: str|nil}
+
+// The annals' own: a siege, all its assaults in one, and a war, when it
+// ended, from `step` to `last`.
+export type Siege = {step: num, kind: "siege", by: num, against: num, at: str, name: str, held: num, last: num, fell: bool, leader: str|nil}
+export type Fought = {step: num, kind: "war", by: num, against: num, at: str, gains: list<num>, last: num, leader: str|nil}
+
+// The players'.
+export type Death = {step: num, kind: "death", who: str, at: str, level: num, cause: str, depth: num}
+export type Slew = {step: num, kind: "deed", deed: "slew", who: str, at: str, what: str}
+export type Claimed = {step: num, kind: "deed", deed: "bounty", who: str, at: str, gold: num, kills: num, name: str}
+export type Descent = {step: num, kind: "deed", deed: "descent", who: str, at: str, depth: num}
+export type Weakened = {step: num, kind: "deed", deed: "weakened", who: str, at: str, against: num, kills: num}
+
+/**
  * A territory's record, as `landOf` gives it: since when its holder has held
  * it, how many times it has changed hands, its battles, and who fought the
  * last.
@@ -112,8 +142,8 @@ export type Held = {holds: map<str, num>, factions: list<Faction>}
 export type Territories = {holds: map<str, num>, lands: map<str, map>}
 
 /**
- * The empire layer's state. Events are maps, of a shape for each kind, as
- * the module's summary describes.
+ * The empire layer's state. Its events are `Event`s, of a shape for each
+ * kind, as the module's summary describes.
  */
 export type Empire = {
     factions: list<Faction>,
@@ -121,8 +151,8 @@ export type Empire = {
     fixed: map<str, str>,
     start: str,
     fallen: list<map>,
-    chronicle: list<map>,
-    annals: list<map>,
+    chronicle: list<Event>,
+    annals: list<Event>,
     lands: map<str, map>,
     step: num,
     regions: num,
@@ -456,7 +486,7 @@ val clamp = fn(n:num):num { math.max(-2, math.min(2, n)) }
 
 // The annals `annals` with assault `e`, "held" or "sacked", in the
 // settlement's siege: the one its besieger has kept up, or a new one.
-val besieged = fn(annals:list, e:map):list {
+val besieged = fn(annals:list<Event>, e:Sacked|Withstood):list<Event> {
     val besieger = if (e.kind == "held") { e.against } else { e.by }
     val holder = if (e.kind == "held") { e.by } else { e.against }
     val fell = e.kind == "sacked"
@@ -466,26 +496,34 @@ val besieged = fn(annals:list, e:map):list {
         a.kind == "siege" && a.name == e.name && a.by == besieger && !a.fell && e.step - a.last <= SIEGE_GAP
     })
     if (len(open) == 0) {
-        annals :+ ({step: e.step, kind: "siege", by: besieger, against: holder, at: e.at, name: e.name, held: held, last: e.step, fell: fell}
-            + (if (e.besieger == nil) { {} } else { {leader: e.besieger} }))
+        val siege:Siege = {step: e.step, kind: "siege", by: besieger, against: holder, at: e.at, name: e.name, held: held, last: e.step, fell: fell}
+        annals :+ (match e.besieger {
+            l: str => siege + {leader: l}
+            _ => siege
+        })
     } else {
         val k = open[len(open) - 1]
         val a = annals[k]
-        annals[:k] + [a + {held: a.held + held, last: e.step, fell: fell}] + annals[k + 1:]
+        match a.kind {
+            "siege" => annals[:k] + [a + {held: a.held + held, last: e.step, fell: fell}] + annals[k + 1:]
+            _ => annals
+        }
     }
 }
 
-// The empire with `event` (without its step) noted in the chronicle and,
-// if it is a great one, in the annals.
-val note = fn(empire:Empire, event:map):Empire {
+// The empire with `event` noted in the chronicle and, if it is a great one,
+// in the annals.
+val note = fn(empire:Empire, event:Event):Empire {
     // What a faction does, its leader leads.
-    val led = match leaderOf(empire, event.by) {
-        l: str => if (event.leader == nil && event.kind != "succeeded") { {leader: l} } else { {} }
-        _ => {}
+    val e = match event.kind {
+        "succeeded", "death", "deed" => event
+        _ => match leaderOf(empire, event.by) {
+            l: str => if (event.leader == nil) { event + {leader: l} } else { event }
+            _ => event
+        }
     }
-    val e = {step: empire.step} + event + led
     val all = empire.chronicle :+ e
-    val annals = empire.annals ?? []
+    val annals = empire.annals
     empire + {
         chronicle: if (len(all) > CHRONICLE) { all[len(all) - CHRONICLE:] } else { all },
         annals: match e.kind {
@@ -493,30 +531,34 @@ val note = fn(empire:Empire, event:map):Empire {
             "broken", "rose" => annals :+ e
             "death", "deed" => latest(annals :+ e, byPlayer, PLAYER_ANNALS)
             // A war is remembered when it ends.
-            "peace" => latest(annals :+ ({step: e.began, kind: "war", by: e.by, against: e.against, gains: e.gains, last: e.step, at: e.at}
-                + (if (e.leader == nil) { {} } else { {leader: e.leader} })),
-                fn(a) { a.kind == "war" }, WAR_ANNALS)
+            "peace" => {
+                val war:Fought = {step: e.began, kind: "war", by: e.by, against: e.against, gains: e.gains, last: e.step, at: e.at}
+                latest(annals :+ (match e.leader {
+                    l: str => war + {leader: l}
+                    _ => war
+                }), fn(a:Event):bool { a.kind == "war" }, WAR_ANNALS)
+            }
             _ => annals
         },
     }
 }
 
 // Whether event `e` is one of the players'.
-val byPlayer = fn(e:map):bool { e.kind == "death" || e.kind == "deed" }
+val byPlayer = fn(e:Event):bool { e.kind == "death" || e.kind == "deed" }
 
 // The annals `annals` with only the latest `n` of the events `kept` picks
 // out.
-val latest = fn(annals:list, kept:fn, n:num):list {
+val latest = fn(annals:list<Event>, kept:fn<bool, Event>, n:num):list<Event> {
     if (len(filter(annals, kept)) <= n) { return annals }
     val first = filter(range(len(annals)), fn(k) { kept(annals[k]) })[0]
     annals[:first] + annals[first + 1:]
 }
 
 /**
- * The empire with a player's event `event` (without its step) recorded:
- * in the chronicle, and, as it is great, in the annals.
+ * The empire with a player's event `event` recorded: in the chronicle, and,
+ * as it is great, in the annals.
  */
-export val record = fn(empire:Empire, event:map):Empire { note(empire, event) }
+export val record = fn(empire:Empire, event:Event):Empire { note(empire, event) }
 
 // The empire with territory `key` given to faction `i`, and the land's
 // record saying since when, and how many times it has changed hands.
@@ -559,7 +601,7 @@ val takeOver = fn(empire:Empire, i:num, j:num, target:str):Empire {
     val after = claim(empire, target, i)
     if (any(keys(after.holds), fn(k) { after.holds[k] == j })) { after } else {
         // A broken faction's leader falls with its last land.
-        note(setFaction(after, j, after.factions[j] + {brokenAt: empire.step, leader: nil}), {kind: "broken", by: i, against: j, at: target, fallen: leaderOf(after, j)})
+        note(setFaction(after, j, after.factions[j] + {brokenAt: empire.step, leader: nil}), {step: empire.step, kind: "broken", by: i, against: j, at: target, fallen: leaderOf(after, j)})
     }
 }
 
@@ -622,7 +664,7 @@ val pushInto = fn(empire:Empire, i:num, seed:num, target:str):Empire {
         }
         _ => {
             if (power(empire, i, target) < 3) { return empire }
-            note(claim(empire, target, i), {kind: "settled", by: i, at: target})
+            note(claim(empire, target, i), {step: empire.step, kind: "settled", by: i, at: target})
         }
     }
 }
@@ -654,9 +696,9 @@ val fight = fn(empire0:Empire, i:num, j:num, target:str):Empire {
         },
     })
     val fought = if (won) {
-        gained(takeOver(note(after, {kind: "took", by: i, against: j, at: target}), i, j, target), i, j)
+        gained(takeOver(note(after, {step: after.step, kind: "took", by: i, against: j, at: target}), i, j, target), i, j)
     } else {
-        note(after, {kind: "repelled", by: j, against: i, at: target})
+        note(after, {step: after.step, kind: "repelled", by: j, against: i, at: target})
     }
     // In a war, the loser's leader may fall in the battle.
     if (enemyOf(fought, loser) != nil && leaderOf(fought, loser) != nil && rng.below(100) < FALL) {
@@ -701,7 +743,7 @@ export val enemyOf = fn(empire:Empire, i:num):num|nil {
 }
 
 // The lands of faction `j` beside those of faction `i`, settlements aside.
-val border = fn(empire:Empire, i:num, j:num):list {
+val border = fn(empire:Empire, i:num, j:num):list<str> {
     val mine = filter(keys(empire.holds), fn(k) { empire.holds[k] == i })
     filter(reduce(mine, [], fn(acc, k) { acc + besides(k, empire.regions) }), fn(k) {
         empire.holds[k] == j && empire.fixed[k] == nil
@@ -740,7 +782,7 @@ val declare = fn(empire:Empire, i:num):Empire {
     if (roll >= chance) { return empire }
     val front = border(empire, i, j)
     note(empire + {wars: warsOf(empire) :+ {by: i, against: j, began: empire.step, strength: [f.strength, g.strength], gains: [0, 0], at: front[0]}},
-        {kind: "declared", by: i, against: j, at: front[0]})
+        {step: empire.step, kind: "declared", by: i, against: j, at: front[0]})
 }
 
 // One step of the war between factions `a` and `b`: each may attack across
@@ -761,7 +803,7 @@ val wage = fn(empire:Empire, a:num, b:num):Empire {
     val ends = apart || (length >= 2 && ((worn && rng.below(100) < 40) || (length >= LONG && rng.below(100) < 25)))
     if (!ends) { return e2 }
     val wars = warsOf(e2)
-    note(e2 + {wars: wars[:k] + wars[k + 1:]}, {kind: "peace", by: w.by, against: w.against, began: w.began, gains: w.gains, at: w.at})
+    note(e2 + {wars: wars[:k] + wars[k + 1:]}, {step: e2.step, kind: "peace", by: w.by, against: w.against, began: w.began, gains: w.gains, at: w.at})
 }
 
 // Faction `i`, broken a while, may rise again at its home band: in wild
@@ -783,11 +825,11 @@ val rise = fn(empire:Empire, i:num):Empire {
     val before = empire.holds[k]
     // It rises under a new leader.
     val risen = setFaction(claim(empire, k, i), i, f + {strength: math.max(f.strength, RISEN), brokenAt: nil, leader: newLeader(f, empire.step)})
-    val noted = note(risen, {kind: "rose", by: i, against: before, at: k})
+    val noted = note(risen, {step: empire.step, kind: "rose", by: i, against: before, at: k})
     // Whoever held the land there may be broken in turn.
     match before {
         j: num => if (any(keys(noted.holds), fn(t) { noted.holds[t] == j })) { noted } else {
-            note(setFaction(noted, j, noted.factions[j] + {brokenAt: empire.step, leader: nil}), {kind: "broken", by: i, against: j, at: k, fallen: leaderOf(noted, j)})
+            note(setFaction(noted, j, noted.factions[j] + {brokenAt: empire.step, leader: nil}), {step: empire.step, kind: "broken", by: i, against: j, at: k, fallen: leaderOf(noted, j)})
         }
         _ => noted
     }
@@ -808,7 +850,7 @@ val succeed = fn(empire:Empire, i:num, how:str):Empire {
     } else {
         temper + {greedy: clamp(f.traits.greedy + shift)}
     }
-    note(setFaction(empire, i, f + {leader: next, traits: traits}), {kind: "succeeded", by: i, who: old, leader: next.name, how: how})
+    note(setFaction(empire, i, f + {leader: next, traits: traits}), {step: empire.step, kind: "succeeded", by: i, who: old, leader: next.name, how: how})
 }
 
 // Faction `i`'s leader may die, the more likely the longer they have led;
@@ -856,11 +898,11 @@ val siege = fn(empire0:Empire, i:num, target:str, name:str):Empire {
         val sacked = note(after + {
             fixed: remove(after.fixed, target),
             fallen: after.fallen :+ {name: name, by: f.name, step: empire.step},
-        }, {kind: "sacked", by: i, against: j, at: target, name: name, besieger: leaderOf(empire, i)})
+        }, {step: empire.step, kind: "sacked", by: i, against: j, at: target, name: name, besieger: leaderOf(empire, i)})
         takeOver(sacked, i, j, target)
     } else {
         val sieges:map<str, num> = after.sieges ?? {}
-        note(after + {sieges: sieges + {[target]: worn + 1}}, {kind: "held", by: j, against: i, at: target, name: name, besieger: leaderOf(empire, i)})
+        note(after + {sieges: sieges + {[target]: worn + 1}}, {step: empire.step, kind: "held", by: j, against: i, at: target, name: name, besieger: leaderOf(empire, i)})
     }
 }
 
@@ -871,7 +913,7 @@ val siege = fn(empire0:Empire, i:num, target:str, name:str):Empire {
  * HUNTER or more of a faction's people in its land is remembered for it.
  */
 export val bleed = fn(empire:Empire):Empire {
-    var hunters = {}
+    var hunters:map<str, {kills: num, at: str}> = {}
     val killed = keys(empire.kills)
     // Loops rather than `reduce`, as in `wars`.
     val bleeding = fn(index:num, e:Empire):Empire {
@@ -901,9 +943,9 @@ export val bleed = fn(empire:Empire):Empire {
         if (index == len(hunted)) { return e }
         val h = hunted[index]
         val [i, who] = string.split(h, "|")
-        val hunt = hunters[h]
+        val hunt = hunters[h] ?? {kills: 0, at: ""}
         recur(index + 1, if (hunt.kills < HUNTER) { e } else {
-            note(e, {kind: "deed", deed: "weakened", who: who, against: string.toInt(i) ?? 0, kills: hunt.kills, at: hunt.at})
+            note(e, {step: e.step, kind: "deed", deed: "weakened", who: who, against: string.toInt(i) ?? 0, kills: hunt.kills, at: hunt.at})
         })
     }
     remembered(0, bled + {kills: {}})
@@ -1041,83 +1083,69 @@ export val factionName = fn(empire:Factions, i:num|nil):str {
 
 /**
  * Event `event` of `empire`, in the world with seed `seed`, in words, as a
- * clause to go in a sentence: "the Redaxe Horde sacked Elmby." Events
- * saved before they were kept as data are their text.
+ * clause to go in a sentence: "the Redaxe Horde sacked Elmby."
  */
-export val clause = fn(seed:num, empire:Factions, event:map):str {
-    match event.text {
-        // Their faction names begin "the", and settlement names are capitals.
-        t: str => return t
-        _ => nil
-    }
-    val by = factionName(empire, event.by)
-    val against = factionName(empire, event.against)
-    val where = placeName(seed, event.at ?? "0,0,0")
-    val name = event.name ?? "a settlement"
-    val told = match event.kind {
-        "settled" => by + " settled the land " + where + "."
-        "took" => by + " took the land " + where + " from " + against + "."
-        "repelled" => by + " threw back " + against + " " + where + "."
-        "sacked" => by + " sacked " + name + "."
-        "held" => name + " held against " + against + "."
-        "broken" => by + " drove " + against + " from the last of their land, " + where + "."
+export val clause = fn(seed:num, empire:Factions, event:Event):str {
+    // Faction names begin "the", and settlement names are capitals.
+    val named = fn(i:num|nil):str { factionName(empire, i) }
+    val place = fn(at:str):str { placeName(seed, at) }
+    match event.kind {
+        "settled" => named(event.by) + " settled the land " + place(event.at) + "."
+        "took" => named(event.by) + " took the land " + place(event.at) + " from " + named(event.against) + "."
+        "repelled" => named(event.by) + " threw back " + named(event.against) + " " + place(event.at) + "."
+        "sacked" => named(event.by) + " sacked " + event.name + "."
+        "held" => event.name + " held against " + named(event.against) + "."
+        "broken" => named(event.by) + " drove " + named(event.against) + " from the last of their land, " + place(event.at) + "."
             + (match event.fallen {
                 l: str => " " + l + " fell with it."
                 _ => ""
             })
         "siege" => {
-            val besiegers = by + (match event.leader {
+            val besiegers = named(event.by) + (match event.leader {
                 l: str => ", led by " + l + ","
                 _ => ""
             })
             if (event.fell) {
-                if ((event.held ?? 0) == 0) { besiegers + " sacked " + name + "." }
-                else { besiegers + " besieged " + name + ", which held " + times(event.held) + " before it fell." }
-            } else { besiegers + " besieged " + name + ", which held " + times(event.held ?? 1) + "." }
+                if (event.held == 0) { besiegers + " sacked " + event.name + "." }
+                else { besiegers + " besieged " + event.name + ", which held " + times(event.held) + " before it fell." }
+            } else { besiegers + " besieged " + event.name + ", which held " + times(event.held) + "." }
         }
         "declared" => match event.leader {
-            l: str => l + " led " + by + " to war with " + against + "."
-            _ => by + " went to war with " + against + "."
+            l: str => l + " led " + named(event.by) + " to war with " + named(event.against) + "."
+            _ => named(event.by) + " went to war with " + named(event.against) + "."
         }
-        "rose" => by + " rose again " + where + (match event.leader {
+        "rose" => named(event.by) + " rose again " + place(event.at) + (match event.leader {
             l: str => ", under " + l
             _ => ""
         }) + "."
-        "succeeded" => (event.who ?? "their leader") + " of " + by
-            + (if (event.how == "fell") { " fell in battle; " } else { " died; " }) + (event.leader ?? "another") + " leads them now."
+        "succeeded" => event.who + " of " + named(event.by)
+            + (if (event.how == "fell") { " fell in battle; " } else { " died; " }) + event.leader + " leads them now."
         "peace" => {
-            val gains = event.gains ?? [0, 0]
-            val net = gains[0] - gains[1]
+            val [by, against] = [named(event.by), named(event.against)]
+            val net = event.gains[0] - event.gains[1]
             if (net > 0) { by + " made peace with " + against + ", the richer by " + lands(net) + "." }
             else if (net < 0) { by + " made peace with " + against + ", the poorer by " + lands(-net) + "." }
             else { by + " and " + against + " made peace, with no land won." }
         }
         "war" => {
-            val gains = event.gains ?? [0, 0]
-            val net = gains[0] - gains[1]
+            val net = event.gains[0] - event.gains[1]
             (match event.leader {
                 l: str => "under " + l + ", "
                 _ => ""
-            }) + by + " fought " + against + " until " + dateOf(event.last ?? event.step)
+            }) + named(event.by) + " fought " + named(event.against) + " until " + dateOf(event.last)
                 + (if (net > 0) { ", and took " + lands(net) + " from them." }
                     else if (net < 0) { ", and lost " + lands(-net) + " to them." }
                     else { ", and neither won any land." })
         }
-        "death" => (event.who ?? "someone") + " "
-            + (if ((event.cause ?? "")[:6] == "killed") { "was " } else { "" }) + (event.cause ?? "died") + " " + where + "."
-        "deed" => {
-            val who = event.who ?? "someone"
-            match event.deed {
-                "slew" => who + " slew " + article(event.what ?? "monster") + " " + where + "."
-                "bounty" => who + " claimed " + (event.gold ?? 0) + " gold in bounties at " + name + ", for " + (event.kills ?? 0) + " kills."
-                "descent" => who + " was the first to reach depth " + (event.depth ?? 0) + ", " + where + "."
-                "weakened" => who + "'s hunting thinned " + possessive(against) + " ranks " + where + "."
-                _ => who + " did something " + where + "."
-            }
+        "death" => event.who + " "
+            + (if (event.cause[:6] == "killed") { "was " } else { "" }) + event.cause + " " + place(event.at) + "."
+        "deed" => match event.deed {
+            "slew" => event.who + " slew " + article(event.what) + " " + place(event.at) + "."
+            "bounty" => event.who + " claimed " + event.gold + " gold in bounties at " + event.name + ", for " + event.kills + " kills."
+            "descent" => event.who + " was the first to reach depth " + event.depth + ", " + place(event.at) + "."
+            "weakened" => event.who + "'s hunting thinned " + possessive(named(event.against)) + " ranks " + place(event.at) + "."
         }
-        _ => "something happened " + where + "."
     }
-    told
 }
 
 // "one land", "two lands", "12 lands".
@@ -1138,7 +1166,7 @@ val possessive = fn(name:str):str { if (name[len(name) - 1:] == "s") { name + "'
  * Event `event` of `empire`, in the world with seed `seed`, in words, as
  * "The Redaxe Horde sacked Elmby."
  */
-export val tell = fn(seed:num, empire:Factions, event:map):str {
+export val tell = fn(seed:num, empire:Factions, event:Event):str {
     val told = clause(seed, empire, event)
     string.upper(told[:1]) + told[1:]
 }
@@ -1159,4 +1187,4 @@ export val dateOf = fn(step:num):str { "the " + seasonOf(step) + " of year " + y
 /**
  * When `event` happened, or began, as "the summer of year 32".
  */
-export val whenOf = fn(event:map):str { dateOf(event.step) }
+export val whenOf = fn(event:{step: num}):str { dateOf(event.step) }

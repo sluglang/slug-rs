@@ -507,7 +507,7 @@ impl AlternativeType {
                 member => flattened.push(member),
             }
         }
-        flattened.sort_by_key(ToString::to_string);
+        flattened.sort_by_cached_key(ToString::to_string);
         flattened.dedup();
         match flattened.len() {
             0 => Self::Concrete(Type::Never),
@@ -894,7 +894,7 @@ impl Type {
         if flattened.iter().any(|member| member == &Self::Any) {
             flattened.retain(|member| matches!(member, Self::Any | Self::Nil | Self::Generic(_)));
         }
-        flattened.sort_by_key(sort_key);
+        flattened.sort_by_cached_key(sort_key);
         flattened.dedup();
         // A member that another member already covers adds nothing, such as
         // `list<num>` beside `list<num|str>`. Of two members that cover each
@@ -905,6 +905,7 @@ impl Type {
                 !matches!(member, Self::Generic(_))
                     && flattened.iter().enumerate().any(|(other_index, other)| {
                         other_index != index
+                            && !distinct_tags(member, other)
                             && member.is_assignable_to(other)
                             && (!other.is_assignable_to(member) || other_index < index)
                     })
@@ -972,8 +973,32 @@ impl Type {
         }
     }
 
+    /// Whether `test` holds of this type or of a type within it.
+    pub(super) fn contains_part(&self, test: &impl Fn(&Self) -> bool) -> bool {
+        if test(self) {
+            return true;
+        }
+        match self {
+            Self::List(Some(inner))
+            | Self::Task(Some(inner))
+            | Self::Channel(Some(inner))
+            | Self::Recursive { body: inner, .. } => inner.contains_part(test),
+            Self::Map(Some((key, value))) => key.contains_part(test) || value.contains_part(test),
+            Self::Function(Some(types))
+            | Self::Tuple(types)
+            | Self::Union(types)
+            | Self::Enum(_, types)
+            | Self::Struct(_, types)
+            | Self::AliasApplication(_, types) => types.iter().any(|part| part.contains_part(test)),
+            Self::Record { fields, .. } => fields.iter().any(|(_, part)| part.contains_part(test)),
+            _ => false,
+        }
+    }
+
     pub(super) fn widen_unknown(self) -> Self {
         match self {
+            // A union with nothing unknown in it is already normalized.
+            Self::Union(_) if !self.contains_part(&|part| matches!(part, Self::Unknown)) => self,
             Self::Unknown => Self::universal(),
             Self::List(element) => {
                 Self::List(element.map(|element| Box::new(element.widen_unknown())))
@@ -1536,6 +1561,23 @@ fn display_application(
     }
 }
 
+/// Whether two record or tuple types differ in a tag, a field or element
+/// both have of two different string literal types: then neither is
+/// assignable to the other, as two members of a tagged union are not.
+fn distinct_tags(left: &Type, right: &Type) -> bool {
+    let differ = |left: &Type, right: Option<&Type>| matches!((left, right), (Type::Text(left), Some(Type::Text(right))) if left != right);
+    match (left, right) {
+        (Type::Record { fields, .. }, Type::Record { .. }) => fields
+            .iter()
+            .any(|(name, value)| differ(value, right.record_field(name))),
+        (Type::Tuple(lefts), Type::Tuple(rights)) => lefts
+            .iter()
+            .zip(rights)
+            .any(|(left, right)| differ(left, Some(right))),
+        _ => false,
+    }
+}
+
 fn sort_key(value: &Type) -> (bool, String) {
     (matches!(value, Type::Nil), value.to_string())
 }
@@ -1868,12 +1910,24 @@ pub(super) fn resolve_schema_references(
         Type::Record { fields, map } => map_record_fields(fields, map, |value| {
             resolve_schema_references(value, span, environment)
         }),
+        // A union with nothing to resolve in it is unchanged, and already
+        // normalized, as an alias's expanded body often is.
+        union @ Type::Union(_) if !union.contains_part(&needs_resolution) => Ok(union),
         Type::Union(values) => values
             .into_iter()
             .map(|value| resolve_schema_references(value, span, environment))
             .collect::<Result<Vec<_>, _>>()
             .map(Type::union),
         other => Ok(other),
+    }
+}
+
+/// Whether `part` is a reference `resolve_schema_references` resolves.
+fn needs_resolution(part: &Type) -> bool {
+    match part {
+        Type::Resource(identity) | Type::Struct(Some(identity), _) => identity.is_unresolved(),
+        Type::AliasApplication(..) => true,
+        _ => false,
     }
 }
 
@@ -2093,6 +2147,11 @@ pub(super) fn substitute(value_type: &Type, substitutions: &HashMap<usize, Type>
                 .map(|element| substitute(element, substitutions))
                 .collect(),
         ),
+        // A union with no type parameter in it is unchanged, and already
+        // normalized.
+        Type::Union(_) if !value_type.contains_part(&|part| matches!(part, Type::Generic(_))) => {
+            value_type.clone()
+        }
         Type::Union(members) => Type::union(
             members
                 .iter()

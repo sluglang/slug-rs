@@ -138,6 +138,21 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Crawl's empire events are typed: a chronicle or annals entry is an
+  `empire.Event`, a union of seventeen record types by `kind`, and a
+  player's deed by `deed` too. `note` and `record` take whole events with
+  their step, `clause` and lore read each kind's fields in its case, and a
+  saved world is checked event by event when it loads. Events saved as
+  text, from before events were data, are no longer told.
+- `+` merges into a union of record types member by member, when every
+  member lists the keys set.
+- The last case of a match over a tag narrows to the one member left;
+  before, a lone member was not a union, and the case kept the type the
+  match began with.
+- Checking types with large unions is faster: a union with nothing to
+  substitute, widen, or resolve in it is kept as it is rather than rebuilt,
+  members with different tags skip the test of whether one covers the
+  other, and union members' sort keys are computed once.
 - A match over a union of tagged records or tuples is exhaustive by its
   patterns: `{kind: "gold", amount}` or `["sell", s]` covers the members it
   may match, so cases for every member need no `_`, a missing member is

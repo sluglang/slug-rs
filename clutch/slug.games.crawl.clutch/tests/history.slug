@@ -97,8 +97,6 @@ val eventsAreToldInWords = fn() {
     assertEqual(tell(siege + {held: 0, fell: true}), "The Redaxe Horde sacked Elmby.")
     assertEqual(tell(siege + {held: 3, fell: true}), "The Redaxe Horde besieged Elmby, which held three times before it fell.")
     assertEqual(tell(siege + {held: 12, fell: false}), "The Redaxe Horde besieged Elmby, which held 12 times.")
-    // Events saved as text before they were data are told as they were.
-    assertEqual(empire.tell(7, told, {step: 3, text: "the Redaxe Horde sacked Elmby."}), "The Redaxe Horde sacked Elmby.")
     assertEqual(empire.whenOf({step: 125}), "the summer of year 32")
 }
 

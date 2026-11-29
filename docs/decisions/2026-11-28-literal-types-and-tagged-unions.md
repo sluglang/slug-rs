@@ -4,8 +4,9 @@
 
 Accepted on 2026-11-28. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md). The literal types themselves, with
-their run-time checks, and narrowing by a tag, are implemented; Crawl's
-tagged data is next.
+their run-time checks, narrowing by a tag, and exhaustiveness by pattern
+are implemented, and Crawl's items, menu actions, and empire events are
+typed with them.
 
 ## Context
 

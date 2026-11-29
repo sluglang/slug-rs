@@ -61,13 +61,14 @@ val deathsAreRememberedAndToldOf = fn() {
     starve()
     val w = game.current().world
     val here = empire.territoryOf(p.cx, p.cy, p.depth)
-    val death = {step: w.empire.step, who: "Mara", at: here, kind: "death", level: 1, cause: "starved to death", depth: 1}
+    val death:empire.Event = {step: w.empire.step, who: "Mara", at: here, kind: "death", level: 1, cause: "starved to death", depth: 1}
+    val killed:empire.Event = {step: w.empire.step, who: "Mara", at: here, kind: "death", level: 1, cause: "killed by the troll", depth: 1}
     assertEqual(w.empire.annals[len(w.empire.annals) - 1], death)
     assertEqual(w.empire.chronicle[len(w.empire.chronicle) - 1], death)
     assertEqual(empire.tell(w.seed, w.empire, death), "Mara starved to death " + empire.placeName(w.seed, here) + ".")
     assertEqual(lore.fallen(w.seed, w.empire, 3),
         ["Mara, level 1, starved to death " + empire.placeName(w.seed, here) + ", in " + empire.whenOf(death) + "."])
-    assertEqual(empire.tell(w.seed, w.empire, death + {cause: "killed by the troll"}),
+    assertEqual(empire.tell(w.seed, w.empire, killed),
         "Mara was killed by the troll " + empire.placeName(w.seed, here) + ".")
 }
 
@@ -154,7 +155,7 @@ val theAnnalsKeepOnlyTheLatestOfThePlayersEvents = fn() {
     game.newGame(2, {history: 75})
     val e0 = game.current().world.empire
     val great = len(e0.annals)
-    val e = reduce(range(70), e0, fn(e, n) { empire.record(e, {kind: "death", who: "P" + n, level: 1, cause: "starved to death", at: "0,0,1", depth: 1}) })
+    val e = reduce(range(70), e0, fn(e, n) { empire.record(e, {step: e.step, kind: "death", who: "P" + n, level: 1, cause: "starved to death", at: "0,0,1", depth: 1}) })
     val deaths = filter(e.annals, fn(a) { a.kind == "death" })
     assertEqual(len(deaths), 60)
     assertEqual([deaths[0].who, deaths[59].who], ["P10", "P69"])
@@ -176,7 +177,7 @@ val innkeepersKeepARollOfTheFallen = fn() {
     game.command("a", "4", false)
     assertEqual(game.playerOf("a").messages, [inn.name + " says: \"No one has fallen yet. May it stay that way.\""])
     val s:any = game.snapshot()
-    val death = {kind: "death", who: "Mara", level: 3, cause: "killed by the orc", at: "1,1,1", depth: 2}
+    val death:empire.Event = {step: game.current().world.empire.step, kind: "death", who: "Mara", level: 3, cause: "killed by the orc", at: "1,1,1", depth: 2}
     game.load(s + {world: s.world + {empire: empire.record(s.world.empire, death)}})
     game.command("a", "4", false)
     val w = game.current().world

@@ -1015,7 +1015,33 @@ preconditions above as the condition for switching; its path is:
     function literals, and literals that make the value; an argument's
     parameter type gives it only to literals, since `len`'s
     `str|bytes|list|map` seeded a fold with the whole union.
-  - [ ] Crawl's empire events typed with them.
+  - [x] Crawl's empire events: `empire.Event`, a union of seventeen record
+    types by `kind`, the player's deeds by `deed` within it. Findings:
+    - `note` added `step` and the leader to a partial event; a literal
+      checked against the union must be whole, so callers give `step`, and
+      `note` adds the leader by narrowing to factions' events and merging,
+      which needed `+` on a union of records.
+    - A field only some members list reads as unknown, soundly, since a
+      record value may carry more: `clause` and lore read each kind's
+      fields in its case, and lore collects sieges and deaths with
+      `reduce` and a match to get lists of `Siege` and `Death`.
+    - A match's last tag case kept its unnarrowed type when one member was
+      left, as `"weakened"` after `"slew"`; `tag_split` now treats a lone
+      record or tuple as a union of one.
+    - An unknown field, as `at: front[0]` from a bare `list` result, stops
+      a literal refining to a member; typing `border` fixed it.
+    - An inner function cannot name its outer function's type parameter,
+      as `draw`'s `pick` returning `T`; its result is inferred.
+    - Checking slowed from 0.14s to 0.27s on Crawl: annotations re-resolved
+      and generic calls re-substituted the event union, rebuilding and
+      renormalizing it each time. Skipping unions with nothing to change,
+      and the coverage test for members with distinct tags, brought it to
+      0.16s. The A/B against the untyped events is 1.00x to 1.09x; what
+      remains is mostly checking time, in union sort keys and
+      `CallableSignature::identity`, which formats whole signatures.
+    - A module whose native library is missing compiles with its types
+      unknown, so the error surfaces far away, as a literal in `level.slug`
+      that does not refine.
 - [ ] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
   boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and

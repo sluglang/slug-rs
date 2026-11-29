@@ -89,7 +89,11 @@ covers every member needs no `_`, and a case no member's tag accepts is
 unreachable. A map pattern with a literal value, `{kind: "potion", type:
 t}`, binds as the members it may match, and a list pattern does the same
 for a union of tuples, as `["buy", n]` for `["buy", num]|["sell", str]`. A
-field every member of a union lists reads as any of their types for it.
+field every member of a union lists reads as any of their types for it; a
+field only some list is unknown, since a record value may hold fields its
+type does not list, so it is read after narrowing. Narrowing nests, as
+`match e.kind { "deed" => match e.deed { ... } }`, and the last case of a
+match narrows to whatever member is left.
 
 A match over a union of tagged records or tuples is exhaustive when its
 cases cover every member, by tag or by pattern: a pattern of a tag and
@@ -118,7 +122,10 @@ expected {name: str}, got map<str, str>: field `name` may be missing, which read
 keys, sets fields, whether `r` is a map or a struct: each key
 must be a field the type lists, and the result has the record type with each
 set field of its new value's type. So `empire + {wars: wars}` keeps an
-`Empire` an `Empire`. A key the type does not list is reported:
+`Empire` an `Empire`. A merge into a union of record types merges into each
+member, so every member must list each key: `event + {leader: l}` for a
+union of events that all have a `leader`. A key the type does not list is
+reported:
 
 ```text
 `+` sets fields of {n: num}, which has no field `other`; a record merge sets only the fields its type lists
