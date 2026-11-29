@@ -13,8 +13,9 @@ conventions. Keep additions there or in application docs so this directory can
 be replaced when updating. [VERSION](VERSION) identifies this package and its
 implementation baseline. Confirm which runtime the application actually uses.
 
-Use the existing `$SLUG_HOME/target/release/slug` executable for every Slug
-command. Downloading or building a runtime, substituting another executable,
+Use the existing Slug runner the application records for every Slug command;
+these docs write it as `slug` (see [setup](getting-started.md#runner-and-library)
+for a release installation's and a source checkout's paths). Downloading or building a runtime, substituting another executable,
 or staging native clutches requires explicit user confirmation. If the
 installation is unavailable, report the issue and ask how to proceed.
 
@@ -47,7 +48,7 @@ Prefer the installed library's source signatures when checking available APIs.
 
 ## A productive workflow
 
-1. Confirm `$SLUG_HOME/target/release/slug` and its installed clutches work
+1. Confirm the recorded runner and its installed clutches work
    together. Follow the setup guidance if the installation is unavailable.
 2. Inspect the application's modules and tests; select the smallest change.
 3. Verify any unfamiliar syntax or callable signature before using it.

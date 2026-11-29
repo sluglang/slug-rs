@@ -9,7 +9,7 @@ need `lib/slug/test/runner.slug` to use it. Game, arcade, GPIO, and Markdown
 parser internals are outside this reference.
 No generation or synchronization automation is included.
 
-Use the existing `$SLUG_HOME/target/release/slug`. Compare unfamiliar APIs with
+Use the existing runner. Compare unfamiliar APIs with
 the installed source before relying on them: an older runner or library may
 not implement this snapshot. Do not download, build, substitute a runtime, or
 stage clutches without explicit user confirmation.
@@ -252,7 +252,7 @@ exit. Tags alone do not run tests. See [test wiring](getting-started.md#test-fun
 
 ## Application runner — `slug.test.runner`
 
-Installed source: `$SLUG_HOME/lib/slug/test/runner.slug`.
+Installed source: `lib/slug/test/runner.slug` in the Slug home.
 
 ```text
 run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num

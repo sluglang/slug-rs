@@ -14,23 +14,26 @@ failures before changing the environment.
 Fill in these details when adopting this template:
 
 - Purpose and expected behavior:
-- Supported Slug revision and runtime location:
+- Supported Slug revision and runner path (`<home>/bin/slug` for a release
+  installation, `$SLUG_HOME/target/release/slug` for a source checkout):
 - Required clutches and platform dependencies:
 - Source modules and their responsibilities:
 - Run command:
 - Test command:
 - Required configuration and sample values:
 
-For the conventional layout, start with `"$SLUG_HOME/target/release/slug" src/main.slug` and
-`"$SLUG_HOME/target/release/slug" tests/all.slug`; replace these if this application uses other entries.
+For the conventional layout, start with `slug src/main.slug` and
+`slug tests/all.slug`, writing the runner's path for `slug`; replace these if
+this application uses other entries.
 
 ## Working rules
 
-- Use `$SLUG_HOME/target/release/slug` for all Slug commands. Do not download,
+- Use the runner recorded above for all Slug commands; `slug` in
+  `slug-lang/` means that runner. Do not download,
   clone, install, build, rebuild, or substitute a Slug runtime or stage native
   clutches without explicit user confirmation. If the configured installation
   is missing or unusable, report the issue and ask how to proceed; do not fall
-  back to `PATH` or a debug build.
+  back to a different `slug` on `PATH` or a debug build.
 - Inspect existing modules and tests before making changes.
 - Use supported Slug syntax and verified library signatures. Check the
   implementation support matrix linked from `slug-lang/README.md` before
