@@ -1493,11 +1493,19 @@ says nothing of the accumulator's elements, so the annotation makes it a
 determines keeps the argument's type.
 
 Callers may provide type arguments explicitly with `name<Type>(...)`, for
-example `identity<str>("Slug")`. An explicit application must name a generic
+example `identity<str>("Slug")`, through a module too, as
+`test.assertType<{name: str}>(value)`. An explicit application must name a generic
 function, provide exactly one type argument per declared parameter, and be
 immediately followed by its call. Type arguments are checked against the
 ordinary call arguments. Slug has no bounded generic parameters, variance
 annotations, generic aliases, or user-declared nominal generic types.
+
+A generic function may give back a value of type `any` or `any|nil` as a
+result declared as one of its type parameters, as `fn<T>(value:any|nil):T {
+value }` does. Its result is then unproven: each call checks what it gives
+against the type it instantiates, so the call narrows the value, failing
+when it is not of that type. A value of any other type must be of the type
+parameter.
 
 ## Concurrency, channels, and `select`
 

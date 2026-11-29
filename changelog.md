@@ -132,6 +132,14 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- `slug.std` adds `must(value)`, which gives a value known to be present
+  its non-`nil` type and throws an `Error` of type `must` when it is `nil`;
+  `slug.test` adds `assertType<T>(value)`, which checks that a value of
+  unknown type is a `T` and gives it as one, failing with an
+  `annotation_mismatch` when it is not. Both are for code moving to strict
+  typing: a generic function may now give back a value of type `any` as a
+  type parameter, which each call checks, and a record type may be a type
+  argument, as `assertType<{name: str}>(value)`.
 - A module's function bodies are checked after its values and before what
   calls them, not in source order: a call of a function declared further
   down has its result, and a function reads a module value declared after

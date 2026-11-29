@@ -72,6 +72,7 @@ The runtime also supplies these operations, described in the
 ```text
 get = fn<K, V>(m:map<K, V>, k:K):V|nil
 hasKey = fn<K, V>(m:map<K, V>, k:K):bool
+must = fn<T>(value:T|nil, message:str = "expected a value, got nil"):T
 put = fn<K, V>(m:map<K, V>, k:K, v:V):map<K, V>
 remove = fn<K, V>(m:map<K, V>, k:any|nil):map<K, V>
 map = fn<T, U>(vs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U>
@@ -98,6 +99,8 @@ removes `nil`. `find` returns the first matching element or `nil`.
 `hasKey(m, k)` tests key presence, including keys whose value is `nil`, using
 normal map key equality. Invalid keys fail as they do for map indexing.
 `sort(xs, less)` preserves the element type and returns a stable sorted copy.
+`must(value)` returns a value known to be present as its non-`nil` type, and
+throws an `Error` of type `must` when it is `nil`.
 `less(a, b)` is true when `a` comes before `b`; use `fn(a, b) { a < b }` for
 ascending order. It must define a strict weak ordering; elements for which
 neither comes before the other keep their original order. Inconsistent
@@ -231,6 +234,7 @@ assertTrue = fn(value:any|nil, message:str = "expected true"):nil
 assertFalse = fn(value:any|nil, message:str = "expected false"):nil
 assertNear = fn(actual:num, expected:num, tolerance:num, message:str = "values are not close"):nil
 assertThrows = fn(work:fn, type:str|nil = nil):any|nil
+assertType = fn<T>(value:any|nil):T
 attempt = fn(work:fn):{threw: bool, value: any|nil}
 examples = fn(tag:{arguments: list}):list<{arguments: any|nil, expected: any|nil}>
 check = fn(function:fn, arguments:any|nil, expected:any|nil):Failure|nil
@@ -240,7 +244,9 @@ runTest = fn(function:fn):Failure|nil
 Assertions throw `test.failure` on failure; `fail` always throws. `assertTrue`
 and `assertFalse` compare to the exact boolean. `assertNear` uses absolute
 tolerance. `assertThrows` calls a zero-argument function and optionally checks
-the thrown value's `type`; it returns the payload. `attempt` catches a thrown
+the thrown value's `type`; it returns the payload. `assertType<T>(value)`, with
+the type as a type argument, checks that a value of unknown type is a `T` and
+returns it as one; a value that is not fails the test with a type error. `attempt` catches a thrown
 value into `{threw: true, value}` or returns `{threw: false, value}`.
 
 `@test` marks a zero-argument function: throwing or returning `false` fails.

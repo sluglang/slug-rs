@@ -44,7 +44,7 @@ runtime checks it at the value's source instead:
 | A receive from a `chan<T>`, or a `select` receive case | The channel was only checked to be a channel | The received value, against `T` |
 | An `await` of a `task<T>` | The task was only checked to be a task | The task's result, against `T` |
 | A call to a `foreign` function with a result annotation | Host code is not typed | The result, when the host function returns |
-| A generic call whose callee may return, at a type parameter, a value it could not prove | A type parameter's check is erased, so the callee cannot check it | The result, at the call, against the type the call instantiates |
+| A generic call whose callee may return, at a type parameter, a value it could not prove, or one of type `any`, as `assertType<T>(value)` does | A type parameter's check is erased, so the callee cannot check it | The result, at the call, against the type the call instantiates |
 | A generic call with an argument that is, or holds, a function value other than a function literal or a declared function | The value was only checked to be a function, and a type argument may come from its type | The result, at the call, against the type the call instantiates |
 
 A function type's result, `T`, or a payload, that is a type parameter or

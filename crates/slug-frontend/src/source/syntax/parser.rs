@@ -1192,12 +1192,17 @@ impl Parser {
                         );
                     }
                 }
+                // A record type's braces and colons too, as in
+                // `assertType<{name: str}>(value)`.
                 TokenKind::Name(_)
                 | TokenKind::Dot
                 | TokenKind::Pipe
                 | TokenKind::Comma
                 | TokenKind::LBracket
                 | TokenKind::RBracket
+                | TokenKind::LBrace
+                | TokenKind::RBrace
+                | TokenKind::Colon
                 | TokenKind::Fn
                 | TokenKind::Struct
                 | TokenKind::Nil => {}

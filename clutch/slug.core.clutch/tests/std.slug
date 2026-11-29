@@ -1,4 +1,4 @@
-val {map, range, times, any, all, contains, hasKey, sort, Result, or, orElse, orThrow} = import("slug.std")
+val {map, range, times, any, all, contains, hasKey, sort, must, Result, or, orElse, orThrow} = import("slug.std")
 val {assertEqual, assertThrows} = import("slug.test")
 
 @test
@@ -132,4 +132,14 @@ val aResultMayHoldNil = fn() {
     val name:str|nil = nil
     val found:Result<str|nil, str> = Result.Ok { value: name }
     assertEqual(found /> or("none"), nil)
+}
+
+@test
+val mustGivesAPresentValueItsType = fn() {
+    val m:map<str, list<num>> = {a: [1]}
+    // `m["a"]` is a `list<num>|nil`; `must` makes it a `list<num>`.
+    val xs:list<num> = must(m["a"])
+    assertEqual(xs, [1])
+    val thrown = assertThrows(fn() { must(m["b"], "no b") }, "must")
+    assertEqual(thrown.msg, "no b")
 }

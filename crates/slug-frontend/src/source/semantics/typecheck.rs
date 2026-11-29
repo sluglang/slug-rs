@@ -2769,18 +2769,7 @@ fn check_function_body_in_scope(
         }
         let completed = check_expression_with_flow(body, &mut scoped, type_parameters)?.value_type;
         if let Some(expected) = &expected {
-            let result = result_expression(body);
-            let completed = as_expected_tuple(expected, result, completed.clone(), &scoped);
-            require(expected, &completed, &result.span).map_err(|error| {
-                let error = error.with_extent(result);
-                if *expected == Type::Nil {
-                    end_with_nil(error, result)
-                } else {
-                    error
-                }
-            })?;
-            scoped.record_boundary_check(span, &completed, expected, CheckPlace::Result);
-            note_generic_result(&scoped, &completed, expected);
+            check_declared_result(span, body, expected, &completed, &scoped)?;
         }
         // A literal given where its result is known, as `map(ks, fn(k) {
         // [k, rows] })` for a `list<[str, list<str>]>`, gives it.
@@ -6904,6 +6893,50 @@ fn holds_function_signature(value_type: &Type) -> bool {
 
 /// Notes, for a function whose declared result `expected` has a type
 /// parameter, whether `actual` proves it there.
+/// Checks that `body`, which completes with `completed`, gives the result
+/// `expected` its function declares, and notes where it must be checked.
+fn check_declared_result(
+    span: &SourceSpan,
+    body: &Expr,
+    expected: &Type,
+    completed: &Type,
+    environment: &Environment,
+) -> Result<(), SourceError> {
+    let result = result_expression(body);
+    let completed = as_expected_tuple(expected, result, completed.clone(), environment);
+    // A value of no known kind given back as a type parameter, as
+    // `assertType` does, is narrowed by each caller's check of the result it
+    // instantiates.
+    let narrowed = matches!(expected, Type::Generic(_)) && is_any_value(&completed);
+    if !narrowed {
+        require(expected, &completed, &result.span).map_err(|error| {
+            let error = error.with_extent(result);
+            if *expected == Type::Nil {
+                end_with_nil(error, result)
+            } else {
+                error
+            }
+        })?;
+    }
+    environment.record_boundary_check(span, &completed, expected, CheckPlace::Result);
+    note_generic_result(environment, &completed, expected);
+    Ok(())
+}
+
+/// Whether `value_type` is `any` or `any|nil`: a value of no known kind.
+fn is_any_value(value_type: &Type) -> bool {
+    match value_type {
+        Type::Any => true,
+        Type::Union(members) => {
+            members.iter().any(|member| matches!(member, Type::Any))
+                && members
+                    .iter()
+                    .all(|member| matches!(member, Type::Any | Type::Nil))
+        }
+        _ => false,
+    }
+}
+
 fn note_generic_result(environment: &Environment, actual: &Type, expected: &Type) {
     if first_generic_parameter(expected).is_some() {
         environment.note_result(actual, expected);
@@ -8573,6 +8606,20 @@ mod tests {
              val get = fn(k:str):list<[str, num]> { c[k] ?? [] }\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_generic_narrows_a_value_of_any_type_by_its_callers_check() {
+        // `any|nil` given back as `T` is checked where the call instantiates
+        // `T`; any other type must be `T`.
+        let narrowing = "type P = {name: str}\n\
+             val assertType = fn<T>(value:any|nil):T { value }\n\
+             val p = assertType<P>({name: \"a\"})\n\
+             val s:str = p.name\n";
+        assert!(check_count(narrowing) > 0);
+        assert!(
+            super::super::compile("test.slug", "val f = fn<T>(value:num):T { value }\n").is_err()
+        );
     }
 
     #[test]

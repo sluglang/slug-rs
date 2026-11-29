@@ -971,9 +971,15 @@ preconditions above as the condition for switching; its path is:
   host's names typed by its contract, `must` and `assertType` narrow, the
   evaluation references are typed, and the untyped benchmark twins go at
   the switch.
-- [ ] Close the gaps it shows in the language: `must` and `assertType`,
-  narrowing a union of records by a field's value, lists of differing
-  shapes, and typed HTTP, Mustache, and SQLite boundaries.
+- [x] `must` (`slug.std`) and `assertType` (`slug.test`). `assertType<T>`
+  is an ordinary generic, `fn<T>(value:any|nil):T { value }`: a generic
+  may give back `any` as a type parameter, which leaves its result
+  unproven, so each call checks it against the type it names. A record
+  type may now be a type argument; the parser's look ahead for one did not
+  take braces or colons.
+- [ ] Close the other gaps it shows in the language: narrowing a union of
+  records by a field's value, lists of differing shapes, and typed HTTP,
+  Mustache, and SQLite boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and
   agent guides until the report is empty.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents

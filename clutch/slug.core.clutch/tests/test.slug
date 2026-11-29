@@ -30,3 +30,14 @@ val checkAndRunTestReportFailuresWithoutThrowing = fn() {
     test.assertEqual(test.runTest(fn() { true }), nil)
     test.assertEqual((test.runTest(fn() { false }) ?? {}).msg, "returned false")
 }
+
+@test
+val assertTypeNarrowsOrFails = fn() {
+    val decode = fn(text:str):any|nil { if (text == "p") { {name: "Ada", hp: 3} } else { {name: 3} } }
+    val p = test.assertType<{name: str, hp: num}>(decode("p"))
+    // Of the type it names, so its fields are typed.
+    val name:str = p.name
+    test.assertEqual(name, "Ada")
+    // A value that is not one fails as an annotation does.
+    test.assertThrows(fn() { test.assertType<{name: str}>(decode("q")) }, "annotation_mismatch")
+}

@@ -15,6 +15,18 @@ export val hasKey = fn<K, V>(m:map<K, V>, k:K):bool {
     }
 }
 
+/**
+ * `value`, when it is not `nil`; throws an `Error` of type `must`, saying
+ * `message`, when it is. For a value the code knows is there but whose type
+ * allows `nil`, as `must(m[k])` for a key just put in `m`, or a field a test
+ * set up.
+ */
+@testWith([1], 1, [[1, 2]], [1, 2])
+export val must = fn<T>(value:T|nil, message:str = "expected a value, got nil"):T {
+    if (value == nil) { throw Error {type: "must", msg: message} }
+    value
+}
+
 export val put = fn<K, V>(m:map<K, V>, k:K, v:V):map<K, V> {
     m + {[k]: v}
 }
