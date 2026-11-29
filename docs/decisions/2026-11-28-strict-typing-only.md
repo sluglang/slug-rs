@@ -84,8 +84,8 @@ Slug is strictly typed. There is one mode, not strict and gradual modules.
    annotation, a call whose result is unknown, an operation on `any`. It
    orders what to fix, in the language and in the code.
 2. **Close the gaps the survey shows.** Known already: narrowing a union of
-   records by a field's value, which wants singleton string types or
-   easier enums; Crawl's menu actions, lists of different shapes; typed
+   records by a field's value, decided in [literal types and tagged
+   unions](2026-11-28-literal-types-and-tagged-unions.md); Crawl's menu actions, lists of different shapes; typed
    boundaries for HTTP requests, Mustache contexts, and SQLite rows; and
    `must` and `assertType`, for narrowing that is pleasant to write.
 3. **Migrate** the standard library, every clutch, the eval projects, the

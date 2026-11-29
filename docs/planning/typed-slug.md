@@ -977,9 +977,12 @@ preconditions above as the condition for switching; its path is:
   unproven, so each call checks it against the type it names. A record
   type may now be a type argument; the parser's look ahead for one did not
   take braces or colons.
-- [ ] Close the other gaps it shows in the language: narrowing a union of
-  records by a field's value, lists of differing shapes, and typed HTTP,
-  Mustache, and SQLite boundaries.
+- [ ] [Literal types and tagged unions](../decisions/2026-11-28-literal-types-and-tagged-unions.md),
+  decided: string literal types, and unions of records and tuples narrowed
+  by a field or element, for tagged data, Crawl's items, events, and menu
+  actions among it, which also covers lists of differing shapes.
+- [ ] Close the other gaps it shows: typed HTTP, Mustache, and SQLite
+  boundaries.
 - [ ] Migrate the standard library, clutches, eval projects, tests, and
   agent guides until the report is empty.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents
