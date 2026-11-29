@@ -2,7 +2,7 @@
 
 Only host builtins are implicit. Import library modules explicitly. Libraries
 are supplied as clutches, often including platform-specific native code.
-Setting `SLUG_HOME` alone does not build missing native libraries.
+Pointing at an installation does not build missing native libraries.
 If a required library is missing, report it and obtain explicit user
 confirmation before staging native clutches or changing the installation.
 

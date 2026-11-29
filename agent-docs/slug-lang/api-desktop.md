@@ -5,7 +5,7 @@ documents common optional desktop clutches. Signatures omit bodies and are
 not runnable declarations. Type names belong to the module shown; names such
 as `tcp` and `sqlite` in signatures denote imported module bindings.
 
-Use the existing `$SLUG_HOME/target/release/slug` with its matching installed
+Use the existing runner with its matching installed
 clutches. Missing providers, native libraries, or system dependencies require
 reporting the setup issue; obtain explicit user confirmation before downloads,
 builds, runtime substitution, or native staging. Source links follow upstream
