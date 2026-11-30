@@ -61,16 +61,16 @@ A field update with `+` retains it unless the application replaces or clears it.
 
 ## Operations and limits
 
-- `parse(source:str, options:map = {}):Document` parses without I/O.
-- `transform(document:Document, rewrite:fn<Node, Node>, options:map = {}):Document`
+- `parse(source:str, options:DocumentOptions = {}):Document` parses without I/O.
+- `transform(document:Document, rewrite:fn<Node, Node>, options:DocumentOptions = {}):Document`
   visits nodes in source/tree order, children before parents. The document
   wrapper is not visited. Each original node is replaced by exactly one node;
   replacements are validated but not revisited. The input is unchanged and
   callback errors propagate.
-- `render(document:Document, options:map = {}):str` validates and
+- `render(document:Document, options:RenderOptions = {}):str` validates and
   renders the tree under the existing escaping and link/image scheme policy.
   It also supports the existing `links`, `images`, and `rel` options.
-- `toText(document:Document, options:map = {}):str` extracts decoded
+- `toText(document:Document, options:DocumentOptions = {}):str` extracts decoded
   text, code, literal raw HTML, and image descriptions. Inline breaks and block
   boundaries become newlines, table cells are separated by tabs, and rows by
   newlines. Code-block text retains its terminating newline. No HTML escaping,
@@ -89,7 +89,8 @@ and nesting. These limits bound library traversal, not arbitrary callback work.
 
 Rendering additionally accepts `maxOutputBytes` (default 1048576), enforced
 while emitting HTML. Text extraction also bounds output by `maxBytes`.
-Bad options throw `markdown.options`; exceeded budgets throw `markdown.limit`
+Options are records, so an unknown one does not compile, and one given as
+`nil` is its default. Bad values throw `markdown.options`; exceeded budgets throw `markdown.limit`
 with `data.limit` and `data.max`. Invalid tree structure, field ranges, or
 provenance throws `markdown.document`. Nominal and field annotation violations
 may instead be rejected by Slug's ordinary checked type errors. No arbitrary

@@ -125,6 +125,22 @@ export type Weakened = {step: num, kind: "deed", deed: "weakened", who: str, at:
 export type Land = {since: num|nil, changes: num, battles: num, fought: list<num>|nil}
 
 /**
+ * A territory's record as an empire keeps it, each part once it has one.
+ */
+export type LandRecord = {since: num|nil, changes: num|nil, battles: num|nil, fought: list<num>|nil}
+
+/**
+ * A settlement that fell: its name, who took it, and when.
+ */
+export type Fallen = {name: str, by: str, step: num}
+
+/**
+ * A people: which side of the surface it lives on, its home band, and the
+ * monster kinds that are its own.
+ */
+export type People = {side: str, home: num, kinds: list<str>}
+
+/**
  * What telling an event needs of an empire: its factions' names and leaders.
  * An `Empire` is one, and so is a stub with only those.
  */
@@ -139,7 +155,7 @@ export type Held = {holds: map<str, num>, factions: list<Faction>}
 /**
  * What a territory's record needs of an empire: the holdings and the lands.
  */
-export type Territories = {holds: map<str, num>, lands: map<str, map>}
+export type Territories = {holds: map<str, num>, lands: map<str, LandRecord>}
 
 /**
  * The empire layer's state. Its events are `Event`s, of a shape for each
@@ -150,10 +166,10 @@ export type Empire = {
     holds: map<str, num>,
     fixed: map<str, str>,
     start: str,
-    fallen: list<map>,
+    fallen: list<Fallen>,
     chronicle: list<Event>,
     annals: list<Event>,
-    lands: map<str, map>,
+    lands: map<str, LandRecord>,
     step: num,
     regions: num,
     kills: map<str, num>,
@@ -208,7 +224,7 @@ export val seasonOf = fn(step:num):str { SEASONS[step % 4] }
 /**
  * The peoples: their side, home band, and the monster kinds that are theirs.
  */
-export val PEOPLES = {
+export val PEOPLES:map<str, People> = {
     humans: {side: "above", home: 0, kinds: []},
     dwarfs: {side: "above", home: 1, kinds: []},
     kobolds: {side: "below", home: 1, kinds: ["kobold"]},
@@ -218,10 +234,10 @@ export val PEOPLES = {
 }
 
 // The people called `name`, which must be one.
-val people = fn(name:str):map {
+val people = fn(name:str):People {
     match PEOPLES[name] {
-        p: map => p
-        _ => throw Error {type: "crawl.empire", msg: "no people called " + name}
+        nil => throw Error {type: "crawl.empire", msg: "no people called " + name}
+        p => p
     }
 }
 
@@ -237,7 +253,7 @@ export val peopleOf = fn(name:str):str|nil {
 // The factions a new world starts with, by people, in order.
 val FOUNDING = ["humans", "humans", "dwarfs", "kobolds", "orcs", "orcs", "trolls", "undead"]
 
-val pick = fn(xs:list) { xs[rng.below(len(xs))] }
+val pick = fn<T>(xs:list<T>):T { xs[rng.below(len(xs))] }
 
 // A faction name in its people's style; `seat` names a human faction's town.
 val nameFor = fn(folk:str, seat:str):str {
@@ -295,8 +311,8 @@ export val leaderOf = fn(empire:Factions, i:num|nil):str|nil {
     match i {
         n: num => if (n >= 0 && n < len(empire.factions)) {
             match empire.factions[n].leader {
-                l: map => l.name
-                _ => nil
+                nil => nil
+                l => l.name
             }
         } else { nil }
         _ => nil
@@ -329,7 +345,7 @@ export val placeName = fn(seed:num, key:str):str {
 
 // The territories beside `key`: the regions beside it at its band, inside
 // `regions` across and down, and the bands above and below it in its region.
-val besides = fn(key:str, regions:num):list {
+val besides = fn(key:str, regions:num):list<str> {
     val [rx, ry, band] = parse(key)
     val across = filter([[rx - 1, ry], [rx + 1, ry], [rx, ry - 1], [rx, ry + 1]], fn(r) {
         r[0] >= 0 && r[1] >= 0 && r[0] < regions && r[1] < regions
@@ -588,7 +604,7 @@ val battle = fn(empire:Empire, key:str, i:num, j:num):Empire {
  * `[attacker, defender]`, or nil.
  */
 export val landOf = fn(empire:Territories, key:str):Land {
-    val record = (empire.lands ?? {})[key] ?? {changes: 0}
+    val record:LandRecord = empire.lands[key] ?? {changes: 0}
     {
         since: if (empire.holds[key] == nil) { nil } else { record.since },
         changes: record.changes ?? 0, battles: record.battles ?? 0, fought: record.fought,

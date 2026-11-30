@@ -63,7 +63,36 @@ export type Request = {
     headers: map<str, str>,
     params: map<str, str>,
     body: bytes|nil,
+    bodySource: Body|nil,
 }
+
+// A served request's body, as `bodySource` reads it: `next(maxBytes)` its
+// next piece, `all(maxBytes)` all of it, `ended()` whether it was read to
+// its end, and the server's default limit.
+type Body = {next: fn<bytes|nil, num>, all: fn<bytes, num>, ended: fn<bool>, maxBodyBytes: num}
+
+// What a connection's requests are read from, as `reader` gives it.
+type Input = {
+    line: fn<str, num, num>, take: fn<bytes, num>, piece: fn<bytes, num>, taken: fn<num>,
+    restart: fn<nil>, awaitRequest: fn<nil>, startHead: fn<nil>, endHead: fn<nil>,
+}
+
+// A request's head: its method, target, version, and headers.
+type Head = {method: str, target: str, version: str, headers: map<str, str>}
+
+/**
+ * A part of a `multipart/form-data` body, as `multipart` describes.
+ */
+export type Part = {
+    name: str, filename: str|nil, contentType: str, headers: map<str, str>,
+    read: fn<bytes|nil>, text: fn<str, num>,
+}
+
+/**
+ * A reader of a `multipart/form-data` body: `next()` gives its next part,
+ * or nil after the last.
+ */
+export type Parts = {next: fn<Part|nil>}
 
 /**
  * What a handler answers with, as the module's summary describes: a string,
@@ -154,7 +183,7 @@ val validHeaders = fn(headers:map<str, str>):bool {
     go(0)
 }
 
-val contains = fn(values:list, value:any|nil):bool {
+val contains = fn(values:list<any|nil>, value:any|nil):bool {
     val go = fn(i:num):bool { if (i == len(values)) { false } else if (values[i] == value) { true } else { recur(i + 1) } }
     go(0)
 }
@@ -200,7 +229,7 @@ val utf8 = fn(data:bytes):str {
 // section is being read, its deadline applies: `startHead` starts it and
 // `endHead` cancels it. Reading the next request waits at most `idleTimeout`
 // for its first bytes, and a body waits as long for each piece.
-val reader = fn(connection:tcp.Connection, options:Options):map {
+val reader = fn(connection:tcp.Connection, options:Options):Input {
     val idleTimeout = options.idleTimeout ?? 5000
     val headerTimeout = options.headerTimeout ?? 5000
     var buffer = 0x""
@@ -254,7 +283,7 @@ val reader = fn(connection:tcp.Connection, options:Options):map {
 
     // The bytes taken as lines since the request began, or since `restart`.
     val taken = fn():num { lineBytes }
-    val restart = fn() { lineBytes = 0 }
+    val restart = fn():nil { lineBytes = 0; nil }
 
     // Takes the next `count` bytes.
     val take = fn(count:num):bytes {
@@ -279,11 +308,12 @@ val reader = fn(connection:tcp.Connection, options:Options):map {
 
     // Waits for the first bytes of the next request, which a pipelining
     // client may already have sent.
-    val awaitRequest = fn() {
+    val awaitRequest = fn():nil {
         if (len(buffer) == 0) { fill() }
+        nil
     }
 
-    val startHead = fn() {
+    val startHead = fn():nil {
         lineBytes = 0
         val fired:chan<num> = chan(1)
         val cancel:chan<num> = chan(1)
@@ -295,13 +325,15 @@ val reader = fn(connection:tcp.Connection, options:Options):map {
                 after headerTimeout /> fn(_) { send(fired, 1) }
             }
         }
+        nil
     }
 
-    val endHead = fn() {
+    val endHead = fn():nil {
         val cancel = cancelled
         if (cancel != nil) { close(cancel) }
         expired = nil
         cancelled = nil
+        nil
     }
 
     {
@@ -326,7 +358,7 @@ val headerField = fn(line:str):[str, str] {
 
 // Reads the request line and header section, which together may take at
 // most `maxHeaderBytes`: the request's method, target, version, and headers.
-val readHead = fn(input:map, maxHeaderBytes:num):map {
+val readHead = fn(input:Input, maxHeaderBytes:num):Head {
     // Empty lines before the request line are ignored, and not counted.
     val requestLine = fn():str {
         val text = input.line(maxHeaderBytes, 414)
@@ -348,7 +380,7 @@ val readHead = fn(input:map, maxHeaderBytes:num):map {
             && version[6] == "." && isDigits(version[7])
         reject(if (shaped) { 505 } else { 400 })
     }
-    val readFields = fn(headers:map):map {
+    val readFields = fn(headers:map<str, str>):map<str, str> {
         val text = input.line(maxHeaderBytes - input.taken(), 431)
         if (text == "") { return headers }
         // A line continuing the one before is obsolete folding.
@@ -399,7 +431,7 @@ val joinBytes = fn(pieces:list<bytes>):bytes {
 // once more than `maxBytes` has arrived; `all(maxBytes)` gives the whole
 // body, the same bytes each time; `ended()` says whether it was read to its
 // end. `100 Continue` goes to a client that expects it on the first read.
-val bodySource = fn(connection:tcp.Connection, input:map, headers:map, length:num, maxHeaderBytes:num):map {
+val bodySource = fn(connection:tcp.Connection, input:Input, headers:map<str, str>, length:num, maxHeaderBytes:num, maxBodyBytes:num):Body {
     val chunked = headers["transfer-encoding"] != nil
     val continues = lower(headers.expect ?? "") == "100-continue"
     var remaining = length
@@ -483,7 +515,7 @@ val bodySource = fn(connection:tcp.Connection, input:map, headers:map, length:nu
         if (started) {
             throw Error {type: "http.body", msg: "the body is already being read in pieces"}
         }
-        val collect = fn(pieces:list):list {
+        val collect = fn(pieces:list<bytes>):list<bytes> {
             match next(maxBytes) {
                 nil => pieces
                 piece => recur(pieces :+ piece)
@@ -494,7 +526,7 @@ val bodySource = fn(connection:tcp.Connection, input:map, headers:map, length:nu
         data
     }
 
-    {next: next, all: all, ended: fn():bool { ended }}
+    {next: next, all: all, ended: fn():bool { ended }, maxBodyBytes: maxBodyBytes}
 }
 
 // The decoded parameters of `text`, a query string or form body: `+` is a
@@ -522,7 +554,7 @@ val parseTarget = fn(target:str):[str, map<str, str>] {
 // Reads one request's head: the request map, with its body left to read
 // through `body`, `read`, or `multipart`, and whether the connection closes
 // after its response.
-val readRequest = fn(connection:tcp.Connection, input:map, options:Options):[Request, bool] {
+val readRequest = fn(connection:tcp.Connection, input:Input, options:Options):[Request, bool] {
     val maxHeaderBytes = options.maxHeaderBytes ?? 8192
     input.startHead()
     val head = readHead(input, maxHeaderBytes)
@@ -535,17 +567,16 @@ val readRequest = fn(connection:tcp.Connection, input:map, options:Options):[Req
     val [path, query] = parseTarget(head.target)
     val tokens = split(lower(headers.connection ?? ""), ",")
     val closing = head.version == "HTTP/1.0" || contains(mapList(tokens, trim), "close")
-    val source = bodySource(connection, input, headers, length, maxHeaderBytes)
-    val limits = {maxBodyBytes: options.maxBodyBytes ?? 1048576}
-    val request = {
+    val source = bodySource(connection, input, headers, length, maxHeaderBytes, options.maxBodyBytes ?? 1048576)
+    val request:Request = {
         method: head.method, path: path, query: query, headers: headers, params: {},
-        bodySource: source + limits,
+        bodySource: source,
     }
     [request, closing]
 }
 
-val mapList = fn(values:list, f:fn):list {
-    val go = fn(i:num, out:list):list { if (i == len(values)) { out } else { recur(i + 1, out :+ f(values[i])) } }
+val mapList = fn<T, U>(values:list<T>, f:fn<U, T>):list<U> {
+    val go = fn(i:num, out:list<U>):list<U> { if (i == len(values)) { out } else { recur(i + 1, out :+ f(values[i])) } }
     go(0, [])
 }
 
@@ -594,7 +625,7 @@ val normalize = fn(response:Response):Answer {
 // Writes each value received from `channel` until it is closed, then
 // returns; when a write fails because the client went away, closes the
 // channel first.
-val stream = fn(connection:tcp.Connection, channel:chan) {
+val stream = fn(connection:tcp.Connection, channel:chan<any|nil>) {
     defer onerror(_) {
         close(channel)
         return nil
@@ -631,7 +662,7 @@ val respond = fn(connection:tcp.Connection, response:Response, head:bool, closin
     val bodiless = status == 204 || status == 304
     val headers = result.headers ?? {}
     val keysGiven = keys(headers)
-    val writeHeaders = fn(i:num, out:str, seen:list):[str, list] {
+    val writeHeaders = fn(i:num, out:str, seen:list<str>):[str, list<str>] {
         if (i == len(keysGiven)) { return [out, seen] }
         val given = keysGiven[i]
         val name = "$given"
@@ -666,7 +697,7 @@ val respond = fn(connection:tcp.Connection, response:Response, head:bool, closin
 
 // Writes a response whose body is `channel`: its head, with no length, so
 // the body runs until the connection closes, then the stream.
-val streamed = fn(connection:tcp.Connection, result:Answer, channel:chan, head:bool) {
+val streamed = fn(connection:tcp.Connection, result:Answer, channel:chan<any|nil>, head:bool) {
     val headers = result.headers ?? {}
     val keysGiven = keys(headers)
     val writeHeaders = fn(i:num, out:str):str {
@@ -714,7 +745,7 @@ val serveConnection = fn(connection:tcp.Connection, handler:Handler, options:Opt
 }
 
 // Reads and answers the next request: "open" to read another, or "closed".
-val handleNext = fn(connection:tcp.Connection, input:map, handler:Handler, options:Options):str {
+val handleNext = fn(connection:tcp.Connection, input:Input, handler:Handler, options:Options):str {
     defer onerror(error) {
         match error {
             {type: "http.reject", data: data} => respond(connection, {status: data.status}, false, true)
@@ -727,7 +758,10 @@ val handleNext = fn(connection:tcp.Connection, input:map, handler:Handler, optio
     val response = invoke(handler, request)
     // A body the handler did not read to its end is still arriving, or was
     // never sent: the connection cannot carry another request.
-    val unread = !request.bodySource.ended()
+    val unread = match request.bodySource {
+        nil => false
+        source => !source.ended()
+    }
     val closed = respond(connection, response, request.method == "HEAD", closing || unread)
     if (closed) { "closed" } else { "open" }
 }
@@ -789,12 +823,7 @@ export val serve = fn(listener:tcp.Listener, handler:Handler, options:Options = 
 
 // The body source of a request the server read, or nil for one made by hand,
 // as a test makes them, whose body is its `body` field.
-val sourceOf = fn(request:Request):map|nil {
-    match request.bodySource {
-        source:map => source
-        _ => nil
-    }
-}
+val sourceOf = fn(request:Request):Body|nil { request.bodySource }
 
 /**
  * The whole body of `request`, refusing one longer than `maxBytes`, by
@@ -842,7 +871,7 @@ export val read = fn(request:Request, maxBytes:num):bytes|nil {
 val parameter = fn(value:str, name:str):str|nil {
     val n = len(value)
     // The first index from `i` holding one of `stops`, or `n`.
-    val upTo = fn(i:num, stops:list):num {
+    val upTo = fn(i:num, stops:list<str>):num {
         if (i >= n || contains(stops, value[i])) { i } else { recur(i + 1, stops) }
     }
     val spaces = fn(i:num):num {
@@ -908,7 +937,7 @@ val CLOSING = 0x"2d2d"
  * each({})
  * ```
  */
-export val multipart = fn(request:Request, maxBytes:num):map {
+export val multipart = fn(request:Request, maxBytes:num):Parts {
     val type = request.headers["content-type"] ?? ""
     if (trim(lower(split(type, ";")[0])) != "multipart/form-data") { reject(415) }
     val boundary = match parameter(type, "boundary") {
@@ -1001,9 +1030,9 @@ export val multipart = fn(request:Request, maxBytes:num):map {
             }
         }
     }
-    val parseHeaders = fn(text:str):map {
+    val parseHeaders = fn(text:str):map<str, str> {
         val lines = split(text, "\r\n")
-        val each = fn(i:num, headers:map):map {
+        val each = fn(i:num, headers:map<str, str>):map<str, str> {
             if (i == len(lines)) { return headers }
             val [name, value] = headerField(lines[i])
             recur(i + 1, headers + {[name]: value})
@@ -1011,7 +1040,7 @@ export val multipart = fn(request:Request, maxBytes:num):map {
         each(0, {})
     }
 
-    val next = fn():map|nil {
+    val next = fn():Part|nil {
         if (finished) { return nil }
         if (inPart) {
             val drain = fn() { if (readPart() != nil) { recur() } }
@@ -1057,7 +1086,7 @@ export val multipart = fn(request:Request, maxBytes:num):map {
             if (current != mine) { nil } else { readPart() }
         }
         val text = fn(limit:num):str {
-            val collect = fn(pieces:list, size:num):list {
+            val collect = fn(pieces:list<bytes>, size:num):list<bytes> {
                 match read() {
                     nil => pieces
                     piece => {

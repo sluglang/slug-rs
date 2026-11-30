@@ -356,11 +356,9 @@ export val pathologicalInputIsLinear = fn() {
 
 @test
 export val badOptions = fn() {
-    assertThrows(fn() { html("a", {colour: "red"}) }, "markdown.options")
     assertThrows(fn() { html("a", {links: ["javascript"]}) }, "markdown.options")
     assertThrows(fn() { html("a", {images: ["data"]}) }, "markdown.options")
     assertThrows(fn() { html("a", {links: ["HTTP"]}) }, "markdown.options")
-    assertThrows(fn() { html("a", {links: "https"}) }, "markdown.options")
     assertThrows(fn() { html("a", {rel: "x\" onclick=\"y"}) }, "markdown.options")
     assertThrows(fn() { html("a", {maxBytes: 0}) }, "markdown.options")
     assertThrows(fn() { html("a", {maxDepth: 1.5}) }, "markdown.options")

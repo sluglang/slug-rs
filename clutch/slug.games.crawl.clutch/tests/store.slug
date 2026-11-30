@@ -2,7 +2,7 @@ val game = import("slug.games.crawl")
 val web = import("slug.games.crawl.web")
 val store = import("slug.games.crawl.store")
 val {assertEqual, assertTrue} = import("slug.test")
-val {map, filter, Result, orThrow} = import("slug.std")
+val {map, filter, Result, orThrow, must} = import("slug.std")
 
 val KEYS = ["h", "j", "k", "l", "y", "u", "b", "n", "enter", ",", "s"]
 
@@ -125,13 +125,13 @@ val aNewCharacterRemembersNothingOfTheOldOne = fn() {
     play(ids, 0, 200, db)
     // A chunk far from where new characters start, remembered.
     store.write(db, game.changes() + {memories: [{id: "a", key: "0,0,9", rows: ["#"]}]})
-    assertEqual(saved(db).players.a.memory["0,0,9"], ["#"])
+    assertEqual(must(saved(db).players.a).memory["0,0,9"], ["#"])
     val s:any = game.snapshot()
     game.load(s + {players: s.players + {a: s.players.a + {dead: true}}})
     game.tick([{id: "a", key: "enter"}], ids)
     store.write(db, game.changes())
     val memory = game.playerOf("a").memory
-    val stored = saved(db).players.a.memory
+    val stored = must(saved(db).players.a).memory
     assertEqual(stored, memory)
     assertEqual(stored["0,0,9"], nil)
 }

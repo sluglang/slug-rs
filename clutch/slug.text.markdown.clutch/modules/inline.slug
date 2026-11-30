@@ -294,19 +294,36 @@ val referenceAt = fn(s:str, pos:num) {
 }
 
 /**
+ * A link reference definition: its destination and title, and, when the
+ * parse keeps locations, where it was defined.
+ */
+export type Reference = {url: str, title: str, definitionStart: num|nil, definitionEnd: num|nil}
+
+/**
  * Reads the link reference definitions that begin `content`, a paragraph's
  * lines each ending in a line ending, into `refs`, where an earlier
  * definition of a label wins. Returns `[rest, refs]`, rest being the content
  * after them.
  */
-export val parseReferences = fn(content:str, refs:map, positions:list = []):list {
-    val go = fn(pos:num, refs:map):list {
+export val parseReferences = fn(
+    content:str,
+    refs:map<str, Reference>,
+    positions:list<num> = [],
+):[str, map<str, Reference>] {
+    val go = fn(pos:num, refs:map<str, Reference>):[str, map<str, Reference>] {
         if (pos >= len(content) || content[pos] != "[") { return [content[pos:], refs] }
-        val found = referenceAt(content, pos)
-        if (found == nil) { return [content[pos:], refs] }
-        val [end, key, url, title] = found
-        val location = if (len(positions) > 0) { {definitionStart: positions[pos], definitionEnd: positions[end - 1] + 1} } else { {} }
-        recur(end, if (refs[key] == nil) { refs + {[key]: location + {url: url, title: title}} } else { refs })
+        match referenceAt(content, pos) {
+            nil => [content[pos:], refs]
+            [end, key, url, title] => {
+                val reference:Reference = {url: url, title: title}
+                val defined = if (len(positions) > 0) {
+                    reference + {definitionStart: positions[pos], definitionEnd: positions[end - 1] + 1}
+                } else {
+                    reference
+                }
+                recur(end, if (refs[key] == nil) { refs + {[key]: defined} } else { refs })
+            }
+        }
     }
     go(0, refs)
 }
@@ -425,7 +442,7 @@ val emailEnd = fn(s:str, start:num):num {
     val local = fn(i:num):num { if (i < n && isLocalChar(s[i])) { recur(i + 1) } else { i } }
     val at = local(start)
     if (at == start || at >= n || s[at] != "@") { return -1 }
-    val domain = fn(i:num, periods:num):list {
+    val domain = fn(i:num, periods:num):[num, num] {
         if (i < n) {
             val d = s[i]
             if (isAlnum(d) || d == "-" || d == "_") { return recur(i + 1, periods) }
@@ -555,6 +572,46 @@ val openTagRest = fn(s:str, i:num):num {
 
 val CONTAINER_INLINES = {emph: true, strong: true, del: true, link: true, image: true}
 
+/**
+ * A node of the Markdown parsers and renderer, a block or an inline, by its
+ * kind, `type`, with what that kind has, as `slug.text.markdown.block`'s and
+ * this module's summaries describe; every other field is nil.
+ *
+ * - Inlines: text's `text`; a link's or image's `url`, `title`, and
+ *   `children`; a container's `children`. While they parse, `kids` are the
+ *   first and last of a container's own, and `from`, `to`, and `label` where
+ *   it lies and what an autolink says.
+ * - Blocks: a paragraph's or heading's `text` and `positions`, a heading's
+ *   `level`, code's `info` and `text`, a list's `ordered`, `start`, and
+ *   `tight`, a table's `aligns`, `head`, and `rows` as text, and a
+ *   container's `children`. A typed document lowered for rendering has its
+ *   inline content parsed instead, in `inlines`, and a table's cells, in
+ *   `headCells` and `rowCells`; a heading may have an `id`.
+ * - Either, when the parse keeps locations: `sourceStart` and `sourceEnd`,
+ *   and a link's `definitionStart` and `definitionEnd`.
+ */
+export type Raw = {
+    type: str, text: str|nil, url: str|nil, title: str|nil, label: str|nil, children: list<Raw>|nil,
+    info: str|nil, level: num|nil, id: str|nil, inlines: list<Raw>|nil,
+    ordered: bool|nil, start: num|nil, tight: bool|nil,
+    aligns: list<str>|nil, head: list<str>|nil, rows: list<list<str>>|nil,
+    headCells: list<list<Raw>>|nil, rowCells: list<list<list<Raw>>>|nil,
+    positions: list<num>|nil, headPositions: list<list<num>>|nil, rowPositions: list<list<list<num>>>|nil,
+    sourceStart: num|nil, sourceEnd: num|nil, definitionStart: num|nil, definitionEnd: num|nil,
+    from: num|nil, to: num|nil, kids: [num, num]|nil,
+}
+
+/**
+ * An inline node, as `parseInlines` gives it.
+ */
+export type Inline = Raw
+
+// A run of `*`, `_`, or `~` that may open or close emphasis.
+type Delim = {char: str, node: num, length: num, canOpen: bool, canClose: bool}
+
+// A `[` or `![` that may open a link or image.
+type Bracket = {node: num, image: bool, delimBottom: num, position: num, bracketAfter: bool}
+
 val SPECIAL_CHARS = "\n`\\&<[]!*_~"
 val SPECIAL = setOf(SPECIAL_CHARS)
 val SPECIAL_BYTES = toBytes(SPECIAL_CHARS)
@@ -565,7 +622,7 @@ val SPECIAL_BYTES = toBytes(SPECIAL_CHARS)
  * error when emphasis, links, and strikethrough nest more than `maxDepth`
  * deep.
  */
-export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = []):list {
+export val parseInlines = fn(text:str, refs:map<str, Reference>, maxDepth:num, positions:list<num> = []):list<Inline> {
     val s = text
     val n = len(s)
     var pos = 0
@@ -576,18 +633,18 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
 
     // The inline nodes, a doubly linked list by id, as cmark keeps them: a
     // container's `kids` are [first, last] of a list of its own.
-    var nodes = {}
-    var nextOf = {}
-    var prevOf = {}
+    var nodes:map<num, Inline> = {}
+    var nextOf:map<num, num> = {}
+    var prevOf:map<num, num> = {}
     var head = -1
     var tail = -1
     var nodeCount = 0
     val locations = len(positions) > 0
 
-    val append = fn(node:map):num {
+    val append = fn(node:Inline):num {
         val id = nodeCount
         nodeCount = id + 1
-        nodes = nodes + {[id]: node + (if (locations) { {from: pos, to: pos} } else { {} })}
+        nodes = nodes + {[id]: if (locations) { node + {from: pos, to: pos} } else { node }}
         prevOf = prevOf + {[id]: tail}
         nextOf = nextOf + {[id]: -1}
         if (tail >= 0) { nextOf = nextOf + {[tail]: id} } else { head = id }
@@ -606,7 +663,7 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
 
     // Moves the nodes between `after` and `before` (-1: to the end) into a
     // new `container`, which takes their place.
-    val wrap = fn(container:map, after:num, before:num):num {
+    val wrap = fn(container:Inline, after:num, before:num):num {
         val firstKid = nextOf[after] ?? -1
         val lastKid = if (before >= 0) { prevOf[before] ?? -1 } else { tail }
         val empty = firstKid < 0 || firstKid == before
@@ -625,9 +682,9 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
 
     // The delimiter runs of `*`, `_`, and `~` that may open or close, in a
     // doubly linked list by id; ids increase along the text.
-    var delims = {}
-    var delimPrev = {}
-    var delimNext = {}
+    var delims:map<num, Delim> = {}
+    var delimPrev:map<num, num> = {}
+    var delimNext:map<num, num> = {}
     var lastDelim = -1
     var delimCount = 0
 
@@ -648,17 +705,46 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
         if (q >= 0) { delimPrev = delimPrev + {[q]: p} } else { lastDelim = p }
     }
 
-    val delimText = fn(id:num):str { nodes[delims[id].node].text }
+    // The node, delimiter run, or bracket `id`, each one the parse made.
+    val missing = fn(what:str, id:num) {
+        throw Error {type: "markdown.internal", msg: "no $what $id"}
+    }
+    val nodeOf = fn(id:num):Inline {
+        match nodes[id] {
+            nil => missing("node", id)
+            found => found
+        }
+    }
+    val delimOf = fn(id:num):Delim {
+        match delims[id] {
+            nil => missing("delimiter", id)
+            found => found
+        }
+    }
+
+    // Node `id`'s text, as a delimiter run's is; and where it lies, when the
+    // parse keeps locations.
+    val textOf = fn(id:num):str { nodeOf(id).text ?? "" }
+    val fromOf = fn(id:num):num { nodeOf(id).from ?? 0 }
+    val toOf = fn(id:num):num { nodeOf(id).to ?? 0 }
+
+    val delimText = fn(id:num):str { textOf(delimOf(id).node) }
 
     // Brackets that may open a link or image, a stack by depth.
-    var brackets = {}
+    var brackets:map<num, Bracket> = {}
+    val bracketOf = fn(id:num):Bracket {
+        match brackets[id] {
+            nil => missing("bracket", id)
+            found => found
+        }
+    }
     var bracketCount = 0
     var noLinkOpeners = true
 
     val pushBracket = fn(node:num, image:bool) {
         if (bracketCount > 0) {
             val top = bracketCount - 1
-            brackets = brackets + {[top]: brackets[top] + {bracketAfter: true}}
+            brackets = brackets + {[top]: bracketOf(top) + {bracketAfter: true}}
         }
         brackets = brackets + {[bracketCount]: {node: node, image: image, delimBottom: delimCount, position: pos, bracketAfter: false}}
         bracketCount = bracketCount + 1
@@ -678,10 +764,10 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
     // Wraps the nodes between delimiters `opener` and `closer` in emphasis,
     // strong emphasis, or strikethrough; returns the next closer to try.
     val insertEmphasis = fn(opener:num, closer:num):num {
-        val o = delims[opener]
-        val c = delims[closer]
-        val openerLength = len(nodes[o.node].text)
-        val closerLength = len(nodes[c.node].text)
+        val o = delimOf(opener)
+        val c = delimOf(closer)
+        val openerLength = len(textOf(o.node))
+        val closerLength = len(textOf(c.node))
         val strike = c.char == "~"
         val used = if (strike) { closerLength } else if (closerLength >= 2 && openerLength >= 2) { 2 } else { 1 }
         val dropBetween = fn(d:num) {
@@ -693,10 +779,10 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
         }
         dropBetween(delimPrev[closer] ?? -1)
         val kind = if (strike) { "del" } else if (used == 1) { "emph" } else { "strong" }
-        val location = if (locations) { {from: nodes[o.node].to - used, to: nodes[c.node].from + used} } else { {} }
+        val location = if (locations) { {from: toOf(o.node) - used, to: fromOf(c.node) + used} } else { {} }
         wrap(location + {type: kind}, o.node, c.node)
-        val openLocation = if (locations) { {from: nodes[o.node].from, to: nodes[o.node].to - used} } else { {} }
-        val closeLocation = if (locations) { {from: nodes[c.node].from + used, to: nodes[c.node].to} } else { {} }
+        val openLocation = if (locations) { {from: fromOf(o.node), to: toOf(o.node) - used} } else { {} }
+        val closeLocation = if (locations) { {from: fromOf(c.node) + used, to: toOf(c.node)} } else { {} }
         nodes = nodes + {[o.node]: openLocation + {type: "text", text: o.char * (openerLength - used)}}
         nodes = nodes + {[c.node]: closeLocation + {type: "text", text: c.char * (closerLength - used)}}
         if (openerLength == used) {
@@ -721,17 +807,17 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
         }
         val each = fn(closer:num) {
             if (closer < 0) { return nil }
-            val c = delims[closer]
+            val c = delimOf(closer)
             if (!c.canClose) { return recur(delimNext[closer] ?? -1) }
             val key = c.char + (if (c.canOpen) { "o" } else { "-" }) + (c.length % 3)
             val floor = openersBottom[key] ?? bottom
-            val closerLength = len(nodes[c.node].text)
+            val closerLength = len(textOf(c.node))
             val search = fn(o:num):num {
                 if (o < 0 || o < floor) { return -1 }
-                val d = delims[o]
+                val d = delimOf(o)
                 if (d.canOpen && d.char == c.char) {
                     if (c.char == "~") {
-                        if (len(nodes[d.node].text) == closerLength) { return o }
+                        if (len(textOf(d.node)) == closerLength) { return o }
                     } else {
                         val odd = (c.canOpen || d.canClose) && c.length % 3 != 0 && (d.length + c.length) % 3 == 0
                         if (!odd) { return o }
@@ -758,7 +844,7 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
 
     // The length of the delimiter run at `pos` and whether it can open and
     // close emphasis, by the flanking rules.
-    val scanDelims = fn(c:str):list {
+    val scanDelims = fn(c:str):[num, bool, bool] {
         val run = fn(i:num):num { if (i < n && s[i] == c) { recur(i + 1) } else { i } }
         val end = run(pos)
         val before = if (pos == 0) { "\n" } else { s[pos - 1] }
@@ -785,14 +871,14 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
             addText("]")
             return nil
         }
-        val opener = brackets[bracketCount - 1]
+        val opener = bracketOf(bracketCount - 1)
         if (!opener.image && noLinkOpeners) {
             bracketCount = bracketCount - 1
             addText("]")
             return nil
         }
         // An inline link: `(destination "title")`.
-        var target:map|nil = nil
+        var target:Reference|nil = nil
         if (pos < n && s[pos] == "(") {
             val destination = scanDestination(s, skipSpacechars(s, pos + 1))
             if (destination != nil) {
@@ -830,9 +916,13 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
                 return nil
             }
         }
+        val found = match target {
+            nil => return nil
+            t => t
+        }
         processEmphasis(opener.delimBottom)
-        val location = if (locations) { {from: nodes[opener.node].from, to: pos, definitionStart: target.definitionStart, definitionEnd: target.definitionEnd} } else { {} }
-        wrap(location + {type: if (opener.image) { "image" } else { "link" }, url: target.url, title: target.title}, opener.node, -1)
+        val location = if (locations) { {from: fromOf(opener.node), to: pos, definitionStart: found.definitionStart, definitionEnd: found.definitionEnd} } else { {} }
+        wrap(location + {type: if (opener.image) { "image" } else { "link" }, url: found.url, title: found.title}, opener.node, -1)
         unlink(opener.node)
         bracketCount = bracketCount - 1
         if (!opener.image) { noLinkOpeners = true }
@@ -1026,7 +1116,7 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
             if (locations) {
                 val mark = fn(i:num) {
                     if (i < nodeCount) {
-                        val node = nodes[i]
+                        val node = nodeOf(i)
                         if (node.to == node.from) { nodes = nodes + {[i]: node + {from: from, to: pos}} }
                         recur(i + 1)
                     }
@@ -1039,56 +1129,63 @@ export val parseInlines = fn(text:str, refs:map, maxDepth:num, positions:list = 
     run()
     processEmphasis(0)
 
-    val locate = fn(node:map, from:num, to:num):map {
+    val locate = fn(node:Inline, from:num, to:num):Inline {
         if (!locations || to <= from) { return node }
         node + {sourceStart: positions[from], sourceEnd: positions[to - 1] + 1}
     }
 
     // Text merging keeps per-decoded-character provenance so autolinks in
     // merged text still point to their source after entity/backslash decoding.
-    val build = fn(id:num, depth:num, inLink:bool):list<map> {
+    val build = fn(id:num, depth:num, inLink:bool):list<Inline> {
         if (depth > maxDepth) {
             throw Error {type: "markdown.limit", msg: "inline elements nest more than $maxDepth deep", data: {limit: "depth", max: maxDepth}}
         }
-        val flush = fn(out:list<map>, pending:str, starts:list, ends:list):list<map> {
+        val flush = fn(out:list<Inline>, pending:str, starts:list<num>, ends:list<num>):list<Inline> {
             if (pending == "") { return out }
             val pieces = if (inLink) { [{type: "text", text: pending, from: 0, to: len(pending)}] } else { linkify(pending, locations) }
-            val each = fn(i:num, out:list<map>):list<map> {
+            val each = fn(i:num, out:list<Inline>):list<Inline> {
                 if (i >= len(pieces)) { return out }
                 val piece = pieces[i]
-                val located = if (locations) { locate(piece, starts[piece.from], ends[piece.to - 1]) } else { piece }
-                val result = if (piece.type == "link" && locations) {
-                    located + {children: [locate(piece.children[0], starts[piece.from], ends[piece.to - 1])]}
-                } else { located }
+                val [from, to] = [piece.from ?? 0, piece.to ?? 0]
+                val located = if (locations) { locate(piece, starts[from], ends[to - 1]) } else { piece }
+                val result = match [locations, piece.type, piece.children] {
+                    [true, "link", [text, ...]] => located + {children: [locate(text, starts[from], ends[to - 1])]}
+                    _ => located
+                }
                 recur(i + 1, out :+ result)
             }
             each(0, out)
         }
-        val go = fn(i:num, out:list<map>, pending:str, starts:list, ends:list):list<map> {
+        val go = fn(i:num, out:list<Inline>, pending:str, starts:list<num>, ends:list<num>):list<Inline> {
             if (i < 0) { return flush(out, pending, starts, ends) }
-            val node = nodes[i]
+            val node = nodeOf(i)
             val next = nextOf[i] ?? -1
+            val [from, to] = [node.from ?? 0, node.to ?? 0]
             if (node.type == "text") {
-                val positionsOfText = fn(j:num, starts:list, ends:list):list {
-                    if (j >= len(node.text)) { return [starts, ends] }
-                    val exact = node.to - node.from == len(node.text)
-                    recur(j + 1, starts :+ (node.from + (if (exact) { j } else { 0 })), ends :+ (if (exact) { node.from + j + 1 } else { node.to }))
+                val text = node.text ?? ""
+                val positionsOfText = fn(j:num, starts:list<num>, ends:list<num>):[list<num>, list<num>] {
+                    if (j >= len(text)) { return [starts, ends] }
+                    val exact = to - from == len(text)
+                    recur(j + 1, starts :+ (from + (if (exact) { j } else { 0 })), ends :+ (if (exact) { from + j + 1 } else { to }))
                 }
-                val source = if (locations) { positionsOfText(0, starts, ends) } else { [[], []] }
-                return recur(next, out, pending + node.text, source[0], source[1])
+                val source:[list<num>, list<num>] = if (locations) { positionsOfText(0, starts, ends) } else { [[], []] }
+                return recur(next, out, pending + text, source[0], source[1])
             }
             val flushed = flush(out, pending, starts, ends)
-            val built:map = if (node.label != nil) {
-                {type: node.type, url: node.url, title: node.title, children: [if (locations) { locate({type: "text", text: node.label}, node.from, node.to) } else { {type: "text", text: node.label} }]}
+            val built:Inline = if (node.label != nil) {
+                {type: node.type, url: node.url, title: node.title, children: [if (locations) { locate({type: "text", text: node.label}, from, to) } else { {type: "text", text: node.label} }]}
             } else if (CONTAINER_INLINES[node.type] == true) {
                 val kids = node.kids
                 val linked = inLink || node.type == "link" || node.type == "image"
-                val built = if (kids == nil) { [] } else { build(kids[0], depth + 1, linked) }
+                val built = match kids {
+                    [first, _] => build(first, depth + 1, linked)
+                    _ => []
+                }
                 if (node.type == "link" || node.type == "image") {
                     {type: node.type, url: node.url, title: node.title, children: built, definitionStart: node.definitionStart, definitionEnd: node.definitionEnd}
                 } else { {type: node.type, children: built} }
             } else { node }
-            recur(next, flushed :+ (if (locations) { locate(built, node.from, node.to) } else { built }), "", [], [])
+            recur(next, flushed :+ (if (locations) { locate(built, from, to) } else { built }), "", [], [])
         }
         go(id, [], "", [], [])
     }
@@ -1107,16 +1204,16 @@ val mayLink = fn(text:str):bool {
 }
 
 // `text` as text and the extended autolinks in it.
-val linkify = fn(text:str, locations:bool = false):list<map> {
-    val located = fn(node:map, from:num, to:num):map {
-        node + (if (locations) { {from: from, to: to} } else { {} })
+val linkify = fn(text:str, locations:bool = false):list<Inline> {
+    val located = fn(node:Inline, from:num, to:num):Inline {
+        if (locations) { node + {from: from, to: to} } else { node }
     }
     if (!mayLink(text)) { return [located({type: "text", text: text}, 0, len(text))] }
     val data = toBytes(text)
     val starts = if (len(data) == len(text)) { candidateStarts(text, data) } else { nil }
     // Tries each position in `starts` from index `k`, or every position when
     // there is no list.
-    val go = fn(i:num, k:num, start:num, out:list<map>):list<map> {
+    val go = fn(i:num, k:num, start:num, out:list<Inline>):list<Inline> {
         val at = if (starts == nil) { i } else if (k < len(starts)) { starts[k] } else { len(text) }
         if (at >= len(text)) { return if (start < len(text)) { out :+ located({type: "text", text: text[start:]}, start, len(text)) } else { out } }
         if (at < start) { return recur(i, k + 1, start, out) }

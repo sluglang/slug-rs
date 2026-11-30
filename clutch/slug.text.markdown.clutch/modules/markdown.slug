@@ -55,8 +55,9 @@
  *   separately, inline elements (emphasis, links, and strikethrough) may
  *   nest; default 32.
  *
- * `javascript`, `vbscript`, `data`, and `file` are never allowed. An unknown
- * option or a bad value throws a `markdown.options` error. Source over
+ * `javascript`, `vbscript`, `data`, and `file` are never allowed. A bad
+ * value throws a `markdown.options` error; options are records, so an
+ * unknown one does not compile. Source over
  * `maxBytes`, or nesting deeper than `maxDepth`, throws a `markdown.limit`
  * error whose `data` is `{limit: "bytes"|"depth", max}`. Every other input
  * renders; the parser's time is linear in the source's length.
@@ -75,7 +76,36 @@ val {join, split, toBytes, lower, chr} = import("slug.string")
 val bytes = import("slug.bytes")
 val {parseBlocks} = import("slug.text.markdown.block")
 val {parseInlines, isAlpha, isAlnum} = import("slug.text.markdown.inline")
+// Its node types, named through it.
+val markup = import("slug.text.markdown.inline")
 val {map} = import("slug.std")
+
+/**
+ * What `toHtml` may be told, each optional, as the module's summary says.
+ */
+export type HtmlOptions = {links: list<str>|nil, images: list<str>|nil, rel: str|nil, maxBytes: num|nil, maxDepth: num|nil}
+
+/**
+ * What `parse`, `transform`, and `toText` may be told: the most source bytes,
+ * the deepest nesting, and the most nodes.
+ */
+export type DocumentOptions = {maxBytes: num|nil, maxDepth: num|nil, maxNodes: num|nil}
+
+/**
+ * What `render` may be told: the document limits, the most output bytes, and
+ * the link and image policy `toHtml` takes.
+ */
+export type RenderOptions = {
+    links: list<str>|nil, images: list<str>|nil, rel: str|nil,
+    maxBytes: num|nil, maxDepth: num|nil, maxNodes: num|nil, maxOutputBytes: num|nil,
+}
+
+// The rendering policy, checked: the schemes links and images may use.
+type Policy = {links: map<str, bool>, images: map<str, bool>, rel: str, maxBytes: num, maxDepth: num}
+
+// The limits a document is kept to, checked.
+type Settings = {maxBytes: num, maxDepth: num, maxNodes: num, maxOutputBytes: num}
+
 
 // --- Options -----------------------------------------------------------------
 
@@ -103,56 +133,33 @@ val isScheme = fn(name:str):bool {
 }
 
 // A list of allowed schemes as a set.
-val schemeSet = fn(name:str, value):map {
-    match value {
-        names:list => {
-            val go = fn(i:num, out:map):map {
+val schemeSet = fn(name:str, names:list<str>):map<str, bool> {
+    val go = fn(i:num, out:map<str, bool>):map<str, bool> {
                 if (i >= len(names)) { return out }
-                val scheme = match names[i] {
-                    s:str => s
-                    _ => optionsError("`$name` must be a list of strings")
-                }
+                val scheme = names[i]
                 if (scheme != "relative" && !isScheme(scheme)) { optionsError("`$name` has `$scheme`, which is not a lowercase scheme") }
                 if (NEVER[scheme] == true) { optionsError("`$name` may not allow `$scheme`") }
                 recur(i + 1, out + {[scheme]: true})
-            }
-            go(0, {})
-        }
-        _ => optionsError("`$name` must be a list of strings")
     }
+    go(0, {})
 }
 
-val isWholeNumber = fn(value):bool {
-    match value {
-        n:num => n >= 1 && int(n) == n
-        _ => false
-    }
-}
+val isWholeNumber = fn(n:num):bool { n >= 1 && int(n) == n }
 
-val checkOptions = fn(options:map):map {
-    val names = keys(options)
-    val unknown = fn(i:num) {
-        if (i < len(names)) {
-            val name = names[i]
-            if (DEFAULTS[name] == nil) { optionsError("unknown option `$name`") }
-            recur(i + 1)
-        }
-    }
-    unknown(0)
-    val o = DEFAULTS + options
-    val rel = match o.rel {
-        r:str => r
-        _ => optionsError("`rel` must be a string")
-    }
+val checkOptions = fn(options:HtmlOptions):Policy {
+    val rel = options.rel ?? DEFAULTS.rel
+    val maxBytes = options.maxBytes ?? DEFAULTS.maxBytes
+    val maxDepth = options.maxDepth ?? DEFAULTS.maxDepth
     val relOk = fn(i:num):bool {
         if (i >= len(rel)) { return true }
         val c = rel[i]
         if ((c >= "a" && c <= "z") || c == " " || c == "-") { recur(i + 1) } else { false }
     }
     if (!relOk(0)) { optionsError("`rel` may hold only lowercase letters, `-`, and spaces") }
-    if (!isWholeNumber(o.maxBytes)) { optionsError("`maxBytes` must be a positive integer") }
-    if (!isWholeNumber(o.maxDepth)) { optionsError("`maxDepth` must be a positive integer") }
-    {links: schemeSet("links", o.links), images: schemeSet("images", o.images), rel: rel, maxBytes: o.maxBytes, maxDepth: o.maxDepth}
+    if (!isWholeNumber(maxBytes)) { optionsError("`maxBytes` must be a positive integer") }
+    if (!isWholeNumber(maxDepth)) { optionsError("`maxDepth` must be a positive integer") }
+    {links: schemeSet("links", options.links ?? DEFAULTS.links), images: schemeSet("images", options.images ?? DEFAULTS.images),
+        rel: rel, maxBytes: maxBytes, maxDepth: maxDepth}
 }
 
 // --- URLs --------------------------------------------------------------------
@@ -187,7 +194,7 @@ val urlKind = fn(url:str):str {
     if (len(t) >= 2 && slash(t[0]) && slash(t[1])) { "network" } else { "relative" }
 }
 
-val allowed = fn(kind:str, schemes:map):bool {
+val allowed = fn(kind:str, schemes:map<str, bool>):bool {
     if (kind == "") { return false }
     if (kind == "network") { return schemes["http"] == true && schemes["https"] == true }
     schemes[kind] == true
@@ -247,13 +254,13 @@ val escape = fn(text:str):str {
 }
 
 // The text of inline nodes, for an image's description.
-val plainText = fn(nodes:list):str {
+val plainText = fn(nodes:list<markup.Raw>):str {
     val go = fn(i:num, out:str):str {
         if (i >= len(nodes)) { return out }
         val node = nodes[i]
         val kind = node.type
         val text = if (kind == "text" || kind == "code" || kind == "html") {
-            node.text
+            node.text ?? ""
         } else if (kind == "softbreak" || kind == "hardbreak") {
             " "
         } else {
@@ -271,8 +278,8 @@ val firstWord = fn(text:str):str {
     text[:go(0)]
 }
 
-val renderHtml = fn(document:map, refs:map, o:map, maxOutputBytes:num|nil = nil):str {
-    var out = []
+val renderHtml = fn(document:markup.Raw, refs:map<str, markup.Reference>, o:Policy, maxOutputBytes:num|nil = nil):str {
+    var out:list<str> = []
     var atLineStart = true
     var outputBytes = 0
 
@@ -290,41 +297,45 @@ val renderHtml = fn(document:map, refs:map, o:map, maxOutputBytes:num|nil = nil)
     }
     val cr = fn() { if (!atLineStart) { emit("\n") } }
 
-    val inlines = fn(text:str):list { parseInlines(text, refs, o.maxDepth) }
+    val inlines = fn(text:str):list<markup.Raw> { parseInlines(text, refs, o.maxDepth) }
 
-    val renderInlines = fn(nodes:list, inLink:bool) {
+    val renderInlines = fn(nodes:list<markup.Raw>, inLink:bool):nil {
         val each = fn(i:num) {
             if (i >= len(nodes)) { return nil }
             val node = nodes[i]
             val kind = node.type
+            val text = node.text ?? ""
+            val children = node.children ?? []
+            val url = node.url ?? ""
+            val title = node.title ?? ""
             if (kind == "text" || kind == "html") {
-                emit(escape(node.text))
+                emit(escape(text))
             } else if (kind == "softbreak") {
                 emit("\n")
             } else if (kind == "hardbreak") {
                 emit("<br />\n")
             } else if (kind == "code") {
-                emit("<code>" + escape(node.text) + "</code>")
+                emit("<code>" + escape(text) + "</code>")
             } else if (kind == "emph" || kind == "strong" || kind == "del") {
                 emit("<" + (if (kind == "emph") { "em" } else { kind }) + ">")
-                renderInlines(node.children, inLink)
+                renderInlines(children, inLink)
                 emit("</" + (if (kind == "emph") { "em" } else { kind }) + ">")
             } else if (kind == "link") {
-                val kind = urlKind(node.url)
+                val kind = urlKind(url)
                 if (inLink || !allowed(kind, o.links)) {
-                    renderInlines(node.children, inLink)
+                    renderInlines(children, inLink)
                 } else {
-                    val title = if (node.title == "") { "" } else { " title=\"" + escape(node.title) + "\"" }
+                    val titled = if (title == "") { "" } else { " title=\"" + escape(title) + "\"" }
                     val rel = if (o.rel == "" || kind == "relative") { "" } else { " rel=\"" + o.rel + "\"" }
-                    emit("<a href=\"" + escapeHref(node.url) + "\"" + title + rel + ">")
-                    renderInlines(node.children, true)
+                    emit("<a href=\"" + escapeHref(url) + "\"" + titled + rel + ">")
+                    renderInlines(children, true)
                     emit("</a>")
                 }
             } else if (kind == "image") {
-                val description = escape(plainText(node.children))
-                if (allowed(urlKind(node.url), o.images)) {
-                    val title = if (node.title == "") { "" } else { " title=\"" + escape(node.title) + "\"" }
-                    emit("<img src=\"" + escapeHref(node.url) + "\" alt=\"" + description + "\"" + title + " />")
+                val description = escape(plainText(children))
+                if (allowed(urlKind(url), o.images)) {
+                    val titled = if (title == "") { "" } else { " title=\"" + escape(title) + "\"" }
+                    emit("<img src=\"" + escapeHref(url) + "\" alt=\"" + description + "\"" + titled + " />")
                 } else {
                     emit(description)
                 }
@@ -334,12 +345,16 @@ val renderHtml = fn(document:map, refs:map, o:map, maxOutputBytes:num|nil = nil)
         each(0)
     }
 
-    val renderCells = fn(cells:list, columns:list, tag:str, parsed:bool = false) {
+    // A row's cells, parsed, or as text to parse.
+    val renderCells = fn(texts:list<str>, parsed:list<list<markup.Raw>>|nil, columns:list<str>, tag:str) {
         val each = fn(i:num) {
             if (i < len(columns)) {
                 val align = columns[i]
                 emit(if (align == "") { "<$tag>" } else { "<$tag align=\"$align\">" })
-                if (i < len(cells)) { renderInlines(if (parsed) { cells[i] } else { inlines(cells[i]) }, false) }
+                match parsed {
+                    cells: list => if (i < len(cells)) { renderInlines(cells[i], false) }
+                    _ => if (i < len(texts)) { renderInlines(inlines(texts[i]), false) }
+                }
                 emit("</$tag>\n")
                 recur(i + 1)
             }
@@ -349,47 +364,52 @@ val renderHtml = fn(document:map, refs:map, o:map, maxOutputBytes:num|nil = nil)
         emit("</tr>\n")
     }
 
-    val renderBlocks = fn(blocks:list, tight:bool) {
+    val renderBlocks = fn(blocks:list<markup.Raw>, tight:bool):nil {
         val each = fn(i:num) {
             if (i >= len(blocks)) { return nil }
             val block = blocks[i]
             val kind = block.type
+            // Its inline content, parsed, or as text to parse.
+            val content = fn():list<markup.Raw> { block.inlines ?? inlines(block.text ?? "") }
+            val children = block.children ?? []
             if (kind == "paragraph") {
                 if (tight) {
-                    renderInlines(block.inlines ?? inlines(block.text), false)
+                    renderInlines(content(), false)
                 } else {
                     cr()
                     emit("<p>")
-                    renderInlines(block.inlines ?? inlines(block.text), false)
+                    renderInlines(content(), false)
                     emit("</p>\n")
                 }
             } else if (kind == "heading") {
                 cr()
-                emit("<h${block.level}" + (if (block.id == nil) { "" } else { " id=\"" + escape(block.id) + "\"" }) + ">")
-                renderInlines(block.inlines ?? inlines(block.text), false)
-                emit("</h${block.level}>\n")
+                val level = block.level ?? 1
+                emit("<h$level" + (match block.id { nil => ""; id => " id=\"" + escape(id) + "\"" }) + ">")
+                renderInlines(content(), false)
+                emit("</h$level>\n")
             } else if (kind == "blockquote") {
                 cr()
                 emit("<blockquote>\n")
-                renderBlocks(block.children, false)
+                renderBlocks(children, false)
                 cr()
                 emit("</blockquote>\n")
             } else if (kind == "list") {
                 cr()
-                val tag = if (block.ordered) { "ol" } else { "ul" }
-                emit(if (block.ordered && block.start != 1) { "<ol start=\"${block.start}\">\n" } else { "<$tag>\n" })
-                renderBlocks(block.children, block.tight)
+                val ordered = block.ordered == true
+                val tag = if (ordered) { "ol" } else { "ul" }
+                emit(if (ordered && block.start != 1) { "<ol start=\"${block.start}\">\n" } else { "<$tag>\n" })
+                renderBlocks(children, block.tight == true)
                 emit("</$tag>\n")
             } else if (kind == "item") {
                 cr()
                 emit("<li>")
-                renderBlocks(block.children, tight)
+                renderBlocks(children, tight)
                 emit("</li>\n")
             } else if (kind == "code") {
                 cr()
-                val language = firstWord(block.info)
+                val language = firstWord(block.info ?? "")
                 emit(if (language == "") { "<pre><code>" } else { "<pre><code class=\"language-" + escape(language) + "\">" })
-                emit(escape(block.text))
+                emit(escape(block.text ?? ""))
                 emit("</code></pre>\n")
             } else if (kind == "thematic") {
                 cr()
@@ -397,13 +417,19 @@ val renderHtml = fn(document:map, refs:map, o:map, maxOutputBytes:num|nil = nil)
             } else if (kind == "table") {
                 cr()
                 emit("<table>\n<thead>\n")
-                renderCells(block.head, block.aligns, "th", block.parsedCells == true)
+                val aligns = block.aligns ?? []
+                val texts = block.rows ?? []
+                val count = match block.rowCells { cells: list => len(cells); _ => len(texts) }
+                val rowAt = fn(j:num):list<list<markup.Raw>>|nil {
+                    match block.rowCells { cells: list => cells[j]; _ => nil }
+                }
+                renderCells(block.head ?? [], block.headCells, aligns, "th")
                 emit("</thead>\n")
-                if (len(block.rows) > 0) {
+                if (count > 0) {
                     emit("<tbody>\n")
                     val rows = fn(j:num) {
-                        if (j < len(block.rows)) {
-                            renderCells(block.rows[j], block.aligns, "td", block.parsedCells == true)
+                        if (j < count) {
+                            renderCells(if (j < len(texts)) { texts[j] } else { [] }, rowAt(j), aligns, "td")
                             recur(j + 1)
                         }
                     }
@@ -417,7 +443,7 @@ val renderHtml = fn(document:map, refs:map, o:map, maxOutputBytes:num|nil = nil)
         each(0)
     }
 
-    renderBlocks(document.children, false)
+    renderBlocks(document.children ?? [], false)
     join(out, "")
 }
 
@@ -436,7 +462,7 @@ val normalize = fn(source:str):str {
  * the module's documentation). Throws `markdown.options` for bad options and
  * `markdown.limit` for source over the size or nesting limits.
  */
-export val toHtml = fn(source:str, options:map = {}):str {
+export val toHtml = fn(source:str, options:HtmlOptions = {}):str {
     val o = checkOptions(options)
     val bytes = len(toBytes(source))
     if (bytes > o.maxBytes) {
@@ -453,10 +479,9 @@ export val toHtml = fn(source:str, options:map = {}):str {
 /**
  * Renders a typed document; validates structure, provenance, and budgets.
  */
-export val render = fn(document:Document, options:map = {}):str {
-    val o = documentSettings(options, true)
-    val defaults:map = {links: DEFAULTS.links, images: DEFAULTS.images, rel: DEFAULTS.rel, maxDepth: o.maxDepth, maxBytes: o.maxBytes}
-    val policy = checkOptions((defaults + options) - "maxNodes" - "maxOutputBytes")
+export val render = fn(document:Document, options:RenderOptions = {}):str {
+    val o = documentSettings(options.maxBytes, options.maxDepth, options.maxNodes, options.maxOutputBytes)
+    val policy = checkOptions({links: options.links, images: options.images, rel: options.rel, maxDepth: o.maxDepth, maxBytes: o.maxBytes})
     renderHtml(lowerDocument(document, o), {}, policy, o.maxOutputBytes)
 }
 
@@ -500,23 +525,19 @@ val whole = fn(n:num):bool { n >= 0 && n <= 9223372036854775807 && int(n) == n }
 
 // Shared by the public wrappers. Policy options are validated by markdown's
 // renderer; these are the independent source/tree/output budgets.
-val documentSettings = fn(options:map, rendering:bool = false):map {
-    val defaults:map = {maxBytes: 65536, maxDepth: 32, maxNodes: 65536}
-    val allowed = if (rendering) { defaults + {maxOutputBytes: 1048576, links: [], images: [], rel: ""} } else { defaults }
-    val names = keys(options)
-    val each = fn(i:num) {
-        if (i < len(names)) {
-            val name = names[i]
-            if (allowed[name] == nil) { throw Error {type: "markdown.options", msg: "unknown option `$name`"} }
-            if (name != "links" && name != "images" && name != "rel") {
-                val valid = match options[name] { n:num => whole(n) && n > 0; _ => false }
-                if (!valid) { throw Error {type: "markdown.options", msg: "`$name` must be a positive integer"} }
-            }
-            recur(i + 1)
+val documentSettings = fn(maxBytes:num|nil, maxDepth:num|nil, maxNodes:num|nil, maxOutputBytes:num|nil = nil):Settings {
+    val count = fn(name:str, value:num|nil, fallback:num):num {
+        match value {
+            nil => fallback
+            n => if (whole(n) && n > 0) { n } else { throw Error {type: "markdown.options", msg: "`$name` must be a positive integer"} }
         }
     }
-    each(0)
-    (if (rendering) { defaults + {maxOutputBytes: 1048576} } else { defaults }) + options
+    {
+        maxBytes: count("maxBytes", maxBytes, 65536),
+        maxDepth: count("maxDepth", maxDepth, 32),
+        maxNodes: count("maxNodes", maxNodes, 65536),
+        maxOutputBytes: count("maxOutputBytes", maxOutputBytes, 1048576),
+    }
 }
 
 val checkSpan = fn(span:Span|nil) {
@@ -533,8 +554,8 @@ val checkSpan = fn(span:Span|nil) {
 
 // Normalize while keeping a boundary position for every normalized scalar.
 // The synthetic final newline maps to EOF, not beyond the original source.
-val sourceMap = fn(source:str):map {
-    val go = fn(i:num, line:num, column:num, text:list<str>, positions:list):map {
+val sourceMap = fn(source:str):{text: str, positions: list<Position>} {
+    val go = fn(i:num, line:num, column:num, text:list<str>, positions:list<Position>):{text: str, positions: list<Position>} {
         val position = Position {offset: i, line: line, column: column}
         if (i >= len(source)) {
             val trailing = len(text) > 0 && text[len(text) - 1] == "\n"
@@ -558,83 +579,95 @@ val sourceMap = fn(source:str):map {
  * Parses a complete typed document with original-source spans and resolved
  * references, under source-byte, nesting, and node limits.
  */
-export val parse = fn(source:str, options:map = {}):Document {
-    val o = documentSettings(options)
+export val parse = fn(source:str, options:DocumentOptions = {}):Document {
+    val o = documentSettings(options.maxBytes, options.maxDepth, options.maxNodes)
     if (len(source) > o.maxBytes || len(toBytes(source)) > o.maxBytes) { limit("bytes", o.maxBytes) }
     val normalized = sourceMap(source)
     val parsed = parseBlocks(normalized.text, o.maxDepth, true)
     var count = 0
     val tick = fn() { count = count + 1; if (count > o.maxNodes) { limit("nodes", o.maxNodes) } }
     val spanAt = fn(start:num, end:num):Span { Span {start: normalized.positions[start], end: normalized.positions[end]} }
-    val location = fn(raw:map):Span|nil {
-        if (raw.sourceStart == nil || raw.sourceEnd == nil) { nil } else { spanAt(raw.sourceStart, raw.sourceEnd) }
+    val location = fn(raw:{sourceStart: num|nil, sourceEnd: num|nil}):Span|nil {
+        match [raw.sourceStart, raw.sourceEnd] {
+            [start: num, end: num] => spanAt(start, end)
+            _ => nil
+        }
     }
-    val inlineNodes = fn(text:str, positions:list):list<Node> {
+    val inlineNodes = fn(text:str, positions:list<num>):list<Node> {
         fromInlines(parseInlines(text, parsed.refs, o.maxDepth, positions))
     }
-    val fromInlines = fn(raw:list):list<Node> {
+    val fromInlines = fn(raw:list<markup.Inline>):list<Node> {
         val go = fn(i:num, out:list<Node>):list<Node> {
             if (i >= len(raw)) { return out }
             tick()
             val n = raw[i]
             val span = location(n)
-            val node:Node = if (n.type == "text") { Node.Text {text: n.text, span: span} }
-                else if (n.type == "html") { Node.RawHtml {text: n.text, span: span} }
-                else if (n.type == "code") { Node.CodeSpan {text: n.text, span: span} }
+            val text = n.text ?? ""
+            val children = n.children ?? []
+            val node:Node = if (n.type == "text") { Node.Text {text: text, span: span} }
+                else if (n.type == "html") { Node.RawHtml {text: text, span: span} }
+                else if (n.type == "code") { Node.CodeSpan {text: text, span: span} }
                 else if (n.type == "softbreak") { Node.SoftBreak {span: span} }
                 else if (n.type == "hardbreak") { Node.HardBreak {span: span} }
-                else if (n.type == "emph") { Node.Emphasis {children: fromInlines(n.children), span: span} }
-                else if (n.type == "strong") { Node.Strong {children: fromInlines(n.children), span: span} }
-                else if (n.type == "del") { Node.Strikethrough {children: fromInlines(n.children), span: span} }
+                else if (n.type == "emph") { Node.Emphasis {children: fromInlines(children), span: span} }
+                else if (n.type == "strong") { Node.Strong {children: fromInlines(children), span: span} }
+                else if (n.type == "del") { Node.Strikethrough {children: fromInlines(children), span: span} }
                 else {
-                    val definition = if (n.definitionStart == nil) { nil } else { spanAt(n.definitionStart, n.definitionEnd) }
-                    if (n.type == "link") { Node.Link {url: n.url, title: n.title, children: fromInlines(n.children), span: span, definition: definition} }
-                    else { Node.Image {url: n.url, title: n.title, children: fromInlines(n.children), span: span, definition: definition} }
+                    val definition = match [n.definitionStart, n.definitionEnd] {
+                        [start: num, end: num] => spanAt(start, end)
+                        _ => nil
+                    }
+                    val [url, title] = [n.url ?? "", n.title ?? ""]
+                    if (n.type == "link") { Node.Link {url: url, title: title, children: fromInlines(children), span: span, definition: definition} }
+                    else { Node.Image {url: url, title: title, children: fromInlines(children), span: span, definition: definition} }
                 }
             recur(i + 1, out :+ node)
         }
         go(0, [])
     }
-    val cells = fn(texts:list, positions:list, width:num):list<list<Node>> {
+    val cells = fn(texts:list<str>, positions:list<list<num>>, width:num):list<list<Node>> {
         val go = fn(i:num, out:list<list<Node>>):list<list<Node>> {
             if (i >= width) { return out }
             tick()
-            val cell = if (i < len(texts)) { inlineNodes(texts[i], positions[i]) } else { [] }
+            val cell = if (i < len(texts)) { inlineNodes(texts[i], if (i < len(positions)) { positions[i] } else { [] }) } else { [] }
             recur(i + 1, out :+ cell)
         }
         go(0, [])
     }
-    val blocks = fn(raw:list):list<Node> {
+    val blocks = fn(raw:list<markup.Raw>):list<Node> {
         val go = fn(i:num, out:list<Node>):list<Node> {
             if (i >= len(raw)) { return out }
             tick()
             val n = raw[i]
             val span = location(n)
-            val node:Node = if (n.type == "paragraph") { Node.Paragraph {children: inlineNodes(n.text, n.positions), span: span} }
-                else if (n.type == "heading") { Node.Heading {level: n.level, children: inlineNodes(n.text, n.positions), span: span} }
-                else if (n.type == "code") { Node.CodeBlock {info: n.info, text: n.text, span: span} }
+            val [text, positions, children] = [n.text ?? "", n.positions ?? [], n.children ?? []]
+            val node:Node = if (n.type == "paragraph") { Node.Paragraph {children: inlineNodes(text, positions), span: span} }
+                else if (n.type == "heading") { Node.Heading {level: n.level ?? 1, children: inlineNodes(text, positions), span: span} }
+                else if (n.type == "code") { Node.CodeBlock {info: n.info ?? "", text: text, span: span} }
                 else if (n.type == "thematic") { Node.ThematicBreak {span: span} }
-                else if (n.type == "blockquote") { Node.BlockQuote {children: blocks(n.children), span: span} }
-                else if (n.type == "item") { Node.Item {children: blocks(n.children), span: span} }
-                else if (n.type == "list") { Node.List {ordered: n.ordered, start: n.start, tight: n.tight, children: blocks(n.children), span: span} }
+                else if (n.type == "blockquote") { Node.BlockQuote {children: blocks(children), span: span} }
+                else if (n.type == "item") { Node.Item {children: blocks(children), span: span} }
+                else if (n.type == "list") { Node.List {ordered: n.ordered == true, start: n.start ?? 1, tight: n.tight == true, children: blocks(children), span: span} }
                 else {
+                    val [aligns, head, headPositions] = [n.aligns ?? [], n.head ?? [], n.headPositions ?? []]
+                    val [texts, located] = [n.rows ?? [], n.rowPositions ?? []]
                     val rows = fn(j:num, out:list<list<list<Node>>>):list<list<list<Node>>> {
-                        if (j >= len(n.rows)) { return out }
+                        if (j >= len(texts)) { return out }
                         tick()
-                        recur(j + 1, out :+ cells(n.rows[j], n.rowPositions[j], len(n.aligns)))
+                        recur(j + 1, out :+ cells(texts[j], if (j < len(located)) { located[j] } else { [] }, len(aligns)))
                     }
-                    Node.Table {aligns: n.aligns, head: cells(n.head, n.headPositions, len(n.aligns)), rows: rows(0, []), span: span}
+                    Node.Table {aligns: aligns, head: cells(head, headPositions, len(aligns)), rows: rows(0, []), span: span}
                 }
             recur(i + 1, out :+ node)
         }
         go(0, [])
     }
-    Document {children: blocks(parsed.document.children), span: Span {start: normalized.positions[0], end: normalized.positions[len(normalized.positions) - 1]}}
+    Document {children: blocks(parsed.document.children ?? []), span: Span {start: normalized.positions[0], end: normalized.positions[len(normalized.positions) - 1]}}
 }
 
 // Validate categories and budgets while lowering into the renderer's private
 // maps. Nominal enums alone cannot prevent an inline block or out-of-range h7.
-val lowerDocument = fn(document:Document, o:map):map {
+val lowerDocument = fn(document:Document, o:Settings):markup.Raw {
     var count = 0
     var size = 0
     val tick = fn() { count = count + 1; if (count > o.maxNodes) { limit("nodes", o.maxNodes) } }
@@ -644,16 +677,16 @@ val lowerDocument = fn(document:Document, o:map):map {
         if (size > o.maxBytes) { limit("bytes", o.maxBytes) }
         value
     }
-    val sequence = fn(nodes:list<Node>, category:str, blocks:num, inlines:num):list<map> {
-        val go = fn(i:num, out:list<map>):list<map> {
+    val sequence = fn(nodes:list<Node>, category:str, blocks:num, inlines:num):list<markup.Raw> {
+        val go = fn(i:num, out:list<markup.Raw>):list<markup.Raw> {
             if (i >= len(nodes)) { out } else { recur(i + 1, out :+ node(nodes[i], category, blocks, inlines)) }
         }
         go(0, [])
     }
-    val node = fn(value:Node, category:str, blocks:num, inlines:num):map {
+    val node = fn(value:Node, category:str, blocks:num, inlines:num):markup.Raw {
         tick()
         if (blocks > o.maxDepth || inlines > o.maxDepth) { limit("depth", o.maxDepth) }
-        val raw:map = match value {
+        val raw:markup.Raw = match value {
             n:Node.Text => {
                 if (category != "inline") { fail("inline node in a block sequence") }
                 checkSpan(n.span)
@@ -767,25 +800,26 @@ val lowerDocument = fn(document:Document, o:map):map {
                     if (align != "" && align != "left" && align != "center" && align != "right") { fail("invalid table alignment") }
                     text(align)
                 })
-                val cells = fn(row:list<list<Node>>):list {
+                val cells = fn(row:list<list<Node>>):list<list<markup.Raw>> {
                     if (len(row) != width) { fail("table row width does not match its columns") }
-                    map(row, fn(cell:list<Node>):list { tick(); sequence(cell, "inline", blocks, 0) })
+                    map(row, fn(cell:list<Node>):list<markup.Raw> { tick(); sequence(cell, "inline", blocks, 0) })
                 }
-                {type: "table", aligns: aligns, head: cells(n.head), rows: map(n.rows, fn(row:list<list<Node>>):list { tick(); cells(row) }), parsedCells: true}
+                val rows:list<list<list<markup.Raw>>> = map(n.rows, fn(row:list<list<Node>>):list<list<markup.Raw>> { tick(); cells(row) })
+                {type: "table", aligns: aligns, headCells: cells(n.head), rowCells: rows}
             }
         }
         raw
     }
     checkSpan(document.span)
-    {children: sequence(document.children, "block", 0, 0)}
+    {type: "document", children: sequence(document.children, "block", 0, 0)}
 }
 
 /**
  * Replaces each original node once, children first. Validates the input and
  * result; replacement children are not visited and callback errors propagate.
  */
-export val transform = fn(document:Document, rewrite:fn<Node, Node>, options:map = {}):Document {
-    val o = documentSettings(options)
+export val transform = fn(document:Document, rewrite:fn<Node, Node>, options:DocumentOptions = {}):Document {
+    val o = documentSettings(options.maxBytes, options.maxDepth, options.maxNodes)
     lowerDocument(document, o)
     val visit = fn(node:Node):Node {
         val updated:Node = match node {
@@ -816,8 +850,8 @@ export val transform = fn(document:Document, rewrite:fn<Node, Node>, options:map
  * Extracts decoded text, code, and image descriptions, with newlines between
  * blocks and tabs between table cells. Does not add URLs or HTML escapes.
  */
-export val toText = fn(document:Document, options:map = {}):str {
-    val o = documentSettings(options)
+export val toText = fn(document:Document, options:DocumentOptions = {}):str {
+    val o = documentSettings(options.maxBytes, options.maxDepth, options.maxNodes)
     val raw = lowerDocument(document, o)
     var output:list<str> = []
     var size = 0
@@ -826,37 +860,45 @@ export val toText = fn(document:Document, options:map = {}):str {
         if (size > o.maxBytes) { limit("bytes", o.maxBytes) }
         output = output :+ text
     }
-    val inline = fn(nodes:list) {
+    val inline = fn(nodes:list<markup.Raw>):nil {
         val go = fn(i:num) {
             if (i >= len(nodes)) { return nil }
             val n = nodes[i]
-            if (n.type == "text" || n.type == "html" || n.type == "code") { emit(n.text) }
+            if (n.type == "text" || n.type == "html" || n.type == "code") { emit(n.text ?? "") }
             else if (n.type == "softbreak" || n.type == "hardbreak") { emit("\n") }
-            else { inline(n.children) }
+            else { inline(n.children ?? []) }
             recur(i + 1)
         }
         go(0)
     }
-    val blocks = fn(nodes:list) {
+    val blocks = fn(nodes:list<markup.Raw>):nil {
         val go = fn(i:num) {
             if (i >= len(nodes)) { return nil }
             if (i > 0) { emit("\n") }
             val n = nodes[i]
-            if (n.type == "paragraph" || n.type == "heading") { inline(n.inlines) }
-            else if (n.type == "code") { emit(n.text) }
+            if (n.type == "paragraph" || n.type == "heading") { inline(n.inlines ?? []) }
+            else if (n.type == "code") { emit(n.text ?? "") }
             else if (n.type == "table") {
-                val row = fn(cells:list) {
-                    val each = fn(j:num) { if (j < len(cells)) { if (j > 0) { emit("\t") }; inline(cells[j]); recur(j + 1) } }
+                // A lowered table's cells are parsed.
+                val row = fn(cells:list<list<markup.Raw>>) {
+                    val each = fn(j:num) {
+                        if (j < len(cells)) {
+                            if (j > 0) { emit("\t") }
+                            inline(cells[j])
+                            recur(j + 1)
+                        }
+                    }
                     each(0)
                 }
-                row(n.head)
-                val rows = fn(j:num) { if (j < len(n.rows)) { emit("\n"); row(n.rows[j]); recur(j + 1) } }
+                row(n.headCells ?? [])
+                val tableRows = n.rowCells ?? []
+                val rows = fn(j:num) { if (j < len(tableRows)) { emit("\n"); row(tableRows[j]); recur(j + 1) } }
                 rows(0)
-            } else if (n.type != "thematic") { blocks(n.children) }
+            } else if (n.type != "thematic") { blocks(n.children ?? []) }
             recur(i + 1)
         }
         go(0)
     }
-    blocks(raw.children)
+    blocks(raw.children ?? [])
     join(output, "")
 }

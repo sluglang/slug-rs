@@ -201,7 +201,7 @@ val factionsGoToWarAndMakePeace = fn() {
     val sides = reduce(e.wars ?? [], [], fn(acc, w) { acc + [w.by, w.against] })
     assertTrue(all(range(len(sides)), fn(k) { len(filter(sides, fn(x) { x == sides[k] })) == 1 }))
     // Wars mean fighting: land changes hands.
-    assertTrue(any(keys(e.lands), fn(k) { (e.lands[k] ?? {}).changes > 0 }))
+    assertTrue(any(keys(e.lands), fn(k) { empire.landOf(e, k).changes > 0 }))
     assertEqual(steps(created(2), 2, 150), e)
 }
 

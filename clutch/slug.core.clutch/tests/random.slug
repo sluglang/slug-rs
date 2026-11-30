@@ -1,6 +1,6 @@
 val random = import("slug.random")
 val string = import("slug.string")
-val {assertEqual, assertTrue, assertThrows} = import("slug.test")
+val {assertEqual, assertTrue, assertThrows, assertType} = import("slug.test")
 
 @test
 val nextIsXorshift32 = fn() {
@@ -47,7 +47,7 @@ val floatIsAtLeastZeroAndBelowOne = fn() {
 @test
 val shuffleKeepsTheElements = fn() {
     val r = random.generator(5)
-    val shuffled = r.shuffle(["a", "b", "c", "d", "e", "f"])
+    val shuffled = assertType<list<str>>(r.shuffle(["a", "b", "c", "d", "e", "f"]))
     assertEqual(string.sort(shuffled), ["a", "b", "c", "d", "e", "f"])
     assertEqual(random.generator(5).shuffle(["a", "b", "c", "d", "e", "f"]), shuffled)
     assertEqual(r.shuffle([]), [])

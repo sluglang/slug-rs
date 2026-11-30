@@ -190,9 +190,9 @@ export val treeAndOutputLimitsAreIndependent = fn() {
 }
 
 @test
-export val optionsRejectUnknownAndInvalidBudgets = fn() {
+export val optionsRejectInvalidBudgets = fn() {
     val document = md.parse("")
-    val bad = [{maxNodes: 0}, {maxDepth: 1.5}, {maxNodes: 1e100}, {maxBytes: nil}, {unknown: true}]
+    val bad = [{maxNodes: 0}, {maxDepth: 1.5}, {maxNodes: 1e100}]
     val go = fn(i:num) {
         if (i < len(bad)) {
             assertThrows(fn() { md.parse("", bad[i]) }, "markdown.options")
@@ -204,5 +204,4 @@ export val optionsRejectUnknownAndInvalidBudgets = fn() {
     }
     go(0)
     assertThrows(fn() { md.render(document, {maxOutputBytes: 0}) }, "markdown.options")
-    assertThrows(fn() { md.render(document, {links: nil}) }, "markdown.options")
 }

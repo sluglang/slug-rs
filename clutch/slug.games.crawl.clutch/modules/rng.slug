@@ -103,4 +103,8 @@ export val pick = fn(entries:list<{weight: num}>):num {
  * A shuffled copy: for i from len - 1 down to 1, swap entry i with entry
  * below(i + 1).
  */
-export val shuffle = fn<T>(items:list<T>):list<T> { drawing().shuffle(items) }
+export val shuffle = fn<T>(items:list<T>):list<T> { listAs(drawing().shuffle(items)) }
+
+// A generator's functions are not generic, so what `shuffle` gives back is a
+// `list<any|nil>`: as the items' list, which the caller checks.
+val listAs = fn<T>(items:any|nil):T { items }

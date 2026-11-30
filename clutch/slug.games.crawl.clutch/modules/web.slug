@@ -132,7 +132,7 @@ var queue:list<game.Action> = []
 
 // The open event streams by player id, each a list of channels, and how
 // many ticks have run.
-var streams = {}
+var streams:map<str, list<chan<str>>> = {}
 var ticks = 0
 
 // Each player's window size, `{cols, rows}`, as their page asked, and
@@ -219,7 +219,7 @@ val simulate = fn():list<str> {
     }
     val [actions, rest] = firsts(0, [], [], {})
     queue = rest
-    val present = filter(keys(streams), fn(id) { len(streams[id]) > 0 })
+    val present = filter(keys(streams), fn(id:str):bool { len(streams[id] ?? []) > 0 })
     val wasDead = reduce(actions, {}, fn(acc, a) { if (game.playerOf(a.id).dead) { acc + {[a.id]: true} } else { acc } })
     game.tick(actions, present, monsterEvery, false)
     // Looking around is most of the tick's work for a crowd, and each
@@ -296,7 +296,7 @@ val changesFor = fn(id:str, everything:bool):Change {
     val now = partsData(id, p, seen)
     val last = if (everything) { {} } else { shownParts[id] ?? {} }
     val changed = filter(keys(now), fn(name) { now[name] != last[name] })
-    val drawn = map(changed, fn(name) { partHtml(name, now[name]) })
+    val drawn = map(changed, fn(name:str):str { partHtml(name, now[name] ?? {}) })
     val html = if ((moved && !clientMaps) || everything) { drawn :+ partHtml("map", mapPart(id, p, seen)) } else { drawn }
     val events = (if (moved && clientMaps) { [dataEvent("map", data)] } else { [] })
         + (if (len(html) > 0) { [htmlEvent("parts", join(html, ""))] } else { [] })
@@ -304,7 +304,13 @@ val changesFor = fn(id:str, everything:bool):Change {
 }
 
 // What `changesFor` finds for a player's page.
-type Change = {id: str, camera: Camera, map: str, parts: map, events: list<str>, sent: bool}
+type Change = {id: str, camera: Camera, map: str, parts: Parts, events: list<str>, sent: bool}
+
+// What a template draws, by the names it uses: data for Mustache.
+type View = map<str, any|nil>
+
+// The data of each part of the page, by its name.
+type Parts = map<str, View>
 
 // Keeps what `changesFor` found for the player's page and sends it;
 // returns whether anything changed.
@@ -359,7 +365,7 @@ val PARTS = reduce(PART_NAMES, {}, fn(acc, name) { acc + {[name]: mustache.parse
 val PARTIALS = PART_TEXT + {game: GAME_TEXT, "pack-item": fromBytes(asset("pack-item.mustache"))}
 
 // The HTML of part `name` drawing `data`.
-val partHtml = fn(name:str, data:map):str { mustache.render(must(PARTS[name], "no part " + name), data, PARTIALS) }
+val partHtml = fn(name:str, data:View):str { mustache.render(must(PARTS[name], "no part " + name), data, PARTIALS) }
 
 // The window of the player with `id` at `p`: where it was, unless it is new,
 // on another depth, another size, or no longer holds them, in which case
@@ -464,7 +470,7 @@ val mapRows = fn(id:str, p:game.Player, seen:list<[str, game.Player]>):list<{run
     go(0, [])
 }
 
-val statsView = fn(id:str, p:game.Player):map {
+val statsView = fn(id:str, p:game.Player):View {
     val hunger = if (p.food <= 0) { "Faint" } else if (p.food <= 50) { "Weak" } else if (p.food <= 150) { "Hungry" } else { "" }
     val place = game.here(id).place
     {
@@ -493,10 +499,10 @@ val statsView = fn(id:str, p:game.Player):map {
 // The pack: while a prompt asks for an item, the items it accepts can be
 // chosen and the rest are disabled; otherwise each item has a button to use
 // it as its kind is used, and one to drop it unless it is worn.
-val packView = fn(id:str, p:game.Player):map {
+val packView = fn(id:str, p:game.Player):View {
     val asking = p.prompt != nil
     val wanted = if (asking) { PROMPT_KINDS[p.prompt ?? ""] } else { nil }
-    val item = fn(e:game.Entry):map {
+    val item = fn(e:game.Entry):View {
         val kind = e.item.kind
         val fits = wanted == nil || kind == wanted
         {
@@ -550,7 +556,7 @@ val byId = fn(people:list<[str, game.Player]>):list<[str, game.Player]> {
 // Who is in view: the nearest of the other players the player sees,
 // `people` (`game.peopleSeen`), and how many more there are, then
 // townsfolk, then monsters.
-val foesView = fn(id:str, p:game.Player, people:list<[str, game.Player]>):list {
+val foesView = fn(id:str, p:game.Player, people:list<[str, game.Player]>):list<View> {
     val sees = game.seeing(id)
     val named = if (len(people) > NEAREST) { nearest(p, people) } else { byId(people) }
     val rest = len(people) - len(named)
@@ -578,7 +584,7 @@ val overView = fn(p:game.Player) {
 // the prompt's question or what the latest move said; over it, an open menu
 // or the end of a game; below it, the older messages; and beside it, what
 // is in view, the stats, and the pack.
-val partsData = fn(id:str, p:game.Player, seen:list<[str, game.Player]>):map {
+val partsData = fn(id:str, p:game.Player, seen:list<[str, game.Player]>):Parts {
     val prompt = p.prompt != nil
     val foes = foesView(id, p, seen)
     val l = logOf(id)
@@ -597,12 +603,12 @@ val partsData = fn(id:str, p:game.Player, seen:list<[str, game.Player]>):map {
 }
 
 // What the map part draws: the map, or the element that draws it on the page.
-val mapPart = fn(id:str, p:game.Player, seen:list<[str, game.Player]>):map {
+val mapPart = fn(id:str, p:game.Player, seen:list<[str, game.Player]>):View {
     if (clientMaps) { {island: true, rows: []} } else { {island: false, rows: mapRows(id, p, seen)} }
 }
 
 // The data the whole game template draws: every part's.
-val view = fn(id:str):map {
+val view = fn(id:str):View {
     val p = game.playerOf(id)
     val seen = game.peopleSeen(id)
     val parts = partsData(id, p, seen)
@@ -611,7 +617,7 @@ val view = fn(id:str):map {
 
 // The menu the player has open, drawn over the map: its entries as
 // buttons, and on the Talk page a way to type something instead.
-val menuView = fn(id:str):map|nil {
+val menuView = fn(id:str):View|nil {
     val m = game.menu(id)
     if (m == nil) { return nil }
     {
@@ -635,14 +641,14 @@ val menuView = fn(id:str):map|nil {
 var clientMaps = false
 
 // The map data last sent to each player, by id.
-var shownMaps = {}
+var shownMaps:map<str, str> = {}
 
 // The data of each part last sent to each player, by id.
-var shownParts = {}
+var shownParts:map<str, Parts> = {}
 
 // The players whose page opened a stream since `push` began finding what
 // the pages need, as a set of ids.
-var refreshed = {}
+var refreshed:map<str, bool> = {}
 
 /**
  * Where maps are drawn: "client" sends each page its map as data, for
@@ -657,7 +663,7 @@ export val renderMaps = fn(where:str) { clientMaps = where == "client" }
 export val drawInForks = fn(n:num) { forks = math.max(1, n) }
 
 // The first-listed name of the monster each capital letter is.
-val MONSTER_NAMES = reduce(bestiary.monsters, {}, fn(acc, m) {
+val MONSTER_NAMES:map<str, str> = reduce(bestiary.monsters, {}, fn(acc:map<str, str>, m):map<str, str> {
     if (acc[m.letter] == nil) { acc + {[m.letter]: m.name} } else { acc }
 })
 
@@ -777,7 +783,7 @@ val onUse = fn(request:http.Request):http.Answer {
 val apart = fn(work:fn<http.Answer>):http.Answer { await(spawn { work() }) }
 
 // A number from the query, held between `low` and `high`, or `fallback`.
-val bounded = fn(text, low:num, high:num, fallback:num):num {
+val bounded = fn(text:str|nil, low:num, high:num, fallback:num):num {
     match toInt(text ?? "") {
         n: num => math.max(low, math.min(high, n))
         _ => fallback
@@ -791,7 +797,7 @@ val onEvents = fn(request:http.Request):http.Answer { apart(fn() {
         val cols = bounded(request.query.cols, 20, level.WIDTH, level.WIDTH)
         val rows = bounded(request.query.rows, 8, level.HEIGHT, level.HEIGHT)
         sizes = sizes + {[id]: {cols: cols, rows: rows}}
-        val channel = chan(8)
+        val channel:chan<str> = chan(8)
         if (clientMaps) { trySend(channel, dataEvent("legend", LEGEND)) }
         // The page may have changed since it was served: everything, now,
         // to every stream the player has open.
@@ -850,13 +856,22 @@ export val start = fn(worldSeed:num, options:game.Options = {}) {
  * Carries on the world a snapshot holds, such as `slug.games.crawl.store`'s
  * `read` gives; its players keep playing when their browsers come back.
  */
-export val resume = fn(saved:map) {
+export val resume = fn(saved:game.Saved) {
     game.load(saved)
     reset(len(keys(saved.players)))
 }
 
+/**
+ * What `serve` may be told, each optional, as `serve` describes.
+ */
+export type ServeOptions = {
+    db: sqlite.Database|nil, new: bool|nil, seed: num|nil, region: num|nil, empire: num|nil,
+    history: num|nil, size: num|nil, save: num|nil, render: str|nil, pace: num|nil,
+    forks: num|nil, tick: num|nil,
+}
+
 // Starts a new world as `serve`'s options say.
-val fresh = fn(options:map) {
+val fresh = fn(options:ServeOptions) {
     start(options.seed ?? secure.seed(), {
         regionEvery: options.region ?? 20, empireEvery: options.empire ?? 6000,
         history: options.history ?? 100, size: options.size ?? 32,
@@ -883,7 +898,7 @@ val fresh = fn(options:map) {
  * `options.forks` forks draw the pages each tick (default 1, this task):
  * see `drawInForks`.
  */
-export val serve = fn(listener:tcp.Listener, options:map = {}) {
+export val serve = fn(listener:tcp.Listener, options:ServeOptions = {}) {
     val db = options.db
     match db {
         d: sqlite.Database => {
@@ -911,7 +926,7 @@ export val serve = fn(listener:tcp.Listener, options:map = {}) {
     // tick that ends before then leaves the drawing to a later one, which
     // draws the world as it is by then.
     spawn {
-        val loop = fn(drawing) {
+        val loop = fn(drawing:task<any|nil>|nil) {
             if (serving) {
                 val pace = spawn { select { after every /> fn(_) { nil } } }
                 val present = simulate()
@@ -934,7 +949,7 @@ export val serve = fn(listener:tcp.Listener, options:map = {}) {
     serving = false
     // Ends every open page's stream, so their connections finish and the
     // program can end.
-    map(keys(streams), fn(id) { map(streams[id], fn(c) { close(c) }) })
+    map(keys(streams), fn(id:str) { map(streams[id] ?? [], fn(c:chan<str>) { close(c) }) })
     streams = {}
     match db {
         d: sqlite.Database => store.write(d, game.changes())

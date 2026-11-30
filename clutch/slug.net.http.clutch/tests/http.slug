@@ -268,6 +268,7 @@ val trickled = fn(type:str, text:str):map {
             at = at + 1
             data[at - 1:at]
         },
+        all: fn(maxBytes:num):bytes { throw Error {type: "test", msg: "a trickled body is read in pieces"} },
         ended: fn():bool { at >= len(data) },
         maxBodyBytes: 1048576,
     }

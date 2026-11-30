@@ -3130,6 +3130,29 @@ fn check_expression_inner(
                     // A destructuring declaration's typed bindings name
                     // types, resolved before it binds.
                     check_pattern(pattern, environment, type_parameters)?;
+                    // A module's type that is not also a value, as a type
+                    // alias, has nothing to destructure when it runs.
+                    if binding.module_binding
+                        && let Pattern::Map { entries, .. } = pattern
+                        && let Some(name) = entries.iter().find_map(|(key, _)| match key {
+                            MapPatternKey::String(name)
+                                if binding.type_members.contains_key(name)
+                                    && !binding.members.contains_key(name) =>
+                            {
+                                Some(name)
+                            }
+                            _ => None,
+                        })
+                    {
+                        return Err(SourceError::semantic(
+                            SourceErrorCode::UnknownName,
+                            format!(
+                                "`{name}` is a type of the module, not a value, so it cannot be \
+                                 destructured; name it through the module, as `module.{name}`"
+                            ),
+                            expression.span.clone(),
+                        ));
+                    }
                     bind_semantic_pattern(pattern, &binding, environment);
                     if *mutable {
                         let declared_here = annotation.is_some();
@@ -3576,8 +3599,10 @@ fn check_expression_inner(
                     );
                     note_generic_result(environment, &actual, &expected);
                 }
-                environment.record_return(actual.clone());
-                Ok(actual)
+                environment.record_return(actual);
+                // It leaves the function, so where it is written it gives
+                // nothing, as `throw` does; the function's result has it.
+                Ok(Type::Never)
             }
             ExprKind::Throw { value } => {
                 check_expression(value, environment, type_parameters)?;
@@ -4778,6 +4803,20 @@ fn add_result(left: &Type, right: &Type, span: &SourceSpan) -> Result<Type, Sour
             )),
             _ => invalid_operation("+", left, right, span),
         };
+    }
+    // A union of map literals, as `if (located) { {from: 1} } else { {} }`,
+    // merges with another literal member by member.
+    if let Type::Union(members) = left
+        && matches!(right, Type::Record { map: true, .. })
+        && members
+            .iter()
+            .all(|member| matches!(member, Type::Record { map: true, .. }))
+    {
+        let merged = members
+            .iter()
+            .map(|member| add_result(member, right, span))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(Type::union(merged));
     }
     // Merging two map literals gives the right one's value at a shared key.
     if let (
@@ -6762,7 +6801,7 @@ fn check_call(
         if super::assets::is_asset(callee) {
             return Ok(Type::Bytes);
         }
-        check_expression(callee, environment, type_parameters)?;
+        let callee_type = check_expression(callee, environment, type_parameters)?;
         // A function literal argument of a callee with one signature takes
         // its parameters' types from what the signature expects there, with
         // the type arguments the arguments before it give.
@@ -6869,6 +6908,12 @@ fn check_call(
                 None,
             ),
         };
+        // A callee with no binding of its own, as a record's field `g.state`
+        // or a call's result, is a function value of the type it has.
+        let binding = binding.or_else(|| {
+            matches!(callee_type.unfolded(), Type::Function(Some(_)))
+                .then(|| SemanticBinding::value(callee_type.clone()))
+        });
         let Some(binding) = binding else {
             return Ok(Type::Unknown);
         };
@@ -6880,13 +6925,18 @@ fn check_call(
                 &expression.span,
             )?;
             // A function value was checked only to be a function, so what
-            // its type says it returns is checked when it does.
-            environment.record_boundary_check(
-                &expression.span,
-                &Type::Unknown,
-                &result,
-                CheckPlace::CallResult,
-            );
+            // its type says it returns is checked when it does. Checks are
+            // kept by where an expression starts, so a call of a call's
+            // result, as `seer()(x, y)`, would check the inner call: it is
+            // not checked.
+            if !(callee.span == expression.span && matches!(callee.kind, ExprKind::Call { .. })) {
+                environment.record_boundary_check(
+                    &expression.span,
+                    &Type::Unknown,
+                    &result,
+                    CheckPlace::CallResult,
+                );
+            }
             return Ok(result);
         }
         let callables = binding.callables.clone();
@@ -6926,8 +6976,17 @@ fn check_call(
             {
                 // The runtime binder remains responsible for a dynamic spread's
                 // arity. It cannot prove parameter or generic relationships, so
-                // do not report a successfully instantiated callable here.
-                return Ok(Type::Unknown);
+                // do not report a successfully instantiated callable here; but
+                // a result that names no type parameter is what any call gives.
+                let result = &callables[0].result;
+                return Ok(
+                    if first_generic_parameter(result).is_none() && !matches!(result, Type::Unknown)
+                    {
+                        result.clone()
+                    } else {
+                        Type::Unknown
+                    },
+                );
             }
             return Err(SourceError::semantic(
                 SourceErrorCode::NoMatchingOverload,
@@ -9425,6 +9484,54 @@ mod tests {
             let error = compiles(body).expect_err(body);
             assert!(error.message.contains(message), "{body}: {}", error.message);
         }
+    }
+
+    #[test]
+    fn a_return_leaves_where_it_is_written() {
+        // `found` is never `nil`: the case that would give it returns.
+        super::super::compile(
+            "test.slug",
+            "val f = fn(t:str|nil):str {\n val found = match t {\n nil => return \"none\"\n s => s\n }\n found + \"!\"\n}\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_union_of_map_literals_merges_member_by_member() {
+        super::super::compile(
+            "test.slug",
+            "type I = {type: str, from: num|nil, to: num|nil}\n\
+             val f = fn(at:bool):I {\n val location = if (at) { {from: 1, to: 2} } else { {} }\n location + {type: \"x\"}\n}\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_call_of_a_function_valued_field_is_of_its_result() {
+        let error = super::super::compile(
+            "test.slug",
+            "type G = {state: fn<num>}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
+        )
+        .expect_err("state gives a num");
+        assert!(
+            error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_spread_call_of_one_signature_is_of_its_plain_result() {
+        let error = super::super::compile(
+            "test.slug",
+            "val f = fn(...xs:any|nil):num { 1 }\nval args:list<any|nil> = [1]\nval a:str = f(...args)\n",
+        )
+        .expect_err("f gives a num");
+        assert!(
+            error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]

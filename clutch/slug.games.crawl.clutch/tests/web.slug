@@ -6,6 +6,15 @@ val {recv} = import("slug.channel")
 val json = import("slug.fmt.json")
 val {map, filter, reduce, range} = import("slug.std")
 val {assertEqual, assertTrue} = import("slug.test")
+val http = import("slug.net.http")
+
+// A handler's response as a status, headers, and body: a string is a `200`.
+val answer = fn(response:http.Response):http.Answer {
+    match response {
+        text:str => {status: 200, body: text}
+        given => given
+    }
+}
 
 // Whether `text` contains `part`.
 val includes = fn(text:str, part:str):bool {
@@ -15,22 +24,34 @@ val includes = fn(text:str, part:str):bool {
     go(0)
 }
 
-val headersFor = fn(id:str|nil):map {
+val headersFor = fn(id:str|nil):map<str, str> {
     if (id == nil) { {} } else { {cookie: "theme=dark; crawl=" + id} }
 }
 
-val get = fn(path:str, id:str|nil = nil, query:map = {}):map {
-    web.handler()({method: "GET", path: path, query: query, headers: headersFor(id), body: 0x"", params: {}})
+val get = fn(path:str, id:str|nil = nil, query:map<str, str> = {}):http.Answer {
+    answer(web.handler()({method: "GET", path: path, query: query, headers: headersFor(id), body: 0x"", params: {}}))
 }
 
-val post = fn(path:str, body:str, id:str|nil = nil):map {
+val post = fn(path:str, body:str, id:str|nil = nil):http.Answer {
     val headers = headersFor(id) + {"content-type": "application/x-www-form-urlencoded"}
-    web.handler()({method: "POST", path: path, query: {}, headers: headers, body: toBytes(body), params: {}})
+    answer(web.handler()({method: "POST", path: path, query: {}, headers: headers, body: toBytes(body), params: {}}))
+}
+
+// A response's body as text, as bytes, or as the channel it streams.
+val textOf = fn(response:http.Answer):str {
+    match response.body { text:str => text; _ => "" }
+}
+val bytesOf = fn(response:http.Answer):bytes {
+    match response.body { data:bytes => data; _ => 0x"" }
+}
+val streamOf = fn(response:http.Answer):chan {
+    match response.body { stream:chan => stream; _ => throw Error {type: "test", msg: "the response does not stream"} }
 }
 
 // The id a response's cookie gives.
-val cookieOf = fn(response:map):str {
-    split(split(response.headers["Set-Cookie"], ";")[0], "=")[1]
+val cookieOf = fn(response:http.Answer):str {
+    val cookie = (response.headers ?? {})["Set-Cookie"] ?? ""
+    split(split(cookie, ";")[0], "=")[1]
 }
 
 @test
@@ -38,16 +59,16 @@ val servesThePageAndHtmx = fn() {
     web.start(1)
     val page = get("/")
     assertEqual(page.status, 200)
-    assertTrue(includes(page.body, "<script src=\"/htmx.js\"></script>"))
-    assertTrue(includes(page.body, "Welcome! The dungeon lies below."))
+    assertTrue(includes(textOf(page), "<script src=\"/htmx.js\"></script>"))
+    assertTrue(includes(textOf(page), "Welcome! The dungeon lies below."))
     // The touch controls: a pad of the eight directions, and Run.
-    assertTrue(includes(page.body, "<nav class=\"touch\""))
-    assertTrue(includes(page.body, "<button type=\"button\" class=\"run\""))
-    val pads = split(page.body, "data-direction hx-post=\"/key\"")
+    assertTrue(includes(textOf(page), "<nav class=\"touch\""))
+    assertTrue(includes(textOf(page), "<button type=\"button\" class=\"run\""))
+    val pads = split(textOf(page), "data-direction hx-post=\"/key\"")
     assertEqual(len(pads), 9)
     val script = get("/htmx.js")
-    assertEqual(script.headers["Content-Type"], "text/javascript; charset=utf-8")
-    assertTrue(includes(fromBytes(script.body), "var htmx="))
+    assertEqual((script.headers ?? {})["Content-Type"], "text/javascript; charset=utf-8")
+    assertTrue(includes(fromBytes(bytesOf(script)), "var htmx="))
 }
 
 @test
@@ -55,10 +76,10 @@ val aNewBrowserJoinsAndKeepsItsPlayer = fn() {
     web.start(1)
     val first = get("/")
     val id = cookieOf(first)
-    assertTrue(includes(first.headers["Set-Cookie"], "HttpOnly"))
+    assertTrue(includes((first.headers ?? {})["Set-Cookie"] ?? "", "HttpOnly"))
     assertTrue(game.playing(id))
     val again = get("/", id)
-    assertEqual(again.headers["Set-Cookie"], nil)
+    assertEqual((again.headers ?? {})["Set-Cookie"], nil)
     assertEqual(len(game.current().players), 1)
     val stranger = get("/", "unknown")
     assertTrue(cookieOf(stranger) != id)
@@ -164,9 +185,9 @@ val eventsStreamTheGameAfterEachChange = fn() {
     web.start(1)
     val id = web.newPlayer()
     val events = get("/events", id)
-    assertEqual(events.headers["Content-Type"], "text/event-stream")
+    assertEqual((events.headers ?? {})["Content-Type"], "text/event-stream")
     // The stream starts with every part of the game, the map drawn too.
-    val first = recv(events.body, 1000)
+    val first = recv(streamOf(events), 1000)
     assertTrue(includes(first, "event: parts\ndata: "))
     assertTrue(includes(first, "Welcome! The dungeon lies below."))
     map(["top", "map", "menu", "over", "log", "foes", "stats", "pack"], fn(part) {
@@ -177,12 +198,12 @@ val eventsStreamTheGameAfterEachChange = fn() {
     // pack asks which item, but the stats are as they were.
     web.press(id, "e", false)
     web.tickOnce()
-    val asked = recv(events.body, 1000)
+    val asked = recv(streamOf(events), 1000)
     assertTrue(includes(asked, "Eat which item?"))
     assertTrue(includes(asked, "id=\"part-pack\""))
     assertTrue(!includes(asked, "id=\"part-stats\""))
     // A closed stream is dropped, and its player is away.
-    close(events.body)
+    close(streamOf(events))
     web.tickOnce()
     web.tickOnce()
 }
@@ -202,15 +223,15 @@ val pagesThatDrawTheirMapsAreSentItAsData = fn() {
             other => throw Error {type: "test", msg: "event data is not an object: ${other}"}
         }
     }
-    val legend = data(recv(events.body, 1000), "legend")
+    val legend = data(recv(streamOf(events), 1000), "legend")
     assertEqual([legend.width, legend.height, legend.classes["%"]], [level.WIDTH, level.HEIGHT, "stairs"])
-    val first = data(recv(events.body, 1000), "map")
+    val first = data(recv(streamOf(events), 1000), "map")
     val p = game.playerOf(id)
     assertEqual(first.you, [p.x, p.y])
     assertEqual(first.rows, game.view(id, first.left, first.top, 40, 12))
     assertTrue(len(first.sight) > 0)
     // The game's HTML holds the element that draws it, not the map.
-    val html = recv(events.body, 1000)
+    val html = recv(streamOf(events), 1000)
     assertTrue(includes(html, "<crawl-map></crawl-map>"))
     assertTrue(!includes(html, "<pre class=\"map\">"))
     // A move sends the map again.
@@ -218,9 +239,9 @@ val pagesThatDrawTheirMapsAreSentItAsData = fn() {
     web.press(id, "j", false)
     web.tickOnce()
     web.tickOnce()
-    val moved = data(recv(events.body, 1000), "map")
+    val moved = data(recv(streamOf(events), 1000), "map")
     assertTrue(moved.you != first.you || moved.rows != first.rows)
-    close(events.body)
+    close(streamOf(events))
 }
 
 @test
@@ -313,7 +334,7 @@ val aPromptStaysAboveTheMapWhileTheWorldMoves = fn() {
     web.tickOnce()
     assertEqual(game.playerOf(id).messages, [])
     assertTrue(includes(web.gameHtml(id), "Eat which item? (space to cancel)"))
-    close(events.body)
+    close(streamOf(events))
 }
 
 // The text of the map in `html`, row by row, without its markup.
@@ -361,7 +382,7 @@ val theMapScrollsOnlyNearItsEdges = fn() {
     // columns of its edge the window moves instead.
     val step = fn() { web.press(id, "l", false); web.tickOnce(); youAt(mapText(web.gameHtml(id))[4]) }
     assertEqual([step(), step(), step(), step(), step(), step()], [11, 12, 13, 14, 14, 14])
-    close(events.body)
+    close(streamOf(events))
 }
 
 // What five players' pages are sent over a few ticks, drawn in `forks`
@@ -373,7 +394,7 @@ val streamed = fn(forks:num):list {
     // Fixed ids, as ids decide the order players are listed in.
     val ids = map([0, 1, 2, 3, 4], fn(i) { "p" + i })
     map(ids, fn(id) { game.join(id, id) })
-    val streams = map(ids, fn(id) { get("/events", id).body })
+    val streams = map(ids, fn(id) { streamOf(get("/events", id)) })
     val keys = ["l", "j", "e", "space", "h"]
     val tick = fn(t:num) {
         if (t < 4) {
@@ -451,10 +472,10 @@ val whatIsTypedIsSaidOnTheNextTick = fn() {
 val thePageRenamesThePlayerOnTheNextTick = fn() {
     web.start(1)
     val id = web.newPlayer()
-    assertTrue(includes(get("/", id).body, "value=\"Player 1\""))
+    assertTrue(includes(textOf(get("/", id)), "value=\"Player 1\""))
     assertEqual(post("/name", "name=Aria", id).status, 204)
     web.tickOnce()
     assertEqual(game.playerOf(id).name, "Aria")
     assertTrue(includes(web.gameHtml(id), "You are now known as Aria."))
-    assertTrue(includes(get("/", id).body, "value=\"Aria\""))
+    assertTrue(includes(textOf(get("/", id)), "value=\"Aria\""))
 }

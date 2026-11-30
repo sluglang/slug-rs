@@ -1134,6 +1134,37 @@ preconditions above as the condition for switching; its path is:
     - Compiling a program checks only the functions it reaches; a module's
       unreached ones are checked when it is the entry. Run the per-file
       scan, not just the suites, after a library change.
+  - The larger libraries (2026-11-29): `slug.text.markdown` 134 to 0,
+    Crawl's modules 168 to 0, `slug.net.http`'s internals 40 to 1 (a `recv`
+    of a `chan<any|nil>`). Library code in all 378 to 12: the test runners'
+    reflective calls, the SQLite module's import of its statement module
+    when it runs, and that `recv`. The repository's findings are 3,931 to
+    3,314. What they needed:
+    - Record types are closed both ways between types: a record type is
+      assignable to another only with the same fields, an optional one
+      included, since a struct may lack it. So markdown's block tree, inline
+      tree, and the renderer's nodes, which share code, share one node type,
+      `Raw`, listing every field, rather than three that differ.
+    - The parsers keep nodes in maps by id and set fields with `set(id,
+      fields:map)`. A record type for the fields set would let `nil` into a
+      field that may not be, so each site merges a literal, `put(id,
+      block(id) + {count: 1})`, which is sound.
+    - `return` was the type of what it returns where it was written, so `nil
+      => return x` left a match's result `nil`: it is `never` now.
+    - A call of a function-valued field, as `drawing().below(n)` through a
+      `random.Generator`, was unknown: typing it found `random.Generator`'s
+      untyped `pick` and `shuffle` reaching Crawl as `any|nil`, now narrowed
+      by a cast its callers check. Checks are kept by the span an expression
+      starts at, so `seer()(x, y)` checked its inner call against the outer
+      one's result: a call of a call's result is not checked.
+    - Destructuring a type alias from an import compiled and failed when it
+      ran, since a type has no value: now a compile error, and markdown's
+      modules name the types through the module, `markup.Raw`.
+    - Options records: markdown's three, Crawl's `ServeOptions`. A record
+      cannot reject unknown keys at run time, and `nil` is absent, so
+      `{links: nil}` and `{maxBytes: nil}` are defaults now.
+    - Markdown's suite, CommonMark and GFM spec examples included, runs at
+      1.01x of HEAD.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents
   finish them.
 - [ ] Switch: what the report lists is a source error, and the gradual

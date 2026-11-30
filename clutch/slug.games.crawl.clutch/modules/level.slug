@@ -134,7 +134,7 @@ export val VWALL = "|"
 export val STAIRS = "%"
 export val UP = "<"
 
-val contains = fn(xs:list, v:any|nil):bool {
+val contains = fn(xs:list<any|nil>, v:any|nil):bool {
     val go = fn(i:num):bool {
         if (i == len(xs)) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
     }
@@ -744,9 +744,10 @@ val build = fn(world:num, cx:num, cy:num, depth:num, size:num):Chunk {
         }
     }
     var joined = []
-    val join = fn(a:num, b:num) {
+    val join = fn(a:num, b:num):nil {
         if (a < b) { connect(a, b) } else { connect(b, a) }
         joined = joined :+ [a, b] :+ [b, a]
+        nil
     }
     // Reservoir choice among the cells adjacent to r that pass `ok`, in cell
     // order: the j-th such cell replaces the choice when below(j) is 0.

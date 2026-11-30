@@ -31,6 +31,8 @@ val statement = import("slug.db.sqlite.statement")
 val {transaction} = import("slug.db.sqlite.transaction")
 val json = import("slug.fmt.json")
 val {map, filter, reduce, Result} = import("slug.std")
+// For the type of what `read` gives.
+val game = import("slug.games.crawl")
 
 // The layout of the tables; a database written with another is refused.
 val VERSION = 1
@@ -75,7 +77,7 @@ type Changes = {
 }
 
 // A stored state that must be an object, as parsed.
-val object = fn(value:json.Json):map {
+val object = fn(value:json.Json):map<str, json.Json> {
     match value {
         m: map => m
         _ => throw Error {type: "store", msg: "a stored state must be an object"}
@@ -160,10 +162,10 @@ export val clear = fn(db:sqlite.Database) {
  */
 export val write = fn(db:sqlite.Database, changes:Changes) {
     transaction(db, fn(db:sqlite.Database) {
-        val put = fn(sql:str, rows:list) {
+        val put = fn(sql:str, rows:list<list<any|nil>>) {
             val s = statement.prepare(db, sql)
             defer statement.close(s)
-            map(rows, fn(row) { statement.exec(s, ...row) })
+            map(rows, fn(row:list<any|nil>):num { statement.exec(s, ...row) })
         }
         put("INSERT OR REPLACE INTO meta VALUES (?, ?)", [
             ["world", json.stringify(changes.world)],
@@ -188,19 +190,24 @@ export val write = fn(db:sqlite.Database, changes:Changes) {
  * The world `db` holds as a snapshot for the engine's `load`, or
  * `StoreError.Missing` when it holds none.
  */
-export val read = fn(db:sqlite.Database):Result<map, StoreError> {
+export val read = fn(db:sqlite.Database):Result<game.Saved, StoreError> {
     if (!has(db)) { return Result.Error { error: StoreError.Missing } }
-    val levels = reduce(sqlite.query<{key: str, state: str}>(db, "SELECT key, state FROM chunks"), {}, fn(acc, row) {
+    val levels = reduce(sqlite.query<{key: str, state: str}>(db, "SELECT key, state FROM chunks"), {}, fn(acc:map<str, json.Json>, row:{key: str, state: str}):map<str, json.Json> {
         acc + {[row.key]: json.parse(row.state)}
     })
-    val memories = reduce(sqlite.query<{player: str, chunk: str, rows: str}>(db, "SELECT player, chunk, rows FROM memories"), {}, fn(acc, row) {
+    val memories = reduce(sqlite.query<{player: str, chunk: str, rows: str}>(db, "SELECT player, chunk, rows FROM memories"), {}, fn(acc:map<str, map<str, json.Json>>, row:{player: str, chunk: str, rows: str}):map<str, map<str, json.Json>> {
         acc + {[row.player]: (acc[row.player] ?? {}) + {[row.chunk]: json.parse(row.rows)}}
     })
-    val players = reduce(sqlite.query<{id: str, state: str}>(db, "SELECT id, state FROM players"), {}, fn(acc, row) {
+    val players = reduce(sqlite.query<{id: str, state: str}>(db, "SELECT id, state FROM players"), {}, fn(acc:map<str, map<str, json.Json>>, row:{id: str, state: str}):map<str, map<str, json.Json>> {
         acc + {[row.id]: object(json.parse(row.state)) + {memory: memories[row.id] ?? {}}}
     })
-    val populations = reduce(sqlite.query<{key: str, counts: str}>(db, "SELECT key, counts FROM populations"), {}, fn(acc, row) {
+    val populations = reduce(sqlite.query<{key: str, counts: str}>(db, "SELECT key, counts FROM populations"), {}, fn(acc:map<str, json.Json>, row:{key: str, counts: str}):map<str, json.Json> {
         acc + {[row.key]: json.parse(row.counts)}
     })
-    Result.Ok { value: {world: metaOf(db, "world"), rng: metaOf(db, "rng"), levels: levels, players: players, populations: populations} }
+    val snapshot = {world: metaOf(db, "world"), rng: metaOf(db, "rng"), levels: levels, players: players, populations: populations}
+    Result.Ok { value: savedAs<game.Saved>(snapshot) }
 }
+
+// The world as the stored JSON gives it, as a snapshot `load` continues:
+// checked where it is called, as it is given.
+val savedAs = fn<T>(value:any|nil):T { value }

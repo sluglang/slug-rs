@@ -438,7 +438,7 @@ val crowdIn = fn(key:str):map<num, list<[str, Player]>> {
         val crowd = cached[key]
         if (crowd != nil) { return crowd }
     }
-    val crowd = reduce(companyIn(key), {}, fn(acc, o) {
+    val crowd = reduce(companyIn(key), {}, fn(acc:map<num, list<[str, Player]>>, o:[str, Player]):map<num, list<[str, Player]>> {
         val k = viewKey(o[1].x, o[1].y)
         acc + {[k]: (acc[k] ?? []) :+ o}
     })
@@ -505,7 +505,7 @@ val occupied = fn(cx:num, cy:num, depth:num):map<str, bool> {
 // The index of the character at (x, y) in the acting player's chunk, or -1.
 val characterAt = fn(x:num, y:num):num { indexAt(site().characters ?? [], x, y) }
 
-val contains = fn(xs:list, v:any|nil):bool {
+val contains = fn(xs:list<any|nil>, v:any|nil):bool {
     val go = fn(i:num):bool {
         if (i == len(xs)) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
     }
@@ -1650,22 +1650,41 @@ export type Snapshot = {
 }
 
 /**
+ * A world as a snapshot holds it: one saved before there were settlements,
+ * or empires, lacks them.
+ */
+export type SavedWorld = {
+    seed: num, turn: num, colours: list<str>, titles: list<str>, regionEvery: num, empireEvery: num,
+    size: num|nil, settlements: list<town.Settlement>|nil, empire: empire.Empire|nil, deepest: num|nil,
+}
+
+/**
+ * What `load` continues: a snapshot, as `snapshot` gives it or as one saved
+ * before the world had all it has now.
+ */
+export type Saved = {
+    world: SavedWorld,
+    levels: map<str, level.Chunk>,
+    players: map<str, Player>,
+    populations: map<str, region.Counts>|nil,
+    rng: num,
+}
+
+/**
  * Continues the game a snapshot holds, exactly as it was saved.
  */
-export val load = fn(saved:any) {
+export val load = fn(saved:Saved) {
     rng.setState(saved.rng)
+    val w = saved.world
+    val size = w.size ?? 0
     // Worlds saved before there were settlements gain them; chunks already
-    // made stay as they are.
-    val placed = if (saved.world.settlements == nil) {
-        saved.world + {settlements: town.place(saved.world.seed, saved.world.size ?? 0)}
-    } else {
-        saved.world
-    }
-    // And worlds saved before there were empires gain them.
-    world = if (placed.empire == nil) {
-        placed + {empire: rng.within(rng.mix([placed.seed, 60]), fn() { empire.create(placed.seed, placed.size ?? 0, placed.settlements) })}
-    } else {
-        placed
+    // made stay as they are. And worlds saved before there were empires
+    // gain them.
+    val settlements = w.settlements ?? town.place(w.seed, size)
+    val empires = w.empire ?? rng.within(rng.mix([w.seed, 60]), fn():empire.Empire { empire.create(w.seed, size, settlements) })
+    world = {
+        seed: w.seed, turn: w.turn, colours: w.colours, titles: w.titles, regionEvery: w.regionEvery,
+        empireEvery: w.empireEvery, size: size, settlements: settlements, empire: empires, deepest: w.deepest,
     }
     levels = saved.levels
     players = saved.players
@@ -3225,7 +3244,7 @@ export type Action = {id: str, key: str, shift: bool|nil, text: str|nil}
  */
 export val tick = fn(actions:list<Action>, present:list<str>, monsterEvery:num = 4, look:bool = true) {
     ticking = true
-    val each = fn(ids:list<str>, body:fn) {
+    val each = fn(ids:list<str>, body:fn<any|nil>) {
         val go = fn(i:num) {
             if (i < len(ids)) {
                 if (players[ids[i]] != nil) { actAs(ids[i], body) }

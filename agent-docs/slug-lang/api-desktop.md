@@ -118,7 +118,7 @@ type Options = {
 serve = fn(listener:tcp.Listener, handler:Handler, options:Options = {}):nil
 body = fn(request:Request, maxBytes:num|nil = nil):bytes
 read = fn(request:Request, maxBytes:num):bytes|nil
-multipart = fn(request:Request, maxBytes:num):map
+multipart = fn(request:Request, maxBytes:num):Parts
 form = fn(request:Request):map<str, str>
 mediaType = fn(name:str):str
 router = fn(routes:list<Route>):Handler
@@ -273,14 +273,18 @@ malformed templates or partials throw `mustache.syntax`.
 [`slug.text.markdown` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.text.markdown.clutch/modules/markdown.slug):
 
 ```text
-toHtml = fn(source:str, options:map = {}):str
-parse = fn(source:str, options:map = {}):Document
-transform = fn(document:Document, rewrite:fn<Node, Node>, options:map = {}):Document
-render = fn(document:Document, options:map = {}):str
-toText = fn(document:Document, options:map = {}):str
+type HtmlOptions = {links: list<str>|nil, images: list<str>|nil, rel: str|nil, maxBytes: num|nil, maxDepth: num|nil}
+type DocumentOptions = {maxBytes: num|nil, maxDepth: num|nil, maxNodes: num|nil}
+type RenderOptions = {links, images, rel, maxBytes, maxDepth, maxNodes, maxOutputBytes: each optional}
+toHtml = fn(source:str, options:HtmlOptions = {}):str
+parse = fn(source:str, options:DocumentOptions = {}):Document
+transform = fn(document:Document, rewrite:fn<Node, Node>, options:DocumentOptions = {}):Document
+render = fn(document:Document, options:RenderOptions = {}):str
+toText = fn(document:Document, options:DocumentOptions = {}):str
 ```
 
-The document API exposes a typed `Node` enum and `Document`, `Position`, and
+Options are records: an unknown option does not compile, and a bad value
+throws `markdown.options`. The document API exposes a typed `Node` enum and `Document`, `Position`, and
 `Span` record aliases with matching struct constructors. `transform` replaces
 one node at a time, children first. Rendering validates constructed trees and
 always escapes raw HTML and checks link/image URLs. Heading nodes accept an

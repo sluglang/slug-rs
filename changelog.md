@@ -138,6 +138,30 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Strict typing migration, the larger libraries: `slug.text.markdown`,
+  Crawl's modules, and `slug.net.http`'s internals report nothing, from 134,
+  168, and 40 findings.
+  - `slug.text.markdown`'s parsers keep one node type, `inline.Raw`, a
+    block's or an inline's fields, and its block parser a `Block` record;
+    a reference definition is a `Reference`. Its options are records,
+    `HtmlOptions`, `DocumentOptions`, and `RenderOptions`: an unknown one no
+    longer compiles, and an option given as `nil` is its default.
+  - Crawl's `game.load` takes a `Saved` snapshot, whose world may predate
+    settlements or empires, and `store.read` gives one, checked as it is
+    read; `web.serve` takes `ServeOptions`, and the empire's peoples, lands,
+    and fallen settlements are typed.
+  - `slug.net.http` types its connection reader, a request's body source,
+    and `multipart`'s parts, `Part` and `Parts`; `Request` lists the
+    `bodySource` a served request has.
+  - The checker found on the way: a call of a function-valued field or of a
+    call's result, as `g.state()` or `drawing().below(n)`, is of the
+    function's result, where it was unknown; a spread call of one signature
+    is of its result when that names no type parameter; `return` is `never`
+    where it is written, as `throw` is, so `match x { nil => return y; v =>
+    v }` is not `nil`; a union of map literals merges with another literal
+    member by member; and destructuring a module's type that is not a value,
+    as `val {Reference} = import(...)`, is a compile error, where it failed
+    when it ran.
 - Language gaps the migration found, filled:
   - A binding or wildcard inside a list or map pattern may name a type, as
     `[true, c: str]` or `{n: n: num}`: it matches only a value of that

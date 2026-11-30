@@ -25,6 +25,32 @@
 val {join, split, toBytes} = import("slug.string")
 val bytes = import("slug.bytes")
 val {parseReferences, unescape, isSpaceOrTab, isDigit} = import("slug.text.markdown.inline")
+// Its node types, named through it.
+val markup = import("slug.text.markdown.inline")
+
+// A block as the parse keeps it: its kind, `type`, the lines it holds, from
+// `from`, where it lies in the source, and what its kind adds, which the
+// other kinds lack. `positions` map a text's characters to source offsets.
+type Block = {
+    type: str, lastLineBlank: bool, from: num, count: num, sourceStart: num, sourceEnd: num,
+    text: str|nil, positions: list<num>|nil, info: str|nil, level: num|nil, setext: bool|nil,
+    fenced: bool|nil, fenceChar: str|nil, fenceLength: num|nil, fenceOffset: num|nil,
+    ordered: bool|nil, bullet: str|nil, delimiter: str|nil, start: num|nil, tight: bool|nil,
+    markerOffset: num|nil, padding: num|nil, startLine: num|nil,
+    aligns: list<str>|nil, head: list<str>|nil, headPositions: list<list<num>>|nil,
+    rows: list<list<str>>|nil, rowPositions: list<list<list<num>>>|nil,
+}
+
+// What a block is opened with, or has set: any of its fields.
+type Patch = {
+    type: str|nil, lastLineBlank: bool|nil, from: num|nil, count: num|nil, sourceStart: num|nil, sourceEnd: num|nil,
+    text: str|nil, positions: list<num>|nil, info: str|nil, level: num|nil, setext: bool|nil,
+    fenced: bool|nil, fenceChar: str|nil, fenceLength: num|nil, fenceOffset: num|nil,
+    ordered: bool|nil, bullet: str|nil, delimiter: str|nil, start: num|nil, tight: bool|nil,
+    markerOffset: num|nil, padding: num|nil, startLine: num|nil,
+    aligns: list<str>|nil, head: list<str>|nil, headPositions: list<list<num>>|nil,
+    rows: list<list<str>>|nil, rowPositions: list<list<list<num>>>|nil,
+}
 
 val CONTAINERS = {document: true, blockquote: true, item: true}
 
@@ -114,23 +140,23 @@ val splitOn = fn(text:str, separator:str):list<str> {
 
 // The original positions of splitRow's decoded characters. Keep the same
 // separator/escape and trimming rules, including a missing trailing cell.
-val rowPositions = fn(text:str, positions:list):list {
+val rowPositions = fn(text:str, positions:list<num>):list<list<num>> {
     val left = fn(i:num):num { if (i < len(text) && isSpaceOrTab(text[i])) { recur(i + 1) } else { i } }
     val right = fn(i:num):num { if (i > 0 && isSpaceOrTab(text[i - 1])) { recur(i - 1) } else { i } }
     val end = right(len(text))
     val first = left(0)
     val start = if (first < end && text[first] == "|") { first + 1 } else { first }
-    val cell = fn(from:num, to:num):list {
+    val cell = fn(from:num, to:num):list<num> {
         val a = left(from)
         val b = right(to)
-        val go = fn(i:num, out:list):list {
+        val go = fn(i:num, out:list<num>):list<num> {
             if (i >= b) { return out }
             if (i + 1 < b && text[i:i + 2] == "\\|") { return recur(i + 2, out :+ positions[i + 1]) }
             recur(i + 1, out :+ positions[i])
         }
         go(a, [])
     }
-    val go = fn(i:num, from:num, out:list):list {
+    val go = fn(i:num, from:num, out:list<list<num>>):list<list<num>> {
         if (i >= end) {
             if (trim(text[from:end]) == "" && from > start) { out } else { out :+ cell(from, end) }
         } else if (text[i] == "\\" && i + 1 < end) {
@@ -174,21 +200,21 @@ val allDashes = fn(text:str):bool {
  * Parses `text`, whose lines each end in `\n`, into blocks. Throws a
  * `markdown.limit` error when containers nest more than `maxDepth` deep.
  */
-export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map {
+export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):{document: markup.Raw, refs: map<str, markup.Reference>} {
     // Blocks by id, with their children as linked lists, as cmark keeps them.
     // A block joins its parent's children when it closes.
-    var blocks = {}
-    var firstChild = {}
-    var lastChild = {}
-    var nextSibling = {}
+    var blocks:map<num, Block> = {}
+    var firstChild:map<num, num> = {}
+    var lastChild:map<num, num> = {}
+    var nextSibling:map<num, num> = {}
     var blockCount = 0
     // Every line of text a leaf block holds, in order: each leaf's lines are
     // `count` lines from `from`, since only the innermost open block takes
     // lines.
-    var texts = []
+    var texts:list<str> = []
     // Each retained line maps decoded characters to normalized source
     // offsets, plus its original newline position. Built only on request.
-    var textPositions = []
+    var textPositions:list<list<num>> = []
     var lineStart = 0
     var line = ""
     var lineNumber = 0
@@ -201,20 +227,30 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
     var blank = false
 
     // The open blocks, by depth; the document is at 0.
-    var stack = {0: 0}
+    var stack:map<num, num> = {0: 0}
     var top = 0
-    var refs = {}
+    var refs:map<str, markup.Reference> = {}
 
-    val newBlock = fn(fields:map):num {
+    val newBlock = fn(fields:Patch):num {
         val id = blockCount
         blockCount = id + 1
-        blocks = blocks + {[id]: fields + {lastLineBlank: false, from: len(texts), count: 0, sourceStart: fields.sourceStart ?? (lineStart + offset), sourceEnd: lineStart + len(line)}}
+        val opened:Block = fields + {type: fields.type ?? "document", lastLineBlank: false, from: len(texts), count: 0,
+            sourceStart: fields.sourceStart ?? (lineStart + offset), sourceEnd: lineStart + len(line)}
+        blocks = blocks + {[id]: opened}
         id
     }
     newBlock({type: "document"})
 
-    val block = fn(id:num):map { blocks[id] ?? {} }
-    val set = fn(id:num, fields:map) { blocks = blocks + {[id]: block(id) + fields} }
+    // Every id the parse uses is one `newBlock` gave.
+    val block = fn(id:num):Block {
+        match blocks[id] {
+            nil => throw Error {type: "markdown.internal", msg: "no block $id"}
+            found => found
+        }
+    }
+    // Each call sets fields of a block by a literal, `put(id, block(id) +
+    // {count: 1})`, so the fields it sets are of the block's types.
+    val put = fn(id:num, changed:Block) { blocks = blocks + {[id]: changed} }
     val at = fn(depth:num):num { stack[depth] ?? 0 }
     val typeAt = fn(depth:num):str { block(at(depth)).type }
 
@@ -231,14 +267,14 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
         go(firstChild[id], [])
     }
 
-    val lines = fn(id:num):list {
+    val lines = fn(id:num):list<str> {
         val b = block(id)
         texts[b.from:b.from + b.count]
     }
 
-    val positions = fn(id:num):list {
+    val positions = fn(id:num):list<num> {
         val b = block(id)
-        val go = fn(i:num, out:list):list {
+        val go = fn(i:num, out:list<num>):list<num> {
             if (i >= b.from + b.count) { out } else { recur(i + 1, out + textPositions[i]) }
         }
         if (locations) { go(b.from, []) } else { [] }
@@ -246,7 +282,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
 
     val touch = fn(depth:num) {
         if (depth >= 0) {
-            set(at(depth), {sourceEnd: lineStart + len(line)})
+            put(at(depth), block(at(depth)) + {sourceEnd: lineStart + len(line)})
             recur(depth - 1)
         }
     }
@@ -275,27 +311,27 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
             if (isBlankText(rest)) { return false }
             val kept = trimEnd(rest)
             val consumed = len(content) - len(rest)
-            set(id, {text: kept, positions: sourcePositions[consumed:consumed + len(kept)],
+            put(id, block(id) + {text: kept, positions: sourcePositions[consumed:consumed + len(kept)],
                 sourceStart: if (locations && consumed > 0) { sourcePositions[consumed] } else { b.sourceStart }})
         } else if (kind == "heading") {
-            if (!b.setext) { set(id, {text: join(lines(id), ""), positions: positions(id)[:len(join(lines(id), ""))]}) }
+            if (b.setext != true) { put(id, block(id) + {text: join(lines(id), ""), positions: positions(id)[:len(join(lines(id), ""))]}) }
         } else if (kind == "code") {
             val content = lines(id)
-            if (b.fenced) {
+            if (b.fenced == true) {
                 val body = content[1:]
-                set(id, {info: unescape(trim(content[0])), text: if (len(body) == 0) { "" } else { join(body, "\n") + "\n" }})
+                put(id, block(id) + {info: unescape(trim(content[0])), text: if (len(body) == 0) { "" } else { join(body, "\n") + "\n" }})
             } else {
                 val blankTail = fn(i:num):num { if (i > 0 && isBlankText(content[i - 1])) { recur(i - 1) } else { i } }
                 val kept = content[:blankTail(len(content))]
-                set(id, {info: "", text: if (len(kept) == 0) { "" } else { join(kept, "\n") + "\n" }})
+                put(id, block(id) + {info: "", text: if (len(kept) == 0) { "" } else { join(kept, "\n") + "\n" }})
             }
         } else if (kind == "table") {
             val rows = lines(id)
-            val go = fn(i:num, out:list):list { if (i >= len(rows)) { out } else { recur(i + 1, out :+ splitRow(rows[i])) } }
-            val located = fn(i:num, out:list):list {
+            val go = fn(i:num, out:list<list<str>>):list<list<str>> { if (i >= len(rows)) { out } else { recur(i + 1, out :+ splitRow(rows[i])) } }
+            val located = fn(i:num, out:list<list<list<num>>>):list<list<list<num>>> {
                 if (i >= len(rows)) { out } else { recur(i + 1, out :+ rowPositions(rows[i], textPositions[b.from + i])) }
             }
-            set(id, {rows: go(0, []), rowPositions: if (locations) { located(0, []) } else { [] }})
+            put(id, block(id) + {rows: go(0, []), rowPositions: if (locations) { located(0, []) } else { [] }})
         } else if (kind == "list") {
             val items = children(id)
             val looseItem = fn(i:num):bool {
@@ -310,7 +346,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
                 }
                 if (loose(0)) { true } else { recur(i + 1) }
             }
-            set(id, {tight: !looseItem(0)})
+            put(id, block(id) + {tight: !looseItem(0)})
         }
         true
     }
@@ -331,16 +367,17 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
 
     // Opens a block of `fields` as the last child of the block at `depth`,
     // or of the nearest ancestor that can hold it; returns its depth.
-    val addChild = fn(depth:num, fields:map):num {
+    val addChild = fn(depth:num, fields:Patch):num {
         closeAbove(depth)
+        val kind = fields.type ?? "paragraph"
         val fit = fn() {
-            if (!canContain(typeAt(top), fields.type)) {
+            if (!canContain(typeAt(top), kind)) {
                 closeTop()
                 recur()
             }
         }
         fit()
-        if (top + 1 > maxDepth && NESTING[fields.type] == true) {
+        if (top + 1 > maxDepth && NESTING[kind] == true) {
             throw Error {type: "markdown.limit", msg: "blocks nest more than $maxDepth deep", data: {limit: "depth", max: maxDepth}}
         }
         val id = newBlock(fields)
@@ -398,7 +435,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
         texts = texts :+ content
         if (locations) {
             val start = if (from < 0) { offset } else { from }
-            val go = fn(i:num, out:list):list {
+            val go = fn(i:num, out:list<num>):list<num> {
                 if (i >= len(content)) { return out :+ (lineStart + len(line)) }
                 val delta = if (i < synthetic) { 0 } else { i - synthetic + (if (synthetic > 0) { 1 } else { 0 }) }
                 recur(i + 1, out :+ (lineStart + start + delta))
@@ -406,7 +443,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
             textPositions = textPositions :+ go(0, [])
             touch(depth)
         }
-        set(id, {count: block(id).count + 1})
+        put(id, block(id) + {count: block(id).count + 1})
     }
 
     // Adds the rest of the line to the block at `depth`, a partly consumed
@@ -536,8 +573,9 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
             return recur(depth + 1)
         }
         if (kind == "item") {
-            if (indent >= b.markerOffset + b.padding) {
-                advance(b.markerOffset + b.padding, true)
+            val width = (b.markerOffset ?? 0) + (b.padding ?? 0)
+            if (indent >= width) {
+                advance(width, true)
                 return recur(depth + 1)
             }
             if (blank && (lastChild[id] != nil || depth < top)) {
@@ -547,8 +585,9 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
             return depth - 1
         }
         if (kind == "code") {
-            if (b.fenced) {
-                if (indent <= 3 && charAt(firstNonspace) == b.fenceChar && closeFence(b.fenceChar) >= b.fenceLength) {
+            if (b.fenced == true) {
+                val fence = b.fenceChar ?? "`"
+                if (indent <= 3 && charAt(firstNonspace) == fence && closeFence(fence) >= (b.fenceLength ?? 3)) {
                     if (locations) { touch(depth) }
                     closeTop()
                     return -1
@@ -559,7 +598,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
                         recur(i - 1)
                     }
                 }
-                skip(b.fenceOffset)
+                skip(b.fenceOffset ?? 0)
                 return recur(depth + 1)
             }
             if (indent >= 4) {
@@ -617,10 +656,10 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
                     val [rest, found] = parseReferences(content, refs, sourcePositions)
                     refs = found
                     if (isBlankText(rest)) {
-                        set(id, {from: len(texts), count: 0})
+                        put(id, block(id) + {from: len(texts), count: 0})
                     } else {
                         val consumed = len(content) - len(rest)
-                        set(id, {type: "heading", level: level, setext: true, text: trimEnd(rest), positions: sourcePositions[consumed:consumed + len(trimEnd(rest))],
+                        put(id, block(id) + {type: "heading", level: level, setext: true, text: trimEnd(rest), positions: sourcePositions[consumed:consumed + len(trimEnd(rest))],
                             sourceStart: if (locations && consumed > 0) { sourcePositions[consumed] } else { block(id).sourceStart }})
                         if (locations) { touch(depth) }
                         offset = len(line)
@@ -678,13 +717,13 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
                 val count = block(id).count
                 val parent = depth - 1
                 if (count > 1) {
-                    set(id, {count: count - 1, sourceEnd: if (locations) { textPositions[block(id).from + count - 2][-1] } else { 0 }})
+                    put(id, block(id) + {count: count - 1, sourceEnd: if (locations) { textPositions[block(id).from + count - 2][-1] } else { 0 }})
                     closeTop()
                 } else {
                     top = top - 1
                 }
                 val opened = addChild(parent, {type: "table", aligns: table.aligns, head: table.head, headPositions: table.headPositions, sourceStart: table.sourceStart})
-                set(at(opened), {from: len(texts)})
+                put(at(opened), block(at(opened)) + {from: len(texts)})
                 offset = len(line)
                 return opened
             }
@@ -700,17 +739,17 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
         val b = block(id)
         if (blank) {
             val last = if (depth < top) { at(depth + 1) } else { lastChild[id] }
-            if (last != nil) { set(last, {lastLineBlank: true}) }
+            if (last != nil) { put(last, block(last) + {lastLineBlank: true}) }
         }
         val kind = b.type
         val emptyItem = kind == "item" && lastChild[id] == nil && depth == top && b.startLine == lineNumber
         // Blank lines in fenced code, and the line that opens an empty item,
         // do not make a list loose.
-        val lineBlank = blank && NEVER_BLANK[kind] != true && !(kind == "code" && b.fenced) && !emptyItem
-        set(id, {lastLineBlank: lineBlank})
+        val lineBlank = blank && NEVER_BLANK[kind] != true && !(kind == "code" && b.fenced == true) && !emptyItem
+        put(id, block(id) + {lastLineBlank: lineBlank})
         val clearAbove = fn(d:num) {
             if (d < depth) {
-                set(at(d), {lastLineBlank: false})
+                put(at(d), block(at(d)) + {lastLineBlank: false})
                 recur(d + 1)
             }
         }
@@ -725,7 +764,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
         } else if (blank) {
             nil
         } else if (ACCEPTS_LINES[kind] == true) {
-            if (kind == "heading" && !b.setext) {
+            if (kind == "heading" && b.setext != true) {
                 addLineText(depth, chopClosingHashes(line[firstNonspace:]), firstNonspace)
             } else {
                 advance(firstNonspace - offset, false)
@@ -765,21 +804,19 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):map 
     closeAbove(0)
 
     // The tree from `id`, without the parse's bookkeeping.
-    val build = fn(id:num):map {
+    val build = fn(id:num):markup.Raw {
         val b = block(id)
         val kind = b.type
-        val location = if (locations) { {sourceStart: b.sourceStart, sourceEnd: b.sourceEnd} } else { {} }
-        if (kind == "paragraph") { return location + {type: kind, text: b.text, positions: b.positions} }
-        if (kind == "heading") { return location + {type: kind, level: b.level, text: b.text, positions: b.positions} }
-        if (kind == "code") { return location + {type: kind, info: b.info, text: b.text} }
-        if (kind == "thematic") { return location + {type: kind} }
-        if (kind == "table") { return location + {type: kind, aligns: b.aligns, head: b.head, rows: b.rows, headPositions: b.headPositions, rowPositions: b.rowPositions} }
         val kids = children(id)
-        val go = fn(i:num, out:list<map>):list<map> { if (i >= len(kids)) { out } else { recur(i + 1, out :+ build(kids[i])) } }
-        if (kind == "list") {
-            return location + {type: kind, ordered: b.ordered, start: b.start, tight: b.tight, children: go(0, [])}
-        }
-        location + {type: kind, children: go(0, [])}
+        val go = fn(i:num, out:list<markup.Raw>):list<markup.Raw> { if (i >= len(kids)) { out } else { recur(i + 1, out :+ build(kids[i])) } }
+        val node:markup.Raw = if (kind == "paragraph") { {type: kind, text: b.text, positions: b.positions} }
+            else if (kind == "heading") { {type: kind, level: b.level, text: b.text, positions: b.positions} }
+            else if (kind == "code") { {type: kind, info: b.info, text: b.text} }
+            else if (kind == "thematic") { {type: kind} }
+            else if (kind == "table") { {type: kind, aligns: b.aligns, head: b.head, rows: b.rows, headPositions: b.headPositions, rowPositions: b.rowPositions} }
+            else if (kind == "list") { {type: kind, ordered: b.ordered, start: b.start, tight: b.tight, children: go(0, [])} }
+            else { {type: kind, children: go(0, [])} }
+        if (locations) { node + {sourceStart: b.sourceStart, sourceEnd: b.sourceEnd} } else { node }
     }
     {document: build(0), refs: refs}
 }
