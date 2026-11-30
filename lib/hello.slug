@@ -7,7 +7,7 @@
  * ```
  */
 
-val main = fn(args:list) match {
+val main = fn(args:list<str>) match {
     [] => println("Hello Slug!")
     [n, ...] => println("Hello $n!")
 }

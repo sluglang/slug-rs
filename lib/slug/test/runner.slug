@@ -9,6 +9,17 @@
 val test = import("slug.test")
 val {each} = import("slug.std")
 
+/**
+ * A declaration as `describe` gives it, as much of it as `run` reads: its
+ * name, its value, and its tags.
+ */
+export type Declaration = {name: str, value: any|nil, tags: list<Tag>}
+
+/**
+ * A tag on a declaration, as `@testWith`, with its arguments.
+ */
+export type Tag = {name: str, arguments: list<any|nil>}
+
 val Outcome = struct {
     kind:str,
     msg:str = "",
@@ -17,7 +28,7 @@ val Outcome = struct {
     error:any|nil = nil,
 }
 
-val invoke = fn(work:fn, arguments:list, expected:any|nil, example:bool):struct<Outcome> {
+val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool):struct<Outcome> {
     val result = test.attempt(fn() { work(...arguments) })
     if (result.threw) {
         match result.value {
@@ -46,14 +57,14 @@ val invoke = fn(work:fn, arguments:list, expected:any|nil, example:bool):struct<
  * for a failed test, a discovery/tag error, or a suite with no tests. Return
  * this value from main to make it the process exit status.
  */
-export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num {
+export val run = fn(modules:list<str>, discover:fn<list<Declaration>, str>, verbose:bool = false):num {
     var passed = 0
     var failed = 0
     var errors = 0
     var executed = 0
     var seen:map<str, bool> = {}
 
-    val report = fn(label:str, outcome:struct<Outcome>, arguments:list|nil, ran:bool):nil {
+    val report = fn(label:str, outcome:struct<Outcome>, arguments:list<any|nil>|nil, ran:bool):nil {
         if (ran) { executed = executed + 1 }
         if (outcome.kind == "pass") {
             passed = passed + 1
@@ -77,9 +88,9 @@ export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = fa
         nil
     }
 
-    val runDeclaration = fn(moduleName:str, declaration:map):nil {
+    val runDeclaration = fn(moduleName:str, declaration:Declaration):nil {
         val label = moduleName + "." + declaration.name
-        each(declaration.tags, fn(tag) {
+        each(declaration.tags, fn(tag:Tag) {
             if (tag.name != "test" && tag.name != "testWith") { return nil }
             match declaration.value {
                 work:fn => {
@@ -120,7 +131,7 @@ export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = fa
         if (discovery.threw) {
             report(moduleName, Outcome {kind: "error", msg: "cannot discover module", error: discovery.value}, nil, false)
         } else {
-            each(discovery.value, fn(declaration) { runDeclaration(moduleName, declaration) })
+            each(test.assertType<list<Declaration>>(discovery.value), fn(declaration:Declaration) { runDeclaration(moduleName, declaration) })
         }
         nil
     })

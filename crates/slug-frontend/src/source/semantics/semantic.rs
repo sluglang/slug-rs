@@ -142,6 +142,8 @@ pub(super) enum Type {
     /// A string literal type, as `"potion"`: the one string it names. It is
     /// a `str`.
     Text(String),
+    /// A whole number literal type: the type of that one number.
+    Number(i64),
     Bytes,
     Resource(ResourceIdentity),
     /// An enum's values; for a generic enum, with its type arguments, empty
@@ -302,6 +304,7 @@ impl Clone for Type {
             Self::Num => Self::Num,
             Self::Str => Self::Str,
             Self::Text(text) => Self::Text(text.clone()),
+            Self::Number(value) => Self::Number(*value),
             Self::Bytes => Self::Bytes,
             Self::Resource(identity) => Self::Resource(identity.clone()),
             Self::Enum(identity, arguments) => Self::Enum(identity.clone(), arguments.clone()),
@@ -798,6 +801,7 @@ impl Type {
             | Self::Num
             | Self::Str
             | Self::Text(_)
+            | Self::Number(_)
             | Self::Bytes
             | Self::Resource(_)
             | Self::Function(None)
@@ -921,13 +925,16 @@ impl Type {
         }
     }
 
-    /// The type with each string literal type at its top, or in a union
-    /// there, as `str`, as operations take it.
+    /// The type with each literal type at its top, or in a union there, as
+    /// `str` or `num`, as operations take it.
     pub(super) fn widen_text(&self) -> Self {
         match self {
             Self::Text(_) => Self::Str,
+            Self::Number(_) => Self::Num,
             Self::Union(members)
-                if members.iter().any(|member| matches!(member, Self::Text(_))) =>
+                if members
+                    .iter()
+                    .any(|member| matches!(member, Self::Text(_) | Self::Number(_))) =>
             {
                 Self::union(members.iter().map(Self::widen_text))
             }
@@ -1218,6 +1225,7 @@ impl Type {
             Self::Schema => matches!(self, Self::Schema),
             // A string literal type is a `str`.
             Self::Str => matches!(self, Self::Text(_)),
+            Self::Num => matches!(self, Self::Number(_)),
             Self::Struct(expected, expected_arguments) => match self {
                 Self::Struct(actual, actual_arguments) => {
                     expected.is_none()
@@ -1424,6 +1432,7 @@ impl fmt::Display for Type {
             Self::Num => formatter.write_str("num"),
             Self::Str => formatter.write_str("str"),
             Self::Text(text) => write!(formatter, "{text:?}"),
+            Self::Number(value) => write!(formatter, "{value}"),
             Self::Bytes => formatter.write_str("bytes"),
             Self::Resource(identity) => formatter.write_str(&identity.name),
             Self::Enum(identity, arguments) => {
@@ -1565,7 +1574,10 @@ fn display_application(
 /// both have of two different string literal types: then neither is
 /// assignable to the other, as two members of a tagged union are not.
 fn distinct_tags(left: &Type, right: &Type) -> bool {
-    let differ = |left: &Type, right: Option<&Type>| matches!((left, right), (Type::Text(left), Some(Type::Text(right))) if left != right);
+    let differ = |left: &Type, right: Option<&Type>| {
+        matches!((left, right), (Type::Text(left), Some(Type::Text(right))) if left != right)
+            || matches!((left, right), (Type::Number(left), Some(Type::Number(right))) if left != right)
+    };
     match (left, right) {
         (Type::Record { fields, .. }, Type::Record { .. }) => fields
             .iter()
@@ -1589,6 +1601,7 @@ pub(super) fn resolve_annotation(
 ) -> Result<Type, SourceError> {
     super::stack::grow(|| match annotation {
         TypeAnnotation::Literal(text) => Ok(Type::Text(text.clone())),
+        TypeAnnotation::Number(value) => Ok(Type::Number(*value)),
         TypeAnnotation::Name(name) => Ok(resolve_name(name, type_parameters)),
         TypeAnnotation::Apply { name, arguments } => {
             resolve_application(name, arguments, type_parameters, span)
@@ -1664,7 +1677,7 @@ fn reject_alias_applications(
                     reject_alias_applications(annotation, span, environment)?;
                 }
             }
-            TypeAnnotation::Name(_) | TypeAnnotation::Literal(_) => {}
+            TypeAnnotation::Name(_) | TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => {}
         }
         Ok(())
     })

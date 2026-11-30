@@ -203,8 +203,8 @@ case_pattern_list = case_pattern
                   | case_pattern , "," , case_pattern , { "," , case_pattern }
                    ;
 
-(* A type constraint applies to the complete case pattern, not to declarations
-   or nested patterns. *)
+(* A type constraint here applies to the complete case pattern. Inside a list
+or map pattern, a binding or wildcard may have its own, as `[true, c: str]`. *)
 case_pattern = match_pattern , [ ":" , type_annotation ] ;
 
 match_pattern = "_"
@@ -227,7 +227,10 @@ spread_pattern = "..." , [ identifier ] ;
 pinned_identifier = "^" , identifier ;
 
 (* Spread patterns must be final in list patterns. *)
-list_pattern = "[" , [ match_pattern , { "," , match_pattern } ] , "]" ;
+list_pattern = "[" , [ nested_pattern , { "," , nested_pattern } ] , "]" ;
+(* A binding or wildcard inside a list or map pattern matches only a value of
+   the type it names, bound as that type. *)
+nested_pattern = match_pattern | ( identifier | "_" ) , ":" , type_annotation ;
 
 map_pattern = "{" , [ map_pattern_body ] , "}"
             | "{|" , [ map_pattern_body ] , "|}"
@@ -238,10 +241,10 @@ map_pattern = "{" , [ map_pattern_body ] , "}"
    spread entries. *)
 map_pattern_body = "*" | map_pattern_entry , { "," , map_pattern_entry } , [ "," ] ;
 map_pattern_entry = spread_pattern
-                  | ( identifier | string ) , ":" , match_pattern
+                  | ( identifier | string ) , ":" , nested_pattern
                   | identifier
-                  | ( [ "-" ] , number | bytes | boolean ) , ":" , match_pattern
-                  | "[" , expression , "]" , ":" , match_pattern
+                  | ( [ "-" ] , number | bytes | boolean ) , ":" , nested_pattern
+                  | "[" , expression , "]" , ":" , nested_pattern
                   ;
 (* Bare identifiers and static string keys denote strings; quoted, literal,
    and computed keys require a value pattern. *)
@@ -259,9 +262,10 @@ type_annotation = type_term , { "|" , type_term } ;
 type_term = type_constructor , [ "<" , type_annotation , { "," , type_annotation } , ">" ] ;
 type_constructor = type_path | "fn" | "[" , [ type_annotation , { "," , type_annotation } ] , "]"
                  | record_type
-                 | string ;
+                 | string
+                 | [ "-" ] , integer ;
 (* A string is a literal type, the type of that one string; it may not
-   interpolate. *)
+   interpolate. A whole number is the type of that one number. *)
 (* A record type has at least one field. As in map keys, a reserved word other
    than true and false names a field; a quoted string may not interpolate. *)
 record_type = "{" , { NEWLINE } , record_field , { member_sep , record_field } ,

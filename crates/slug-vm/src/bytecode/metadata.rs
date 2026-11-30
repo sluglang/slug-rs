@@ -304,6 +304,8 @@ pub enum MatchType {
     Str,
     /// A string equal to this one: a string literal type, as `"potion"`.
     Text(String),
+    /// A number equal to this whole one: a number literal type, as `0`.
+    Number(i64),
     Bytes,
     Resource {
         module: String,

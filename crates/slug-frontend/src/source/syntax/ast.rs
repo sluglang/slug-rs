@@ -496,6 +496,8 @@ pub(super) enum TypeAnnotation {
     Record(Vec<(String, TypeAnnotation)>),
     /// `"potion"`: the type of the one string `potion`.
     Literal(String),
+    /// A whole number as a type: the type of that one number.
+    Number(i64),
 }
 #[derive(Clone, Debug)]
 pub(super) struct MatchCase {
@@ -533,6 +535,15 @@ pub(super) enum Pattern {
         name: String,
         pattern: Box<Pattern>,
     },
+    /// A binding or wildcard with a type, inside a list or map pattern, as
+    /// the `c: str` of `[true, c: str]`: it matches a value of that type,
+    /// bound as that type. `span` is the colon's, where the checker records
+    /// the type it resolves to.
+    Typed {
+        pattern: Box<Pattern>,
+        annotation: Box<TypeAnnotation>,
+        span: Box<SourceSpan>,
+    },
     List {
         items: Vec<Pattern>,
         rest: Option<RestPattern>,
@@ -554,7 +565,7 @@ impl Pattern {
     /// depth of any computed map key.
     pub(super) fn depth(&self) -> u32 {
         let nested = match self {
-            Pattern::At { pattern, .. } => pattern.depth(),
+            Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => pattern.depth(),
             Pattern::List { items, .. } => items.iter().map(Pattern::depth).max().unwrap_or(0),
             Pattern::Map { entries, .. } => entries
                 .iter()
@@ -708,7 +719,8 @@ impl Pattern {
             | Self::Binding(_)
             | Self::MapAll
             | Self::EnumCase { .. } => true,
-            Self::Pinned(_) => false,
+            // A typed binding's check may need the operands a match takes.
+            Self::Pinned(_) | Self::Typed { .. } => false,
             Self::At { pattern, .. } => pattern.is_static(),
             Self::List { items, .. } => items.iter().all(Self::is_static),
             Self::Map { entries, .. } => entries

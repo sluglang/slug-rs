@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "hello end denied 13\none\n5 s\n[1]\nannotation_mismatch\n"
+stderr = ""

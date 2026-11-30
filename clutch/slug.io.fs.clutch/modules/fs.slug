@@ -56,25 +56,25 @@ export type WatchBatch = {paths: list<str>, rescan: bool}
 
 // Typed native bindings, declared in this clutch's manifest. Each queues work
 // for the I/O thread, which sends one reply list through `reply`.
-foreign openRaw = fn(path:str, mode:num, reply:chan<list>):[num, File|nil]
-foreign readRaw = fn(file:File, maxBytes:num, reply:chan<list>):num
-foreign readLineRaw = fn(file:File, reply:chan<list>):num
-foreign writeRaw = fn(file:File, data:bytes, reply:chan<list>):num
-foreign writeTextRaw = fn(file:File, text:str, reply:chan<list>):num
-foreign syncRaw = fn(file:File, reply:chan<list>):num
+foreign openRaw = fn(path:str, mode:num, reply:chan<list<any|nil>>):[num, File|nil]
+foreign readRaw = fn(file:File, maxBytes:num, reply:chan<list<any|nil>>):num
+foreign readLineRaw = fn(file:File, reply:chan<list<any|nil>>):num
+foreign writeRaw = fn(file:File, data:bytes, reply:chan<list<any|nil>>):num
+foreign writeTextRaw = fn(file:File, text:str, reply:chan<list<any|nil>>):num
+foreign syncRaw = fn(file:File, reply:chan<list<any|nil>>):num
 foreign closeRaw = fn(file:File):nil
-foreign statRaw = fn(path:str, reply:chan<list>):num
-foreign listRaw = fn(path:str, reply:chan<list>):num
-foreign makeDirectoryRaw = fn(path:str, parents:num, reply:chan<list>):num
-foreign renameRaw = fn(from:str, to:str, reply:chan<list>):num
-foreign removeRaw = fn(path:str, reply:chan<list>):num
-foreign removeAllRaw = fn(path:str, reply:chan<list>):num
-foreign temporaryDirectoryRaw = fn(prefix:str, reply:chan<list>):num
+foreign statRaw = fn(path:str, reply:chan<list<any|nil>>):num
+foreign listRaw = fn(path:str, reply:chan<list<any|nil>>):num
+foreign makeDirectoryRaw = fn(path:str, parents:num, reply:chan<list<any|nil>>):num
+foreign renameRaw = fn(from:str, to:str, reply:chan<list<any|nil>>):num
+foreign removeRaw = fn(path:str, reply:chan<list<any|nil>>):num
+foreign removeAllRaw = fn(path:str, reply:chan<list<any|nil>>):num
+foreign temporaryDirectoryRaw = fn(prefix:str, reply:chan<list<any|nil>>):num
 foreign separatorRaw = fn():str
 foreign watchCreateRaw = fn(path:str, recursive:num, ready:chan<bool>):[num, WatchHandle|nil]
 foreign watchExcludeRaw = fn(watch:WatchHandle, path:str):num
-foreign watchStartRaw = fn(watch:WatchHandle, reply:chan<list>):num
-foreign watchDrainRaw = fn(watch:WatchHandle, reply:chan<list>):num
+foreign watchStartRaw = fn(watch:WatchHandle, reply:chan<list<any|nil>>):num
+foreign watchDrainRaw = fn(watch:WatchHandle, reply:chan<list<any|nil>>):num
 foreign watchStopRaw = fn(watch:WatchHandle):nil
 
 val READ = 0
@@ -82,38 +82,51 @@ val WRITE = 1
 val APPEND = 2
 
 // A channel for one reply.
-val replies = fn():chan<list> { chan(1) }
+val replies = fn():chan<list<any|nil>> { chan(1) }
 
-// The reply to work queued with `reply`, once the I/O thread sends it.
-val wait = fn(queued:num, reply:chan<list>):list {
+// What the I/O thread replies when work fails: a system error, with its
+// errno, code, and message; out of memory; or, reading a line, one longer
+// than 16 MiB, holding a NUL byte, or not UTF-8.
+type Failure = [2, num, str, str]|[3]|[5]|[6]|[7]
+
+// The reply to work queued with `reply`, once the I/O thread sends it, as
+// the reply type `R` its caller names, which the caller's check tests.
+val wait = fn<R>(queued:num, reply:chan<list<any|nil>>):R {
     if (queued != 0) {
         throw Error {type: "native.alloc", msg: "cannot queue file work: out of memory"}
     }
     match select { recv reply } {
-        result:list => result
+        result:list => replyAs(result)
         _ => throw Error {type: "native.io", msg: "the file I/O thread did not reply"}
     }
 }
 
+// A reply as the type `R` its caller names. Nothing here can test that
+// type, so the caller checks what it is given.
+val replyAs = fn<R>(reply:any|nil):R { reply }
+
 // Throws the failure in `reply` for `action`, such as "open notes.txt".
-val fail = fn(action:str, reply:list) {
+val fail = fn(action:str, reply:Failure) {
     match reply {
         [2, errno, code, message] => throw Error {
             type: "native.io",
-            msg: "cannot " + action + ": " + "$message",
+            msg: "cannot " + action + ": " + message,
             data: {code: code, errno: errno},
         }
         [5] => throw Error {type: "native.io", msg: "file line exceeds 16 MiB limit"}
         [6] => throw Error {type: "native.io", msg: "file line contains a NUL byte"}
         [7] => throw Error {type: "native.io", msg: "file line is not UTF-8"}
-        _ => throw Error {type: "native.alloc", msg: "cannot " + action + ": out of memory"}
+        [3] => throw Error {type: "native.alloc", msg: "cannot " + action + ": out of memory"}
     }
 }
 
-// Returns `reply` when it succeeded, and throws its failure otherwise.
-val check = fn(action:str, reply:list):list {
-    if (reply[0] != 0) { fail(action, reply) }
-    reply
+// Returns when `reply` says the work succeeded, and throws its failure
+// otherwise.
+val check = fn(action:str, reply:[0]|Failure) {
+    match reply {
+        [0] => nil
+        failure => fail(action, failure)
+    }
 }
 
 val opened = fn(path:str, mode:num):File {
@@ -125,7 +138,7 @@ val opened = fn(path:str, mode:num):File {
                 closeRaw(handle)
                 throw err
             }
-            check("open " + path, wait(queued, reply))
+            check("open " + path, wait<[0]|Failure>(queued, reply))
             handle
         }
         _ => throw Error {type: "native.alloc", msg: "cannot open " + path + ": out of memory"}
@@ -160,7 +173,7 @@ export val openAppend = fn(path:str):File {
  */
 export val readLine = fn(file:File):str|nil {
     val reply = replies()
-    match wait(readLineRaw(file, reply), reply) {
+    match wait<[0, str]|[1]|Failure>(readLineRaw(file, reply), reply) {
         [0, line] => line
         [1] => nil
         failure => fail("read file", failure)
@@ -174,7 +187,7 @@ export val readLine = fn(file:File):str|nil {
  */
 export val read = fn(file:File, maxBytes:num = 65536):bytes|nil {
     val reply = replies()
-    match wait(readRaw(file, maxBytes, reply), reply) {
+    match wait<[0, bytes]|[1]|Failure>(readRaw(file, maxBytes, reply), reply) {
         [0, data] => data
         [1] => nil
         failure => fail("read file", failure)
@@ -191,7 +204,7 @@ export val write = fn(file:File, content:str|bytes):num {
         text:str => writeTextRaw(file, text, reply)
         data:bytes => writeRaw(file, data, reply)
     }
-    match wait(queued, reply) {
+    match wait<[0, num]|Failure>(queued, reply) {
         [0, length] => length
         failure => fail("write file", failure)
     }
@@ -203,7 +216,7 @@ export val write = fn(file:File, content:str|bytes):num {
  */
 export val sync = fn(file:File):nil {
     val reply = replies()
-    check("sync file", wait(syncRaw(file, reply), reply))
+    check("sync file", wait<[0]|Failure>(syncRaw(file, reply), reply))
     nil
 }
 
@@ -232,7 +245,7 @@ export type Stat = {kind: str, size: num, modifiedMs: num}
  */
 export val stat = fn(path:str):Stat|nil {
     val reply = replies()
-    match wait(statRaw(path, reply), reply) {
+    match wait<[0, str, num, num]|[1]|Failure>(statRaw(path, reply), reply) {
         [0, kind, size, modified] => {kind: kind, size: size, modifiedMs: modified}
         [1] => nil
         failure => fail("stat " + path, failure)
@@ -244,8 +257,11 @@ export val stat = fn(path:str):Stat|nil {
  */
 export val list = fn(directory:str):list<str> {
     val reply = replies()
-    val names:list<str> = check("list " + directory, wait(listRaw(directory, reply), reply))[1:]
-    names
+    // A listing is as long as the directory: its status, then the names.
+    match wait<list<num|str>>(listRaw(directory, reply), reply) {
+        [0, ...names] => replyAs<list<str>>(names)
+        failure => fail("list " + directory, replyAs<Failure>(failure))
+    }
 }
 
 /**
@@ -255,7 +271,7 @@ export val list = fn(directory:str):list<str> {
 export val makeDirectory = fn(path:str, parents:bool = false):nil {
     val reply = replies()
     val flag = if (parents) { 1 } else { 0 }
-    check("make directory " + path, wait(makeDirectoryRaw(path, flag, reply), reply))
+    check("make directory " + path, wait<[0]|Failure>(makeDirectoryRaw(path, flag, reply), reply))
     nil
 }
 
@@ -266,7 +282,7 @@ export val makeDirectory = fn(path:str, parents:bool = false):nil {
  */
 export val rename = fn(from:str, to:str):nil {
     val reply = replies()
-    check("rename " + from + " to " + to, wait(renameRaw(from, to, reply), reply))
+    check("rename " + from + " to " + to, wait<[0]|Failure>(renameRaw(from, to, reply), reply))
     nil
 }
 
@@ -275,7 +291,7 @@ export val rename = fn(from:str, to:str):nil {
  */
 export val remove = fn(path:str):nil {
     val reply = replies()
-    check("remove " + path, wait(removeRaw(path, reply), reply))
+    check("remove " + path, wait<[0]|Failure>(removeRaw(path, reply), reply))
     nil
 }
 
@@ -285,7 +301,7 @@ export val remove = fn(path:str):nil {
  */
 export val removeAll = fn(path:str):nil {
     val reply = replies()
-    check("remove " + path, wait(removeAllRaw(path, reply), reply))
+    check("remove " + path, wait<[0]|Failure>(removeAllRaw(path, reply), reply))
     nil
 }
 
@@ -298,7 +314,7 @@ export val removeAll = fn(path:str):nil {
  */
 export val temporaryDirectory = fn(prefix:str = "slug-"):str {
     val reply = replies()
-    match wait(temporaryDirectoryRaw(prefix, reply), reply) {
+    match wait<[0, str]|Failure>(temporaryDirectoryRaw(prefix, reply), reply) {
         [0, path] => path
         failure => fail("make a temporary directory " + prefix, failure)
     }
@@ -384,7 +400,7 @@ export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> =
             }
             add(0)
             val reply = replies()
-            check("watch " + directory, wait(watchStartRaw(handle, reply), reply))
+            check("watch " + directory, wait<[0]|Failure>(watchStartRaw(handle, reply), reply))
             WatcherSchema {handle: handle, ready: ready}
         }
         _ => throw Error {type: "native.alloc", msg: "cannot create filesystem watch"}
@@ -411,9 +427,11 @@ export val ready = fn(watcher:Watcher):chan<bool> { watcher.ready }
  */
 export val drain = fn(watcher:Watcher):WatchBatch|nil {
     val reply = replies()
-    match wait(watchDrainRaw(watcher.handle, reply), reply) {
-        [0, rescan, ...paths] => {paths: paths, rescan: rescan}
+    // A batch is as long as its paths: its status and whether to rescan,
+    // then the paths.
+    match wait<list<num|bool|str>>(watchDrainRaw(watcher.handle, reply), reply) {
+        [0, rescan:bool, ...paths] => {paths: replyAs<list<str>>(paths), rescan: rescan}
         [1] => nil
-        failure => fail("drain filesystem watch", failure)
+        failure => fail("drain filesystem watch", replyAs<Failure>(failure))
     }
 }

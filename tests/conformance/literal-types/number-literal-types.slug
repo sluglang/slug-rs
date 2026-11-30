@@ -1,0 +1,33 @@
+// A whole number is a literal type: it tags a union of tuples or records,
+// narrows in a match and in `==`, and is checked by equality at run time.
+type Reply = [0, str]|[1]|[2, num, str]
+val read = fn(r:Reply):str {
+    match r {
+        [0, line] => line
+        [1] => "end"
+        [2, errno, message] => message + " " + errno
+    }
+}
+println(read([0, "hello"]), read([1]), read([2, 13, "denied"]))
+val tag = fn(r:Reply):str {
+    match r[0] {
+        0 => "zero"
+        1 => "one"
+        2 => "two"
+    }
+}
+println(tag([1]))
+type Item = {kind: 0, n: num}|{kind: 1, s: str}
+val show = fn(i:Item):str { if (i.kind == 0) { "" + i.n } else { i.s } }
+println(show({kind: 0, n: 5}), show({kind: 1, s: "s"}))
+val cast = fn<T>(value:any|nil):T { value }
+val float:any|nil = [1.0]
+val one:[1] = cast(float)
+println(one)
+val wrong = fn() {
+    defer onerror(error) { return error.type }
+    val reply:list<any|nil> = [3]
+    val r:[0]|[1] = cast(reply)
+    r
+}
+println(wrong())

@@ -1204,6 +1204,8 @@ impl Parser {
                 | TokenKind::RBrace
                 | TokenKind::Colon
                 | TokenKind::Interpolated(_)
+                | TokenKind::Int(_)
+                | TokenKind::Minus
                 | TokenKind::Fn
                 | TokenKind::Struct
                 | TokenKind::Nil => {}
@@ -2225,6 +2227,23 @@ impl Parser {
             }
         })
     }
+    /// A pattern inside a list or map pattern: a binding or wildcard there
+    /// may give a type, as `c: str`.
+    fn nested_pattern(&mut self) -> Result<Pattern, SourceError> {
+        let pattern = self.pattern()?;
+        if matches!(pattern, Pattern::Binding(_) | Pattern::Wildcard)
+            && self.matches(&TokenKind::Colon)
+        {
+            let span = self.next().span;
+            let annotation = self.type_annotation()?;
+            return Ok(Pattern::Typed {
+                pattern: Box::new(pattern),
+                annotation: Box::new(annotation),
+                span: Box::new(span),
+            });
+        }
+        Ok(pattern)
+    }
     fn rest_pattern(&mut self) -> RestPattern {
         self.next();
         if matches!(self.kind(), TokenKind::Name(_)) {
@@ -2254,7 +2273,7 @@ impl Parser {
                         }
                         break;
                     }
-                    items.push(self.pattern()?);
+                    items.push(self.nested_pattern()?);
                     if !self.matches(&TokenKind::Comma) {
                         break;
                     }
@@ -2382,7 +2401,7 @@ impl Parser {
                 }
                     let pattern = if self.matches(&TokenKind::Colon) {
                         self.next();
-                        self.pattern()?
+                        self.nested_pattern()?
                     } else {
                         let MapPatternKey::String(name) = &key else {
                             return Err(SourceError::at_token(
@@ -2534,6 +2553,14 @@ impl Parser {
                 }
                 TokenKind::Nil => TypeAnnotation::Name("nil".into()),
                 TokenKind::LBrace => return self.record_type(&token),
+                // A whole number is the type of that one number.
+                TokenKind::Int(value) => TypeAnnotation::Number(value),
+                TokenKind::Minus if matches!(self.kind(), TokenKind::Int(_)) => {
+                    let TokenKind::Int(value) = self.next().kind else {
+                        unreachable!("an integer was checked");
+                    };
+                    TypeAnnotation::Number(-value)
+                }
                 // A string literal is the type of that one string.
                 TokenKind::Interpolated(parts) => match parts.as_slice() {
                     [] => TypeAnnotation::Literal(String::new()),

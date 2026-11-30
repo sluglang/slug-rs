@@ -388,7 +388,7 @@ fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
         | TypeAnnotation::Tuple(arguments)
         | TypeAnnotation::Union(arguments) => arguments.iter().find_map(bare_name),
         TypeAnnotation::Record(fields) => fields.iter().find_map(|(_, field)| bare_name(field)),
-        TypeAnnotation::Literal(_) => None,
+        TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => None,
     }
 }
 

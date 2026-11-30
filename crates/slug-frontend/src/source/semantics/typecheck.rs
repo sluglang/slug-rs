@@ -1170,7 +1170,9 @@ impl ParameterConstraints {
 
     fn collect_pattern(&mut self, pattern: &Pattern) -> Result<(), SourceError> {
         super::stack::grow(|| match pattern {
-            Pattern::At { pattern, .. } => self.collect_pattern(pattern),
+            Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
+                self.collect_pattern(pattern)
+            }
             Pattern::List { items, .. } => {
                 for item in items {
                     self.collect_pattern(item)?;
@@ -2976,6 +2978,7 @@ fn record_exports(
 fn pattern_binding_names<'a>(pattern: &'a Pattern, names: &mut Vec<&'a String>) {
     super::stack::grow(|| match pattern {
         Pattern::Binding(name) | Pattern::At { name, .. } => names.push(name),
+        Pattern::Typed { pattern, .. } => pattern_binding_names(pattern, names),
         Pattern::List { items, .. } => {
             for item in items {
                 pattern_binding_names(item, names);
@@ -3124,6 +3127,9 @@ fn check_expression_inner(
                             binding.key_of = keys_source(collection, environment).map(Rc::new);
                         }
                     }
+                    // A destructuring declaration's typed bindings name
+                    // types, resolved before it binds.
+                    check_pattern(pattern, environment, type_parameters)?;
                     bind_semantic_pattern(pattern, &binding, environment);
                     if *mutable {
                         let declared_here = annotation.is_some();
@@ -3755,12 +3761,13 @@ fn check_expression_inner(
                             // A pattern of a union's tag and bindings covers
                             // the members it may match.
                             irrefutable_constraints.push(Some(covered));
-                        } else if let Pattern::Literal(Value::Str(text)) = &pattern.pattern
-                            && lists_literal(&reaching_type, text)
+                        } else if let Pattern::Literal(value) = &pattern.pattern
+                            && let Some(literal) = literal_type(value)
+                            && lists_literal(&reaching_type, &literal)
                         {
-                            // So does a string of a literal type the subject
-                            // lists.
-                            irrefutable_constraints.push(Some(Type::Text(text.to_string())));
+                            // So does a string or number of a literal type
+                            // the subject lists.
+                            irrefutable_constraints.push(Some(literal));
                         }
                         bind_case_pattern(
                             &pattern.pattern,
@@ -3793,25 +3800,30 @@ fn check_expression_inner(
                                             &pattern_covers(pattern, &unmatched).expect("checked"),
                                         )
                                     }
-                                    (Pattern::Literal(Value::Str(text)), _)
-                                        if lists_literal(&unmatched, text) =>
+                                    (Pattern::Literal(value), _)
+                                        if literal_type(value).is_some_and(|literal| {
+                                            lists_literal(&unmatched, &literal)
+                                        }) =>
                                     {
-                                        type_subtract(&unmatched, &Type::Text(text.to_string()))
+                                        type_subtract(
+                                            &unmatched,
+                                            &literal_type(value).expect("checked"),
+                                        )
                                     }
                                     _ => Some(unmatched),
                                 }
                             },
                         );
                     }
-                    // A case of string literals narrows the tag's binding to
-                    // the members whose tag it may be; any other case, to
-                    // those no earlier case matched.
+                    // A case of string or number literals narrows the tag's
+                    // binding to the members whose tag it may be; any other
+                    // case, to those no earlier case matched.
                     if let Some((name, index, remaining_members)) = &mut tagged {
                         let texts = case
                             .patterns
                             .iter()
                             .map(|pattern| match &pattern.pattern {
-                                Pattern::Literal(Value::Str(text)) => Some(text.as_ref()),
+                                Pattern::Literal(value) => literal_type(value),
                                 _ => None,
                             })
                             .collect::<Option<Vec<_>>>();
@@ -3845,6 +3857,7 @@ fn check_expression_inner(
                                     Pattern::Wildcard
                                     | Pattern::Binding(_)
                                     | Pattern::At { .. }
+                                    | Pattern::Typed { .. }
                                     | Pattern::List { .. }
                                     | Pattern::Map { .. }
                                     | Pattern::Pinned(_)
@@ -4184,6 +4197,21 @@ fn check_expression_inner(
                     && let Some(element) = constant_index(index, elements.len())
                 {
                     return Ok(elements[element].clone());
+                }
+                // So does one into a union of tuples, each long enough: one
+                // of their elements there, as a tag `r[0]`.
+                if let Type::Union(members) = collection.unfolded()
+                    && let Some(elements) = members
+                        .iter()
+                        .map(|member| match member.unfolded() {
+                            Type::Tuple(elements) => {
+                                constant_index(index, elements.len()).map(|at| elements[at].clone())
+                            }
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()
+                {
+                    return Ok(Type::union(elements));
                 }
                 let result = index_result(&collection, &index_type, &expression.span)?;
                 // One of a map's own keys reads one of its values.
@@ -5031,9 +5059,19 @@ fn list_append_result(list: &Type, value: &Type, span: &SourceSpan) -> Result<Ty
     }
 }
 
-/// The literal type of `text` in `expected`, itself or a member of it.
-fn expected_literal(expected: &Type, text: &str) -> Option<Type> {
-    let is = |member: &Type| matches!(member, Type::Text(literal) if literal == text);
+/// The literal type of `value`, a string or a whole number, as a case or a
+/// comparison tests it; `None` for any other value.
+fn literal_type(value: &Value) -> Option<Type> {
+    match value {
+        Value::Str(text) => Some(Type::Text(text.to_string())),
+        Value::Int(number) => Some(Type::Number(*number)),
+        _ => None,
+    }
+}
+
+/// The literal type `literal` in `expected`, itself or a member of it.
+fn expected_literal(expected: &Type, literal: &Type) -> Option<Type> {
+    let is = |member: &Type| member == literal;
     match expected.unfolded() {
         literal if is(&literal) => Some(literal),
         Type::Union(members) => members.into_iter().find(|member| is(member)),
@@ -5050,7 +5088,7 @@ fn expect_down(value: &Expr, expected: &Type, environment: &Environment) {
     // saying what to infer it as.
     let precise = !matches!(expected.unfolded(), Type::Union(members)
         if members.iter().filter(|member| !matches!(member, Type::Nil)).count() > 1
-            && !members.iter().all(|member| matches!(member.unfolded(), Type::Record { .. } | Type::Tuple(_) | Type::Text(_) | Type::Nil)));
+            && !members.iter().all(|member| matches!(member.unfolded(), Type::Record { .. } | Type::Tuple(_) | Type::Text(_) | Type::Number(_) | Type::Nil)));
     super::stack::grow(|| match &value.kind {
         ExprKind::Call { .. } if precise => {
             environment.expect_result(value.span.clone(), expected.clone());
@@ -5225,10 +5263,11 @@ fn as_expected_tuple(
     actual: Type,
     environment: &Environment,
 ) -> Type {
-    // A string literal where a literal type of it is expected is that type,
-    // as `"potion"` for `{kind: "potion"}`'s field.
-    if let ExprKind::Value(Value::Str(text)) = &value.kind
-        && let Some(literal) = expected_literal(expected, text.as_ref())
+    // A string or whole-number literal where a literal type of it is
+    // expected is that type, as `"potion"` for `{kind: "potion"}`'s field.
+    if let ExprKind::Value(value) = &value.kind
+        && let Some(literal) = literal_type(value)
+        && let Some(literal) = expected_literal(expected, &literal)
     {
         return literal;
     }
@@ -5504,6 +5543,7 @@ fn is_closed_coverage_type(value_type: &Type) -> bool {
         | Type::Num
         | Type::Str
         | Type::Text(_)
+        | Type::Number(_)
         | Type::Bytes
         | Type::Resource(_)
         | Type::Enum(..)
@@ -5731,10 +5771,10 @@ fn is_tagged(value_type: &Type) -> bool {
     match value_type.unfolded() {
         Type::Record { fields, .. } => fields
             .iter()
-            .any(|(_, field)| matches!(field, Type::Text(_))),
+            .any(|(_, field)| matches!(field, Type::Text(_) | Type::Number(_))),
         Type::Tuple(elements) => elements
             .iter()
-            .any(|element| matches!(element, Type::Text(_))),
+            .any(|element| matches!(element, Type::Text(_) | Type::Number(_))),
         _ => false,
     }
 }
@@ -5746,10 +5786,12 @@ fn pattern_covers(pattern: &Pattern, value_type: &Type) -> Option<Type> {
     let parts_irrefutable = match pattern {
         // A rest, discarded or bound, takes whatever is left.
         Pattern::List { items, .. } => items.iter().all(|item| {
-            is_irrefutable_pattern(item) || matches!(item, Pattern::Literal(Value::Str(_)))
+            is_irrefutable_pattern(item)
+                || matches!(item, Pattern::Literal(value) if literal_type(value).is_some())
         }),
         Pattern::Map { entries, .. } => entries.iter().all(|(_, value)| {
-            is_irrefutable_pattern(value) || matches!(value, Pattern::Literal(Value::Str(_)))
+            is_irrefutable_pattern(value)
+                || matches!(value, Pattern::Literal(literal) if literal_type(literal).is_some())
         }),
         _ => false,
     };
@@ -5771,7 +5813,9 @@ fn is_irrefutable_pattern(pattern: &Pattern) -> bool {
     super::stack::grow(|| match pattern {
         Pattern::Wildcard | Pattern::Binding(_) => true,
         Pattern::At { pattern, .. } => is_irrefutable_pattern(pattern),
-        Pattern::List { .. }
+        // A typed binding's type may reject a value.
+        Pattern::Typed { .. }
+        | Pattern::List { .. }
         | Pattern::Map { .. }
         | Pattern::Literal(_)
         | Pattern::Pinned(_)
@@ -5804,7 +5848,7 @@ enum FlowFact {
 fn tag_narrowing(
     name: &str,
     index: &Expr,
-    texts: &[&str],
+    texts: &[Type],
     environment: &Environment,
 ) -> Option<(Type, Type)> {
     let binding = environment.lookup(name)?;
@@ -5814,10 +5858,10 @@ fn tag_narrowing(
     tag_split(&binding.value_type, index, texts)
 }
 
-/// Whether `value_type` lists the literal type of `text`, itself or as a
+/// Whether `value_type` lists the literal type `literal`, itself or as a
 /// member of a union.
-fn lists_literal(value_type: &Type, text: &str) -> bool {
-    let is = |member: &Type| matches!(member, Type::Text(literal) if literal == text);
+fn lists_literal(value_type: &Type, literal: &Type) -> bool {
+    let is = |member: &Type| member == literal;
     match value_type.unfolded() {
         Type::Union(members) => members.iter().any(is),
         other => is(&other),
@@ -5826,7 +5870,7 @@ fn lists_literal(value_type: &Type, text: &str) -> bool {
 
 /// `value_type`, a union of record or tuple types, split by its tag at
 /// `index` against `texts`, as `tag_narrowing` does.
-fn tag_split(value_type: &Type, index: &Expr, texts: &[&str]) -> Option<(Type, Type)> {
+fn tag_split(value_type: &Type, index: &Expr, texts: &[Type]) -> Option<(Type, Type)> {
     // One record or tuple is a union of one, as the last member a match's
     // earlier cases leave.
     let (members, single) = match value_type.unfolded() {
@@ -5852,16 +5896,14 @@ fn tag_split(value_type: &Type, index: &Expr, texts: &[&str]) -> Option<(Type, T
     for member in &members {
         if let Some(tag) = tag_of(member) {
             {
-                let accepts = texts
-                    .iter()
-                    .any(|text| Type::Text((*text).to_string()).is_assignable_to(&tag));
+                let accepts = texts.iter().any(|literal| literal.is_assignable_to(&tag));
                 // Only a tag of exactly the tested texts is ruled out of the
                 // rest; `str` may be any of them or another.
                 let only_these = match &tag {
-                    Type::Text(text) => texts.contains(&text.as_str()),
-                    Type::Union(values) => values.iter().all(
-                        |value| matches!(value, Type::Text(text) if texts.contains(&text.as_str())),
-                    ),
+                    literal @ (Type::Text(_) | Type::Number(_)) => texts.contains(literal),
+                    Type::Union(values) => values.iter().all(|value| {
+                        matches!(value, Type::Text(_) | Type::Number(_)) && texts.contains(value)
+                    }),
                     _ => false,
                 };
                 if accepts {
@@ -5893,9 +5935,13 @@ fn tag_facts(
     right: &Expr,
     environment: &Environment,
 ) -> Option<(FlowFacts, FlowFacts)> {
-    let (tested, text) = match (&left.kind, &right.kind) {
-        (_, ExprKind::Value(Value::Str(text))) => (left, text),
-        (ExprKind::Value(Value::Str(text)), _) => (right, text),
+    let (tested, literal) = match (&left.kind, &right.kind) {
+        (_, ExprKind::Value(value)) if literal_type(value).is_some() => {
+            (left, literal_type(value)?)
+        }
+        (ExprKind::Value(value), _) if literal_type(value).is_some() => {
+            (right, literal_type(value)?)
+        }
         _ => return None,
     };
     let ExprKind::Index { collection, index } = &tested.kind else {
@@ -5904,7 +5950,7 @@ fn tag_facts(
     let ExprKind::Name(name) = &collection.kind else {
         return None;
     };
-    let (matched, rest) = tag_narrowing(name, index, &[text.as_ref()], environment)?;
+    let (matched, rest) = tag_narrowing(name, index, &[literal], environment)?;
     let matched = vec![FlowFact::Binding(name.clone(), matched)];
     let rest = vec![FlowFact::Binding(name.clone(), rest)];
     Some(if matches!(operator, Binary::Equal) {
@@ -6114,23 +6160,60 @@ fn static_map_member_binding(
 
 /// Declares the VM's own builtins with a fixed result. `cfg` gives a
 /// configured value as it is when it does not convert to its fallback's type,
-/// and `describe` a module's shape, so they stay dynamic.
+/// so it stays dynamic. `describe` gives a module's declarations in the shape
+/// the VM builds them.
 fn declare_vm_builtins(environment: &mut Environment) {
-    for (name, label, parameter, result) in [
-        ("int", "value", Type::Num, Type::Num),
-        ("stacktrace", "error", Type::universal(), Type::Str),
+    let parameter =
+        |label: &str, value_type: Type, has_default: bool| super::environment::CallableParameter {
+            label: Some(label.into()),
+            value_type,
+            has_default,
+            variadic: false,
+            inferred: false,
+        };
+    let tag = Type::record(
+        vec![
+            (
+                "arguments".into(),
+                Type::List(Some(Box::new(Type::universal()))),
+            ),
+            ("name".into(), Type::Str),
+        ],
+        false,
+    );
+    let declaration = Type::record(
+        vec![
+            ("documentation".into(), Type::union([Type::Str, Type::Nil])),
+            ("exported".into(), Type::Bool),
+            ("mutable".into(), Type::Bool),
+            ("name".into(), Type::Str),
+            ("tags".into(), Type::List(Some(Box::new(tag)))),
+            ("task".into(), Type::Bool),
+            ("value".into(), Type::universal()),
+        ],
+        false,
+    );
+    for (name, parameters, result) in [
+        ("int", vec![parameter("value", Type::Num, false)], Type::Num),
+        (
+            "stacktrace",
+            vec![parameter("error", Type::universal(), false)],
+            Type::Str,
+        ),
+        (
+            "describe",
+            vec![
+                parameter("module", Type::Str, false),
+                parameter("unexported", Type::Bool, true),
+            ],
+            Type::List(Some(Box::new(declaration))),
+        ),
     ] {
         if environment.lookup(name).is_none() {
             let mut binding = SemanticBinding::callable(CallableSignature {
                 generic_arity: 0,
                 type_parameter_names: Vec::new(),
-                parameters: vec![super::environment::CallableParameter {
-                    label: Some(label.into()),
-                    value_type: parameter,
-                    has_default: false,
-                    variadic: false,
-                    inferred: false,
-                }],
+                parameters,
                 result,
                 inferred_alternatives: Vec::new(),
                 result_unproven: Some(false),
@@ -6434,7 +6517,9 @@ fn bind_semantic_pattern(
         }
         // A destructured list binds its items as a match case does: a
         // tuple's in order, a list's by its element type.
-        Pattern::List { .. } => bind_case_pattern(pattern, &binding.value_type, environment),
+        Pattern::List { .. } | Pattern::Typed { .. } => {
+            bind_case_pattern(pattern, &binding.value_type, environment);
+        }
         Pattern::Literal(_) | Pattern::Wildcard | Pattern::Pinned(_) | Pattern::EnumCase { .. } => {
         }
     });
@@ -6447,6 +6532,19 @@ fn check_pattern(
 ) -> Result<(), SourceError> {
     super::stack::grow(|| match pattern {
         Pattern::At { pattern, .. } => check_pattern(pattern, environment, type_parameters),
+        Pattern::Typed {
+            pattern,
+            annotation,
+            span,
+        } => {
+            let constraint =
+                resolve_static_annotation(annotation, type_parameters, span, environment)?;
+            if !constraint.is_reifiable_match_constraint() {
+                return Err(unreifiable_constraint(&constraint, span));
+            }
+            environment.record_pattern_constraint(span.as_ref().clone(), constraint);
+            check_pattern(pattern, environment, type_parameters)
+        }
         Pattern::List { items, .. } => {
             for item in items {
                 check_pattern(item, environment, type_parameters)?;
@@ -6512,8 +6610,10 @@ fn pattern_members(pattern: &Pattern, value_type: &Type) -> Option<Type> {
 /// record type, by the string literals among its items or values: each one
 /// is of a type the member has there.
 fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
-    let accepts = |tag: Option<&Type>, text: &str| {
-        tag.is_none_or(|tag| Type::Text(text.to_string()).is_assignable_to(tag))
+    let accepts = |tag: Option<&Type>, value: &Value| {
+        tag.is_none_or(|tag| {
+            literal_type(value).is_none_or(|literal| literal.is_assignable_to(tag))
+        })
     };
     match (pattern, member.unfolded()) {
         (Pattern::List { items, rest }, Type::Tuple(elements)) => {
@@ -6525,14 +6625,14 @@ fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
                 .iter()
                 .zip(&elements)
                 .all(|(item, element)| match item {
-                    Pattern::Literal(Value::Str(text)) => accepts(Some(element), text),
+                    Pattern::Literal(value) => accepts(Some(element), value),
                     _ => true,
                 })
         }
         (Pattern::Map { entries, .. }, record @ Type::Record { .. }) => {
             entries.iter().all(|(key, value)| match (key, value) {
-                (MapPatternKey::String(name), Pattern::Literal(Value::Str(text))) => {
-                    accepts(record.record_field(name), text)
+                (MapPatternKey::String(name), Pattern::Literal(value)) => {
+                    accepts(record.record_field(name), value)
                 }
                 _ => true,
             })
@@ -6557,6 +6657,16 @@ fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Env
             Pattern::At { name, pattern } => {
                 environment.declare(name.clone(), SemanticBinding::value(value_type.clone()));
                 bind_case_pattern(pattern, value_type, environment);
+            }
+            // What matches is of the type named, and of the value's.
+            Pattern::Typed { pattern, span, .. } => {
+                let narrowed = match environment.pattern_constraint(span) {
+                    Some(constraint) => {
+                        type_intersection(value_type, &constraint).unwrap_or(constraint)
+                    }
+                    None => value_type.clone(),
+                };
+                bind_case_pattern(pattern, &narrowed, environment);
             }
             Pattern::List { items, rest } => {
                 // A tuple's items bind its elements in order, and a rest the
@@ -7915,6 +8025,7 @@ fn first_generic_parameter(value_type: &Type) -> Option<usize> {
         | Type::Num
         | Type::Str
         | Type::Text(_)
+        | Type::Number(_)
         | Type::Bytes
         | Type::Resource(_)
         | Type::List(None)
@@ -8788,7 +8899,9 @@ fn validate_case_pattern(
 
 fn validate_pattern(pattern: &Pattern, type_parameters: &[String]) -> Result<(), SourceError> {
     super::stack::grow(|| match pattern {
-        Pattern::At { pattern, .. } => validate_pattern(pattern, type_parameters),
+        Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
+            validate_pattern(pattern, type_parameters)
+        }
         Pattern::List { items, .. } => {
             for item in items {
                 validate_pattern(item, type_parameters)?;
@@ -9312,6 +9425,59 @@ mod tests {
             let error = compiles(body).expect_err(body);
             assert!(error.message.contains(message), "{body}: {}", error.message);
         }
+    }
+
+    #[test]
+    fn a_typed_binding_inside_a_pattern_binds_its_type() {
+        let compiles = |body: &str| super::super::compile("test.slug", body);
+        compiles(
+            "val f = fn(r:[bool, str|nil]):str { match r {\n [true, c: str] => c\n _ => \"\"\n} }\n\
+             val g = fn(m:map<str, any|nil>):num { match m {\n {n: n: num} => n + 1\n _ => 0\n} }\n\
+             val [first: num, second] = [5, \"x\"]\n\
+             val n:num = first\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        let error = compiles(
+            "val f = fn(r:[bool, str|nil]):num { match r {\n [true, c: str] => c\n _ => 0\n} }\n",
+        )
+        .expect_err("c is a str");
+        assert!(error.message.contains("got num|str"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_whole_number_is_a_literal_type_that_tags_a_union() {
+        const REPLY: &str = "type Reply = [0, str]|[1]|[2, num, str]\n";
+        let compiles = |body: &str| super::super::compile("test.slug", body);
+        compiles(&format!(
+            "{REPLY}val read = fn(r:Reply):str {{ match r {{\n [0, line] => line\n [1] => \"end\"\n [2, errno, msg] => msg + errno\n}} }}\n\
+             val tag = fn(r:Reply):str {{ match r[0] {{\n 0 => \"a\"\n 1 => \"b\"\n 2 => \"c\"\n}} }}\n\
+             val code:0|1 = 1\n"
+        ))
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        for (body, message) in [
+            (
+                "val read = fn(r:Reply):str { match r {\n [0, line] => line\n} }\n",
+                "missing",
+            ),
+            ("val c:0 = 1\n", "expected 0, got num"),
+        ] {
+            let error = compiles(&format!("{REPLY}{body}")).expect_err(body);
+            assert!(error.message.contains(message), "{body}: {}", error.message);
+        }
+    }
+
+    #[test]
+    fn describe_gives_a_modules_declarations_typed() {
+        let error = super::super::compile(
+            "test.slug",
+            "val d = describe(\"slug.string\")[0]\nval n:num = d.name\n",
+        )
+        .expect_err("a name is a str");
+        assert!(
+            error.message.contains("expected num, got str"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]

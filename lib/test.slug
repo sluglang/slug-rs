@@ -55,36 +55,43 @@ val testModuleName = fn(clutch:str, file:str):str {
     clutch + "." + dotted
 }
 
-val map = fn(items:list, f:fn):list {
-    val go = fn(i:num, out:list):list { if (i == len(items)) { out } else { recur(i + 1, out :+ f(items[i])) } }
+val map = fn<T, U>(items:list<T>, f:fn<U, T>):list<U> {
+    val go = fn(i:num, out:list<U>):list<U> { if (i == len(items)) { out } else { recur(i + 1, out :+ f(items[i])) } }
     go(0, [])
 }
 
-// The outcomes of one module's tests, each `{label, failure}`, where
-// `failure` is `nil` for a pass.
-val runModule = fn(name:str):list {
+// One test's outcome: `failure` is `nil` for a pass, and an example's
+// `arguments` are what it was given.
+type Outcome = {label: str, failure: test.Failure|nil, arguments: any|nil}
+
+// What `describe` gives of a declaration, and of one of its tags.
+type Declaration = {name: str, value: any|nil, tags: list<Tag>}
+type Tag = {name: str, arguments: list<any|nil>}
+
+// The outcomes of one module's tests.
+val runModule = fn(name:str):list<Outcome> {
     val described = test.attempt(fn() { describe(name, unexported = true) })
     if (described.threw) {
         val error = described.value
         return [{label: name, failure: {msg: "cannot load the module", error: error}}]
     }
-    val forDeclaration = fn(declaration:map):list {
+    val forDeclaration = fn(declaration:Declaration):list<Outcome> {
         val label = name + "." + declaration.name
-        val forTag = fn(tag:map):list {
+        val forTag = fn(tag:Tag):list<Outcome> {
             if (tag.name == "test") {
-                [{label: label, failure: test.runTest(declaration.value)}]
+                [{label: label, failure: runValue(declaration.value)}]
             } else if (tag.name == "testWith") {
                 val examples = test.examples(tag)
                 if (len(tag.arguments) % 2 != 0) {
                     [{label: label, failure: {msg: "@testWith needs pairs of an argument list and a result", error: tag.arguments}}]
                 } else {
-                    val go = fn(i:num, out:list):list {
+                    val go = fn(i:num, out:list<Outcome>):list<Outcome> {
                         if (i == len(examples)) {
                             out
                         } else {
                             val example = examples[i]
                             val number = i + 1
-                            val failure = test.check(declaration.value, example.arguments, example.expected)
+                            val failure = checkValue(declaration.value, example.arguments, example.expected)
                             val outcome = {label: "$label, example $number", failure: failure, arguments: example.arguments}
                             recur(i + 1, out :+ outcome)
                         }
@@ -97,15 +104,32 @@ val runModule = fn(name:str):list {
         }
         flatten(map(declaration.tags, forTag))
     }
-    flatten(map(described.value, forDeclaration))
+    flatten(map(test.assertType<list<Declaration>>(described.value), forDeclaration))
 }
 
-val flatten = fn(lists:list):list {
-    val go = fn(i:num, out:list):list { if (i == len(lists)) { out } else { recur(i + 1, out + lists[i]) } }
+val flatten = fn<T>(lists:list<list<T>>):list<T> {
+    val go = fn(i:num, out:list<T>):list<T> { if (i == len(lists)) { out } else { recur(i + 1, out + lists[i]) } }
     go(0, [])
 }
 
-val report = fn(outcome:map) {
+// A tagged declaration's value run as a test, or a failure when it is not a
+// function.
+val runValue = fn(value:any|nil):test.Failure|nil {
+    match value {
+        f: fn => test.runTest(f)
+        _ => {msg: "@test tags a value that is not a function", actual: value}
+    }
+}
+
+// A tagged declaration's value checked against an example, as `runValue`.
+val checkValue = fn(value:any|nil, arguments:any|nil, expected:any|nil):test.Failure|nil {
+    match value {
+        f: fn => test.check(f, arguments, expected)
+        _ => {msg: "@testWith tags a value that is not a function", actual: value}
+    }
+}
+
+val report = fn(outcome:Outcome) {
     val failure = outcome.failure
     if (failure != nil) {
         val label = outcome.label
@@ -178,7 +202,7 @@ val runClutch = fn(path:str):num {
 
 val usage = "usage: slug --allow-unexported test ./path/to/name.clutch ..."
 
-val main = fn(args:list):num {
+val main = fn(args:list<str>):num {
     if (len(args) == 0) {
         println(usage)
         return 2

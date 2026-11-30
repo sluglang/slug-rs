@@ -77,6 +77,26 @@ by a field or element of one.
 Literal types are strings only. Number and boolean literal types, and
 literal types as map keys, wait for a program that needs them.
 
+**Amended 2026-11-29: whole-number literal types.** The strict typing
+migration found the program: `slug.io.fs`'s native I/O thread replies with
+lists tagged by a status number, `[0, line]`, `[1]`, `[2, errno, code,
+message]`, and with string literal types only, those replies could not be
+told apart. So a whole number is a literal type too:
+
+- **`0`, `1`, `-1`, as types.** A literal type of a whole number written in
+  an annotation, as `[0, str]|[1]`, is the type of that one number. It is
+  assignable to `num`; `num` is not assignable to it.
+- **They behave as string literal types do.** An integer literal expression
+  is a `num`, unless an expected type includes a literal type it equals;
+  then it is that type. They narrow a union of records or tuples by a field
+  or element, in `match`, `==`, and patterns; they count toward a match's
+  coverage; and at run time a literal type checks equality, so `1.0` is a
+  `1`.
+- **Whole numbers only.** A fractional literal type has no program yet, and
+  equality of fractions is where `0.1 + 0.2` surprises.
+
+Boolean literal types, and literal types as map keys, still wait.
+
 Enums stay for sums a program defines and owns, as `Result` and
 `StoreError`, whose values need not be maps. Literal types are for data
 whose shape is given, structural and often from outside.

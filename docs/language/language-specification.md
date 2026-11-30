@@ -606,8 +606,12 @@ A whole case pattern may have a postfix type constraint, written
 `pattern: Type`. It is part of matching rather than a declaration annotation:
 the subject must satisfy both the constraint and the pattern before its guard
 is evaluated. Type-constraint failure selects the next case and does not
-produce a runtime type error. Constraints are not permitted inside nested
-patterns, so map entries retain their ordinary `key: pattern` syntax.
+produce a runtime type error. Inside a list or map pattern, a binding or
+wildcard may have a constraint of its own, as `[true, c: str]` or `{n: n:
+num}`: it matches only a value of that type, and binds it as that type. A map
+entry is still `key: pattern`, so its binding's constraint follows it, and
+`{n: str}` binds `str`. In a destructuring declaration, a value the
+constraint rejects fails as any pattern that does not match.
 
 ```slug
 match value {
@@ -907,17 +911,19 @@ signatures:
 ```slug
 val main = fn() { ... }
 val main = fn(args:list) { ... }
+val main = fn(args:list<str>) { ... }
 val main = fn(args:map) { ... }
 ```
 
-The zero-argument form receives no values. The `list` form receives the raw
-arguments following the entry program, in order. The `map` form receives the
+The zero-argument form receives no values. The `list` form, which may be
+written `list<str>`, receives the raw arguments following the entry program,
+in order, each a string. The `map` form receives the
 parsed argument map with `"options"` and `"positional"` entries. Its option-map
 keys use the resulting configuration keys, including entry-module prefixes for
 undotted options.
 
 The parameter name is not significant, but the one parameter must be required,
-non-variadic, and annotated exactly `list` or `map`. An unannotated parameter,
+non-variadic, and annotated exactly `list`, `list<str>`, or `map`. An unannotated parameter,
 a parameter with another annotation, or a defaulted or variadic parameter does
 not define an entrypoint. Imported `main` bindings do not participate.
 
@@ -1240,6 +1246,14 @@ field or constant position whose types are string literals, in `==` and
 [Record Types](record-types.md) describes; a match over a tag is exhaustive
 when it covers every member, by tag or by patterns of a tag and bindings,
 and a string literal case covers that literal of a subject that lists it.
+
+A whole number is a literal type too, as `0` or `-1`, and behaves as a
+string literal type does: it is assignable to `num`; an integer literal is
+that type where one is expected; it tags a union, as `[0, str]|[1]|[2, num,
+str]`, which narrows and is exhaustive by it; and at run time a check of it
+tests equality, so `1.0` is a `1`. Only whole numbers are literal types. A
+constant index into a union of tuples, each long enough, as `r[0]`, is one of
+their elements there, so a match over it narrows `r`.
 
 Where the type an expression must have is known before it is checked, in a
 declaration's annotation, a function's declared result, or a function

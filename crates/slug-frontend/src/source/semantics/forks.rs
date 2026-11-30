@@ -128,7 +128,9 @@ impl Analysis {
 
     fn walk_pattern(&mut self, pattern: &Pattern) -> Result<(), SourceError> {
         super::stack::grow(|| match pattern {
-            Pattern::At { pattern, .. } => self.walk_pattern(pattern),
+            Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
+                self.walk_pattern(pattern)
+            }
             Pattern::List { items, .. } => {
                 items.iter().try_for_each(|item| self.walk_pattern(item))
             }
@@ -350,6 +352,7 @@ fn pattern_names<'a>(pattern: &'a Pattern, names: &mut Vec<&'a str>) {
             names.push(name);
             pattern_names(pattern, names);
         }
+        Pattern::Typed { pattern, .. } => pattern_names(pattern, names),
         Pattern::List { items, rest } => {
             for item in items {
                 pattern_names(item, names);

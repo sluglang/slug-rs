@@ -1117,6 +1117,10 @@ fn encode_match_type(value: &MatchType, depth: usize, output: &mut Vec<u8>) -> R
             output.push(22);
             string(text, output);
         }
+        MatchType::Number(value) => {
+            output.push(23);
+            uleb_u64((value.unsigned_abs() << 1) - u64::from(*value < 0), output);
+        }
         MatchType::DeclaredStruct { path, line, column } => {
             output.push(21);
             string(path, output);
@@ -2128,6 +2132,7 @@ impl<'a> Reader<'a> {
                 Ok(MatchType::DeclaredStruct { path, line, column })
             }
             22 => Ok(MatchType::Text(self.string("match text type")?)),
+            23 => Ok(MatchType::Number(self.i64("match number type")?)),
             _ => Err(Error::InvalidStructure("match type kind".into())),
         }
     }

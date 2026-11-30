@@ -138,6 +138,24 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Language gaps the migration found, filled:
+  - A binding or wildcard inside a list or map pattern may name a type, as
+    `[true, c: str]` or `{n: n: num}`: it matches only a value of that
+    type, and binds it as that type, in match cases and destructuring.
+  - A whole number is a literal type, as `0` or `-1`, as a string is:
+    `[0, str]|[1]` narrows and is exhaustive by its numeric tag. Amended in
+    the literal types decision record.
+  - A constant index into a union of tuples, as `r[0]`, is one of their
+    elements there, so `match r[0] { ... }` narrows `r` by string or
+    number tags.
+  - `describe` is typed: its declarations are records of `name`,
+    `exported`, `mutable`, `task`, `documentation`, `tags`, and `value`.
+    The test runners use it, and `slug.test.runner` exports `Declaration`
+    and `Tag`.
+  - `main(args:list<str>)` is an entrypoint, as `main(args:list)` is.
+  - `slug.io.fs` types its I/O thread's replies by their status tags, each
+    checked when it arrives, and the loader reads a union inside a foreign
+    parameter's type, as `chan<list<any|nil>>`, as one member.
 - Strict typing migration, first batch (the core library and the small
   clutches):
   - A `select` is typed: a receive from a `chan<T>` gives `T|nil`, an

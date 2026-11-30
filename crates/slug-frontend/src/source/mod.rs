@@ -730,7 +730,7 @@ fn ineligible_main(expression: &ast::Expr) -> Option<(String, &SourceSpan)> {
                     parameter.name
                 ),
                 Some(annotation) => format!(
-                    "`main`'s parameter `{}` is annotated `{}`; an entrypoint's parameter is annotated exactly `list` or `map`",
+                    "`main`'s parameter `{}` is annotated `{}`; an entrypoint's parameter is annotated exactly `list`, `list<str>`, or `map`",
                     parameter.name,
                     annotation_text(annotation)
                 ),
@@ -757,6 +757,7 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
     match annotation {
         ast::TypeAnnotation::Name(name) => name.clone(),
         ast::TypeAnnotation::Literal(text) => format!("{text:?}"),
+        ast::TypeAnnotation::Number(value) => value.to_string(),
         ast::TypeAnnotation::Apply { name, arguments } => format!("{name}<{}>", join(arguments)),
         ast::TypeAnnotation::Tuple(elements) => format!("({})", join(elements)),
         ast::TypeAnnotation::Record(fields) => {

@@ -36,6 +36,7 @@ pub(super) struct Compiler {
     foreign_identities: HashMap<SourceSpan, CallableIdentity>,
     foreign_resource_signatures: HashMap<SourceSpan, ForeignResourceSignature>,
     match_constraints: HashMap<SourceSpan, Vec<Option<super::semantic::Type>>>,
+    pattern_constraints: HashMap<SourceSpan, super::semantic::Type>,
     expression_types: HashMap<SourceSpan, super::semantic::Type>,
     /// The runtime checks the checker recorded, by the site that makes them.
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
@@ -124,6 +125,7 @@ impl Compiler {
             foreign_identities: analysis.foreign_identities.clone(),
             foreign_resource_signatures: analysis.foreign_resource_signatures.clone(),
             match_constraints: analysis.match_constraints.clone(),
+            pattern_constraints: analysis.pattern_constraints.clone(),
             expression_types: analysis.expression_types.clone(),
             boundary_checks: analysis.boundary_checks.clone(),
             callable_identities: Vec::new(),
@@ -1837,7 +1839,12 @@ impl Compiler {
                         )
                         .with_end(case.end)
                     })?;
-                    lower_case_patterns(&case.patterns, constraints, &case.span)
+                    lower_case_patterns(
+                        &case.patterns,
+                        constraints,
+                        &self.pattern_constraints,
+                        &case.span,
+                    )
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             // A match on a list of the first locals, such as a function's
@@ -2088,7 +2095,7 @@ impl Compiler {
                 return Ok(());
             }
             let mut operands = Vec::new();
-            let pattern = lower_pattern(pattern, &mut operands);
+            let pattern = lower_pattern(pattern, &self.pattern_constraints, &mut operands)?;
             for operand in &operands {
                 self.emit_pattern_operand(state, operand, span)?;
             }
@@ -2432,75 +2439,98 @@ enum PatternOperand {
     StructSchema(String),
 }
 
-fn lower_pattern(pattern: &Pattern, operands: &mut Vec<PatternOperand>) -> MatchPattern {
-    super::stack::grow(|| match pattern {
-        Pattern::Literal(value) => MatchPattern::Literal(value.clone()),
-        Pattern::Wildcard => MatchPattern::Wildcard,
-        Pattern::Binding(_) => MatchPattern::Binding,
-        Pattern::Pinned(name) => {
-            let index = operands.len();
-            operands.push(PatternOperand::Pinned(name.clone()));
-            MatchPattern::Pinned(index)
-        }
-        Pattern::At { pattern, .. } => MatchPattern::At(Box::new(lower_pattern(pattern, operands))),
-        Pattern::List { items, rest } => MatchPattern::List {
-            items: items
-                .iter()
-                .map(|pattern| lower_pattern(pattern, operands))
-                .collect(),
-            rest: lower_rest_pattern(rest.as_ref()),
-        },
-        Pattern::Map {
-            entries,
-            rest,
-            exact,
-        } => MatchPattern::Map {
-            entries: entries
-                .iter()
-                .map(|(key, pattern)| {
-                    let key = match key {
-                        MapPatternKey::String(key) => MatchMapKey::String(key.clone()),
-                        MapPatternKey::Computed(expression) => {
-                            let index = operands.len();
-                            operands.push(PatternOperand::Computed(expression.clone()));
-                            MatchMapKey::Operand(index)
-                        }
-                    };
-                    (key, lower_pattern(pattern, operands))
-                })
-                .collect(),
-            rest: lower_rest_pattern(rest.as_ref()),
-            exact: *exact,
-        },
-        Pattern::MapAll => unreachable!("{{*}} declarations do not lower to match bytecode"),
-        Pattern::EnumCase { path, case } => {
-            let mut value = Expr::new(
-                ExprKind::Name(path.split('.').next().expect("enum path has a name").into()),
-                SourceSpan::new("<internal>", 1, 1),
-                SourcePosition { line: 1, column: 1 },
-            );
-            for member in path
-                .split('.')
-                .skip(1)
-                .chain(std::iter::once(case.as_str()))
-            {
-                value = Expr::new(
-                    ExprKind::Index {
-                        collection: Box::new(value),
-                        index: Box::new(Expr::new(
-                            ExprKind::Value(Value::string(member)),
-                            SourceSpan::new("<internal>", 1, 1),
-                            SourcePosition { line: 1, column: 1 },
-                        )),
-                    },
+/// `pattern` as the VM matches it; `constraints` are the types of the typed
+/// bindings inside it, by their colons' spans.
+fn lower_pattern(
+    pattern: &Pattern,
+    constraints: &HashMap<SourceSpan, super::semantic::Type>,
+    operands: &mut Vec<PatternOperand>,
+) -> Result<MatchPattern, SourceError> {
+    super::stack::grow(|| {
+        Ok(match pattern {
+            Pattern::Literal(value) => MatchPattern::Literal(value.clone()),
+            Pattern::Wildcard => MatchPattern::Wildcard,
+            Pattern::Binding(_) => MatchPattern::Binding,
+            Pattern::Pinned(name) => {
+                let index = operands.len();
+                operands.push(PatternOperand::Pinned(name.clone()));
+                MatchPattern::Pinned(index)
+            }
+            Pattern::At { pattern, .. } => {
+                MatchPattern::At(Box::new(lower_pattern(pattern, constraints, operands)?))
+            }
+            Pattern::Typed { pattern, span, .. } => {
+                let Some(constraint) = constraints.get(span) else {
+                    return Err(SourceError::semantic(
+                        SourceErrorCode::Internal,
+                        "missing resolved pattern type",
+                        span.as_ref().clone(),
+                    ));
+                };
+                MatchPattern::Constrained {
+                    pattern: Box::new(lower_pattern(pattern, constraints, operands)?),
+                    constraint: lower_match_type(constraint, operands)?,
+                }
+            }
+            Pattern::List { items, rest } => MatchPattern::List {
+                items: items
+                    .iter()
+                    .map(|pattern| lower_pattern(pattern, constraints, operands))
+                    .collect::<Result<_, _>>()?,
+                rest: lower_rest_pattern(rest.as_ref()),
+            },
+            Pattern::Map {
+                entries,
+                rest,
+                exact,
+            } => MatchPattern::Map {
+                entries: entries
+                    .iter()
+                    .map(|(key, pattern)| {
+                        let key = match key {
+                            MapPatternKey::String(key) => MatchMapKey::String(key.clone()),
+                            MapPatternKey::Computed(expression) => {
+                                let index = operands.len();
+                                operands.push(PatternOperand::Computed(expression.clone()));
+                                MatchMapKey::Operand(index)
+                            }
+                        };
+                        Ok((key, lower_pattern(pattern, constraints, operands)?))
+                    })
+                    .collect::<Result<_, SourceError>>()?,
+                rest: lower_rest_pattern(rest.as_ref()),
+                exact: *exact,
+            },
+            Pattern::MapAll => unreachable!("{{*}} declarations do not lower to match bytecode"),
+            Pattern::EnumCase { path, case } => {
+                let mut value = Expr::new(
+                    ExprKind::Name(path.split('.').next().expect("enum path has a name").into()),
                     SourceSpan::new("<internal>", 1, 1),
                     SourcePosition { line: 1, column: 1 },
                 );
+                for member in path
+                    .split('.')
+                    .skip(1)
+                    .chain(std::iter::once(case.as_str()))
+                {
+                    value = Expr::new(
+                        ExprKind::Index {
+                            collection: Box::new(value),
+                            index: Box::new(Expr::new(
+                                ExprKind::Value(Value::string(member)),
+                                SourceSpan::new("<internal>", 1, 1),
+                                SourcePosition { line: 1, column: 1 },
+                            )),
+                        },
+                        SourceSpan::new("<internal>", 1, 1),
+                        SourcePosition { line: 1, column: 1 },
+                    );
+                }
+                let index = operands.len();
+                operands.push(PatternOperand::Computed(value));
+                MatchPattern::Enum(index)
             }
-            let index = operands.len();
-            operands.push(PatternOperand::Computed(value));
-            MatchPattern::Enum(index)
-        }
+        })
     })
 }
 
@@ -2549,6 +2579,7 @@ fn local_list_pattern(pattern: &MatchPattern, count: usize) -> Option<&MatchPatt
 fn lower_case_patterns(
     patterns: &[CasePattern],
     constraints: &[Option<super::semantic::Type>],
+    nested: &HashMap<SourceSpan, super::semantic::Type>,
     span: &SourceSpan,
 ) -> Result<(MatchPattern, Vec<String>, Vec<PatternOperand>), SourceError> {
     if patterns.len() != constraints.len() {
@@ -2571,7 +2602,7 @@ fn lower_case_patterns(
     let mut operands = Vec::new();
     if let [pattern] = patterns {
         return Ok((
-            lower_case_pattern(pattern, constraints[0].as_ref(), &mut operands)?,
+            lower_case_pattern(pattern, constraints[0].as_ref(), nested, &mut operands)?,
             pattern_bindings(&pattern.pattern, span)?,
             operands,
         ));
@@ -2592,7 +2623,7 @@ fn lower_case_patterns(
                 .iter()
                 .zip(constraints)
                 .map(|(pattern, constraint)| {
-                    lower_case_pattern(pattern, constraint.as_ref(), &mut operands)
+                    lower_case_pattern(pattern, constraint.as_ref(), nested, &mut operands)
                 })
                 .collect::<Result<Vec<_>, _>>()?,
         ),
@@ -2604,9 +2635,10 @@ fn lower_case_patterns(
 fn lower_case_pattern(
     case_pattern: &CasePattern,
     constraint: Option<&super::semantic::Type>,
+    nested: &HashMap<SourceSpan, super::semantic::Type>,
     operands: &mut Vec<PatternOperand>,
 ) -> Result<MatchPattern, SourceError> {
-    let pattern = lower_pattern(&case_pattern.pattern, operands);
+    let pattern = lower_pattern(&case_pattern.pattern, nested, operands)?;
     let Some(constraint) = constraint else {
         return Ok(pattern);
     };
@@ -2856,6 +2888,7 @@ fn lower_match_type(
         Type::Num => Ok(MatchType::Num),
         Type::Str => Ok(MatchType::Str),
         Type::Text(text) => Ok(MatchType::Text(text.clone())),
+        Type::Number(value) => Ok(MatchType::Number(*value)),
         Type::Bytes => Ok(MatchType::Bytes),
         Type::Resource(identity) => Ok(MatchType::Resource {
             module: identity.runtime_module().into(),
@@ -2931,6 +2964,7 @@ fn pattern_bindings(pattern: &Pattern, span: &SourceSpan) -> Result<Vec<String>,
                 names.push(name.clone());
                 collect(pattern, names);
             }
+            Pattern::Typed { pattern, .. } => collect(pattern, names),
             Pattern::List { items, rest } => {
                 for item in items {
                     collect(item, names);
@@ -3013,7 +3047,11 @@ fn entrypoint_candidate(expression: &Expr) -> Option<(EntrypointArguments, &Sour
         [parameter]
             if parameter.default.is_none()
                 && !parameter.variadic
-                && matches!(&parameter.annotation, Some(TypeAnnotation::Name(name)) if name == "list") =>
+                && (matches!(&parameter.annotation,
+                    Some(TypeAnnotation::Name(name)) if name == "list")
+                    || matches!(&parameter.annotation,
+                        Some(TypeAnnotation::Apply { name, arguments })
+                            if name == "list" && matches!(arguments.as_slice(), [TypeAnnotation::Name(element)] if element == "str"))) =>
         {
             EntrypointArguments::List
         }
@@ -3205,7 +3243,9 @@ fn pattern_contains_scoped_defer(pattern: &Pattern) -> bool {
         | Pattern::Pinned(_)
         | Pattern::MapAll
         | Pattern::EnumCase { .. } => false,
-        Pattern::At { pattern, .. } => pattern_contains_scoped_defer(pattern),
+        Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
+            pattern_contains_scoped_defer(pattern)
+        }
         Pattern::List { items, .. } => items.iter().any(pattern_contains_scoped_defer),
         Pattern::Map { entries, .. } => entries.iter().any(|(key, pattern)| {
             matches!(key, MapPatternKey::Computed(key) if contains_scoped_defer(key))

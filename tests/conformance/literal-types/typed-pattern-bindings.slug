@@ -1,0 +1,26 @@
+// A binding inside a list or map pattern may name a type: the case matches
+// only a value of it, and binds it as that type.
+val first = fn(r:[bool, str|nil]):str {
+    match r {
+        [true, c: str] => c
+        _ => "none"
+    }
+}
+println(first([true, "a"]), first([true, nil]), first([false, "b"]))
+val count = fn(m:map<str, any|nil>):num {
+    match m {
+        {n: n: num} => n + 1
+        {n: _: str} => -1
+        _ => 0
+    }
+}
+println(count({n: 2}), count({n: "x"}), count({}))
+val [width: num, label] = [5, "x"]
+println(width + 1, label)
+val loose:list<any|nil> = ["x"]
+val failed = fn() {
+    defer onerror(error) { return error.msg }
+    val [n: num] = loose
+    n
+}
+println(failed())

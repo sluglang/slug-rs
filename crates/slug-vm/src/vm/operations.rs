@@ -636,6 +636,13 @@ fn matches_type_in(
         MatchType::Text(text) => {
             Ok(matches!(value, Value::Str(value) if value.as_ref() == text.as_str()))
         }
+        // A literal type is the one number, so equality is exact.
+        #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+        MatchType::Number(number) => Ok(match value {
+            Value::Int(value) => value == number,
+            Value::Float(value) => *value == *number as f64,
+            _ => false,
+        }),
         MatchType::Bytes => Ok(matches!(value, Value::Bytes(_))),
         MatchType::Resource { module, name } => {
             Ok(matches!(value, Value::NativeResource(resource) if resource.has_type(module, name)))
@@ -897,6 +904,7 @@ fn match_type_text(constraint: &MatchType) -> String {
         MatchType::Num => "num".into(),
         MatchType::Str => "str".into(),
         MatchType::Text(text) => format!("{text:?}"),
+        MatchType::Number(value) => format!("{value}"),
         MatchType::Bytes => "bytes".into(),
         MatchType::Resource { name, .. } | MatchType::Enum { name, .. } => name.clone(),
         MatchType::List(None) => "list".into(),

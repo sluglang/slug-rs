@@ -209,6 +209,26 @@ fn argument_annotation(native_type: &NativeType) -> String {
     }
 }
 
+/// The members of a union annotation, split at its top-level `|`s, so that
+/// `chan<list<any|nil>>` is one member.
+fn union_members(annotation: &str) -> Vec<&str> {
+    let mut members = Vec::new();
+    let (mut depth, mut start) = (0_i32, 0);
+    for (index, character) in annotation.char_indices() {
+        match character {
+            '<' | '(' | '{' => depth += 1,
+            '>' | ')' | '}' => depth -= 1,
+            '|' if depth == 0 => {
+                members.push(&annotation[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    members.push(&annotation[start..]);
+    members
+}
+
 /// Spells a union the way the frontend renders it: members sorted.
 fn union(members: &[&str]) -> String {
     members
@@ -243,8 +263,8 @@ fn compare(what: &str, annotation: Option<&str>, accepted: &[&str]) -> Result<()
 /// resource member, `module.R`, matches any import-qualified spelling of `R`,
 /// such as `alias.R`; the VM checks the exact resource identity at run time.
 fn annotation_matches(annotation: &str, expected: &str) -> bool {
-    let mut members = annotation.split('|').collect::<Vec<_>>();
-    let wanted = expected.split('|').collect::<Vec<_>>();
+    let mut members = union_members(annotation);
+    let wanted = union_members(expected);
     if members.len() != wanted.len() {
         return false;
     }

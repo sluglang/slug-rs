@@ -455,6 +455,9 @@ pub(super) struct SemanticAnalysis {
     pub(super) foreign_identities: HashMap<SourceSpan, CallableIdentity>,
     pub(crate) foreign_resource_signatures: HashMap<SourceSpan, ForeignResourceSignature>,
     pub(super) match_constraints: HashMap<SourceSpan, Vec<Option<Type>>>,
+    /// The type each typed binding inside a list or map pattern names, by
+    /// the span of its colon.
+    pub(super) pattern_constraints: HashMap<SourceSpan, Type>,
     pub(super) expression_types: HashMap<SourceSpan, Type>,
     /// The runtime checks each site makes: a declaration, an assignment, a
     /// `return`, a `defer`, a function literal for its parameters and its
@@ -501,6 +504,7 @@ struct SemanticRecords {
     foreign_identities: HashMap<SourceSpan, CallableIdentity>,
     foreign_resource_signatures: HashMap<SourceSpan, ForeignResourceSignature>,
     match_constraints: HashMap<SourceSpan, Vec<Option<Type>>>,
+    pattern_constraints: HashMap<SourceSpan, Type>,
     expression_types: HashMap<SourceSpan, Type>,
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
     /// The function literals whose result a value the checker could not
@@ -1374,6 +1378,20 @@ impl Environment {
             .insert(span, resource_signature);
     }
 
+    /// Records the type `value_type` a typed binding inside a pattern names,
+    /// at its colon's `span`.
+    pub(super) fn record_pattern_constraint(&self, span: SourceSpan, value_type: Type) {
+        self.records
+            .borrow_mut()
+            .pattern_constraints
+            .insert(span, value_type);
+    }
+
+    /// The type the typed binding at `span` names, once it is checked.
+    pub(super) fn pattern_constraint(&self, span: &SourceSpan) -> Option<Type> {
+        self.records.borrow().pattern_constraints.get(span).cloned()
+    }
+
     pub(super) fn record_match_constraints(
         &self,
         span: SourceSpan,
@@ -1539,6 +1557,7 @@ impl Environment {
             foreign_identities: records.foreign_identities.clone(),
             foreign_resource_signatures: records.foreign_resource_signatures.clone(),
             match_constraints: records.match_constraints.clone(),
+            pattern_constraints: records.pattern_constraints.clone(),
             expression_types: records.expression_types.clone(),
             boundary_checks,
             selected_globals: (!records.unknown_selection)

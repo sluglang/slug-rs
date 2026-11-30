@@ -61,7 +61,7 @@ The runtime also supplies these operations, described in the
 | `cfg(key, default)` | Immutable configuration value or fallback; `key` is a string. Fallback-based string conversion is not validation. |
 | `int(value)` | Truncates a finite number toward zero. |
 | `stacktrace(error)` | A string for the active error; use inside its error handler. |
-| `describe(module, unexported = false)` | List of declaration metadata; initializes the named module. Unexported inspection requires permission. |
+| `describe(module, unexported = false)` | List of declarations, each `{name: str, exported: bool, mutable: bool, task: bool, documentation: str\|nil, tags: list<{name: str, arguments: list<any\|nil>}>, value: any\|nil}`; initializes the named module. Unexported inspection requires permission. |
 | `import("module.name")` | Module exports; module names and resolution are host-controlled. |
 | `asset("name")` | Compile-time embedded bytes from the owning project's or clutch's assets; requires a literal name. |
 
@@ -262,11 +262,13 @@ exit. Tags alone do not run tests. See [test wiring](getting-started.md#test-fun
 Installed source: `lib/slug/test/runner.slug` in the Slug home.
 
 ```text
-run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num
+type Declaration = {name: str, value: any|nil, tags: list<Tag>}
+type Tag = {name: str, arguments: list<any|nil>}
+run = fn(modules:list<str>, discover:fn<list<Declaration>, str>, verbose:bool = false):num
 ```
 
 Pass module names and an application-defined callback
-`fn(name:str):list { describe(name) }`. Defining it in the test entry preserves
+`fn(name:str):list<runner.Declaration> { describe(name) }`. Defining it in the test entry preserves
 relative resolution of sibling test files. Only exported declarations are
 discovered by default. The runner executes `@test` and `@testWith` tags,
 continues after failures, and reports totals. Assertion failures and wrong

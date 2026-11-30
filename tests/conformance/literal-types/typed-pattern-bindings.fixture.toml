@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "a none none\n3 -1 0\n6 x\ndestructuring pattern did not match\n"
+stderr = ""

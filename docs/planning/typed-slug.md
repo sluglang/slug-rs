@@ -1108,19 +1108,26 @@ preconditions above as the condition for switching; its path is:
     - `m - k` did not take a key of type `K`.
     - Typed `select` found `tcp`'s timeout matches leaving `num|str`, and
       made a conformance fixture's `_` case unreachable.
-  - Left open by the batch:
-    - `slug.io.fs`'s I/O replies stay `chan<list>`: each operation replies
-      in its own shapes, told apart by numeric tags, which have no literal
-      types. Typing them wants number literal types or string tags from the
-      native side.
-    - The test runner (`lib/test.slug`, `lib/slug/test/runner.slug`) reads
-      `describe`'s result, a builtin the contract does not declare, so it
-      is unknown; typing the runner wants `describe` declared.
-    - A record field cannot hold a generic function, so
+  - Left open by the batch, and then filled (2026-11-29), except where
+    noted:
+    - [x] `slug.io.fs`'s I/O replies, told apart by numeric tags: whole
+      numbers are now literal types (the literal types decision, amended),
+      and each operation's reply is a union of tuples, as `[0, str]|[1]|
+      Failure`, passed through a generic `wait` so its caller checks it.
+      Listings and watch batches, of any length, read their tails as
+      `list<str>`, checked. Doing so found that `match r[0]` on a union of
+      tuples never narrowed, for string tags either: a constant index into
+      a union of tuples now reads their elements there. And the loader
+      split a parameter's `chan<list<any|nil>>` at its inner `|`.
+    - [x] The test runners read `describe`, now declared with its result's
+      record type beside `int` and `stacktrace`. `main(args:list<str>)` is
+      now an entrypoint, which the runner wanted.
+    - [x] A typed binding inside a list or map pattern, as `[true, c: str]`:
+      `Pattern::Typed`, lowered to the VM's nested `Constrained`, the type
+      recorded by the colon's span.
+    - [ ] A record field cannot hold a generic function, so
       `slug.random.Generator`'s `pick` and `shuffle` stay
       `fn<any|nil, list<any|nil>>`.
-    - A typed binding cannot appear inside a list pattern, as `[true, c:
-      str]`, which the narrowing of native results would use.
     - `json.Options` as a record: until the switch, an untyped caller's
       unknown option is no longer reported, since a record accepts extra
       fields.
