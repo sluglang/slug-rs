@@ -190,7 +190,7 @@ val contains = fn(xs:str|list<str>, v:str):bool {
 @test
 val factionsGoToWarAndMakePeace = fn() {
     val e = steps(created(2), 2, 150)
-    val wars = filter(e.annals, fn(a) { a.kind == "war" }) as list<empire.Fought>
+    val wars = filter(e.annals, fn(a) { a.kind == "war" })
     assertTrue(len(wars) >= 3)
     assertTrue(all(wars, fn(w) { w.by != w.against && w.last >= w.step + 1 }))
     // Each war began with a declaration and ended in peace.
@@ -229,7 +229,7 @@ val aBrokenFactionRisesAgain = fn() {
         factions: e0.factions[:trolls] + [e0.factions[trolls] + {strength: 5, brokenAt: e0.step - 10}] + e0.factions[trolls + 1:],
     }
     val later = steps(broken, 2, 60)
-    val risen = filter(later.annals, fn(a) { a.kind == "rose" && a.by == trolls }) as list<empire.Rose>
+    val risen = filter(later.annals, fn(a) { a.kind == "rose" && a.by == trolls })
     assertTrue(len(risen) > 0)
     // They rose at their home band.
     assertTrue(all(risen, fn(a) { string.split(a.at, ",")[2] == "" + e0.factions[trolls].home }))
@@ -255,12 +255,12 @@ val factionsHaveLeadersWhoDieAndAreSucceeded = fn() {
     assertTrue(all(range(len(e0.factions)), fn(i) { empire.leaderOf(e0, i) != nil }))
     assertEqual(string.split(empire.leaderOf(e0, 4) ?? "", " ")[0], "Warlord")
     val e = steps(e0, 2, 150)
-    val successions = filter(e.chronicle, fn(c) { c.kind == "succeeded" }) as list<empire.Succeeded>
+    val successions = filter(e.chronicle, fn(c) { c.kind == "succeeded" })
     assertTrue(len(successions) > 0)
     assertTrue(all(successions, fn(c) { c.who != c.leader }))
     // What a faction does, its leader leads.
-    assertTrue(all(filter(e.chronicle, fn(c) { c.kind == "declared" }) as list<empire.Declared>, fn(c) { c.leader != nil }))
-    assertTrue(all(filter(e.annals, fn(a) { a.kind == "war" }) as list<empire.Fought>, fn(a) { a.leader != nil }))
+    assertTrue(all(filter(e.chronicle, fn(c) { c.kind == "declared" }), fn(c) { c.leader != nil }))
+    assertTrue(all(filter(e.annals, fn(a) { a.kind == "war" }), fn(a) { a.leader != nil }))
 }
 
 @test

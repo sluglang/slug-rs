@@ -111,12 +111,12 @@ val theAnnalsKeepTheGreatEventsForGood = fn() {
     assertTrue(all(e.annals, fn(a) { any(["siege", "broken", "rose", "war"], fn(k) { a.kind == k }) }))
     assertTrue(any(e.annals, fn(a) { a.step < e.chronicle[0].step }))
     // Every fall ends a siege; one siege is one entry, however long.
-    val fell = filter(e.annals, fn(a) { a.kind == "siege" && a.fell }) as list<empire.Siege>
+    val fell = filter(e.annals, fn(a) { a.kind == "siege" && a.fell })
     assertTrue(len(fell) > 0)
     assertEqual(map(fell, fn(a) { [a.name, e.factions[a.by].name, a.last] }), map(e.fallen, fn(f) { [f.name, f.by, f.step] }))
     assertTrue(any(e.annals, fn(a) { a.kind == "siege" && a.held > 1 }))
     // A broken faction holds no land.
-    assertTrue(all(filter(e.annals, fn(a) { a.kind == "broken" }) as list<empire.Broken>, fn(a) { !any(keys(e.holds), fn(k) { e.holds[k] == a.against }) }))
+    assertTrue(all(filter(e.annals, fn(a) { a.kind == "broken" }), fn(a) { !any(keys(e.holds), fn(k) { e.holds[k] == a.against }) }))
 }
 
 @test

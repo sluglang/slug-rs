@@ -1,4 +1,5 @@
-val {map, range, times, any, all, contains, hasKey, sort, must, Result, or, orElse, orThrow} = import("slug.std")
+val {map, range, times, any, all, contains, hasKey, sort, must, Result, or, orElse, orThrow, filter, find} = import("slug.std")
+val std = import("slug.std")
 val {assertEqual, assertThrows} = import("slug.test")
 
 @test
@@ -142,4 +143,23 @@ val mustGivesAPresentValueItsType = fn() {
     assertEqual(xs, [1])
     val thrown = assertThrows(fn() { must(m["b"], "no b") }, "must") as {type: str, msg: str}
     assertEqual(thrown.msg, "no b")
+}
+
+// Events of two kinds, told apart by their `kind`.
+type War = {kind: "war", by: num, last: num}
+type Rose = {kind: "rose", by: num, home: str}
+
+@test
+val filterAndFindNarrowByTheirPredicate = fn() {
+    val events:list<War|Rose> = [{kind: "war", by: 1, last: 3}, {kind: "rose", by: 2, home: "Elmby"}]
+    // A predicate that narrows its parameter narrows what they give, so
+    // these are typed as the annotations say, with no conversion.
+    val wars:list<War> = filter(events, fn(a) { a.kind == "war" })
+    assertEqual(wars[0].last + 1, 4)
+    val risen:list<Rose> = filter(events, fn(a) { a.kind == "rose" && a.by == 2 })
+    val others:list<Rose> = std.filter(events, fn(a) { a.kind != "war" })
+    val piped:list<War> = events /> filter(fn(a) { a.kind == "war" })
+    assertEqual([risen[0].home, len(others), len(piped)], ["Elmby", 1, 1])
+    val first:War|nil = find(events, fn(e) { e.kind == "war" })
+    assertEqual(first, {kind: "war", by: 1, last: 3})
 }

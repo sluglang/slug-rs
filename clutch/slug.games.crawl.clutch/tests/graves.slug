@@ -156,7 +156,7 @@ val theAnnalsKeepOnlyTheLatestOfThePlayersEvents = fn() {
     val e0 = game.current().world.empire
     val great = len(e0.annals)
     val e = reduce(range(70), e0, fn(e, n) { empire.record(e, {step: e.step, kind: "death", who: "P" + n, level: 1, cause: "starved to death", at: "0,0,1", depth: 1}) })
-    val deaths = filter(e.annals, fn(a) { a.kind == "death" }) as list<empire.Death>
+    val deaths = filter(e.annals, fn(a) { a.kind == "death" })
     assertEqual(len(deaths), 60)
     assertEqual([deaths[0].who, deaths[59].who], ["P10", "P69"])
     assertEqual(len(e.annals), great + 60)

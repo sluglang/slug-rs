@@ -1275,6 +1275,14 @@ tests equality, so `1.0` is a `1`. Only whole numbers are literal types. A
 constant index into a union of tuples, each long enough, as `r[0]`, is one of
 their elements there, so a match over it narrows `r`.
 
+`slug.std`'s `filter` and `find` give the elements their predicate holds
+for, so a predicate whose body is a test that narrows its parameter, as a
+tag test, a nil test, or their `&&`, `||`, and `!` do in an `if`, narrows
+what they give: `filter(events, fn(e) { e.kind == "war" })` is a list of the
+union's `"war"` members, and `find` gives one of them or `nil`. The checker
+knows these two by what they do; a function of the same type, which may as
+well give the elements its predicate fails, narrows nothing.
+
 Where the type an expression must have is known before it is checked, in a
 declaration's annotation, a function's declared result, or a function
 literal's expected result, it reaches the calls, function literals, and

@@ -13,8 +13,8 @@ use super::{
     },
     environment::{
         CallableParameter, CallableSignature, CheckPlace, Environment, ImportSnapshots, KeyPath,
-        ModuleSnapshot, NilStartSite, SemanticAnalysis, SemanticBinding, SessionSnapshot,
-        function_value_type,
+        ModuleSnapshot, NilStartSite, Selection, SemanticAnalysis, SemanticBinding,
+        SessionSnapshot, function_value_type,
     },
     semantic::{
         AlternativeType, AlternativeVariable, InferredAlternative, ResourceIdentity,
@@ -6490,6 +6490,13 @@ fn imported_modules(
         for (name, incoming) in &snapshot.exports {
             let mut incoming = incoming.clone();
             incoming.set_resource_runtime_module(module_name.as_ref());
+            if module_name.as_ref() == "slug.std" {
+                incoming.selection = match name.as_str() {
+                    "filter" => Some(Selection::Every),
+                    "find" => Some(Selection::First),
+                    _ => None,
+                };
+            }
             let Some(existing) = result.get_mut(name) else {
                 result.insert(name.clone(), incoming);
                 continue;
@@ -7108,7 +7115,74 @@ fn check_call(
                 CheckPlace::CallResult
             },
         );
-        Ok(most_specific[0].result.clone())
+        Ok(
+            selected_by_predicate(callee, arguments, &most_specific[0].result, environment)
+                .unwrap_or_else(|| most_specific[0].result.clone()),
+        )
+    })
+}
+
+/// What a call of `slug.std`'s `filter` or `find` gives, narrowed by its
+/// predicate: the elements the predicate holds for are those its body,
+/// holding, narrows its parameter to, as `fn(a) { a.kind == "war" }`
+/// narrows a union of events to its `"war"` members, so `filter` gives a
+/// list of them and `find` one of them or `nil`. `None` when the callee is
+/// neither or the predicate narrows nothing.
+///
+/// The checker knows these two by what they do, not by a type that says it:
+/// a generic `fn<T>(list<T>, fn<bool, T>):list<T>` may as well give the
+/// elements its predicate fails. A type for predicates that narrow, as
+/// TypeScript's `x is S`, would let any function say so; see
+/// docs/planning/typed-slug.md.
+fn selected_by_predicate(
+    callee: &Expr,
+    arguments: &[CallArgument],
+    result: &Type,
+    environment: &Environment,
+) -> Option<Type> {
+    let selection = expression_binding(callee, environment)?.selection?;
+    let element = match (selection, result) {
+        (Selection::Every, Type::List(Some(element))) => element.as_ref().clone(),
+        (Selection::First, found) => found.without_nil(),
+        _ => return None,
+    };
+    let (parameter, body) = arguments.iter().find_map(|argument| match argument {
+        CallArgument::Positional(Expr {
+            kind: ExprKind::Function {
+                parameters, body, ..
+            },
+            ..
+        }) => match parameters.as_slice() {
+            [parameter] if !parameter.variadic => Some((parameter, body)),
+            _ => None,
+        },
+        _ => None,
+    })?;
+    // The body's one expression is the predicate's condition; a body that
+    // declares names first may rebind the parameter's.
+    let condition = match &body.kind {
+        ExprKind::Block(values) => match values.as_slice() {
+            [value] => value,
+            _ => return None,
+        },
+        _ => body.as_ref(),
+    };
+    let mut scoped = environment.clone();
+    scoped.declare(
+        parameter.name.clone(),
+        SemanticBinding::value(element.clone()),
+    );
+    let (holds, _) = condition_facts(condition, &scoped);
+    let narrowed = holds.into_iter().rev().find_map(|fact| match fact {
+        FlowFact::Binding(name, narrowed) if name == parameter.name => Some(narrowed),
+        _ => None,
+    })?;
+    if narrowed == element || !narrowed.is_assignable_to(&element) {
+        return None;
+    }
+    Some(match selection {
+        Selection::Every => Type::List(Some(Box::new(narrowed))),
+        Selection::First => Type::union([narrowed, Type::Nil]),
     })
 }
 
@@ -9550,6 +9624,24 @@ mod tests {
             .expect_err("a num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn only_std_filter_narrows_by_its_predicate() {
+        // A function of `filter`'s type may give what its predicate fails, as
+        // this one does, so a local `filter` narrows nothing.
+        let error = super::super::compile(
+            "test.slug",
+            "val filter = fn<T>(xs:list<T>, keep:fn<bool, T>):list<T> { xs }\n\
+             val events:list<{kind: \"war\"}|{kind: \"rose\"}> = [{kind: \"rose\"}]\n\
+             val wars:list<{kind: \"war\"}> = filter(events, fn(a) { a.kind == \"war\" })\n",
+        )
+        .expect_err("a local filter does not narrow");
+        assert!(
+            error.message.contains("expected list<{kind: \"war\"}>"),
             "{}",
             error.message
         );

@@ -138,6 +138,10 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- `slug.std`'s `filter` and `find` narrow by their predicate: when its body
+  narrows its parameter, as a tag test does, `filter(events, fn(e) { e.kind
+  == "war" })` is a list of the union's `"war"` members, and `find` gives one
+  or `nil`. Crawl's tests no longer convert such filters with `as`.
 - Strict typing migration, the test suites: Crawl's, `slug.core`'s, and
   `slug.text.markdown`'s tests read state through their types, not `any`,
   converting data from outside the type system with `as`. A literal-key read

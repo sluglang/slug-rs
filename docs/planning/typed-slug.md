@@ -1205,10 +1205,29 @@ preconditions above as the condition for switching; its path is:
     the reads exposed what the loose ones hid: a stream's `recv` with a
     timeout may give `nil`, and optional chunk fields, `walls`, `up`,
     `characters`, were read as present. What it found of the language:
-    - A filter by tag does not narrow: `filter(annals, fn(a) { a.kind ==
-      "war" })` is still a `list<Event>`, so the tests convert it, `as
-      list<Fought>`. A type-guard predicate, or filter narrowing by a
-      literal tag test, would remove this.
+    - A filter by tag did not narrow: `filter(annals, fn(a) { a.kind ==
+      "war" })` was still a `list<Event>`, so the tests converted it, `as
+      list<Fought>`. Now `slug.std`'s `filter` and `find` narrow by their
+      predicate (decided 2026-11-30): the checker binds the predicate's
+      parameter to the element type, takes what its body, holding, narrows
+      it to, as an `if` would, and narrows the result to that. It knows the
+      two by what they do, marked where `slug.std` is imported, since a
+      function of their type, `fn<T>(list<T>, fn<bool, T>):list<T>`, may as
+      well give what its predicate fails; a local `filter` narrows nothing.
+  - [ ] Later, if a user-written function needs to narrow by a predicate:
+    type guards, as TypeScript's `x is S`. A function type would say what
+    its predicate narrows to, `filter = fn<T, S:T>(xs:list<T>, f:fn<is S,
+    T>):list<S>`, and a guard would be inferred from a function literal, as
+    the checker now does for `filter`. Sound typing cannot trust a written
+    guard, as TypeScript does, so guards are only inferred, and a function
+    declaring one must be proven to give only what passed it: calling a
+    guard narrows its argument where it holds. It needs a subtype bound,
+    `S:T`, beyond the bounded generics planned, and a choice of one-sided
+    guards (true means `S`), which `filter` needs, or two-sided, which
+    `partition` and `reject` need. `filter` and `find` would then declare
+    their guards in place of being known, with nothing changed for their
+    callers. The trigger is the one for exact record types: a second
+    program that needs it.
     - A literal-key read of a declared map, `m["a"]`, was unknown: the map
       literal's member binding, which says nothing of its value, stood in
       for the read. Fixed.

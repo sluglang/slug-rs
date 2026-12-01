@@ -50,7 +50,9 @@ Match cases use `=>` and are separated by newlines or semicolons. `_` is a
 wildcard; ordinary names bind values, rather than comparing to an existing
 variable. Use a pinned pattern (`^name`) to compare to an existing value.
 Type constraints such as `items:list` narrow a case's value. Cover all possible
-inputs; use a deliberate fallback when the input is open-ended.
+inputs; use a deliberate fallback when the input is open-ended. A tag test in
+`slug.std`'s `filter` or `find` narrows what they give, so `filter(events,
+fn(e) { e.kind == "war" })` is a list of the `"war"` events.
 
 `value as Type` converts a value from outside the type system, such as parsed
 JSON, to a type, checking it deeply and throwing `annotation_mismatch` when it

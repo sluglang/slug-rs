@@ -172,6 +172,19 @@ pub(super) struct SemanticBinding {
     /// For a generic schema, how many type parameters it takes. Its fields'
     /// types refer to them as `Type::Generic(i)`.
     pub(super) schema_arity: usize,
+    /// For `slug.std`'s `filter` and `find`, which elements they give: those
+    /// their predicate holds for, so a predicate that narrows its parameter,
+    /// as a tag test does, narrows what they give.
+    pub(super) selection: Option<Selection>,
+}
+
+/// What a function known to select by a predicate gives of a list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Selection {
+    /// Every element the predicate holds for, as `filter` gives.
+    Every,
+    /// The first element it holds for, or `nil`, as `find` gives.
+    First,
 }
 
 #[derive(Clone, Debug)]
@@ -243,6 +256,7 @@ impl SemanticBinding {
             unavailable_module: None,
             member_facts: HashMap::new(),
             schema_arity: 0,
+            selection: None,
         }
     }
 
@@ -266,6 +280,7 @@ impl SemanticBinding {
             unavailable_module: None,
             member_facts: HashMap::new(),
             schema_arity: 0,
+            selection: None,
         }
     }
 
@@ -293,6 +308,7 @@ impl SemanticBinding {
             unavailable_module: None,
             member_facts: HashMap::new(),
             schema_arity: 0,
+            selection: None,
         }
     }
 
