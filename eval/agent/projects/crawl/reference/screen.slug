@@ -27,7 +27,7 @@ val pixelRow = fn(codes:bytes, r:num):bytes {
 /**
  * The frame showing `text`, a list of ROWS strings of printable ASCII.
  */
-export val render = fn(text:list):bytes {
+export val render = fn(text:list<str>):bytes {
     val rows = fn(t:num, acc:bytes):bytes {
         if (t == ROWS) {
             acc

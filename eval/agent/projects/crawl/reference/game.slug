@@ -5,6 +5,7 @@ val data = import("data")
 val rng = import("rng")
 val level = import("level")
 val string = import("slug.string")
+val {must} = import("slug.std")
 
 export val DIRECTIONS = {
     h: [-1, 0], j: [0, 1], k: [0, -1], l: [1, 0],
@@ -40,18 +41,46 @@ val ITEM_COMMANDS = {
     d: ItemCommand {verb: "Drop", kind: nil, nothing: "You have nothing to drop.", wrong: ""},
 }
 
-var state = {}
+// A pack entry: its letter, its item, and how many are stacked.
+type Entry = {letter: str, item: level.Item, count: num}
 
-export val current = fn():map { state }
+type Player = {
+    x: num, y: num, hp: num, maxHp: num, str: num, maxStr: num, gold: num, level: num, xp: num,
+    weapon: str|nil, armour: str|nil, food: num, regen: num, frozen: num, confused: num, blind: num,
+}
 
-val contains = fn(xs:list, v):bool {
+// The game's whole state; a level's fields are the current level's.
+type State = {
+    seed: num, turn: num, colours: list<str>, titles: list<str>,
+    known: {potions: list<num>, scrolls: list<num>},
+    messages: list<str>, more: list<str>, prompt: str|nil,
+    showingPack: bool, dead: bool, won: bool, sense: bool,
+    pack: list<Entry>, player: Player,
+    depth: num, map: list<str>, rooms: list<level.Room>, items: list<level.Thing>,
+    monsters: list<level.Monster>, memory: list<str>,
+}
+
+// Before the first game, a state with no level and nothing in it.
+val NO_PLAYER:Player = {
+    x: 0, y: 0, hp: 0, maxHp: 0, str: 0, maxStr: 0, gold: 0, level: 0, xp: 0,
+    weapon: nil, armour: nil, food: 0, regen: 0, frozen: 0, confused: 0, blind: 0,
+}
+var state:State = {
+    seed: 0, turn: 0, colours: [], titles: [], known: {potions: [], scrolls: []},
+    messages: [], more: [], prompt: nil, showingPack: false, dead: false, won: false, sense: false,
+    pack: [], player: NO_PLAYER, depth: 0, map: [], rooms: [], items: [], monsters: [], memory: [],
+}
+
+export val current = fn():State { state }
+
+val contains = fn<T>(xs:list<T>, v:T):bool {
     val go = fn(i:num):bool {
         if (i == len(xs)) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
     }
     go(0)
 }
 
-val write = fn(rows:list, x:num, y:num, text:str):list {
+val write = fn(rows:list<str>, x:num, y:num, text:str):list<str> {
     val row = rows[y]
     rows[:y] + [row[:x] + text + row[x + len(text):]] + rows[y + 1:]
 }
@@ -67,7 +96,7 @@ val terrain = fn(x:num, y:num):str {
 val passable = fn(x:num, y:num):bool { contains(PASSABLE, terrain(x, y)) }
 
 // The index of the first entry of `list` at (x, y), or -1.
-val indexAt = fn(list:list, x:num, y:num):num {
+val indexAt = fn(list:list<level.Spot>, x:num, y:num):num {
     val go = fn(i:num):num {
         if (i == len(list)) {
             -1
@@ -84,7 +113,7 @@ val say = fn(text:str) {
     state = state + {messages: state.messages :+ text}
 }
 
-val setPlayer = fn(p:map) {
+val setPlayer = fn(p:Player) {
     state = state + {player: p}
 }
 
@@ -97,7 +126,7 @@ val an = fn(word:str):str {
     if (contains(["a", "e", "i", "o", "u"], word[0])) { "an " + word } else { "a " + word }
 }
 
-val identified = fn(item:map):bool {
+val identified = fn(item:level.Item):bool {
     match item.kind {
         "potion" => contains(state.known.potions, item.type)
         "scroll" => contains(state.known.scrolls, item.type)
@@ -108,7 +137,7 @@ val identified = fn(item:map):bool {
 /**
  * The name of `count` of `item`, as messages and the inventory show it.
  */
-export val itemName = fn(item:map, count:num):str {
+export val itemName = fn(item:level.Item, count:num):str {
     val many = count > 1
     val n = "" + count + " "
     match item.kind {
@@ -152,7 +181,7 @@ val packIndex = fn(letter:str|nil):num {
 }
 
 // A pack entry's inventory line.
-val packLine = fn(e:map):str {
+val packLine = fn(e:Entry):str {
     val p = state.player
     val suffix = if (e.letter == p.weapon) {
         " (weapon in hand)"
@@ -164,13 +193,33 @@ val packLine = fn(e:map):str {
     e.letter + ") " + itemName(e.item, e.count) + suffix
 }
 
-val stacks = fn(a:map, b:map):bool {
-    a.kind == b.kind && (a.kind == "food" || ((a.kind == "potion" || a.kind == "scroll") && a.type == b.type))
+// An item's type, an index into its kind's table, or -1 for a kind with none.
+val itemType = fn(item:level.Item):num {
+    match item {
+        {kind: "potion", type: t} => t
+        {kind: "scroll", type: t} => t
+        {kind: "weapon", type: t} => t
+        {kind: "armour", type: t} => t
+        _ => -1
+    }
+}
+
+// A weapon's or armour's bonus, or 0 for any other item.
+val itemBonus = fn(item:level.Item):num {
+    match item {
+        {kind: "weapon", bonus: b} => b
+        {kind: "armour", bonus: b} => b
+        _ => 0
+    }
+}
+
+val stacks = fn(a:level.Item, b:level.Item):bool {
+    a.kind == b.kind && (a.kind == "food" || ((a.kind == "potion" || a.kind == "scroll") && itemType(a) == itemType(b)))
 }
 
 // Adds `item` to the pack: onto a stack it belongs to, or under the lowest
 // free letter if the pack has room. Returns the letter, or nil when full.
-val addToPack = fn(item:map):str|nil {
+val addToPack = fn(item:level.Item):str|nil {
     val stack = fn(i:num):num {
         if (i == len(state.pack)) {
             -1
@@ -224,7 +273,7 @@ val removeEntry = fn(letter:str) {
     })
 }
 
-val setEntry = fn(letter:str, e:map) {
+val setEntry = fn(letter:str, e:Entry) {
     val i = packIndex(letter)
     state = state + {pack: state.pack[:i] + [e] + state.pack[i + 1:]}
 }
@@ -236,7 +285,7 @@ val armourValue = fn():num {
         0
     } else {
         val item = state.pack[i].item
-        data.armours[item.type].armour + item.bonus
+        data.armours[itemType(item)].armour + itemBonus(item)
     }
 }
 
@@ -268,8 +317,8 @@ val pickUp = fn() {
 /**
  * The room whose rectangle, walls included, holds (x, y), or nil.
  */
-export val roomAt = fn(x:num, y:num):map|nil {
-    val go = fn(i:num):map|nil {
+export val roomAt = fn(x:num, y:num):level.Room|nil {
+    val go = fn(i:num):level.Room|nil {
         if (i == len(state.rooms)) {
             nil
         } else {
@@ -302,7 +351,7 @@ export val visible = fn(x:num, y:num):bool {
 // What the player remembers at (x, y): the item there, or the terrain.
 val sight = fn(x:num, y:num):str {
     val i = indexAt(state.items, x, y)
-    if (i >= 0) { GLYPHS[state.items[i].item.kind] } else { terrain(x, y) }
+    if (i >= 0) { must(GLYPHS[state.items[i].item.kind]) } else { terrain(x, y) }
 }
 
 // Records every visible square in the player's memory.
@@ -342,7 +391,7 @@ val see = fn() {
 
 val enterLevel = fn(depth:num) {
     val lv = level.generate(depth)
-    val blank = fn(i:num, rows:list):list {
+    val blank = fn(i:num, rows:list<str>):list<str> {
         if (i == level.HEIGHT) { rows } else { recur(i + 1, rows :+ (level.BLANK * level.WIDTH)) }
     }
     state = state + {
@@ -361,14 +410,15 @@ val enterLevel = fn(depth:num) {
 /**
  * The game's snapshot: its whole state, with the generator's state as `rng`.
  */
-export val snapshot = fn():map { state + {rng: rng.getState()} }
+export val snapshot = fn():map<str, any|nil> { (state as map<str, any|nil>) + {rng: rng.getState()} }
 
 /**
  * Continues the game a snapshot holds, exactly as it was saved.
  */
-export val load = fn(saved:map) {
-    rng.setState(saved.rng)
-    state = saved - "rng"
+export val load = fn(saved:map<str, any|nil>) {
+    rng.setState(saved.rng as num)
+    // The saved state, without the generator's, as `snapshot` gave it.
+    state = (saved - "rng") as State
 }
 
 /**
@@ -378,7 +428,7 @@ export val newGame = fn(seed:num) {
     rng.seed(seed)
     val colours = rng.shuffle(data.colours)
     val titles = rng.shuffle(data.titles)
-    state = {
+    val fresh:State = {
         seed: seed,
         turn: 0,
         colours: colours,
@@ -400,7 +450,10 @@ export val newGame = fn(seed:num) {
             x: 0, y: 0, hp: 12, maxHp: 12, str: 16, maxStr: 16, gold: 0, level: 1, xp: 0,
             weapon: "a", armour: "b", food: FOOD_START, regen: 0, frozen: 0, confused: 0, blind: 0,
         },
+        // No level yet: `enterLevel` makes the first.
+        depth: 0, map: [], rooms: [], items: [], monsters: [], memory: [],
     }
+    state = fresh
     enterLevel(1)
 }
 
@@ -414,11 +467,11 @@ val stepOk = fn(x:num, y:num, dx:num, dy:num):bool {
     passable(x + dx, y + dy) && (dx == 0 || dy == 0 || (passable(x + dx, y) && passable(x, y + dy)))
 }
 
-val kindOf = fn(m:map) { data.monsters[m.kind] }
+val kindOf = fn(m:level.Monster):struct<data.Monster> { data.monsters[m.kind] }
 
-val hasFlag = fn(m:map, flag:str):bool { contains(kindOf(m).flags, flag) }
+val hasFlag = fn(m:level.Monster, flag:str):bool { contains(kindOf(m).flags, flag) }
 
-val setMonster = fn(i:num, m:map) {
+val setMonster = fn(i:num, m:level.Monster) {
     state = state + {monsters: state.monsters[:i] + [m] + state.monsters[i + 1:]}
 }
 
@@ -467,17 +520,17 @@ val gainXp = fn(xp:num) {
 
 // Distances from the player over passable squares, by the step rule,
 // keyed y * WIDTH + x; monsters do not block.
-val distances = fn():map {
+val distances = fn():map<num, num> {
     val p = state.player
-    val go = fn(queue:list, head:num, dist:map):map {
+    val go = fn(queue:list<num>, head:num, dist:map<num, num>):map<num, num> {
         if (head == len(queue)) {
             dist
         } else {
             val c = queue[head]
             val x = c % level.WIDTH
             val y = (c - x) / level.WIDTH
-            val d = dist[c] + 1
-            val each = fn(i:num, q:list, dist:map):list {
+            val d = must(dist[c]) + 1
+            val each = fn(i:num, q:list<num>, dist:map<num, num>):[list<num>, map<num, num>] {
                 if (i == 8) {
                     [q, dist]
                 } else {
@@ -516,9 +569,9 @@ val openFor = fn(x:num, y:num):bool {
 }
 
 // The pack entries a nymph can steal: everything not wielded or worn.
-val stealable = fn():list {
+val stealable = fn():list<Entry> {
     val p = state.player
-    val go = fn(i:num, acc:list):list {
+    val go = fn(i:num, acc:list<Entry>):list<Entry> {
         if (i == len(state.pack)) {
             acc
         } else {
@@ -566,7 +619,8 @@ val monsterAttack = fn(i:num):bool {
 
 // Monster i's action. `dist` gives the distances when already computed.
 // Returns [still on the level, distances or nil].
-val monsterAct = fn(i:num, dist:map|nil):list {
+// Whether the monster is still on the level, and the distances so far.
+val monsterAct = fn(i:num, dist:map<num, num>|nil):[bool, map<num, num>|nil] {
     val m0 = state.monsters[i]
     val m = if (hasFlag(m0, "regenerates") && m0.hp < m0.maxHp) { m0 + {hp: m0.hp + 1} } else { m0 }
     setMonster(i, m)
@@ -593,7 +647,7 @@ val monsterAct = fn(i:num, dist:map|nil):list {
             val ds = dist ?? distances()
             val here = ds[m.y * level.WIDTH + m.x]
             // The first direction, in ORDER, to the open square nearest the player.
-            val best = fn(j:num, choice:list|nil, bestD:num):list|nil {
+            val best = fn(j:num, choice:list<num>|nil, bestD:num):list<num>|nil {
                 if (j == 8) {
                     choice
                 } else {
@@ -619,7 +673,7 @@ val monsterAct = fn(i:num, dist:map|nil):list {
 
 // Every monster acts, in list order, until the player dies.
 val monstersAct = fn() {
-    val go = fn(i:num, dist:map|nil) {
+    val go = fn(i:num, dist:map<num, num>|nil) {
         if (i < len(state.monsters) && !state.dead) {
             match monsterAct(i, dist) {
                 [true, ds] => recur(i + 1, ds)
@@ -698,8 +752,8 @@ val attack = fn(i:num) {
     val kind = kindOf(m)
     val p = state.player
     val w = packIndex(p.weapon)
-    val dice = if (w < 0) { [1, 2] } else { data.weapons[state.pack[w].item.type].damage }
-    val bonus = if (w < 0) { 0 } else { state.pack[w].item.bonus }
+    val dice = if (w < 0) { [1, 2] } else { data.weapons[itemType(state.pack[w].item)].damage }
+    val bonus = if (w < 0) { 0 } else { itemBonus(state.pack[w].item) }
     if (hits(p.level, strengthHit(p.str) + bonus, kind.armour)) {
         val roll = rng.roll(dice[0], dice[1]) + bonus + strengthDamage(p.str)
         val damage = if (roll < 0) { 0 } else { roll }
@@ -849,9 +903,9 @@ val read = fn(type:num) {
             val known = state.known
             state = state + {
                 known: if (item.kind == "potion") {
-                    known + {potions: known.potions :+ item.type}
+                    known + {potions: known.potions :+ itemType(item)}
                 } else {
-                    known + {scrolls: known.scrolls :+ item.type}
+                    known + {scrolls: known.scrolls :+ itemType(item)}
                 },
             }
             say(packLine(state.pack[i]))
@@ -861,7 +915,7 @@ val read = fn(type:num) {
         setPlayer(p + {x: spot.x, y: spot.y})
         say("You are somewhere else.")
     } else if (name == "magic mapping") {
-        val row = fn(y:num, rows:list):list {
+        val row = fn(y:num, rows:list<str>):list<str> {
             if (y == level.HEIGHT) {
                 rows
             } else {
@@ -884,8 +938,14 @@ val read = fn(type:num) {
             say("Your hands tingle.")
         } else {
             val e = state.pack[i]
-            setEntry(e.letter, e + {item: e.item + {bonus: e.item.bonus + 1}})
-            say("Your " + data.weapons[e.item.type].name + " glows blue for a moment.")
+            // What is wielded is a weapon.
+            match e.item {
+                {kind: "weapon", type: type, bonus: bonus} => {
+                    setEntry(e.letter, e + {item: {kind: "weapon", type: type, bonus: bonus + 1}})
+                    say("Your " + data.weapons[type].name + " glows blue for a moment.")
+                }
+                _ => say("Your hands tingle.")
+            }
         }
     } else {
         val i = packIndex(p.armour)
@@ -893,8 +953,14 @@ val read = fn(type:num) {
             say("Your skin crawls.")
         } else {
             val e = state.pack[i]
-            setEntry(e.letter, e + {item: e.item + {bonus: e.item.bonus + 1}})
-            say("Your " + data.armours[e.item.type].name + " glows silver for a moment.")
+            // What is worn is armour.
+            match e.item {
+                {kind: "armour", type: type, bonus: bonus} => {
+                    setEntry(e.letter, e + {item: {kind: "armour", type: type, bonus: bonus + 1}})
+                    say("Your " + data.armours[type].name + " glows silver for a moment.")
+                }
+                _ => say("Your skin crawls.")
+            }
         }
     }
 }
@@ -927,14 +993,16 @@ val useWith = fn(spec:struct<ItemCommand>, c:str, letter:str) {
             }
             "q" => {
                 takeOne(letter)
-                state = state + {known: state.known + {potions: if (contains(state.known.potions, e.item.type)) { state.known.potions } else { state.known.potions :+ e.item.type }}}
-                quaff(e.item.type)
+                val type = itemType(e.item)
+                state = state + {known: state.known + {potions: if (contains(state.known.potions, type)) { state.known.potions } else { state.known.potions :+ type }}}
+                quaff(type)
                 endTurn()
             }
             "r" => {
                 takeOne(letter)
-                state = state + {known: state.known + {scrolls: if (contains(state.known.scrolls, e.item.type)) { state.known.scrolls } else { state.known.scrolls :+ e.item.type }}}
-                read(e.item.type)
+                val type = itemType(e.item)
+                state = state + {known: state.known + {scrolls: if (contains(state.known.scrolls, type)) { state.known.scrolls } else { state.known.scrolls :+ type }}}
+                read(type)
                 endTurn()
             }
             "w" => {
@@ -1011,7 +1079,7 @@ val askWith = fn(spec:struct<ItemCommand>, c:str) {
  * fit in 80 columns joined by two spaces, or else the most that fit with
  * " --More--" after them (at least one).
  */
-val paginate = fn(messages:list):list {
+val paginate = fn(messages:list<str>):list<list<str>> {
     val width = fn(n:num):num { len(string.join(messages[:n], "  ")) }
     if (width(len(messages)) <= 80) {
         [messages, []]
@@ -1024,7 +1092,7 @@ val paginate = fn(messages:list):list {
     }
 }
 
-val showMessages = fn(messages:list) {
+val showMessages = fn(messages:list<str>) {
     match paginate(messages) {
         [shown, more] => state = state + {messages: shown, more: more}
     }
@@ -1042,7 +1110,7 @@ export val command = fn(key:str, shift:bool) {
     } else if (state.showingPack) {
         if (key == "space") { state = state + {showingPack: false, messages: []} }
     } else if (state.prompt != nil) {
-        val c = state.prompt
+        val c = must(state.prompt)
         if (key == "space") {
             state = state + {prompt: nil, messages: []}
         } else if (len(key) == 1) {
@@ -1090,10 +1158,10 @@ export val command = fn(key:str, shift:bool) {
  * The screen's 24 text rows: messages, the map as the player knows it (or
  * the pack), and the status line.
  */
-export val text = fn():list {
+export val text = fn():list<str> {
     val p = state.player
     val map = if (state.showingPack) {
-        val lines = fn(i:num, rows:list):list {
+        val lines = fn(i:num, rows:list<str>):list<str> {
             if (i == level.HEIGHT) {
                 rows
             } else {
@@ -1102,7 +1170,7 @@ export val text = fn():list {
         }
         lines(0, [])
     } else {
-        val monsters = fn(i:num, rows:list):list {
+        val monsters = fn(i:num, rows:list<str>):list<str> {
             if (i == len(state.monsters)) {
                 rows
             } else {

@@ -1,6 +1,6 @@
 val numbers = cfg("numbers", [12, 18, 30])
-val gcd = fn(a, b) { if (b == 0) { a } else { recur(b, a % b) } }
-val fold = fn(i, g, l) {
+val gcd = fn(a:num, b:num):num { if (b == 0) { a } else { recur(b, a % b) } }
+val fold = fn(i:num, g:num, l:num):[num, num] {
   if (i == len(numbers)) { [g, l] } else {
     val n = numbers[i]
     recur(i + 1, gcd(g, n), int(l * n / gcd(l, n)))

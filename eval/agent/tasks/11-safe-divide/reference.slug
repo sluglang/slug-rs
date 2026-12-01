@@ -1,13 +1,13 @@
 val pairs = cfg("pairs", [[10, 2], [7, 0], [9, 3]])
-val divide = fn(a, b) {
+val divide = fn(a:num, b:num):num {
   if (b == 0) { throw Error { type: "math.domain", msg: "division by zero" } }
   int(a / b)
 }
-val attempt = fn(a, b) {
+val attempt = fn(a:num, b:num) {
   defer onerror(err) { println("error:", err.msg) }
   println(divide(a, b))
 }
-val each = fn(i) {
+val each = fn(i:num) {
   if (i < len(pairs)) {
     attempt(pairs[i][0], pairs[i][1])
     recur(i + 1)

@@ -14,12 +14,12 @@ val BITS = [
 ]
 
 // The ports as heard: nothing while the amplifier bit (port 3, 0x20) is off.
-val audible = fn(ports:list):list {
+val audible = fn(ports:[num, num]):[num, num] {
     if ((ports[0] & 0x20) != 0) { [ports[0] & 0x1F, ports[1] & 0x1F] } else { [0, 0] }
 }
 
 // Starts each sound whose bit came on, and stops the siren when its bit goes off.
-val playSounds = fn(before:list, after:list) {
+val playSounds = fn(before:[num, num], after:[num, num]) {
     val go = fn(i:num) {
         if (i < len(BITS)) {
             val bit = BITS[i]
@@ -41,7 +41,7 @@ val main = fn() {
     arcade.overlay(0, 32, 224, 32, 0xff2020)
     arcade.overlay(0, 184, 224, 56, 0x20ff20)
     arcade.overlay(16, 240, 118, 16, 0x20ff20)
-    val define = fn(list:list) {
+    val define = fn(list:list<[str, bytes]>) {
         if (len(list) > 0) {
             arcade.sound(list[0][0], list[0][1], sounds.rate)
             recur(list[1:])
@@ -49,7 +49,7 @@ val main = fn() {
     }
     define(sounds.all())
     game.powerOn()
-    val loop = fn(heard:list) {
+    val loop = fn(heard:[num, num]) {
         val screen = game.tick(arcade.down("left"), arcade.down("right"), arcade.down("space"), arcade.down("enter"))
         val now = audible(game.ports())
         playSounds(heard, now)

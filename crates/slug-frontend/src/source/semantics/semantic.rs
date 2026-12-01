@@ -129,7 +129,7 @@ pub(super) type SchemaIdentity = NominalIdentity;
 pub(super) type ResourceIdentity = NominalIdentity;
 pub(super) type EnumIdentity = NominalIdentity;
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq, Hash)]
 pub(super) enum Type {
     /// Internal bottom type for expressions that cannot produce a value.
     Never,
@@ -211,6 +211,9 @@ pub(super) fn register_schema_fields(
             .borrow_mut()
             .insert(identity.clone(), (arity, fields));
     });
+    // A struct type compares by its schema's fields, so what was decided
+    // without them may differ now.
+    RECURSIVE_ASSIGNABLE.with(|decided| decided.borrow_mut().clear());
 }
 
 /// The field types of a struct of the schema `identity` names, with
@@ -354,7 +357,7 @@ pub(super) fn with_type_parameter_names<R>(names: &[String], work: impl FnOnce()
 }
 
 /// How assignability is being decided.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Proving {
     /// What may be assigned: an undetermined part conforms to anything.
     Allowed,
@@ -385,6 +388,17 @@ fn with_proving<R>(proving: Proving, work: impl FnOnce() -> R) -> R {
     let result = work();
     PROVING.with(|flag| flag.set(outer));
     result
+}
+
+std::thread_local! {
+    /// Whether one type is assignable to another, as decided outside any
+    /// coinductive assumption, for pairs with a recursive type in them:
+    /// comparing those unfolds them, which copies them whole, so a program
+    /// whose types are mutually recursive, as an interpreter's syntax tree
+    /// and values are, would otherwise compare the same pairs again and
+    /// again at that cost.
+    static RECURSIVE_ASSIGNABLE: std::cell::RefCell<HashMap<(Type, Type, Proving), bool>> =
+        std::cell::RefCell::new(HashMap::new());
 }
 
 std::thread_local! {
@@ -1140,6 +1154,29 @@ impl Type {
         if self == expected || matches!(self, Self::Never) {
             return true;
         }
+        let recursive =
+            |value: &Self| value.contains_part(&|part| matches!(part, Self::Recursive { .. }));
+        if ASSUMED.with(|assumed| assumed.borrow().is_empty())
+            && (recursive(self) || recursive(expected))
+        {
+            let key = (
+                self.clone(),
+                expected.clone(),
+                PROVING.with(std::cell::Cell::get),
+            );
+            if let Some(decided) =
+                RECURSIVE_ASSIGNABLE.with(|decided| decided.borrow().get(&key).copied())
+            {
+                return decided;
+            }
+            let decided = self.assignable_to(expected);
+            RECURSIVE_ASSIGNABLE.with(|cache| cache.borrow_mut().insert(key, decided));
+            return decided;
+        }
+        self.assignable_to(expected)
+    }
+
+    fn assignable_to(&self, expected: &Self) -> bool {
         // A type parameter stands for some type, nilable or not, which
         // `any|nil` covers either way.
         if (proving() && expected.accepts_every_value())
@@ -1410,13 +1447,27 @@ fn optional_pair_assignable(
 fn optional_signature_assignable(actual: Option<&[Type]>, expected: Option<&[Type]>) -> bool {
     match (actual, expected) {
         (_, None) | (None, Some(_)) => true,
+        // A signature lists its result first, then its parameters. A
+        // function whose result is narrower, or whose parameters are wider,
+        // serves where another is expected: its callers pass what the
+        // expected parameters take, which it accepts, and get what it gives,
+        // which the expected result accepts.
         (Some(actual), Some(expected)) => {
             actual.len() == expected.len()
-                && actual.iter().zip(expected).all(|(actual, expected)| {
-                    actual == expected
-                        || matches!(actual, Type::Unknown)
-                        || matches!(expected, Type::Unknown)
-                })
+                && actual
+                    .iter()
+                    .zip(expected)
+                    .enumerate()
+                    .all(|(position, (actual, expected))| {
+                        actual == expected
+                            || matches!(actual, Type::Unknown)
+                            || matches!(expected, Type::Unknown)
+                            || if position == 0 {
+                                actual.is_assignable_to(expected)
+                            } else {
+                                expected.is_assignable_to(actual)
+                            }
+                    })
         }
     }
 }

@@ -11,7 +11,7 @@ val math = import("slug.math")
 
 val abs = fn(n:num):num { if (n < 0) { -n } else { n } }
 
-val main = fn(args:list) {
+val main = fn(args:list<str>) {
     val string = import("slug.string")
     val frames = string.toInt(args[0]) ?? 3000
     val skill = string.toInt(args[1]) ?? 80
@@ -42,7 +42,7 @@ val main = fn(args:list) {
     }
 
     // The nearest column with a live alien, as a player Xr to stand at.
-    val target = fn(s:map):num|nil {
+    val target = fn(s:game.State):num|nil {
         val aliens = s.aliens
         val alive = fn(c:num, r:num):bool {
             if (r == 5) { false } else if (aliens[c + 11 * r] != 0) { true } else { recur(c, r + 1) }
@@ -58,7 +58,7 @@ val main = fn(args:list) {
     }
 
     // A falling shot that will land on the player soon.
-    val danger = fn(s:map):num|nil {
+    val danger = fn(s:game.State):num|nil {
         val check = fn(i:num):num|nil {
             if (i == 3) { nil } else {
                 val shot = s.shots[i]

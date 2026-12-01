@@ -79,6 +79,18 @@ pub(super) fn type_intersection(left: &Type, right: &Type) -> Option<Type> {
                 },
             ))
         }
+        // A kind with nothing said of its contents, as a match's `l:list`
+        // tests, meets every type of that kind at the more specific one.
+        (Type::List(_) | Type::Tuple(_), Type::List(None))
+        | (Type::Map(_), Type::Map(None))
+        | (Type::Function(_), Type::Function(None))
+        | (Type::Task(_), Type::Task(None))
+        | (Type::Channel(_), Type::Channel(None)) => Some(left.clone()),
+        (Type::List(None), Type::List(_) | Type::Tuple(_))
+        | (Type::Map(None), Type::Map(_))
+        | (Type::Function(None), Type::Function(_))
+        | (Type::Task(None), Type::Task(_))
+        | (Type::Channel(None), Type::Channel(_)) => Some(right.clone()),
         // A tuple is a list of its elements.
         (Type::Tuple(_), Type::List(_)) if left.is_assignable_to(right) => Some(left.clone()),
         (Type::List(_), Type::Tuple(_)) if right.is_assignable_to(left) => Some(right.clone()),

@@ -2677,10 +2677,15 @@ fn selected_inferred_alternative_rejects_a_replaced_live_binding() {
         .run_named(&program, "main")
         .expect_err("changed live inferred alternative rejects stale selection");
     assert_eq!(error.kind, RuntimeErrorKind::Module);
+    // The replacement's wider parameters serve where `fn<num, num, num>` is
+    // expected, but the later `val` shadows the `var`, so it cannot be
+    // assigned at all.
     assert!(
         error
             .message
-            .contains("expected fn<num, num, num>, got fn<num, any|nil, any|nil>")
+            .contains("cannot assign to immutable binding `combine`"),
+        "{}",
+        error.message
     );
     fs::remove_dir_all(root).expect("remove module directory");
 }

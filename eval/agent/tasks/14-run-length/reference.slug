@@ -1,5 +1,5 @@
 val text = cfg("text", "aaabccdddd")
-val encode = fn(i, current, count, out) {
+val encode = fn(i:num, current:str, count:num, out:str):str {
   if (i == len(text)) {
     if (count == 0) { out } else { out + current + "$count" }
   } else if (text[i] == current) {

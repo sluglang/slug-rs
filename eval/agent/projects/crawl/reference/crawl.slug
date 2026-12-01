@@ -65,7 +65,7 @@ val main = fn() {
     }
     loop(screen.render(game.text()))
     arcade.close()
-    val save = fn(path:str, value) {
+    val save = fn(path:str, value:any|nil) {
         if (path != "") {
             val file = fs.openWrite(path)
             fs.write(file, json.stringify(value) + "\n")

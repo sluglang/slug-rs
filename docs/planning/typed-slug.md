@@ -352,11 +352,12 @@ require.
 - [x] Infer generic arguments from expected types as well as arguments.
 - [x] Measure annotations needed on the repository's programs before and
   after (below).
-- [ ] Deferred: compare function types with a covariant result and
-  contravariant parameters, rather than equal pairs. Inference already does,
-  which is enough for `each`. As a type relation it changes the outcome of
-  the trial check that infers a `var`'s type, which breaks a `var` and `val`
-  overload pair in `module_loader`'s `selected_inferred_alternative_rejects_a_replaced_live_binding`.
+- [x] Compare function types with a covariant result and contravariant
+  parameters, rather than equal pairs (done 2026-12-01, when the eval's
+  HTTP reference typed its handlers and its grader's route list of untyped
+  handlers no longer conformed). The `module_loader` test it was deferred
+  for still rejects its module, now because the later `val` shadows the
+  `var` it assigns.
 - [ ] Deferred: a function literal passed to a function declared later in
   its module gets no expected types, since the callee's signature is not yet
   known; `slug.std` declares `reduce` before `flatMap` for this reason.
@@ -1214,6 +1215,42 @@ preconditions above as the condition for switching; its path is:
       two by what they do, marked where `slug.std` is imported, since a
       function of their type, `fn<T>(list<T>, fn<bool, T>):list<T>`, may as
       well give what its predicate fails; a local `filter` narrows nothing.
+  - The evaluation's references and task solutions (2026-12-01): 1,285
+    findings to 108, every one of them in what agents are given, which is
+    left as it is, since changing it changes the evaluation: the colony
+    workspace (87), the HTTP project's grading server (5), and the review
+    fixtures (15); and one in tiny, an unknown `match` result. Every
+    reference passes its cases. The mustache reference is now the typed
+    `slug.text.mustache` module, of which it was the origin; json took
+    `slug.fmt.json`'s annotations function by function. What it found:
+    - `cfg` had no type, so every task's input was unknown. It is now
+      `fn<T>(key:str, fallback:T):T`, its result widened as a `var`'s and
+      checked where it is called, so a configured value of the wrong type
+      throws there, naming the configured value.
+    - Function types compared by equality, so a handler `fn(r) { "ok" }`
+      did not serve as a `fn<any|nil, Request>`. Done, as above.
+    - A bare kind case, `l:list`, left every list in the cases after it,
+      as a bare `list` did not meet `list<Value>`.
+    - A record pattern's bindings were untyped when the subject's union had
+      a member that is not a record, as `num|{kind: "a", xs: list<str>}`:
+      the pattern was taken to maybe match the `num`.
+    - An alias cycle through several aliases was refused unless its last
+      reference was guarded, so `type Stmt = Block|...` with `type Block =
+      {body: list<Stmt>}` failed; and a field read on a union with a
+      recursive member failed.
+    - Checking slows badly with mutually recursive types: tiny's syntax
+      tree and values, `Value -> Closure -> Block -> Stmt -> Expr` and
+      `Scope -> Value`, took 7.2s to check, as each comparison unfolds a
+      recursive type by copying it whole. Caching top-level assignability
+      of such pairs halved it to 3.5s; caching unfoldings, keyed by the
+      type, made it slower. The fix is structural sharing in `Type`, so an
+      unfolding shares its body rather than copying it.
+    - The graded cases are programs written for gradual typing: they read
+      `jobs.run(...)["job-3"].value`, `json.parse(text).a`, and the like
+      without narrowing. A reference whose public result is precise fails
+      to compile them, so those results stay `any|nil` or `map<str,
+      any|nil>`, with a comment saying why. The cases need migrating before
+      the switch, or the switch breaks the evaluation.
   - [ ] Later, if a user-written function needs to narrow by a predicate:
     type guards, as TypeScript's `x is S`. A function type would say what
     its predicate narrows to, `filter = fn<T, S:T>(xs:list<T>, f:fn<is S,

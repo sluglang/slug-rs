@@ -435,6 +435,8 @@ pub(super) enum CheckPlace {
     CallResult,
     /// The value an `as` conversion converts.
     Conversion,
+    /// The value `cfg` reads, which must be of its fallback's type.
+    Configuration,
     /// What a `foreign` function returns, which host code gives.
     ForeignResult,
 }

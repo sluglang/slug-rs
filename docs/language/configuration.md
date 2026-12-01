@@ -166,7 +166,10 @@ environment or command line is converted according to the fallback passed to `cf
 | `list`                           | Wrap one string as a one-element list   |
 | Any other value, including `nil` | Return the string unchanged             |
 
-The fallback is a value contract, not a schema declaration. Configuration does not perform arbitrary coercion, validate
+The fallback is a value contract, not a schema declaration: `cfg`'s result
+is of the fallback's type, widened as a `var`'s first value is, and a value
+that, after conversion, is not of it throws an `annotation_mismatch` error
+where `cfg` is called. The fallback is not otherwise a schema declaration. Configuration does not perform arbitrary coercion, validate
 unknown keys, or provide mutable updates. Modules that need richer validation should validate the value returned by
 `cfg` themselves.
 

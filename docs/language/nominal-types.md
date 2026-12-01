@@ -199,9 +199,12 @@ type Odd = map<str, Even>
 A recursive alias must be contractive and regular; otherwise it is a source
 error with code `recursive_type_alias`:
 
-- **Contractive.** Every reference back to an alias being defined is inside
-  `list`, `map`, `task`, `chan`, a tuple, or a function type, so that the
-  alias describes values. `type Loop = Loop|nil` and `type A = B` with
+- **Contractive.** Every cycle back to an alias being defined passes
+  through `list`, `map`, `task`, `chan`, a record field, a tuple, or a
+  function type, so that the alias describes values. A cycle of several
+  aliases needs one such place anywhere on it: `type Stmt = Block|Print`
+  with `type Block = {body: list<Stmt>}` is allowed, though `Stmt` names
+  `Block` directly. `type Loop = Loop|nil` and `type A = B` with
   `type B = A` are errors, and so is a reference through another alias's
   parameter that is not inside one: with `type Opt<T> = T|nil`, `type L =
   Opt<L>` is an error, while with `type Box<T> = list<T>`, `type L =

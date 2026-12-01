@@ -13,7 +13,7 @@
  */
 val random = import("slug.random")
 val math = import("slug.math")
-val {map, filter, range, reduce} = import("slug.std")
+val {map, filter, range, reduce, must} = import("slug.std")
 
 val ROCK = "#"
 val FLOOR = "."
@@ -26,33 +26,38 @@ val SIGHT = 6
 // The eight directions, clockwise from north.
 val DIRECTIONS = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]]
 
+// An ant: its id, its number, where it stands, and whether it carries food.
+type Ant = {id: str, n: num, x: num, y: num, carrying: bool}
+// What the ants have counted.
+type Stats = {looks: num, moves: num, blocked: num, gathered: num}
+
 var width = 0
 var height = 0
 // The grid, a string per row.
-var rows = []
+var rows:list<str> = []
 // The ants by id, `{id, n, x, y, carrying}`, and their ids in order.
-var ants = {}
-var order = []
+var ants:map<str, Ant> = {}
+var order:list<str> = []
 var nest = {x: 0, y: 0}
 // How much food has reached the nest, and how many ticks have run.
 var store = 0
 var turn = 0
 var regrow = 1
-var stats = {looks: 0, moves: 0, blocked: 0, gathered: 0}
+var stats:Stats = {looks: 0, moves: 0, blocked: 0, gathered: 0}
 var gen = random.generator(0)
 
 // The ant acting now, as `as` or `peek` loads it, and its id. Each task
 // has its own, so forks can decide for ants of their own.
 task var acting:str|nil = nil
-task var me = {}
+task var me:Ant = {id: "", n: 0, x: 0, y: 0, carrying: false}
 
 // The squares visible from each square, by "x,y": rock never changes, so
 // what a square sees never does either. A cache, so each task has its own;
 // a fork returns what it found (`learned`) for the tick to keep. Each copy
 // belongs to one world, `cachedWorld`: `start` in any task makes a new one,
 // `world`, which every task's copy then starts over for.
-task var sightCache = {}
-task var learned = []
+task var sightCache:map<str, list<[num, num]>> = {}
+task var learned:list<[str, list<[num, num]>]> = []
 task var cachedWorld = 0
 var world = 0
 
@@ -66,8 +71,8 @@ val fmix = fn(h:num):num {
     val b = mul32(a ^ (a >> 13), 0xC2B2AE35)
     b ^ (b >> 16)
 }
-val mix = fn(values:list):num {
-    reduce(values, 0x9E3779B9, fn(h, v) { fmix(h ^ fmix(v & MASK)) })
+val mix = fn(values:list<num>):num {
+    reduce(values, 0x9E3779B9, fn(h:num, v:num):num { fmix(h ^ fmix(v & MASK)) })
 }
 
 val at = fn(x:num, y:num):str { rows[y][x] }
@@ -81,9 +86,9 @@ val setAt = fn(x:num, y:num, c:str) {
 
 // Runs `body` as the ant with `id`, which it reads and changes as `me`,
 // and saves it back after.
-val asAnt = fn(id:str, body:fn) {
+val asAnt = fn<T>(id:str, body:fn<T>):T {
     acting = id
-    me = ants[id]
+    me = must(ants[id])
     val result = body()
     ants = ants + {[id]: me}
     acting = nil
@@ -92,9 +97,9 @@ val asAnt = fn(id:str, body:fn) {
 
 // Runs `body` as the ant with `id` to read it, saving nothing back, so a
 // fork can.
-val peek = fn(id:str, body:fn) {
+val peek = fn<T>(id:str, body:fn<T>):T {
     acting = id
-    me = ants[id]
+    me = must(ants[id])
     defer { acting = nil }
     body()
 }
@@ -117,8 +122,8 @@ export val start = fn(seed:num, w:num, h:num, count:num) {
         val r = gen.below(20)
         if (r < 3) { ROCK } else if (r == 3) { FOOD } else { FLOOR }
     }
-    rows = map(range(h), fn(y) { reduce(range(w), "", fn(row, x) { row + cell(x, y) }) })
-    val place = fn(i:num, placed:map, list:list) {
+    rows = map(range(h), fn(y:num):str { reduce(range(w), "", fn(row:str, x:num):str { row + cell(x, y) }) })
+    val place = fn(i:num, placed:map<str, bool>, list:list<Ant>):[map<str, bool>, list<Ant>] {
         if (i == count) { return [placed, list] }
         val x = 1 + gen.below(w - 2)
         val y = 1 + gen.below(h - 2)
@@ -128,8 +133,8 @@ export val start = fn(seed:num, w:num, h:num, count:num) {
         recur(i + 1, placed + {[key]: true}, list :+ {id: id, n: i, x: x, y: y, carrying: false})
     }
     val [_, made] = place(0, {}, [])
-    ants = reduce(made, {}, fn(acc, a) { acc + {[a.id]: a} })
-    order = map(made, fn(a) { a.id })
+    ants = reduce(made, {}, fn(acc:map<str, Ant>, a:Ant):map<str, Ant> { acc + {[a.id]: a} })
+    order = map(made, fn(a:Ant):str { a.id })
     store = 0
     turn = 0
     regrow = math.div(count, 10) + 1
@@ -148,14 +153,14 @@ val currentCache = fn() {
     }
 }
 
-val sightFrom = fn(x0:num, y0:num):list {
+val sightFrom = fn(x0:num, y0:num):list<[num, num]> {
     currentCache()
     val key = "" + x0 + "," + y0
     match sightCache[key] {
         found: list => return found
         _ => nil
     }
-    var seen = {}
+    var seen:map<str, [num, num]> = {}
     val ray = fn(x1:num, y1:num) {
         val dx = math.abs(x1 - x0)
         val dy = -math.abs(y1 - y0)
@@ -172,13 +177,13 @@ val sightFrom = fn(x0:num, y0:num):list {
         }
         go(x0, y0, dx + dy)
     }
-    map(range(-SIGHT, SIGHT + 1), fn(d) {
+    map(range(-SIGHT, SIGHT + 1), fn(d:num) {
         ray(x0 + d, y0 - SIGHT)
         ray(x0 + d, y0 + SIGHT)
         ray(x0 - SIGHT, y0 + d)
         ray(x0 + SIGHT, y0 + d)
     })
-    val found = map(keys(seen), fn(k) { seen[k] })
+    val found = map(keys(seen), fn(k:str):[num, num] { must(seen[k]) })
     sightCache = sightCache + {[key]: found}
     learned = learned :+ [key, found]
     found
@@ -186,65 +191,65 @@ val sightFrom = fn(x0:num, y0:num):list {
 
 // What the acting ant sees. Every ant looks once a tick, which `tick`
 // counts in `stats.looks`.
-val look = fn():list { sightFrom(me.x, me.y) }
+val look = fn():list<[num, num]> { sightFrom(me.x, me.y) }
 
 val open = fn(x:num, y:num):bool { inside(x, y) && at(x, y) != ROCK }
 
 // The first step of a shortest path through open squares within sight to
 // the nearest square in `targets` (a set of "x,y"), trying directions in
 // order; nil when none can be reached.
-val stepToward = fn(targets:map):list|nil {
-    val reach = fn(queue:list, i:num, from:map):list|nil {
+val stepToward = fn(targets:map<str, bool>):[num, num]|nil {
+    val reach = fn(queue:list<[num, num]>, i:num, from:map<str, [num, num]>):[num, num]|nil {
         if (i == len(queue)) { return nil }
         val [x, y] = queue[i]
         val key = "" + x + "," + y
         if (targets[key] != nil && i > 0) {
             // Walk back to the square next to the ant.
-            val back = fn(k:str):list {
-                val prev = from[k]
+            val back = fn(k:str):[num, num] {
+                val prev = must(from[k])
                 if (prev[0] == me.x && prev[1] == me.y) { split(k) } else { recur("" + prev[0] + "," + prev[1]) }
             }
             return back(key)
         }
-        val next = filter(DIRECTIONS, fn(d) {
+        val next = filter(DIRECTIONS, fn(d:list<num>):bool {
             val nx = x + d[0]
             val ny = y + d[1]
             math.abs(nx - me.x) <= SIGHT && math.abs(ny - me.y) <= SIGHT && open(nx, ny)
                 && from["" + nx + "," + ny] == nil && !(nx == me.x && ny == me.y)
         })
-        val more = map(next, fn(d) { [x + d[0], y + d[1]] })
-        val marked = reduce(more, from, fn(acc, p) { acc + {["" + p[0] + "," + p[1]]: [x, y]} })
+        val more = map(next, fn(d:list<num>):[num, num] { [x + d[0], y + d[1]] })
+        val marked = reduce(more, from, fn(acc:map<str, [num, num]>, p:[num, num]):map<str, [num, num]> { acc + {["" + p[0] + "," + p[1]]: [x, y]} })
         recur(queue + more, i + 1, marked)
     }
     reach([[me.x, me.y]], 0, {})
 }
 
-val split = fn(key:str):list {
+val split = fn(key:str):[num, num] {
     val parts = string.split(key, ",")
     [string.toInt(parts[0]) ?? 0, string.toInt(parts[1]) ?? 0]
 }
 val string = import("slug.string")
 
 // The square the acting ant wants to move to.
-val decide = fn():list {
+val decide = fn():[num, num] {
     val seen = look()
     if (me.carrying) {
         val sx = if (nest.x > me.x) { 1 } else if (nest.x < me.x) { -1 } else { 0 }
         val sy = if (nest.y > me.y) { 1 } else if (nest.y < me.y) { -1 } else { 0 }
-        val tries = filter([[sx, sy], [sx, 0], [0, sy]], fn(d) { (d[0] != 0 || d[1] != 0) && open(me.x + d[0], me.y + d[1]) })
+        val tries = filter([[sx, sy], [sx, 0], [0, sy]], fn(d:list<num>):bool { (d[0] != 0 || d[1] != 0) && open(me.x + d[0], me.y + d[1]) })
         return if (len(tries) > 0) { [me.x + tries[0][0], me.y + tries[0][1]] } else { [me.x, me.y] }
     }
-    val food = reduce(seen, {}, fn(acc, p) {
+    val food = reduce(seen, {}, fn(acc:map<str, bool>, p:[num, num]):map<str, bool> {
         if (at(p[0], p[1]) == FOOD) { acc + {["" + p[0] + "," + p[1]]: true} } else { acc }
     })
     if (len(keys(food)) > 0) {
         match stepToward(food) {
-            step: list => return step
-            _ => nil
+            nil => nil
+            step => return step
         }
     }
     val first = mix([turn, me.n]) % 8
-    val tries = filter(range(8), fn(i) {
+    val tries = filter(range(8), fn(i:num):bool {
         val d = DIRECTIONS[(first + i) % 8]
         open(me.x + d[0], me.y + d[1])
     })
@@ -255,21 +260,22 @@ val decide = fn():list {
 
 // Where each ant wants to go, by id, deciding for every `forks`th ant in
 // each of `forks` forks, with what the forks learned of sight.
-val decideAll = fn(forks:num):map {
-    val decideFor = fn(ids:list):list { map(ids, fn(id) { [id, peek(id, decide)] }) }
-    if (forks == 1) { return reduce(decideFor(order), {}, fn(acc, w) { acc + {[w[0]]: w[1]} }) }
+val decideAll = fn(forks:num):map<str, [num, num]> {
+    val decideFor = fn(ids:list<str>):list<[str, [num, num]]> { map(ids, fn(id:str):[str, [num, num]] { [id, peek(id, decide)] }) }
+    val add = fn(all:map<str, [num, num]>, w:[str, [num, num]]):map<str, [num, num]> { all + {[w[0]]: w[1]} }
+    if (forks == 1) { return reduce(decideFor(order), {}, add) }
     val count = len(order)
-    val tasks = map(range(forks), fn(w) {
-        val mine = map(range(math.div(count - w + forks - 1, forks)), fn(i) { order[w + i * forks] })
+    val tasks = map(range(forks), fn(w:num):task<[list<[str, [num, num]]>, list<[str, list<[num, num]>]>]> {
+        val mine = map(range(math.div(count - w + forks - 1, forks)), fn(i:num):str { order[w + i * forks] })
         fork {
             learned = []
             [decideFor(mine), learned]
         }
     })
-    reduce(tasks, {}, fn(acc, task) {
+    reduce(tasks, {}, fn(acc:map<str, [num, num]>, task:task<[list<[str, [num, num]]>, list<[str, list<[num, num]>]>]>):map<str, [num, num]> {
         val [wants, found] = select { await task }
-        sightCache = reduce(found, sightCache, fn(cache, entry) { cache + {[entry[0]]: entry[1]} })
-        reduce(wants, acc, fn(all, w) { all + {[w[0]]: w[1]} })
+        sightCache = reduce(found, sightCache, fn(cache:map<str, list<[num, num]>>, entry:[str, list<[num, num]>]):map<str, list<[num, num]>> { cache + {[entry[0]]: entry[1]} })
+        reduce(wants, acc, add)
     })
 }
 
@@ -284,10 +290,13 @@ export val tick = fn(forks:num = 1) {
     // The forks start from this task's cache, so it must be this world's.
     currentCache()
     val chosen = decideAll(forks)
-    val wants = map(order, fn(id) { chosen[id] })
+    val wants = map(order, fn(id:str):[num, num] { must(chosen[id]) })
     stats = stats + {looks: stats.looks + len(order)}
     // Where each ant stands, by "x,y".
-    var occupied:map = reduce(order, {}, fn(acc, id) { acc + {["" + ants[id].x + "," + ants[id].y]: id} })
+    var occupied:map<str, str> = reduce(order, {}, fn(acc:map<str, str>, id:str):map<str, str> {
+        val ant = must(ants[id])
+        acc + {["" + ant.x + "," + ant.y]: id}
+    })
     val move = fn(i:num) {
         if (i == len(order)) { return nil }
         val id = order[i]
@@ -316,7 +325,7 @@ export val tick = fn(forks:num = 1) {
     }
     move(0)
     // Food grows back on floor no ant stands on.
-    map(range(regrow), fn(_) {
+    map(range(regrow), fn(_:num) {
         val x = 1 + gen.below(width - 2)
         val y = 1 + gen.below(height - 2)
         if (at(x, y) == FLOOR && occupied["" + x + "," + y] == nil) { setAt(x, y, FOOD) }
@@ -328,7 +337,7 @@ export val tick = fn(forks:num = 1) {
  * Runs `ticks` ticks, each with `forks` forks.
  */
 export val run = fn(ticks:num, forks:num = 1) {
-    map(range(ticks), fn(_) { tick(forks) })
+    map(range(ticks), fn(_:num) { tick(forks) })
     nil
 }
 
@@ -336,8 +345,8 @@ export val run = fn(ticks:num, forks:num = 1) {
  * The colony now: `{turn, store, stats, rows, ants}`, with the ants as a
  * list in order.
  */
-export val snapshot = fn():map {
-    {turn: turn, store: store, stats: stats, rows: rows, ants: map(order, fn(id) { ants[id] })}
+export val snapshot = fn():{turn: num, store: num, stats: Stats, rows: list<str>, ants: list<Ant>} {
+    {turn: turn, store: store, stats: stats, rows: rows, ants: map(order, fn(id:str):Ant { must(ants[id]) })}
 }
 
 /**
@@ -345,9 +354,9 @@ export val snapshot = fn():map {
  * squares are in its sight, how many of them hold food, and whether it is
  * carrying food. Not counted in `stats.looks`.
  */
-export val observe = fn(id:str):map {
+export val observe = fn(id:str):{squares: num, food: num, carrying: bool} {
     asAnt(id, fn() {
         val seen = sightFrom(me.x, me.y)
-        {squares: len(seen), food: len(filter(seen, fn(p) { at(p[0], p[1]) == FOOD })), carrying: me.carrying}
+        {squares: len(seen), food: len(filter(seen, fn(p:[num, num]):bool { at(p[0], p[1]) == FOOD })), carrying: me.carrying}
     })
 }

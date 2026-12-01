@@ -8,7 +8,7 @@ val random = import("slug.random")
 export val rate = 11025
 
 // Renders `seconds` of sound; `voice(t)` gives each sample, from -1 to 1.
-val render = fn(seconds:num, voice:fn):bytes {
+val render = fn(seconds:num, voice:fn<num, num>):bytes {
     val n = int(seconds * rate)
     val go = fn(i:num, out:bytes):bytes {
         if (i == n) { out } else {
@@ -22,7 +22,7 @@ val render = fn(seconds:num, voice:fn):bytes {
 
 // A square-wave oscillator whose frequency may change: returns a function
 // from frequency to the next sample.
-val square = fn():fn {
+val square = fn():fn<num, num> {
     var phase = 0.0
     fn(frequency:num):num {
         phase = phase + frequency / rate
@@ -32,13 +32,13 @@ val square = fn():fn {
 }
 
 // White noise from a seeded generator, so every run sounds the same.
-val noise = fn(seed:num):fn {
+val noise = fn(seed:num):fn<num> {
     val generator = random.generator(seed)
     fn():num { generator.float() * 2 - 1 }
 }
 
 // Noise smoothed toward its previous value: lower `smooth` is darker.
-val rumble = fn(seed:num, smooth:num):fn {
+val rumble = fn(seed:num, smooth:num):fn<num> {
     val white = noise(seed)
     var last = 0.0
     fn():num {
@@ -106,7 +106,7 @@ val extraShip = fn():bytes {
 /**
  * Every sound, as [name, samples] pairs.
  */
-export val all = fn():list {
+export val all = fn():list<[str, bytes]> {
     [
         ["fleet1", fleet(98)], ["fleet2", fleet(87)], ["fleet3", fleet(78)], ["fleet4", fleet(73)],
         ["shot", shot()], ["invaderHit", invaderHit()], ["playerDeath", playerDeath()],

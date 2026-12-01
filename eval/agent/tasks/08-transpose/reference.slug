@@ -1,8 +1,8 @@
 val matrix = cfg("matrix", [[1, 2, 3], [4, 5, 6]])
-val column = fn(c:num, r:num, out) {
+val column = fn(c:num, r:num, out:list<num>):list<num> {
   if (r == len(matrix)) { out } else { recur(c, r + 1, out :+ matrix[r][c]) }
 }
-val show = fn(values, i, out) {
+val show = fn(values:list<num>, i:num, out:str):str {
   if (i == len(values)) { out } else {
     val value = values[i]
     recur(values, i + 1, if (i == 0) { "$value" } else { out + " $value" })

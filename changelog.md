@@ -138,6 +138,19 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- `cfg(key, fallback)` is of its fallback's type, widened as a `var`'s first
+  value is, and a configured value of another type throws
+  `annotation_mismatch` where it is read.
+- A function type conforms to another when its result is narrower and its
+  parameters wider: a handler `fn(request) { "ok" }` serves as a `fn<any|nil,
+  Request>`.
+- The checker narrows the cases after a bare kind case, `l:list`, types a
+  record pattern's bindings when its subject's union has members that are
+  not records, accepts an alias cycle guarded anywhere along it, and reads a
+  field of a union with a recursive member. It caches whether recursive
+  types conform, which halves the time to check mutually recursive ones.
+- Strict typing migration, the evaluation's references and task solutions:
+  1,285 findings to 108, all in what agents are given, which is unchanged.
 - `slug.std`'s `filter` and `find` narrow by their predicate: when its body
   narrows its parameter, as a tag test does, `filter(events, fn(e) { e.kind
   == "war" })` is a list of the union's `"war"` members, and `find` gives one

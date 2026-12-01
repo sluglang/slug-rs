@@ -1,5 +1,5 @@
 val text = cfg("text", "the quick brown fox")
-val split = fn(i, word, words) {
+val split = fn(i:num, word:str, words:list<str>):list<str> {
   if (i == len(text)) {
     if (len(word) > 0) { words :+ word } else { words }
   } else if (text[i] == " ") {
@@ -8,7 +8,7 @@ val split = fn(i, word, words) {
     recur(i + 1, word + text[i], words)
   }
 }
-val join = fn(words, i, out) {
+val join = fn(words:list<str>, i:num, out:str):str {
   if (i < 0) { out } else if (out == "") { recur(words, i - 1, words[i]) } else { recur(words, i - 1, out + " " + words[i]) }
 }
 val words = split(0, "", [])

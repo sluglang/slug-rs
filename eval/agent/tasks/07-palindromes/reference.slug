@@ -1,8 +1,8 @@
 val words = cfg("words", ["level", "slug", "noon", "a", "ab"])
-val palindrome = fn(word, i) {
+val palindrome = fn(word:str, i:num):bool {
   if (i >= len(word) / 2) { true } else if (word[i] != word[len(word) - 1 - i]) { false } else { recur(word, i + 1) }
 }
-val report = fn(i) {
+val report = fn(i:num) {
   if (i < len(words)) {
     val word = words[i]
     println("$word:", if (palindrome(word, 0)) { "yes" } else { "no" })

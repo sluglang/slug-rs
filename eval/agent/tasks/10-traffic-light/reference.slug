@@ -1,16 +1,16 @@
 enum Light { Red, Green, Yellow }
 val steps = cfg("steps", 5)
-val next = fn(light) match {
+val next = fn(light:Light):Light match {
   Light.Red => Light.Green
   Light.Green => Light.Yellow
   Light.Yellow => Light.Red
 }
-val name = fn(light) match {
+val name = fn(light:Light):str match {
   Light.Red => "Red"
   Light.Green => "Green"
   Light.Yellow => "Yellow"
 }
-val run = fn(light, i) {
+val run = fn(light:Light, i:num) {
   if (i < steps) {
     println(name(light))
     recur(next(light), i + 1)

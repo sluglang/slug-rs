@@ -2291,7 +2291,7 @@ fn resolve_type_alias(
 ) -> Result<(), SourceError> {
     let (_, parameters, span) = &aliases[name];
     let own = (0..parameters.len()).map(Type::Generic).collect::<Vec<_>>();
-    let expanded = expand_alias(name, &own, aliases, environment, &mut Vec::new())?;
+    let expanded = expand_alias(name, &own, aliases, environment, &mut Vec::new(), false)?;
     // Schema bindings are value declarations, so `struct<S>` keeps its
     // unresolved schema reference until the alias is used after `S` exists.
     // Resource and enum identities, by contrast, belong to the type namespace
@@ -2315,6 +2315,9 @@ struct AliasExpansion {
     name: String,
     arguments: Vec<Type>,
     recursive: bool,
+    /// Whether the reference that began this expansion was inside a type
+    /// that guards recursion, so a cycle through it is contractive.
+    entered_guarded: bool,
 }
 
 /// Alias `name` of this module with `arguments`, its body expanded. A
@@ -2326,6 +2329,7 @@ fn expand_alias(
     aliases: &AliasDeclarations<'_>,
     environment: &Environment,
     path: &mut Vec<AliasExpansion>,
+    entered_guarded: bool,
 ) -> Result<Type, SourceError> {
     super::stack::grow(|| {
         let (annotation, parameters, span) = &aliases[name];
@@ -2357,6 +2361,7 @@ fn expand_alias(
             name: name.into(),
             arguments: arguments.to_vec(),
             recursive: false,
+            entered_guarded,
         });
         let expanded = expand_alias_body(body, aliases, environment, path, false, span);
         let expansion = path.pop().expect("this alias's expansion was pushed");
@@ -2501,9 +2506,16 @@ fn alias_reference(
     span: &SourceSpan,
 ) -> Result<Type, SourceError> {
     let Some(index) = path.iter().position(|expansion| expansion.name == name) else {
-        return expand_alias(name, arguments, aliases, environment, path);
+        return expand_alias(name, arguments, aliases, environment, path, guarded);
     };
-    if !guarded {
+    // The cycle back to `name` is contractive when any reference on it is
+    // guarded: `type Stmt = Block|...` with `type Block = {body: list<Stmt>}`
+    // passes through a list, though `Stmt` names `Block` directly.
+    if !guarded
+        && !path[index + 1..]
+            .iter()
+            .any(|expansion| expansion.entered_guarded)
+    {
         let mut chain = path[index..]
             .iter()
             .map(|expansion| expansion.name.clone())
@@ -5509,6 +5521,8 @@ fn index_result(collection: &Type, index: &Type, span: &SourceSpan) -> Result<Ty
         // A constant index into a tuple reads its element; the caller handles
         // that, so any other index reads one of the elements.
         Type::Tuple(_) => index_result(&collection.as_list(), index, span),
+        // A recursive type is indexed as its body.
+        Type::Recursive { .. } => index_result(&collection.unfolded(), index, span),
         // A value of a union type is one of its members, so indexing it
         // yields any of their results, when every member can be indexed.
         Type::Union(members) => members
@@ -6289,6 +6303,26 @@ fn declare_vm_builtins(environment: &mut Environment) {
         binding.implicit = true;
         environment.declare("as".into(), binding);
     }
+    // `cfg(key, fallback)` gives a configured value of its fallback's type,
+    // as configuration converts strings to it: its result is unproven, so
+    // each call checks it, and a configured value of another type throws
+    // there rather than flowing on.
+    if environment.lookup("cfg").is_none() {
+        let mut binding = SemanticBinding::callable(CallableSignature {
+            generic_arity: 1,
+            type_parameter_names: vec!["T".into()],
+            parameters: vec![
+                parameter("key", Type::Str, false),
+                parameter("fallback", Type::Generic(0), false),
+            ],
+            result: Type::Generic(0),
+            inferred_alternatives: Vec::new(),
+            result_unproven: Some(true),
+            parametric: false,
+        });
+        binding.implicit = true;
+        environment.declare("cfg".into(), binding);
+    }
 }
 
 /// Declares the enum type `name` and its binding, whose members are its
@@ -6710,9 +6744,78 @@ fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
                 _ => true,
             })
         }
+        // A map pattern matches only a map, record, or struct, and a list
+        // pattern only a list, tuple, or bytes.
+        (Pattern::Map { .. }, other) => !matches!(
+            other,
+            Type::Nil
+                | Type::Bool
+                | Type::Num
+                | Type::Number(_)
+                | Type::Str
+                | Type::Text(_)
+                | Type::Bytes
+                | Type::List(_)
+                | Type::Tuple(_)
+                | Type::Function(_)
+                | Type::Task(_)
+                | Type::Channel(_)
+        ),
+        (Pattern::List { .. }, other) => !matches!(
+            other,
+            Type::Nil
+                | Type::Bool
+                | Type::Num
+                | Type::Number(_)
+                | Type::Str
+                | Type::Text(_)
+                | Type::Map(_)
+                | Type::Record { .. }
+                | Type::Struct(..)
+                | Type::Function(_)
+                | Type::Task(_)
+                | Type::Channel(_)
+        ),
         // Any other member, or pattern, may match.
         _ => true,
     }
+}
+
+/// The type a map pattern's `key` binds of a `value_type`: its record field,
+/// the field every record of its union lists, its schema's member, or a map's
+/// value.
+fn map_pattern_field(
+    value_type: &Type,
+    key: &MapPatternKey,
+    schema: Option<&SemanticBinding>,
+    map_value: &Type,
+) -> Type {
+    let MapPatternKey::String(name) = key else {
+        return map_value.clone();
+    };
+    if let Some(field) = value_type.record_field(name) {
+        return field.clone();
+    }
+    if let Some(shared) = shared_record_field(value_type, name) {
+        return shared;
+    }
+    schema
+        .and_then(|schema| schema.members.get::<str>(name))
+        .map_or(map_value, |member| &member.value_type)
+        .clone()
+}
+
+/// The type of field `name` of a union of records that each list it: any of
+/// theirs.
+fn shared_record_field(value_type: &Type, name: &str) -> Option<Type> {
+    let Type::Union(members) = value_type.unfolded() else {
+        return None;
+    };
+    members
+        .iter()
+        .map(|member| member.unfolded().record_field(name).cloned())
+        .collect::<Option<Vec<_>>>()
+        .map(Type::union)
 }
 
 fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Environment) {
@@ -6788,19 +6891,8 @@ fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Env
                 };
                 let schema = known_struct_schema(value_type, environment);
                 for (map_key, pattern) in entries {
-                    let value = if let MapPatternKey::String(name) = map_key
-                        && let Some(field) = value_type.record_field(name)
-                    {
-                        field
-                    } else if let (Some(schema), MapPatternKey::String(name)) = (&schema, map_key) {
-                        schema
-                            .members
-                            .get(name)
-                            .map_or(map_value, |member| &member.value_type)
-                    } else {
-                        map_value
-                    };
-                    bind_case_pattern(pattern, value, environment);
+                    let value = map_pattern_field(value_type, map_key, schema.as_ref(), map_value);
+                    bind_case_pattern(pattern, &value, environment);
                 }
                 if let Some(super::ast::RestPattern::Binding(name)) = rest {
                     environment.declare(
@@ -7102,19 +7194,42 @@ fn check_call(
         {
             return Ok(most_specific[0].result.clone());
         }
+        let configuration = matches!(&callee.kind, ExprKind::Name(name) if name == "cfg")
+            && environment
+                .lookup("cfg")
+                .is_some_and(|binding| binding.implicit);
+        // A configured value replaces the fallback, as a `var`'s later value
+        // does its first, so it need not keep a list literal's length or a
+        // map literal's keys: its type is the fallback's, widened as a
+        // `var`'s is.
+        let widened;
+        let selected = if configuration {
+            widened = InstantiatedCandidate {
+                result: most_specific[0].result.widen_literals(),
+                ..most_specific[0].clone()
+            };
+            &widened
+        } else {
+            most_specific[0]
+        };
         check_generic_result(
             &callables,
-            most_specific[0],
+            selected,
             arguments,
             &actuals[..piped_count],
             expression,
             environment,
             if conversion {
                 CheckPlace::Conversion
+            } else if configuration {
+                CheckPlace::Configuration
             } else {
                 CheckPlace::CallResult
             },
         );
+        if configuration {
+            return Ok(selected.result.clone());
+        }
         Ok(
             selected_by_predicate(callee, arguments, &most_specific[0].result, environment)
                 .unwrap_or_else(|| most_specific[0].result.clone()),
@@ -8029,6 +8144,7 @@ fn check_argument(
     })
 }
 
+#[derive(Clone)]
 struct InstantiatedCandidate {
     bound_types: Vec<Type>,
     generic_arity: usize,
@@ -9624,6 +9740,89 @@ mod tests {
             .expect_err("a num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn cfg_gives_its_fallbacks_type_widened_as_a_vars() {
+        let error = super::super::compile("test.slug", "val n = cfg(\"n\", 1)\nval s:str = n\n")
+            .expect_err("a configured num is not a str");
+        assert!(
+            error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+        // A list literal's length is not the configured list's.
+        super::super::compile(
+            "test.slug",
+            "val words = cfg(\"w\", [\"a\", \"b\"])\nval w:list<str> = words :+ \"c\"\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_bare_kind_case_leaves_the_other_members() {
+        super::super::compile(
+            "test.slug",
+            "val f = fn(v:list<num>|{name: str}):str {\n\
+             match v {\n\
+             l:list => \"list\"\n\
+             r => r.name\n\
+             }\n\
+             }\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_record_pattern_binds_its_fields_types() {
+        let error = super::super::compile(
+            "test.slug",
+            "val f = fn(v:num|{kind: \"a\", xs: list<str>}|{kind: \"b\"}):bool {\n\
+             match v {\n\
+             {kind: \"a\", xs: xs} => xs\n\
+             _ => false\n\
+             }\n\
+             }\n",
+        )
+        .expect_err("xs is a list<str>");
+        assert!(error.message.contains("list<str>"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_alias_cycle_through_a_list_is_contractive() {
+        super::super::compile(
+            "test.slug",
+            "type Stmt = Block|{node: \"print\", text: str}\n\
+             type Block = {node: \"block\", body: list<Stmt>}\n\
+             val count = fn(s:Stmt):num {\n\
+             match s.node {\n\
+             \"block\" => len(s.body)\n\
+             _ => 1\n\
+             }\n\
+             }\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_function_serves_with_a_narrower_result_or_wider_parameters() {
+        super::super::compile(
+            "test.slug",
+            "val f:fn<any|nil, num> = fn(x:num):str { \"s\" }\n\
+             val g:fn<num, num> = fn(x:any|nil):num { 1 }\n\
+             val handlers:list<[str, fn<any|nil, num>]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
+        )
+        .unwrap_or_else(|error| panic!("{}", error.message));
+        let error = super::super::compile(
+            "test.slug",
+            "val h:fn<num, any|nil> = fn(x:num):num { x }\n",
+        )
+        .expect_err("a function taking only nums cannot take any value");
+        assert!(
+            error.message.contains("expected fn<num, any|nil>"),
             "{}",
             error.message
         );

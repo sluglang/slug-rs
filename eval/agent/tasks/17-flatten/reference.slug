@@ -1,12 +1,12 @@
 val nested = cfg("nested", [1, [2, [3, 4]], [], [[5]]])
-val flatten = fn(value) {
+val flatten = fn(value:any|nil):list<any|nil> {
   match value {
     [...items] => reduce(items)
     item => [item]
   }
 }
-val reduce = fn(items) {
-  val go = fn(i, out) {
+val reduce = fn(items:list<any|nil>):list<any|nil> {
+  val go = fn(i:num, out:list<any|nil>):list<any|nil> {
     if (i == len(items)) { out } else { recur(i + 1, out + flatten(items[i])) }
   }
   go(0, [])

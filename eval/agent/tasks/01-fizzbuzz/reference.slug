@@ -1,5 +1,5 @@
 val count = cfg("n", 15)
-val say = fn(i) {
+val say = fn(i:num) {
   if (i > count) {
     nil
   } else {

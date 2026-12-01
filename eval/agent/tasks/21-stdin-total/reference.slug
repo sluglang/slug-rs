@@ -1,11 +1,12 @@
 val {readLines} = import("slug.io.stdin")
 val {recv} = import("slug.channel")
+val {must} = import("slug.std")
 val digits = {"0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9}
-val parse = fn(line, i, value) {
-  if (i == len(line)) { value } else { recur(line, i + 1, value * 10 + digits[line[i]]) }
+val parse = fn(line:str, i:num, value:num):num {
+  if (i == len(line)) { value } else { recur(line, i + 1, value * 10 + must(digits[line[i]])) }
 }
 val lines = readLines()
-val sum = fn(total) {
+val sum = fn(total:num):num {
   val line = recv(lines)
   if (line == nil) { total } else if (line == "") { recur(total) } else { recur(total + parse(line, 0, 0)) }
 }

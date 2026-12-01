@@ -1,6 +1,6 @@
 val inputs = cfg("inputs", ["([]{})", "([)]", "((", ""])
 val closing = {")": "(", "]": "[", "}": "{"}
-val balanced = fn(text, i, stack) {
+val balanced = fn(text:str, i:num, stack:list<str>):bool {
   if (i == len(text)) { len(stack) == 0 } else {
     val c = text[i]
     if (c == "(" || c == "[" || c == "{") { recur(text, i + 1, stack :+ c) } else if (closing[c] != nil) {
@@ -8,7 +8,7 @@ val balanced = fn(text, i, stack) {
     } else { recur(text, i + 1, stack) }
   }
 }
-val each = fn(i) {
+val each = fn(i:num) {
   if (i < len(inputs)) {
     println(if (balanced(inputs[i], 0, [])) { "yes" } else { "no" })
     recur(i + 1)

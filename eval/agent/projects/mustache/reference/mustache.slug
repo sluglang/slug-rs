@@ -37,6 +37,24 @@
 val {split, join, chars, trim} = import("slug.string")
 val {map, contains} = import("slug.std")
 
+/**
+ * A template as `parse` gives it, which `render` takes in place of its text.
+ */
+export type Template = {mustache: list<Node>}
+
+// A template's text, a line at a time, and its tags: `kind` is the tag's
+// sigil, or "var" or "raw".
+type Token = {type: "text", text: str, at: num}|Tag
+type Tag = {type: "tag", kind: str, name: str, at: num, indent: str}
+
+// What a template is parsed to.
+type Node = {kind: "text", text: str}
+    |{kind: "var", name: str, escape: bool}
+    |{kind: "partial", name: str, indent: str}
+    |{kind: "parent", name: str, indent: str, blocks: map<str, list<Node>>}
+    |{kind: "block", name: str, nodes: list<Node>}
+    |{kind: "section", name: str, inverted: bool, nodes: list<Node>}
+
 // --- Text ------------------------------------------------------------------------
 
 // The line of `position` in `text`: one more than the line endings before it.
@@ -70,8 +88,8 @@ val isBlank = fn(c:str):bool { c == " " || c == "\t" }
 val isSpace = fn(c:str):bool { c == " " || c == "\t" || c == "\n" || c == "\r" }
 
 // The whitespace-separated words of `text`.
-val words = fn(text:str):list {
-    val go = fn(i:num, word:str, out:list):list {
+val words = fn(text:str):list<str> {
+    val go = fn(i:num, word:str, out:list<str>):list<str> {
         if (i == len(text)) { return if (word == "") { out } else { out :+ word } }
         val c = text[i]
         if (isSpace(c)) {
@@ -89,7 +107,7 @@ val indentLines = fn(text:str, indent:str):str {
     if (indent == "") { return text }
     val lines = split(text, "\n")
     val last = len(lines) - 1
-    val indented = fn(i:num, out:list):list {
+    val indented = fn(i:num, out:list<str>):list<str> {
         if (i > last) { return out }
         val line = lines[i]
         recur(i + 1, out :+ (if (i == last && line == "") { line } else { indent + line }))
@@ -111,8 +129,8 @@ val tagName = fn(content:str, text:str, position:num):str {
 
 // `text` as text tokens, one per line: each ends with its line ending, but
 // the last may have none.
-val textTokens = fn(text:str, at:num):list {
-    val go = fn(i:num, start:num, out:list):list {
+val textTokens = fn(text:str, at:num):list<Token> {
+    val go = fn(i:num, start:num, out:list<Token>):list<Token> {
         if (i == len(text)) {
             return if (start == i) { out } else { out :+ {type: "text", text: text[start:], at: at + start} }
         }
@@ -127,8 +145,8 @@ val textTokens = fn(text:str, at:num):list {
 
 // The template's text and tags, in order. A set delimiter tag changes the
 // delimiters for the tags after it.
-val tokenize = fn(text:str):list {
-    val loop = fn(pos:num, open:str, close:str, out:list):list {
+val tokenize = fn(text:str):list<Token> {
+    val loop = fn(pos:num, open:str, close:str, out:list<Token>):list<Token> {
         val tagAt = find(text, open, pos)
         if (tagAt < 0) { return out + textTokens(text[pos:], pos) }
         val before = out + textTokens(text[pos:tagAt], pos)
@@ -149,7 +167,7 @@ val tokenize = fn(text:str):list {
         if (kind == "=") {
             val pair = words(body)
             if (len(pair) != 2) { fail("a set delimiter tag needs two delimiters", text, tagAt) }
-            return recur(next, pair[0], pair[1], before :+ {type: "tag", kind: kind, at: tagAt})
+            return recur(next, pair[0], pair[1], before :+ {type: "tag", kind: kind, name: "", at: tagAt, indent: ""})
         }
         val name = if (kind == "!") { "" } else { tagName(body, text, tagAt) }
         recur(next, open, close, before :+ {type: "tag", kind: kind, name: name, at: tagAt, indent: ""})
@@ -168,7 +186,7 @@ val blankText = fn(text:str):bool {
 
 // Whether a line's tokens make it standalone: tags that can stand alone,
 // at least one, with only blanks around them.
-val isStandalone = fn(line:list):bool {
+val isStandalone = fn(line:list<Token>):bool {
     val go = fn(i:num, tags:num):bool {
         if (i == len(line)) { return tags > 0 }
         val token = line[i]
@@ -185,9 +203,10 @@ val isStandalone = fn(line:list):bool {
 
 // A standalone line's tags, without its blanks or line ending; partial and
 // parent tags take the blanks before the line's first tag as indentation.
-val standaloneTags = fn(line:list):list {
-    val indent = if (line[0].type == "text") { line[0].text } else { "" }
-    val go = fn(i:num, out:list):list {
+val standaloneTags = fn(line:list<Token>):list<Token> {
+    val first = line[0]
+    val indent = if (first.type == "text") { first.text } else { "" }
+    val go = fn(i:num, out:list<Token>):list<Token> {
         if (i == len(line)) { return out }
         val token = line[i]
         recur(i + 1, if (token.type == "text") {
@@ -202,9 +221,9 @@ val standaloneTags = fn(line:list):list {
 }
 
 // The tokens with each standalone line reduced to its tags.
-val trimStandalone = fn(tokens:list):list {
-    val go = fn(i:num, line:list, out:list):list {
-        val ends = i == len(tokens) || (len(line) > 0 && line[len(line) - 1].type == "text" && endsLine(line[len(line) - 1].text))
+val trimStandalone = fn(tokens:list<Token>):list<Token> {
+    val go = fn(i:num, line:list<Token>, out:list<Token>):list<Token> {
+        val ends = i == len(tokens) || (len(line) > 0 && endsWithLine(line[len(line) - 1]))
         if (ends) {
             val kept = if (len(line) == 0) { out } else if (isStandalone(line)) { out + standaloneTags(line) } else { out + line }
             if (i == len(tokens)) { return kept }
@@ -217,12 +236,18 @@ val trimStandalone = fn(tokens:list):list {
 
 val endsLine = fn(text:str):bool { len(text) > 0 && text[len(text) - 1] == "\n" }
 
+// Whether `token` is text that ends a line.
+val endsWithLine = fn(token:Token):bool { token.type == "text" && endsLine(token.text) }
+
 // The blocks directly inside a parent tag, by name: its arguments.
-val blocksOf = fn(nodes:list):map {
-    val go = fn(i:num, out:map):map {
+val blocksOf = fn(nodes:list<Node>):map<str, list<Node>> {
+    val go = fn(i:num, out:map<str, list<Node>>):map<str, list<Node>> {
         if (i == len(nodes)) { return out }
         val node = nodes[i]
-        recur(i + 1, if (node.kind == "block") { out + {[node.name]: node.nodes} } else { out })
+        recur(i + 1, match node.kind {
+            "block" => out + {[node.name]: node.nodes}
+            _ => out
+        })
     }
     go(0, {})
 }
@@ -232,41 +257,50 @@ val blocksOf = fn(nodes:list):map {
  * the tag that opened them (nil at the top level). Returns the nodes and the
  * index after the end tag.
  */
-val build = fn(text:str, tokens:list, start:num, opening):list {
-    val loop = fn(i:num, nodes:list):list {
+val build = fn(text:str, tokens:list<Token>, start:num, opening:Tag|nil):[list<Node>, num] {
+    val loop = fn(i:num, nodes:list<Node>):[list<Node>, num] {
         if (i == len(tokens)) {
-            if (opening != nil) { fail("unclosed section `" + opening.name + "`", text, opening.at) }
+            match opening {
+                nil => nil
+                o => fail("unclosed section `" + o.name + "`", text, o.at)
+            }
             return [nodes, i]
         }
         val token = tokens[i]
-        if (token.type == "text") { return recur(i + 1, nodes :+ {kind: "text", text: token.text}) }
-        val kind = token.kind
-        if (kind == "/") {
-            if (opening == nil) { fail("end tag `" + token.name + "` closes no section", text, token.at) }
-            if (token.name != opening.name) {
-                fail("end tag `" + token.name + "` does not close `" + opening.name + "`", text, token.at)
+        match token.type {
+            "text" => recur(i + 1, nodes :+ {kind: "text", text: token.text})
+            "tag" => {
+                val kind = token.kind
+                if (kind == "/") {
+                    match opening {
+                        nil => fail("end tag `" + token.name + "` closes no section", text, token.at)
+                        o => if (token.name != o.name) {
+                            fail("end tag `" + token.name + "` does not close `" + o.name + "`", text, token.at)
+                        }
+                    }
+                    return [nodes, i + 1]
+                }
+                if (kind == "!" || kind == "=") { return recur(i + 1, nodes) }
+                if (kind == "var" || kind == "raw") {
+                    return recur(i + 1, nodes :+ {kind: "var", name: token.name, escape: kind == "var"})
+                }
+                if (kind == ">") { return recur(i + 1, nodes :+ {kind: "partial", name: token.name, indent: token.indent}) }
+                val [inner, next] = build(text, tokens, i + 1, token)
+                val node:Node = if (kind == "<") {
+                    {kind: "parent", name: token.name, indent: token.indent, blocks: blocksOf(inner)}
+                } else if (kind == "$") {
+                    {kind: "block", name: token.name, nodes: inner}
+                } else {
+                    {kind: "section", name: token.name, inverted: kind == "^", nodes: inner}
+                }
+                recur(next, nodes :+ node)
             }
-            return [nodes, i + 1]
         }
-        if (kind == "!" || kind == "=") { return recur(i + 1, nodes) }
-        if (kind == "var" || kind == "raw") {
-            return recur(i + 1, nodes :+ {kind: "var", name: token.name, escape: kind == "var"})
-        }
-        if (kind == ">") { return recur(i + 1, nodes :+ {kind: "partial", name: token.name, indent: token.indent}) }
-        val [inner, next] = build(text, tokens, i + 1, token)
-        val node = if (kind == "<") {
-            {kind: "parent", name: token.name, indent: token.indent, blocks: blocksOf(inner)}
-        } else if (kind == "$") {
-            {kind: "block", name: token.name, nodes: inner}
-        } else {
-            {kind: "section", name: token.name, inverted: kind == "^", nodes: inner}
-        }
-        recur(next, nodes :+ node)
     }
     loop(start, [])
 }
 
-val parseNodes = fn(text:str):list {
+val parseNodes = fn(text:str):list<Node> {
     build(text, trimStandalone(tokenize(text)), 0, nil)[0]
 }
 
@@ -275,7 +309,7 @@ val parseNodes = fn(text:str):list {
  * `mustache.syntax` error, with the line of the fault as `data.line`, when
  * the template is malformed.
  */
-export val parse = fn(template:str):map {
+export val parse = fn(template:str):Template {
     {mustache: parseNodes(template)}
 }
 
@@ -291,30 +325,38 @@ val escapeHtml = fn(text:str):str {
     if (plain(0)) { text } else { join(map(chars(text), fn(c) { ESCAPES[c] ?? c }), "") }
 }
 
-val has = fn(value, name:str):bool {
+val has = fn(value:any|nil, name:str):bool {
     match value {
         m:map => m[name] != nil || contains(keys(m), name)
         _ => false
     }
 }
 
+// The value `value`, a map, has at `name`; nil for any other value.
+val field = fn(value:any|nil, name:str):any|nil {
+    match value {
+        m:map => m[name]
+        _ => nil
+    }
+}
+
 // The value `name` gives on `stack`, whose top is its last item; nil when it
 // does not resolve.
-val lookup = fn(stack:list, name:str) {
+val lookup = fn(stack:list<any|nil>, name:str):any|nil {
     if (name == ".") { return stack[len(stack) - 1] }
     val parts = split(name, ".")
-    val first = fn(i:num) {
+    val first = fn(i:num):any|nil {
         if (i < 0) { return nil }
-        if (has(stack[i], parts[0])) { stack[i][parts[0]] } else { recur(i - 1) }
+        if (has(stack[i], parts[0])) { field(stack[i], parts[0]) } else { recur(i - 1) }
     }
-    val rest = fn(i:num, value) {
+    val rest = fn(i:num, value:any|nil):any|nil {
         if (i == len(parts)) { return value }
-        if (has(value, parts[i])) { recur(i + 1, value[parts[i]]) } else { nil }
+        if (has(value, parts[i])) { recur(i + 1, field(value, parts[i])) } else { nil }
     }
     rest(1, first(len(stack) - 1))
 }
 
-val truthy = fn(value):bool {
+val truthy = fn(value:any|nil):bool {
     match value {
         nil => false
         b:bool => b
@@ -323,11 +365,11 @@ val truthy = fn(value):bool {
     }
 }
 
-val toText = fn(value):str {
+val toText = fn(value:any|nil):str {
     match value {
         nil => ""
         s:str => s
-        _ => "" + value
+        _ => "$value"
     }
 }
 
@@ -337,15 +379,15 @@ val toText = fn(value):str {
  * renders as nothing. Throws a `mustache.syntax` error for a malformed
  * template or partial.
  */
-export val render = fn(template, data, partials:map = {}):str {
+export val render = fn(template:str|Template, data:any|nil, partials:map<str, str> = {}):str {
     val nodes = match template {
         t:str => parse(t).mustache
-        p:map => p.mustache
+        p => p.mustache
     }
-    var cache = {}
+    var cache:map<str, list<Node>> = {}
     // A partial's nodes, parsed with `indent` before each line; nil when
     // there is no such partial.
-    val partial = fn(name:str, indent:str) {
+    val partial = fn(name:str, indent:str):list<Node>|nil {
         val key = indent + "\n" + name
         val cached = cache[key]
         if (cached != nil) { return cached }
@@ -355,48 +397,48 @@ export val render = fn(template, data, partials:map = {}):str {
         cache = cache + {[key]: parsed}
         parsed
     }
-    val renderNodes = fn(nodes:list, stack:list, blocks:map, out:list):list {
-        val each = fn(i:num, out:list):list {
+    val renderNodes = fn(nodes:list<Node>, stack:list<any|nil>, blocks:map<str, list<Node>>, out:list<str>):list<str> {
+        val each = fn(i:num, out:list<str>):list<str> {
             if (i == len(nodes)) { return out }
             val node = nodes[i]
-            val kind = node.kind
-            val next = if (kind == "text") {
-                out :+ node.text
-            } else if (kind == "var") {
-                val text = toText(lookup(stack, node.name))
-                out :+ (if (node.escape) { escapeHtml(text) } else { text })
-            } else if (kind == "section") {
-                val value = lookup(stack, node.name)
-                if (node.inverted) {
-                    if (truthy(value)) { out } else { renderNodes(node.nodes, stack, blocks, out) }
-                } else {
-                    match value {
-                        items:list => {
-                            val go = fn(j:num, out:list):list {
-                                if (j == len(items)) { return out }
-                                recur(j + 1, renderNodes(node.nodes, stack :+ items[j], blocks, out))
+            val next = match node.kind {
+                "text" => out :+ node.text
+                "var" => {
+                    val text = toText(lookup(stack, node.name))
+                    out :+ (if (node.escape) { escapeHtml(text) } else { text })
+                }
+                "section" => {
+                    val value = lookup(stack, node.name)
+                    if (node.inverted) {
+                        if (truthy(value)) { out } else { renderNodes(node.nodes, stack, blocks, out) }
+                    } else {
+                        match value {
+                            items:list => {
+                                val go = fn(j:num, out:list<str>):list<str> {
+                                    if (j == len(items)) { return out }
+                                    recur(j + 1, renderNodes(node.nodes, stack :+ items[j], blocks, out))
+                                }
+                                go(0, out)
                             }
-                            go(0, out)
+                            _ => if (truthy(value)) { renderNodes(node.nodes, stack :+ value, blocks, out) } else { out }
                         }
-                        _ => if (truthy(value)) { renderNodes(node.nodes, stack :+ value, blocks, out) } else { out }
                     }
                 }
-            } else if (kind == "block") {
                 // An argument that holds a block of its own name renders that
                 // block's contents, rather than itself again.
-                match blocks[node.name] {
+                "block" => match blocks[node.name] {
                     nil => renderNodes(node.nodes, stack, blocks, out)
                     argument => renderNodes(argument, stack, blocks - node.name, out)
                 }
-            } else {
                 // A partial, or a parent whose arguments yield to any the
                 // template rendering it was given.
-                val parsed = partial(node.name, node.indent)
-                if (parsed == nil) {
-                    out
-                } else {
-                    val given = if (kind == "parent") { node.blocks + blocks } else { blocks }
-                    renderNodes(parsed, stack, given, out)
+                "partial" => match partial(node.name, node.indent) {
+                    nil => out
+                    parsed => renderNodes(parsed, stack, blocks, out)
+                }
+                "parent" => match partial(node.name, node.indent) {
+                    nil => out
+                    parsed => renderNodes(parsed, stack, node.blocks + blocks, out)
                 }
             }
             recur(i + 1, next)

@@ -7,6 +7,23 @@ val data = import("data")
 val rng = import("rng")
 val math = import("slug.math")
 
+/**
+ * A square, a room in a cell, an item, an item lying at a square, and a
+ * monster at a square, its `kind` an index into `data.monsters`.
+ */
+export type Spot = {x: num, y: num}
+export type Room = {x: num, y: num, w: num, h: num, gone: bool, dark: bool}
+export type Item = {kind: "potion", type: num}|{kind: "scroll", type: num}|{kind: "food"}
+    |{kind: "weapon", type: num, bonus: num}|{kind: "armour", type: num, bonus: num}
+    |{kind: "gold", amount: num}|{kind: "orb"}
+export type Thing = {x: num, y: num, item: Item}
+export type Monster = {x: num, y: num, kind: num, hp: num, maxHp: num, state: str}
+
+/**
+ * A level as `generate` makes it.
+ */
+export type Level = {map: list<str>, rooms: list<Room>, items: list<Thing>, monsters: list<Monster>, player: Spot}
+
 export val WIDTH = 80
 export val HEIGHT = 22
 export val DEEPEST = 8
@@ -23,7 +40,7 @@ export val HWALL = "-"
 export val VWALL = "|"
 export val STAIRS = "%"
 
-val contains = fn(xs:list, v):bool {
+val contains = fn<T>(xs:list<T>, v:T):bool {
     val go = fn(i:num):bool {
         if (i == len(xs)) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
     }
@@ -31,7 +48,7 @@ val contains = fn(xs:list, v):bool {
 }
 
 // Writes `text` into row y of `rows` starting at column x.
-val write = fn(rows:list, x:num, y:num, text:str):list {
+val write = fn(rows:list<str>, x:num, y:num, text:str):list<str> {
     val row = rows[y]
     rows[:y] + [row[:x] + text + row[x + len(text):]] + rows[y + 1:]
 }
@@ -46,7 +63,7 @@ val adjacent = fn(a:num, b:num):bool {
  * A new item of a random kind: the kind by weight, then its type by weight,
  * then for weapons and armour one draw for the bonus.
  */
-export val newItem = fn():map {
+export val newItem = fn():Item {
     val kind = data.itemKinds[rng.pick(data.itemKinds)].kind
     val bonus = fn():num {
         val b = rng.below(100)
@@ -72,8 +89,8 @@ export val newItem = fn():map {
  * `monsters`): draw a cell until it is not gone, then x and y in its room;
  * if that square is not floor without an item or monster, start again.
  */
-export val freeSpot = fn(lv:map):map {
-    val occupied = fn(list:list, x:num, y:num):bool {
+export val freeSpot = fn(lv:{map: list<str>, rooms: list<Room>, items: list<Thing>, monsters: list<Monster>}):Spot {
+    val occupied = fn(list:list<Spot>, x:num, y:num):bool {
         val go = fn(i:num):bool {
             if (i == len(list)) {
                 false
@@ -104,8 +121,8 @@ export val freeSpot = fn(lv:map):map {
  * strings of WIDTH terrain characters), `rooms` (one per cell, in cell
  * order), `items` and `monsters` (in creation order), and `player`.
  */
-export val generate = fn(depth:num):map {
-    var rows = []
+export val generate = fn(depth:num):Level {
+    var rows:list<str> = []
     val blank = fn(i:num) {
         if (i < HEIGHT) {
             rows = rows :+ (BLANK * WIDTH)
@@ -113,12 +130,12 @@ export val generate = fn(depth:num):map {
         }
     }
     blank(0)
-    var items = []
-    var monsters = []
-    var rooms = []
+    var items:list<Thing> = []
+    var monsters:list<Monster> = []
+    var rooms:list<Room> = []
 
     val at = fn(x:num, y:num):str { rows[y][x] }
-    val occupied = fn(list:list, x:num, y:num):bool {
+    val occupied = fn(list:list<Spot>, x:num, y:num):bool {
         val go = fn(i:num):bool {
             if (i == len(list)) {
                 false
@@ -134,14 +151,14 @@ export val generate = fn(depth:num):map {
         at(x, y) == FLOOR && !occupied(items, x, y) && !occupied(monsters, x, y)
     }
     // A free floor spot inside `room`: draw x then y until the spot is free.
-    val spotIn = fn(room:map):map {
+    val spotIn = fn(room:Room):Spot {
         val x = room.x + 1 + rng.below(room.w - 2)
         val y = room.y + 1 + rng.below(room.h - 2)
         if (free(x, y)) { {x: x, y: y} } else { recur(room) }
     }
     // A free floor spot in any room: draw a cell until it is not gone, then
     // a spot in it; if the spot is not free, start again from the cell.
-    val anySpot = fn():map {
+    val anySpot = fn():Spot {
         val room = rooms[rng.below(CELLS)]
         if (room.gone) {
             recur()
@@ -153,7 +170,7 @@ export val generate = fn(depth:num):map {
     }
 
     // 1. Gone cells: below(4) of them, each drawn until not already gone.
-    val chooseGone = fn(n:num, gone:list):list {
+    val chooseGone = fn(n:num, gone:list<num>):list<num> {
         if (n == 0) {
             gone
         } else {
@@ -164,7 +181,7 @@ export val generate = fn(depth:num):map {
     val gone = chooseGone(rng.below(4), [])
 
     // 2. Rooms, cell by cell, each with its gold and monster.
-    val candidates = fn(i:num, acc:list):list {
+    val candidates = fn(i:num, acc:list<num>):list<num> {
         if (i == len(data.monsters)) {
             acc
         } else {
@@ -224,7 +241,7 @@ export val generate = fn(depth:num):map {
         if (at(x, y) == BLANK) { rows = write(rows, x, y, CORRIDOR) }
     }
     // A door on a room's wall, or a gone cell's point, which becomes corridor.
-    val door = fn(room:map, x:num, y:num):map {
+    val door = fn(room:Room, x:num, y:num):Spot {
         rows = write(rows, x, y, if (room.gone) { CORRIDOR } else { DOOR })
         {x: x, y: y}
     }
@@ -261,7 +278,7 @@ export val generate = fn(depth:num):map {
             last(turn + 1)
         }
     }
-    var joined = []
+    var joined:list<[num, num]> = []
     val join = fn(a:num, b:num) {
         if (a < b) { connect(a, b) } else { connect(b, a) }
         joined = joined :+ [a, b] :+ [b, a]
@@ -269,8 +286,8 @@ export val generate = fn(depth:num):map {
     // Reservoir choice among the cells adjacent to r that pass `ok`, in cell
     // order: the j-th such cell replaces the choice when below(j) is 0.
     // Returns [count, choice].
-    val choose = fn(r:num, ok:fn):list {
-        val go = fn(i:num, j:num, choice:num):list {
+    val choose = fn(r:num, ok:fn<bool, num>):[num, num] {
+        val go = fn(i:num, j:num, choice:num):[num, num] {
             if (i == CELLS) {
                 [j, choice]
             } else if (adjacent(r, i) && ok(i)) {
@@ -284,7 +301,7 @@ export val generate = fn(depth:num):map {
     }
     // A spanning tree: from r, join a random adjacent cell not yet in the
     // graph; when r has none, draw cells until one in the graph.
-    val span = fn(r:num, graph:list) {
+    val span = fn(r:num, graph:list<num>) {
         if (len(graph) < CELLS) {
             match choose(r, fn(i:num):bool { !contains(graph, i) }) {
                 [0, _] => {
@@ -308,7 +325,10 @@ export val generate = fn(depth:num):map {
     val extra = fn(n:num) {
         if (n > 0) {
             val r = rng.below(CELLS)
-            match choose(r, fn(i:num):bool { !contains(joined, [r, i]) }) {
+            match choose(r, fn(i:num):bool {
+                val pair:[num, num] = [r, i]
+                !contains(joined, pair)
+            }) {
                 [0, _] => nil
                 [_, other] => join(r, other)
             }

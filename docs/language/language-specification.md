@@ -965,7 +965,12 @@ val main = fn(args:map) {
 
 `cfg(key, default)` is a builtin that reads the immutable, process-wide
 configuration supplied by the runtime. Its key must be a string and its fallback
-is required. If no configured value exists, it returns the fallback. A key with
+is required. If no configured value exists, it returns the fallback. Its result
+is of the fallback's type, widened as a `var`'s first value is, so a list
+literal's length and a map literal's keys are not part of it: `cfg("port",
+8080)` is a `num`, and `cfg("words", ["a"])` a `list<str>`. A configured value
+of another type throws an `annotation_mismatch` error where `cfg` is called,
+naming the configured value. A key with
 a dot is absolute. A key without a dot is relative to the calling module, so
 `cfg("port", 8080)` in `slug.web.server` reads `slug.web.server.port`.
 
@@ -1326,7 +1331,11 @@ Lists, maps, and tasks only give their elements out, so they are covariant: a
 `list<A>` conforms to `list<B>` when `A` conforms to `B`, a `map<K, V>` to
 `map<J, W>` when `K` conforms to `J` and `V` to `W`, and a `task<A>` to
 `task<B>` when `A` conforms to `B`. A channel also takes values in, so
-`chan<A>` conforms only to `chan<A>`. Union normalization drops a member that
+`chan<A>` conforms only to `chan<A>`. A function gives its result out and
+takes its parameters in, so `fn<R, P>` conforms to `fn<S, Q>` when `R`
+conforms to `S` and `Q` to `P`: one that gives a narrower result, or takes a
+wider parameter, serves where another is expected, as a handler `fn(request)
+{ "ok" }`, a `fn<str, any|nil>`, does as a `fn<any|nil, Request>`. Union normalization drops a member that
 another member covers, so `list<num>|list<num|str>` is `list<num|str>`.
 
 ```slug

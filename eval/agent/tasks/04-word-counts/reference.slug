@@ -1,5 +1,5 @@
 val words = cfg("words", ["pear", "apple", "pear", "fig", "apple", "pear"])
-val count = fn(i, counts) {
+val count = fn(i:num, counts:map<str, num>):map<str, num> {
   if (i == len(words)) { counts } else {
     val word = words[i]
     val seen = counts[word]
@@ -7,20 +7,20 @@ val count = fn(i, counts) {
   }
 }
 val alphabet = "abcdefghijklmnopqrstuvwxyz"
-val rank = fn(c, i) {
+val rank = fn(c:str, i:num):num {
   if (i == len(alphabet)) { i } else if (alphabet[i] == c) { i } else { recur(c, i + 1) }
 }
-val before = fn(a, b, i) {
+val before = fn(a:str, b:str, i:num):bool {
   if (i == len(a)) { i < len(b) } else if (i == len(b)) { false } else if (a[i] == b[i]) { recur(a, b, i + 1) } else { rank(a[i], 0) < rank(b[i], 0) }
 }
-val insert = fn(sorted, item, i) {
+val insert = fn(sorted:list<str>, item:str, i:num):list<str> {
   if (i == len(sorted)) { sorted :+ item } else if (before(item, sorted[i], 0)) { sorted[0:i] + [item] + sorted[i:] } else { recur(sorted, item, i + 1) }
 }
-val sort = fn(items, i, sorted) {
+val sort = fn(items:list<str>, i:num, sorted:list<str>):list<str> {
   if (i == len(items)) { sorted } else { recur(items, i + 1, insert(sorted, items[i], 0)) }
 }
 val counts = count(0, {})
-val show = fn(names, i) {
+val show = fn(names:list<str>, i:num) {
   if (i < len(names)) {
     val name = names[i]
     println(name, counts[name])

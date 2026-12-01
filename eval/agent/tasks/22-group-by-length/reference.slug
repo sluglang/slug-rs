@@ -1,5 +1,5 @@
 val words = cfg("words", ["fig", "apple", "kiwi", "pear", "plum", "date"])
-val group = fn(i, groups) {
+val group = fn(i:num, groups:map<num, list<str>>):map<num, list<str>> {
   if (i == len(words)) { groups } else {
     val size = len(words[i])
     val existing = groups[size]
@@ -7,16 +7,16 @@ val group = fn(i, groups) {
   }
 }
 val groups = group(0, {})
-val longest = fn(sizes, i, best) {
+val longest = fn(sizes:list<num>, i:num, best:num):num {
   if (i == len(sizes)) { best } else if (sizes[i] > best) { recur(sizes, i + 1, sizes[i]) } else { recur(sizes, i + 1, best) }
 }
-val show = fn(values, i, out) {
+val show = fn(values:list<str>, i:num, out:str):str {
   if (i == len(values)) { out } else {
     val value = values[i]
     recur(values, i + 1, if (i == 0) { value } else { out + " " + value })
   }
 }
-val print = fn(size, last) {
+val print = fn(size:num, last:num) {
   if (size <= last) {
     val members = groups[size]
     if (members != nil) { println("$size:", show(members, 0, "")) }

@@ -1,19 +1,19 @@
 val s = import("slug.string")
 val tasks = import("slug.channel")
 val fs = import("slug.io.fs")
-val { map, filter, reduce, flatMap } = import("slug.std")
+val { map, filter, reduce, must } = import("slug.std")
 
 export enum Status { Ok, Failed, Skipped, TimedOut }
 
-export val Job = struct { name, action, deps = [], retries = 0, timeout = 0 }
+export val Job = struct { name:str, action:fn<any|nil, map<str, any|nil>>, deps:list<str> = [], retries:num = 0, timeout:num = 0 }
 
-export val Outcome = struct { status, value = nil, attempts = 0, error = nil }
+export val Outcome = struct { status:Status, value:any|nil = nil, attempts:num = 0, error:str|nil = nil }
 
-val invalid = fn(data) {
+val invalid = fn(data:{reason: str}) {
     throw Error { type: "jobs.invalid", msg: "invalid jobs: " + data.reason, data: data }
 }
 
-val statusText = fn(status) {
+val statusText = fn(status:Status):str {
     match status {
         Status.Ok => "ok"
         Status.Failed => "failed"
@@ -24,8 +24,8 @@ val statusText = fn(status) {
 
 // Checks names and dependencies, then returns the waves: each wave holds the
 // sorted names whose dependencies all lie in earlier waves.
-val waves = fn(jobs) {
-    val names = fn(i, seen) {
+val waves = fn(jobs:list<struct<Job>>):list<list<str>> {
+    val names = fn(i:num, seen:map<str, struct<Job>>):map<str, struct<Job>> {
         if (i == len(jobs)) { seen } else {
             val name = jobs[i].name
             if (seen[name] != nil) { invalid({reason: "duplicate", name: name}) }
@@ -33,10 +33,10 @@ val waves = fn(jobs) {
         }
     }
     val byName = names(0, {})
-    val missing = fn(i) {
+    val missing = fn(i:num) {
         if (i < len(jobs)) {
             val job = jobs[i]
-            val check = fn(k) {
+            val check = fn(k:num) {
                 if (k < len(job.deps)) {
                     if (byName[job.deps[k]] == nil) {
                         invalid({reason: "missing", name: job.name, dependency: job.deps[k]})
@@ -49,27 +49,30 @@ val waves = fn(jobs) {
         }
     }
     missing(0)
-    val ready = fn(job, done) {
-        val all = fn(k) { if (k == len(job.deps)) { true } else if (done[job.deps[k]] == nil) { false } else { recur(k + 1) } }
+    val ready = fn(job:struct<Job>, done:map<str, bool>):bool {
+        val all = fn(k:num):bool { if (k == len(job.deps)) { true } else if (done[job.deps[k]] == nil) { false } else { recur(k + 1) } }
         all(0)
     }
-    val peel = fn(remaining, done, out) {
+    val peel = fn(remaining:list<struct<Job>>, done:map<str, bool>, out:list<list<str>>):list<list<str>> {
         if (len(remaining) == 0) { return out }
-        val wave = s.sort(remaining /> filter(fn(job) { ready(job, done) }) /> map(fn(job) { job.name }))
+        val wave = s.sort(remaining /> filter(fn(job:struct<Job>):bool { ready(job, done) }) /> map(fn(job:struct<Job>):str { job.name }))
         if (len(wave) == 0) {
-            invalid({reason: "cycle", names: s.sort(remaining /> map(fn(job) { job.name }))})
+            invalid({reason: "cycle", names: s.sort(remaining /> map(fn(job:struct<Job>):str { job.name }))})
         }
-        val marked = wave /> reduce(done, fn(acc, name) { acc + {[name]: true} })
-        recur(remaining /> filter(fn(job) { marked[job.name] == nil }), marked, out :+ wave)
+        val marked = wave /> reduce(done, fn(acc:map<str, bool>, name:str):map<str, bool> { acc + {[name]: true} })
+        recur(remaining /> filter(fn(job:struct<Job>):bool { marked[job.name] == nil }), marked, out :+ wave)
     }
     peel(jobs, {}, [])
 }
 
-export val plan = fn(jobs:list) { waves(jobs) }
+export val plan = fn(jobs:list<struct<Job>>):list<list<str>> { waves(jobs) }
 
 // One attempt: ["ok", value], ["error", msg], or ["timeout", nil].
-val attempt = fn(job, inputs) {
-    val call = fn() {
+// What one attempt gave: its value, the error it threw, or that it timed out.
+type Attempt = ["ok", any|nil]|["error", str]|["timeout", nil]
+
+val attempt = fn(job:struct<Job>, inputs:map<str, any|nil>):Attempt {
+    val call = fn():Attempt {
         defer onerror(err) { return ["error", err.msg] }
         ["ok", job.action(inputs)]
     }
@@ -77,8 +80,8 @@ val attempt = fn(job, inputs) {
         nursery {
             val running = spawn { call() }
             select {
-                await running /> fn(result) { result }
-                after job.timeout /> fn(_) { ["timeout", nil] }
+                await running /> fn(result:Attempt):Attempt { result }
+                after job.timeout /> fn(_):Attempt { ["timeout", nil] }
             }
         }
     } else {
@@ -86,8 +89,8 @@ val attempt = fn(job, inputs) {
     }
 }
 
-val execute = fn(job, inputs) {
-    val go = fn(made:num) {
+val execute = fn(job:struct<Job>, inputs:map<str, any|nil>):struct<Outcome> {
+    val go = fn(made:num):struct<Outcome> {
         val [kind, value] = attempt(job, inputs)
         val attempts = made + 1
         if (kind == "ok") {
@@ -103,15 +106,17 @@ val execute = fn(job, inputs) {
     go(0)
 }
 
-export val run = fn(jobs:list, concurrency = 4, log = nil) {
+// Its result is each job's `Outcome` by name. It is declared loosely, as the
+// graded cases, written for gradual typing, read it without narrowing.
+export val run = fn(jobs:list<struct<Job>>, concurrency:num = 4, log:str|nil = nil):map<str, any|nil> {
     if (concurrency < 1 || int(concurrency) != concurrency) {
         invalid({reason: "concurrency"})
     }
-    val order = waves(jobs) /> flatMap(fn(wave) { wave })
-    val byName = jobs /> reduce({}, fn(acc, job) { acc + {[job.name]: job} })
+    val order = waves(jobs) /> reduce([], fn(names:list<str>, wave:list<str>):list<str> { names + wave })
+    val byName = jobs /> reduce({}, fn(acc:map<str, struct<Job>>, job:struct<Job>):map<str, struct<Job>> { acc + {[job.name]: job} })
     val file = if (log != nil) { fs.openWrite(log) } else { nil }
     defer { if (file != nil) { fs.close(file) } }
-    val settle = fn(name, outcome) {
+    val settle = fn(name:str, outcome:struct<Outcome>):struct<Outcome> {
         if (file != nil) {
             val text = statusText(outcome.status)
             val attempts = outcome.attempts
@@ -120,12 +125,12 @@ export val run = fn(jobs:list, concurrency = 4, log = nil) {
         outcome
     }
     val handles = nursery limit concurrency {
-        val start = fn(i, handles) {
+        val start = fn(i:num, handles:map<str, task<struct<Outcome>>>):map<str, task<struct<Outcome>>> {
             if (i == len(order)) { return handles }
-            val job = byName[order[i]]
-            val deps = job.deps /> map(fn(dep) { [dep, handles[dep]] })
+            val job = must(byName[order[i]])
+            val deps = job.deps /> map(fn(dep:str):[str, task<struct<Outcome>>] { [dep, must(handles[dep])] })
             val handle = spawn {
-                val gather = fn(k, inputs) {
+                val gather = fn(k:num, inputs:map<str, any|nil>):map<str, any|nil>|nil {
                     if (k == len(deps)) { inputs } else {
                         val [dep, waiting] = deps[k]
                         val outcome = tasks.await(waiting)
@@ -143,5 +148,5 @@ export val run = fn(jobs:list, concurrency = 4, log = nil) {
         }
         start(0, {})
     }
-    order /> reduce({}, fn(acc, name) { acc + {[name]: tasks.await(handles[name])} })
+    order /> reduce({}, fn(acc:map<str, any|nil>, name:str):map<str, any|nil> { acc + {[name]: tasks.await(must(handles[name]))} })
 }

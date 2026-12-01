@@ -13,10 +13,7 @@ val countFileLines = fn(path:str):num {
 }
 
 val main = fn() {
+    // A string, as its fallback is: `cfg` checks a configured value is one.
     val path = cfg("example.lines.path", "assets/lines.txt")
-    val count = match path {
-        filePath:str => countFileLines(filePath)
-        _ => throw "example.lines.path must be a string"
-    }
-    println(count)
+    println(countFileLines(path))
 }
