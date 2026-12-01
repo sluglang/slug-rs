@@ -391,6 +391,9 @@ pub(super) enum ExprKind {
     },
     Function {
         type_parameters: Vec<String>,
+        /// Each type parameter's bound, `T:{x: num}`, or none; empty when
+        /// none has one.
+        type_bounds: Vec<Option<TypeAnnotation>>,
         parameters: Vec<Parameter>,
         return_annotation: Option<TypeAnnotation>,
         body: Box<Expr>,

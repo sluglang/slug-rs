@@ -356,6 +356,35 @@ pub(super) fn with_type_parameter_names<R>(names: &[String], work: impl FnOnce()
     result
 }
 
+std::thread_local! {
+    /// The bounds of the type parameters in scope where the checker is, by
+    /// index, as `with_type_parameter_bounds` sets them.
+    static TYPE_PARAMETER_BOUNDS: std::cell::RefCell<Vec<Option<Type>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Runs `work` with `bounds` as the bounds of the type parameters in scope;
+/// with `own` false, for a function that declares none, the bounds around it
+/// stay, as its annotations name the enclosing function's parameters.
+pub(super) fn with_type_parameter_bounds<R>(
+    own: bool,
+    bounds: &[Option<Type>],
+    work: impl FnOnce() -> R,
+) -> R {
+    if !own {
+        return work();
+    }
+    let outer = TYPE_PARAMETER_BOUNDS.with(|scope| scope.replace(bounds.to_vec()));
+    let result = work();
+    TYPE_PARAMETER_BOUNDS.with(|scope| scope.replace(outer));
+    result
+}
+
+/// The bound of the type parameter in scope at `index`, if it has one.
+pub(super) fn type_parameter_bound(index: usize) -> Option<Type> {
+    TYPE_PARAMETER_BOUNDS.with(|scope| scope.borrow().get(index).cloned().flatten())
+}
+
 /// How assignability is being decided.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Proving {
@@ -1022,6 +1051,46 @@ impl Type {
         }
     }
 
+    /// A literal's record type with the literal types of its fields widened,
+    /// as `{x: 1}`'s to `{x: num}`: a type argument inferred from a literal
+    /// is the type the literal is of, not that one value's. A declared
+    /// record type keeps its own, as its tags.
+    pub(super) fn widen_literal_record(&self) -> Self {
+        match self {
+            Self::Record { fields, map: true } => Self::record(
+                fields
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.widen_literal_record().widen_text()))
+                    .collect(),
+                true,
+            ),
+            Self::Union(members) => Self::union(members.iter().map(Self::widen_literal_record)),
+            other => other.clone(),
+        }
+    }
+
+    /// Whether this type meets the bound `bound`, a record type: it conforms
+    /// to it, and has each field the bound lists of exactly the bound's type,
+    /// so a merge that sets one to a value of that type keeps it this type.
+    pub(super) fn meets_bound(&self, bound: &Self) -> bool {
+        let Self::Record { fields, .. } = bound.unfolded() else {
+            return false;
+        };
+        let own = self.unfolded();
+        self.is_assignable_to(bound)
+            && fields.iter().all(|(name, expected)| {
+                let field = match &own {
+                    Self::Struct(Some(identity), arguments) => schema_fields(identity, arguments)
+                        .and_then(|fields| fields.get(name).cloned()),
+                    Self::Union(members) => {
+                        return members.iter().all(|member| member.meets_bound(bound));
+                    }
+                    other => other.record_field(name).cloned(),
+                };
+                field.is_some_and(|field| expected.is_assignable_to(&field))
+            })
+    }
+
     /// The type with a recursive type at its top unfolded once, as many times
     /// as it takes to show its structure; any other type as it is. A
     /// recursive type's body is contractive, so this ends.
@@ -1222,8 +1291,13 @@ impl Type {
         }
         let recursive =
             |value: &Self| value.contains_part(&|part| matches!(part, Self::Recursive { .. }));
+        // A type parameter's bound is the scope's, so a decision with one in
+        // it holds only there.
+        let generic = |value: &Self| value.contains_part(&|part| matches!(part, Self::Generic(_)));
         if ASSUMED.with(|assumed| assumed.borrow().is_empty())
             && (recursive(self) || recursive(expected))
+            && !generic(self)
+            && !generic(expected)
         {
             let key = (
                 self.clone(),
@@ -1243,6 +1317,13 @@ impl Type {
     }
 
     fn assignable_to(&self, expected: &Self) -> bool {
+        // A bounded type parameter serves where its bound does.
+        if let Self::Generic(index) = self
+            && let Some(bound) = type_parameter_bound(*index)
+            && bound.is_assignable_to(expected)
+        {
+            return true;
+        }
         // A type parameter stands for some type, nilable or not, which
         // `any|nil` covers either way.
         if (proving() && expected.accepts_every_value())

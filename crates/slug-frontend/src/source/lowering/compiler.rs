@@ -638,6 +638,7 @@ impl Compiler {
         });
         let literal = at(ExprKind::Function {
             type_parameters: Vec::new(),
+            type_bounds: Vec::new(),
             parameters: names
                 .into_iter()
                 .map(|parameter| Parameter {
@@ -1073,6 +1074,7 @@ impl Compiler {
                     let deferred = Expr::new(
                         ExprKind::Function {
                             type_parameters: Vec::new(),
+                            type_bounds: Vec::new(),
                             parameters: error_name
                                 .iter()
                                 .cloned()
@@ -1115,6 +1117,7 @@ impl Compiler {
                     let function = Expr::new(
                         ExprKind::Function {
                             type_parameters: Vec::new(),
+                            type_bounds: Vec::new(),
                             parameters: Vec::new(),
                             return_annotation: None,
                             body: body.clone(),
@@ -1179,6 +1182,7 @@ impl Compiler {
                         Expr::new(
                             ExprKind::Function {
                                 type_parameters: Vec::new(),
+                                type_bounds: Vec::new(),
                                 parameters: Vec::new(),
                                 return_annotation: None,
                                 body: body.clone(),

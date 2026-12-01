@@ -54,6 +54,10 @@ inputs; use a deliberate fallback when the input is open-ended. A tag test in
 `slug.std`'s `filter` or `find` narrows what they give, so `filter(events,
 fn(e) { e.kind == "war" })` is a list of the `"war"` events.
 
+A generic function's type parameter may be bounded by a record type, so the
+function can read and set those fields and still give back the caller's own
+record: `val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }`.
+
 `value as Type` converts a value from outside the type system, such as parsed
 JSON, to a type, checking it deeply and throwing `annotation_mismatch` when it
 is not one: `val config = json.parse(text) as {name: str, port: num}`. Use it

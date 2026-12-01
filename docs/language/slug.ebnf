@@ -150,12 +150,16 @@ grouped = "(" , expression , ")" ;
 if_expr = "if" , "(" , expression , ")" , block ,
           [ "else" , ( block | if_expr ) ] ;
 
-function_literal = "fn" , [ type_parameters ] , "(" , [ parameters ] , ")" ,
+function_literal = "fn" , [ bounded_type_parameters ] , "(" , [ parameters ] , ")" ,
                    [ ":" , type_annotation ] , ( block | match_body ) ;
 match_body = "match" , "{" , [ match_case , { case_sep , match_case } ] , "}" ;
 
 (* Variadic parameters use "..." and must be last. *)
 type_parameters = "<" , identifier , { "," , identifier } , ">" ;
+(* A function's type parameter may have a bound, a record type it must
+   conform to: `fn<T:{x: num}>`. *)
+bounded_type_parameters = "<" , bounded_type_parameter , { "," , bounded_type_parameter } , ">" ;
+bounded_type_parameter = identifier , [ ":" , type_annotation ] ;
 parameters = parameter , { "," , parameter } ;
 parameter = { tag } , [ "..." ] , parameter_name , [ ":" , type_annotation ] ,
             [ "=" , expression ] ;

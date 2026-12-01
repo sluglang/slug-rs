@@ -27,11 +27,11 @@ val commonmark = read(asset("commonmark-0.31.2.json")) as list<Example>
 val gfm = read(asset("gfm-0.29-extensions.json")) as list<Example>
 val deviations = read(asset("commonmark-deviations.json")) as list<Deviation>
 
-// The entries by their example's number, which `number` gives.
-val byExample = fn<T>(entries:list<T>, number:fn<num, T>):map<num, T> {
+// The entries by their example's number.
+val byExample = fn<T:{example: num}>(entries:list<T>):map<num, T> {
     val go = fn(i:num, out:map<num, T>):map<num, T> {
         if (i >= len(entries)) { return out }
-        recur(i + 1, out + {[number(entries[i])]: entries[i]})
+        recur(i + 1, out + {[entries[i].example]: entries[i]})
     }
     go(0, {})
 }
@@ -56,12 +56,12 @@ val failures = fn(examples:list<Example>, expected:map<num, Deviation>):list<Fai
 @test
 export val commonmarkExamples = fn() {
     assertEqual(len(commonmark), 652)
-    assertEqual(failures(commonmark, byExample(deviations, fn(d:Deviation):num { d.example })), [])
+    assertEqual(failures(commonmark, byExample(deviations)), [])
 }
 
 @test
 export val deviationsAreOnlyRawHtmlAndAutolinks = fn() {
-    val spec = byExample(commonmark, fn(e:Example):num { e.example })
+    val spec = byExample(commonmark)
     val each = fn(i:num) {
         if (i < len(deviations)) {
             val d = deviations[i]

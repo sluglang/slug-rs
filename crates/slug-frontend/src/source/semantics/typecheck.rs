@@ -2602,7 +2602,38 @@ fn function_type(
         inferred_alternatives: Vec::new(),
         result_unproven: None,
         parametric: false,
+        bounds: Vec::new(),
     })
+}
+
+/// A function's type parameters' bounds, `T:{x: num}`, resolved: each a
+/// record type, written out or named by an alias, that mentions none of the
+/// function's type parameters.
+fn resolve_type_bounds(
+    bounds: &[Option<TypeAnnotation>],
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Vec<Option<Type>>, SourceError> {
+    bounds
+        .iter()
+        .map(|bound| {
+            bound
+                .as_ref()
+                .map(|annotation| {
+                    let bound = resolve_static_annotation(annotation, &[], span, environment)?;
+                    if matches!(bound.unfolded(), Type::Record { map: false, .. }) {
+                        Ok(bound)
+                    } else {
+                        Err(SourceError::semantic(
+                            SourceErrorCode::TypeMismatch,
+                            format!("a type parameter's bound must be a record type, not {bound}"),
+                            span.clone(),
+                        ))
+                    }
+                })
+                .transpose()
+        })
+        .collect()
 }
 
 /// The type parameters a function literal's annotations name: its own, or,
@@ -2620,6 +2651,7 @@ fn callable_signature(
 ) -> Result<Option<CallableSignature>, SourceError> {
     let ExprKind::Function {
         type_parameters: own,
+        type_bounds,
         parameters,
         return_annotation,
         body,
@@ -2647,6 +2679,7 @@ fn callable_signature(
     )?;
     // The enclosing function's parameters are fixed here, not its own.
     signature.generic_arity = own.len();
+    signature.bounds = resolve_type_bounds(type_bounds, span, environment)?;
     if !expected {
         signature.inferred_alternatives = inferred_alternatives;
     }
@@ -2688,18 +2721,40 @@ fn check_function_body(
     environment: &Environment,
     type_parameters: &[String],
 ) -> Result<Type, SourceError> {
-    // Diagnostics in the body name its type parameters as written.
+    // Diagnostics in the body name its type parameters as written, and its
+    // own parameters' bounds say what their values have.
     super::semantic::with_type_parameter_names(type_parameters, || {
-        check_function_body_in_scope(
-            span,
-            parameters,
-            signature,
-            return_annotation,
-            body,
-            environment,
-            type_parameters,
+        super::semantic::with_type_parameter_bounds(
+            signature.generic_arity > 0,
+            &signature.bounds,
+            || {
+                check_function_body_in_scope(
+                    span,
+                    parameters,
+                    signature,
+                    return_annotation,
+                    body,
+                    environment,
+                    type_parameters,
+                )
+            },
         )
     })
+}
+
+/// `value_type`, a parameter's, as its entry check tests it: a type
+/// parameter is erased, but a bounded one is checked as its bound.
+fn with_bounds_checked(value_type: &Type, bounds: &[Option<Type>]) -> Type {
+    let bounds = bounds
+        .iter()
+        .enumerate()
+        .filter_map(|(index, bound)| bound.clone().map(|bound| (index, bound)))
+        .collect::<HashMap<_, _>>();
+    if bounds.is_empty() {
+        value_type.clone()
+    } else {
+        super::semantic::substitute(value_type, &bounds)
+    }
 }
 
 fn check_function_body_in_scope(
@@ -2750,10 +2805,11 @@ fn check_function_body_in_scope(
                 // it. A type from a body-derived overload alternative is one
                 // of several, which the body is checked against in turn.
                 if parameter.annotation.is_some() || signature.inferred_alternatives.is_empty() {
+                    let checked = with_bounds_checked(&binding_type, &signature.bounds);
                     scoped.record_boundary_check(
                         span,
                         &Type::Unknown,
-                        &binding_type,
+                        &checked,
                         CheckPlace::Parameter {
                             name: parameter.name.clone(),
                             index,
@@ -2762,7 +2818,7 @@ fn check_function_body_in_scope(
                     );
                     parameter_checks[index] = Some((
                         parameter.name.clone(),
-                        binding_type.clone(),
+                        checked,
                         parameter.annotation.is_none(),
                     ));
                 }
@@ -3227,6 +3283,7 @@ fn check_expression_inner(
             }
             ExprKind::Function {
                 type_parameters: own_type_parameters,
+                type_bounds: own_type_bounds,
                 parameters,
                 return_annotation,
                 body,
@@ -3254,6 +3311,8 @@ fn check_expression_inner(
                 // The enclosing function's parameters are fixed here, not
                 // its own.
                 signature.generic_arity = own_type_parameters.len();
+                signature.bounds =
+                    resolve_type_bounds(own_type_bounds, &expression.span, environment)?;
                 if !expected {
                     signature.inferred_alternatives = inferred_alternatives;
                 }
@@ -4232,6 +4291,27 @@ fn check_expression_inner(
                 }
                 let collection = check_expression(collection, environment, type_parameters)?;
                 let index_type = check_expression(index, environment, type_parameters)?;
+                // A bounded type parameter's value has the fields its bound
+                // lists, and only those are known of it.
+                if let Type::Generic(parameter) = &collection
+                    && let Some(bound) = super::semantic::type_parameter_bound(*parameter)
+                {
+                    return match &index.kind {
+                        ExprKind::Value(Value::Str(name))
+                            if let Some(field) = bound.unfolded().record_field(name) =>
+                        {
+                            Ok(field.clone())
+                        }
+                        _ => Err(SourceError::semantic(
+                            SourceErrorCode::UnknownMember,
+                            format!(
+                                "{collection} is known only by its bound {bound}, which lists no such field"
+                            ),
+                            expression.span.clone(),
+                        )
+                        .with_extent(expression)),
+                    };
+                }
                 if let Type::Tuple(elements) = &collection
                     && let Some(element) = constant_index(index, elements.len())
                 {
@@ -4341,6 +4421,7 @@ fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
         } = &value.kind
             && let ExprKind::Function {
                 type_parameters,
+                type_bounds,
                 parameters,
                 return_annotation,
                 ..
@@ -4362,6 +4443,11 @@ fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
                         None,
                     )
                     .ok()
+                    .and_then(|mut signature| {
+                        signature.bounds =
+                            resolve_type_bounds(type_bounds, &declared.span, environment).ok()?;
+                        Some(signature)
+                    })
                 })
                 .map(|signature| {
                     let mut binding = SemanticBinding::callable(signature);
@@ -5008,6 +5094,39 @@ fn check_field_update(
 /// value's type. `None` when `left` is no record type or `right` no literal
 /// of constant keys.
 fn record_merge(left: &Type, right: &Type, span: &SourceSpan) -> Result<Option<Type>, SourceError> {
+    // A bounded type parameter's value stays one when the merge sets fields
+    // its bound lists to values of their types: its fields are exactly
+    // those types.
+    if let Type::Generic(index) = left
+        && let Some(bound) = super::semantic::type_parameter_bound(*index)
+        && let Type::Record {
+            fields: set,
+            map: true,
+        } = right
+    {
+        for (name, value) in set.iter() {
+            let Some(field) = bound.unfolded().record_field(name).cloned() else {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::TypeMismatch,
+                    format!(
+                        "`+` sets field `{name}` of {left}, whose bound {bound} does not list it; \
+                         a merge sets only the fields its bound lists"
+                    ),
+                    span.clone(),
+                ));
+            };
+            if !value.is_assignable_to(&field) {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::TypeMismatch,
+                    format!(
+                        "`+` sets field `{name}` of {left} to {value}, but its bound gives it {field}"
+                    ),
+                    span.clone(),
+                ));
+            }
+        }
+        return Ok(Some(left.clone()));
+    }
     // A union of record types merges into each member, as `event + {leader:
     // l}` for an event of any kind that lists `leader`.
     if let Type::Union(members) = left.unfolded()
@@ -6284,6 +6403,7 @@ fn declare_vm_builtins(environment: &mut Environment) {
                 inferred_alternatives: Vec::new(),
                 result_unproven: Some(false),
                 parametric: false,
+                bounds: Vec::new(),
             });
             binding.implicit = true;
             environment.declare(name.into(), binding);
@@ -6301,6 +6421,7 @@ fn declare_vm_builtins(environment: &mut Environment) {
             inferred_alternatives: Vec::new(),
             result_unproven: Some(true),
             parametric: false,
+            bounds: Vec::new(),
         });
         binding.implicit = true;
         environment.declare("as".into(), binding);
@@ -6321,6 +6442,7 @@ fn declare_vm_builtins(environment: &mut Environment) {
             inferred_alternatives: Vec::new(),
             result_unproven: Some(true),
             parametric: false,
+            bounds: Vec::new(),
         });
         binding.implicit = true;
         environment.declare("cfg".into(), binding);
@@ -8275,6 +8397,34 @@ fn instantiate_candidate(
             return Ok(None);
         }
     }
+    // A bounded type argument is its literal's type widened, and must meet
+    // its bound.
+    for (index, bound) in signature.bounds.iter().enumerate() {
+        let (Some(bound), Some(argument)) = (bound, substitutions.get(&index)) else {
+            continue;
+        };
+        let argument = argument.widen_literal_record();
+        if !is_dynamic_operation_type(&argument) && !argument.meets_bound(bound) {
+            if report_mismatch {
+                let name = signature
+                    .type_parameter_names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("T{index}"));
+                return Err(SourceError::semantic(
+                    SourceErrorCode::TypeMismatch,
+                    format!(
+                        "{} does not meet {name}'s bound {bound}: it must have each field the \
+                         bound lists, of exactly its type",
+                        argument.diagnostic_display()
+                    ),
+                    span.clone(),
+                ));
+            }
+            return Ok(None);
+        }
+        substitutions.insert(index, argument);
+    }
     let bound_types = bound
         .values
         .iter()
@@ -8917,10 +9067,15 @@ fn validate_expression_inner(
         }
         ExprKind::Function {
             type_parameters: function_type_parameters,
+            type_bounds: function_type_bounds,
             parameters,
             return_annotation,
             body,
         } => {
+            // A bound may not mention the function's type parameters.
+            for bound in function_type_bounds.iter().flatten() {
+                resolve_annotation(bound, &[], &expression.span)?;
+            }
             for parameter in parameters {
                 validate_parameter(parameter, function_type_parameters, &expression.span)?;
             }
@@ -9747,6 +9902,80 @@ mod tests {
         );
     }
 
+    fn compiles(source: &str) {
+        super::super::compile("test.slug", source)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    fn refuses(source: &str, message: &str) {
+        let error = super::super::compile("test.slug", source).expect_err(message);
+        assert!(error.message.contains(message), "{}", error.message);
+    }
+
+    #[test]
+    fn a_bounded_type_parameter_keeps_the_callers_record_type() {
+        compiles(concat!(
+            "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+            "type Place = {name: str, x: num}\n",
+            "val home:Place = {name: \"home\", x: 1}\n",
+            "val name:str = shift(home).name\n",
+            // A literal's field types are widened: `T` is `{x: num, y: num}`.
+            "val moved = shift({x: 1, y: 2})\n",
+            "val x:num = moved.x\n",
+        ));
+    }
+
+    #[test]
+    fn a_type_argument_must_meet_its_bound_exactly() {
+        let bound = "does not meet T's bound {x: num}";
+        refuses(
+            concat!(
+                "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+                "val r = shift({y: 1})\n"
+            ),
+            bound,
+        );
+        // A bound field is invariant: an `x` of `0` would not stay one.
+        refuses(
+            concat!(
+                "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+                "val z:{x: 0} = {x: 0}\nval r = shift(z)\n"
+            ),
+            bound,
+        );
+        refuses(
+            concat!(
+                "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+                "val s:{x: str} = {x: \"a\"}\nval r = shift(s)\n"
+            ),
+            bound,
+        );
+    }
+
+    #[test]
+    fn a_bounded_value_has_only_its_bounds_fields() {
+        refuses(
+            "val f = fn<T:{x: num}>(p:T):num { p.y }\n",
+            "known only by its bound",
+        );
+        refuses(
+            "val f = fn<T:{x: num}>(p:T):T { p + {y: 1} }\n",
+            "whose bound {x: num} does not list it",
+        );
+        refuses(
+            "val f = fn<T:{x: num}>(p:T):T { p + {x: \"s\"} }\n",
+            "but its bound gives it num",
+        );
+        // A `T` serves where its bound does.
+        compiles("val g = fn(q:{x: num}):num { q.x }\nval f = fn<T:{x: num}>(p:T):num { g(p) }\n");
+    }
+
+    #[test]
+    fn a_bound_is_a_record_type_of_no_type_parameter() {
+        refuses("val f = fn<T:num>(p:T):T { p }\n", "must be a record type");
+        refuses("val f = fn<T, U:{x: T}>(p:U):U { p }\n", "T");
+    }
+
     #[test]
     fn cfg_gives_its_fallbacks_type_widened_as_a_vars() {
         let error = super::super::compile("test.slug", "val n = cfg(\"n\", 1)\nval s:str = n\n")
@@ -10480,6 +10709,7 @@ mod tests {
                 inferred_alternatives: Vec::new(),
                 result_unproven: Some(false),
                 parametric: false,
+                bounds: Vec::new(),
             }
             .identity(),
         }
@@ -10671,6 +10901,7 @@ mod tests {
                 Expr::new(
                     ExprKind::Function {
                         type_parameters: Vec::new(),
+                        type_bounds: Vec::new(),
                         parameters: vec![parameter("outer")],
                         return_annotation: None,
                         body: Box::new(Expr::new(
@@ -11168,6 +11399,7 @@ mod tests {
             inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
+            bounds: Vec::new(),
         };
         let database = Type::Resource(ResourceIdentity::declared("db.slug", "Database"));
         let status = Type::Enum(
@@ -11341,6 +11573,7 @@ mod tests {
             inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
+            bounds: Vec::new(),
         };
         let actual = Type::List(Some(Box::new(Type::Str)));
         let mut inferred = HashMap::new();
@@ -11491,6 +11724,7 @@ mod tests {
             inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
+            bounds: Vec::new(),
         };
         let result = instantiate_candidate(
             &signature,

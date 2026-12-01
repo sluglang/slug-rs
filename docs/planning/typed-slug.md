@@ -1279,7 +1279,11 @@ preconditions above as the condition for switching; its path is:
     - The spec runner indexes two kinds of example by number, a use for
       bounded generics, `fn<T:{example: num}>`; it takes a key function
       instead.
-  - [ ] Planned next feature, before exact types (agreed 2026-11-30):
+  - [x] Bounded generics, implemented 2026-12-01
+    (docs/decisions/2026-12-01-bounded-generics.md), as agreed below.
+    Crawl's empire uses one for `withLeader`, and the markdown spec runner
+    for `byExample`.
+  - [x] Planned next feature, before exact types (agreed 2026-11-30):
     bounded generics, `fn<T:{x: num}>(p:T):T`. Width subtyping loses a
     record's own type through a function that returns it: `shift(p:{x:
     num}):{x: num}` given a `Settlement` gives a `{x: num}`. A bound keeps

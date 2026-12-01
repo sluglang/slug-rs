@@ -63,6 +63,9 @@ pub(super) struct CallableSignature {
     /// them escape: then a function literal given to it, whose other
     /// arguments are proven, need not check its own parameters.
     pub(super) parametric: bool,
+    /// Each type parameter's bound, a record type it must conform to, or
+    /// none; empty when none has one.
+    pub(super) bounds: Vec<Option<Type>>,
 }
 
 impl CallableSignature {
@@ -1643,6 +1646,7 @@ mod tests {
             inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
+            bounds: Vec::new(),
         }
     }
 

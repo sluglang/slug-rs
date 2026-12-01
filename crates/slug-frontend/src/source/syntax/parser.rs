@@ -1932,6 +1932,7 @@ impl Parser {
     fn function(&mut self, span: SourceSpan) -> Result<Expr, SourceError> {
         super::stack::grow(|| {
             let mut type_parameters = Vec::new();
+            let mut type_bounds = Vec::new();
             if self.matches(&TokenKind::Less) {
                 self.next();
                 loop {
@@ -1945,12 +1946,22 @@ impl Parser {
                         .with_end(token.end));
                     };
                     type_parameters.push(name);
+                    // A bound, `T:{x: num}`, which `T` must conform to.
+                    type_bounds.push(if self.matches(&TokenKind::Colon) {
+                        self.next();
+                        Some(self.type_annotation()?)
+                    } else {
+                        None
+                    });
                     if !self.matches(&TokenKind::Comma) {
                         break;
                     }
                     self.next();
                 }
                 self.consume(&TokenKind::Greater, "expected > after type parameters")?;
+            }
+            if type_bounds.iter().all(Option::is_none) {
+                type_bounds.clear();
             }
             self.consume(&TokenKind::LParen, "expected (")?;
             let mut parameters = Vec::new();
@@ -2077,6 +2088,7 @@ impl Parser {
             Ok(Expr::new(
                 ExprKind::Function {
                     type_parameters,
+                    type_bounds,
                     parameters,
                     return_annotation,
                     body: Box::new(body),

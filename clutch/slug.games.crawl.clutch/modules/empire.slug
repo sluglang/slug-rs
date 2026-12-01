@@ -513,10 +513,7 @@ val besieged = fn(annals:list<Event>, e:Sacked|Withstood):list<Event> {
     })
     if (len(open) == 0) {
         val siege:Siege = {step: e.step, kind: "siege", by: besieger, against: holder, at: e.at, name: e.name, held: held, last: e.step, fell: fell}
-        annals :+ (match e.besieger {
-            l: str => siege + {leader: l}
-            _ => siege
-        })
+        annals :+ withLeader(siege, e.besieger)
     } else {
         val k = open[len(open) - 1]
         val a = annals[k]
@@ -524,6 +521,15 @@ val besieged = fn(annals:list<Event>, e:Sacked|Withstood):list<Event> {
             "siege" => annals[:k] + [a + {held: a.held + held, last: e.step, fell: fell}] + annals[k + 1:]
             _ => annals
         }
+    }
+}
+
+// `event` led by `leader`, when there is one; as it is otherwise. Its own
+// kind of event either way.
+val withLeader = fn<E:{leader: str|nil}>(event:E, leader:str|nil):E {
+    match leader {
+        l: str => event + {leader: l}
+        _ => event
     }
 }
 
@@ -549,10 +555,7 @@ val note = fn(empire:Empire, event:Event):Empire {
             // A war is remembered when it ends.
             "peace" => {
                 val war:Fought = {step: e.began, kind: "war", by: e.by, against: e.against, gains: e.gains, last: e.step, at: e.at}
-                latest(annals :+ (match e.leader {
-                    l: str => war + {leader: l}
-                    _ => war
-                }), fn(a:Event):bool { a.kind == "war" }, WAR_ANNALS)
+                latest(annals :+ withLeader(war, e.leader), fn(a:Event):bool { a.kind == "war" }, WAR_ANNALS)
             }
             _ => annals
         },

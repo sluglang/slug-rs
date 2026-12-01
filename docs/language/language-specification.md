@@ -1557,6 +1557,25 @@ explicit, so inside the declaration a `T` may be `nil` and does not conform to
 `str|nil` to `list<T|nil>` infers `T` as `str`; `nil` by itself does not infer
 `T` through such a position.
 
+A function's type parameter may have a bound, a record type, written out or
+named by an alias, that mentions none of the function's type parameters:
+`fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }`. A type argument meets the
+bound when it conforms to it and has each field the bound lists of exactly
+the bound's type, and any other fields: bound fields are invariant, so a
+`{x: 0}` does not meet `{x: num}`, as setting its `x` to `1` would not keep
+it a `{x: 0}`. A type argument inferred from a literal's record type has its
+fields' literal types widened, so `shift({x: 1, y: 2})` instantiates `T` as
+`{x: num, y: num}`; a struct meets a bound by its schema's fields. A call
+whose type argument does not meet its bound is a compile error. In the
+body, a value of a bounded `T` reads each field the bound lists as that
+field's type, and a merge that sets fields the bound lists to values of
+their types is still a `T`; reading or setting another field is a compile
+error. A `T` conforms to whatever its bound conforms to. So a function that
+changes a record gives its caller back the caller's own type: `shift(home)`
+for a `{name: str, x: num}` is one. At run time a bounded parameter is
+checked against its bound on entry, as other annotated parameters are.
+Generic type aliases, structs, and enums take no bounds.
+
 Inference descends through parameterized list, map, task, channel, tuple, and
 function types. For example, passing `task<num>` to a `task<T>` parameter
 infers `T` as `num`. A function argument's parameter types are compared the

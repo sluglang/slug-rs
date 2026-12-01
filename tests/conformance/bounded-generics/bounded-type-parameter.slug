@@ -1,0 +1,17 @@
+// A bounded type parameter keeps its caller's record type: `shift` reads and
+// sets the field its bound lists and gives back a `Place`, its `name` still
+// there. A caller that is not proven has its argument checked against the
+// bound on entry.
+val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }
+type Place = {name: str, x: num}
+val home:Place = {name: "home", x: 1}
+val moved = shift(home)
+println(moved.name, moved.x)
+val Settlement = struct { name:str, x:num }
+println(shift(Settlement {name: "Elmby", x: 4}).x)
+val loose:any|nil = {y: 3}
+val unproven = fn() {
+    defer onerror(e) { return e.type }
+    shift(loose)
+}
+println(unproven())

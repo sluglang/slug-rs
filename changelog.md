@@ -138,6 +138,14 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Bounded generics: a function's type parameter may be bounded by a record
+  type, `fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }`, so the function reads
+  and sets the fields the bound lists and gives its caller back the caller's
+  own record type. Bound fields are invariant, a literal argument's field
+  types are widened, and a bounded parameter is checked against its bound on
+  entry. Crawl's empire leads its sieges and wars with one `withLeader`, and
+  the markdown specification runner indexes its examples with one
+  `byExample`.
 - `cfg(key, fallback)` is of its fallback's type, widened as a `var`'s first
   value is, and a configured value of another type throws
   `annotation_mismatch` where it is read.
