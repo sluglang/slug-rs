@@ -33,6 +33,13 @@ pub(super) fn is_dynamic_operation_type(value_type: &Type) -> bool {
 }
 
 pub(super) fn type_intersection(left: &Type, right: &Type) -> Option<Type> {
+    // A recursive type meets another as its body does.
+    if matches!(left, Type::Recursive { .. }) {
+        return type_intersection(&left.unfolded(), right);
+    }
+    if matches!(right, Type::Recursive { .. }) {
+        return type_intersection(left, &right.unfolded());
+    }
     if let Type::Union(members) = left {
         return union_intersections(members, right);
     }

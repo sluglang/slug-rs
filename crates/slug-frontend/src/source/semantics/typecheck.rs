@@ -3867,11 +3867,22 @@ fn check_expression_inner(
                             // the subject lists.
                             irrefutable_constraints.push(Some(literal));
                         }
-                        bind_case_pattern(
-                            &pattern.pattern,
-                            constraint.as_ref().unwrap_or(&reaching_type),
-                            &mut scoped,
-                        );
+                        // A kind with nothing said of its contents, as
+                        // `l:list`, binds what of the subject is of that kind,
+                        // as a `list<Value>` of a `Value`.
+                        let bound = match constraint.as_ref() {
+                            Some(
+                                kind @ (Type::List(None)
+                                | Type::Map(None)
+                                | Type::Function(None)
+                                | Type::Task(None)
+                                | Type::Channel(None)),
+                            ) => type_intersection(&reaching_type, kind)
+                                .unwrap_or_else(|| kind.clone()),
+                            Some(constraint) => constraint.clone(),
+                            None => reaching_type.clone(),
+                        };
+                        bind_case_pattern(&pattern.pattern, &bound, &mut scoped);
                     }
                     if case.guard.is_none() {
                         unmatched = case.patterns.iter().zip(&constraints).fold(
@@ -9991,6 +10002,22 @@ mod tests {
             "val words = cfg(\"w\", [\"a\", \"b\"])\nval w:list<str> = words :+ \"c\"\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_bare_kind_case_binds_the_subjects_own_type() {
+        // `l` is the subject's `list<V>`, not a list of anything, even
+        // through a recursive type.
+        refuses(
+            "type V = nil|num|list<V>\n\
+             val f = fn(v:V):bool {\n\
+             match v {\n\
+             l:list => l\n\
+             _ => false\n\
+             }\n\
+             }\n",
+            "list<V>",
+        );
     }
 
     #[test]

@@ -138,6 +138,10 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- A bare kind case in a `match`, as `l:list`, binds what of the subject is
+  of that kind, as a `Value`'s `list<Value>`, rather than a list of
+  anything, through recursive types too. Crawl's store reads the stored
+  world's seed as the number it is.
 - Bounded generics: a function's type parameter may be bounded by a record
   type, `fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }`, so the function reads
   and sets the fields the bound lists and gives its caller back the caller's

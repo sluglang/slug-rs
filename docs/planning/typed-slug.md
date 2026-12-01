@@ -1219,7 +1219,10 @@ preconditions above as the condition for switching; its path is:
     findings to 108, every one of them in what agents are given, which is
     left as it is, since changing it changes the evaluation: the colony
     workspace (87), the HTTP project's grading server (5), and the review
-    fixtures (15); and one in tiny, an unknown `match` result. Every
+    fixtures (15); and one in tiny, an unknown `match` result, since fixed:
+    a bare kind case, `l:list`, bound a list of anything rather than the
+    subject's `list<Value>`, and an intersection did not unfold a recursive
+    type. Every
     reference passes its cases. The mustache reference is now the typed
     `slug.text.mustache` module, of which it was the origin; json took
     `slug.fmt.json`'s annotations function by function. What it found:

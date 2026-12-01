@@ -138,7 +138,8 @@ export val has = fn(db:sqlite.Database):bool { metaOf(db, "world") != nil }
  */
 export val seed = fn(db:sqlite.Database):num|nil {
     match metaOf(db, "world") {
-        w: map => w.seed
+        // The world was stored by `write`, whose seed is a number.
+        w: map => w.seed as num|nil
         _ => nil
     }
 }
