@@ -96,14 +96,11 @@ val wait = fn<R>(queued:num, reply:chan<list<any|nil>>):R {
         throw Error {type: "native.alloc", msg: "cannot queue file work: out of memory"}
     }
     match select { recv reply } {
-        result:list => replyAs(result)
+        // As the reply type its caller names, which the caller checks.
+        result:list => result as R
         _ => throw Error {type: "native.io", msg: "the file I/O thread did not reply"}
     }
 }
-
-// A reply as the type `R` its caller names. Nothing here can test that
-// type, so the caller checks what it is given.
-val replyAs = fn<R>(reply:any|nil):R { reply }
 
 // Throws the failure in `reply` for `action`, such as "open notes.txt".
 val fail = fn(action:str, reply:Failure) {
@@ -259,8 +256,8 @@ export val list = fn(directory:str):list<str> {
     val reply = replies()
     // A listing is as long as the directory: its status, then the names.
     match wait<list<num|str>>(listRaw(directory, reply), reply) {
-        [0, ...names] => replyAs<list<str>>(names)
-        failure => fail("list " + directory, replyAs<Failure>(failure))
+        [0, ...names] => names as list<str>
+        failure => fail("list " + directory, failure as Failure)
     }
 }
 
@@ -430,8 +427,8 @@ export val drain = fn(watcher:Watcher):WatchBatch|nil {
     // A batch is as long as its paths: its status and whether to rescan,
     // then the paths.
     match wait<list<num|bool|str>>(watchDrainRaw(watcher.handle, reply), reply) {
-        [0, rescan:bool, ...paths] => {paths: replyAs<list<str>>(paths), rescan: rescan}
+        [0, rescan:bool, ...paths] => {paths: paths as list<str>, rescan: rescan}
         [1] => nil
-        failure => fail("drain filesystem watch", replyAs<Failure>(failure))
+        failure => fail("drain filesystem watch", failure as Failure)
     }
 }

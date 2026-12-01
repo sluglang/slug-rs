@@ -98,7 +98,7 @@ export val assertThrows = fn(work:fn<any|nil>, type:str|nil = nil):any|nil {
  * that type. For a value a test inspects whose type it does not otherwise
  * know, as a decoded snapshot.
  */
-export val assertType = fn<T>(value:any|nil):T { value }
+export val assertType = fn<T>(value:any|nil):T { value as T }
 
 /**
  * Calls `work` and returns `{threw: false, value}` with its result, or

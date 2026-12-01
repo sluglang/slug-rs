@@ -77,7 +77,10 @@ sum = product , { ( "+" | "-" ) , product } ;
 product = list_concat , { ( "*" | "/" | "%" ) , list_concat } ;
 (* `+:` is right-associative; `:+` remains left-associative. *)
 list_concat = list_prepend , { ":+" , list_prepend } ;
-list_prepend = prefix , [ "+:" , list_prepend ] ;
+list_prepend = conversion , [ "+:" , list_prepend ] ;
+(* `value as Type`, a checked conversion, binding tighter than every binary
+   operator and looser than prefix ones. *)
+conversion = prefix , { "as" , type_annotation } ;
 
 prefix = ( "!" | "-" | "~" ) , prefix
        | call_chain

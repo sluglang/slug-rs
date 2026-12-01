@@ -66,7 +66,7 @@ statement begins with `else`, so an `else` at the start of a line, after any
 blank or comment lines, continues the `if` before it; a `;` before `else` still
 ends that `if`.
 
-These words are reserved and cannot be used as names: `copy`, `defer`, `else`,
+These words are reserved and cannot be used as names: `as`, `copy`, `defer`, `else`,
 `enum`, `export`, `false`, `fn`, `foreign`, `fork`, `if`, `match`, `nil`,
 `nursery`, `onerror`, `onsuccess`, `recur`, `resource`, `return`, `select`,
 `spawn`, `struct`, `throw`, `true`, `val`, and `var`. `copy` is no longer
@@ -289,6 +289,7 @@ Operator precedence, from lowest to highest, is:
 | `*` `/` `%` | left |
 | `:+` | left |
 | `+:` | right |
+| postfix `as Type` | left |
 | prefix `!` `-` `~` | right |
 | pipeline `/>` | left |
 | calls, indexing, dot access, and struct initialization | left |
@@ -1195,6 +1196,25 @@ The checker recognizes the built-in value categories `nil`, `any`, `bool`,
 `struct`, plus declared resource and enum types, transparent aliases, unions,
 and generic parameters. Its diagnostic precision is an implementation feature
 and does not add runtime coercions or change the language's dynamic value model.
+
+### Checked conversions
+
+`value as Type` converts a value to a type, checking it when it runs: it
+gives `value` as a `Type` when the value is one, checked deeply as an
+annotated declaration's value is, and otherwise throws an
+`annotation_mismatch` error naming the part that differs. It binds tighter
+than every binary operator and looser than prefix operators, the pipeline, and
+calls, so `a + b as T` is `a + (b as T)` and `-x as T` is `(-x) as T`. It is
+how data from outside the type system, a parsed document, a database row, a
+native reply, becomes typed: `json.parse(text) as Config`. A conversion of a
+value the checker already proves is of the type costs nothing when it runs.
+
+Where the type names the enclosing function's type parameters, as `data as
+list<T>` in `fn<T>(data:any|nil):list<T>`, nothing there can test them: the
+function's result is then checked by its caller, which knows them, as
+`sqlite.query`'s rows are checked against the row type its caller gives. A
+conversion that may fail without throwing is a `match`: `match value { c:
+Config => ...; _ => ... }`. `as` is a reserved word.
 
 ### Type annotations, unions, and generic parameters
 

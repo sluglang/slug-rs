@@ -81,7 +81,7 @@ val setAt = fn(x:num, y:num, c:str) {
 
 // Runs `body` as the ant with `id`, which it reads and changes as `me`,
 // and saves it back after.
-val as = fn(id:str, body:fn) {
+val asAnt = fn(id:str, body:fn) {
     acting = id
     me = ants[id]
     val result = body()
@@ -292,7 +292,7 @@ export val tick = fn(forks:num = 1) {
         if (i == len(order)) { return nil }
         val id = order[i]
         val [tx, ty] = wants[i]
-        as(id, fn() {
+        asAnt(id, fn() {
             if (tx == me.x && ty == me.y) { return nil }
             val key = "" + tx + "," + ty
             if (!open(tx, ty) || occupied[key] != nil) {
@@ -346,7 +346,7 @@ export val snapshot = fn():map {
  * carrying food. Not counted in `stats.looks`.
  */
 export val observe = fn(id:str):map {
-    as(id, fn() {
+    asAnt(id, fn() {
         val seen = sightFrom(me.x, me.y)
         {squares: len(seen), food: len(filter(seen, fn(p) { at(p[0], p[1]) == FOOD })), carrying: me.carrying}
     })

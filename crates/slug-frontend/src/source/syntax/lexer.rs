@@ -989,6 +989,7 @@ impl Lexer {
                         "spawn" => TokenKind::Spawn,
                         "fork" => TokenKind::Fork,
                         "select" => TokenKind::Select,
+                        "as" => TokenKind::As,
                         "match" => TokenKind::Match,
                         "struct" => TokenKind::Struct,
                         "copy" => TokenKind::Copy,

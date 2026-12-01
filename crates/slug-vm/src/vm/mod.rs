@@ -1830,6 +1830,8 @@ impl Vm {
         globals.insert("int".into(), Value::Builtin(Builtin::Int));
         globals.insert("stacktrace".into(), Value::Builtin(Builtin::Stacktrace));
         globals.insert("describe".into(), Value::Builtin(Builtin::Describe));
+        // `value as Type`: the value, whose check the call site makes.
+        globals.insert("as".into(), Value::Builtin(Builtin::As));
         globals.insert(
             "Error".into(),
             Value::StructSchema(Rc::new(crate::StructSchema::error())),
@@ -5892,6 +5894,14 @@ impl Vm {
                 Ok(Value::string(render_stacktrace(&active)))
             }
             Builtin::Describe => self.describe(arguments, span),
+            Builtin::As => match arguments {
+                [value] => Ok(value.clone()),
+                _ => Err(self.error(
+                    RuntimeErrorKind::Arity,
+                    format!("`as` converts one value, got {}", arguments.len()),
+                    span,
+                )),
+            },
         }
     }
 

@@ -78,7 +78,7 @@ fn reject_builtin_import(arguments: &[CallArgument]) -> Result<(), SourceError> 
 }
 
 /// The VM's own builtins, which it installs in every module's globals.
-const VM_BUILTINS: [&str; 5] = ["cfg", "int", "stacktrace", "describe", "Error"];
+const VM_BUILTINS: [&str; 6] = ["cfg", "int", "stacktrace", "describe", "as", "Error"];
 
 pub(super) struct CompiledProgram {
     pub(super) program: Program,
@@ -603,7 +603,7 @@ impl Compiler {
                 .map_err(|error| error.claimed_by(expression))?;
             if matches!(expression.kind, ExprKind::Call { .. }) {
                 self.emit_checks(state, &expression.span, |place| {
-                    matches!(place, CheckPlace::CallResult)
+                    matches!(place, CheckPlace::CallResult | CheckPlace::Conversion)
                 })?;
             }
             Ok(())
@@ -2871,6 +2871,7 @@ fn check_place_text(place: &CheckPlace) -> String {
         }
         CheckPlace::Field(name) => format!("the field `{name}`"),
         CheckPlace::CallResult => "the call's result".into(),
+        CheckPlace::Conversion => "the converted value".into(),
         CheckPlace::ForeignResult => "the foreign function's result".into(),
     }
 }

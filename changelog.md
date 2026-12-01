@@ -138,6 +138,13 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- `value as Type`, a checked conversion: it gives the value as the type when
+  it is one, checked deeply, and throws `annotation_mismatch` naming the part
+  that differs otherwise; where the type names the function's type
+  parameters, its caller checks the result. `as` is reserved, so the colony
+  evaluation's helper of that name is now `asAnt`. It replaces the private
+  conversion helpers at the SQLite, fs, and Crawl store and generator
+  boundaries, and `slug.test.assertType` is `value as T`.
 - Strict typing migration, the larger libraries: `slug.text.markdown`,
   Crawl's modules, and `slug.net.http`'s internals report nothing, from 134,
   168, and 40 findings.

@@ -417,6 +417,8 @@ pub(super) enum CheckPlace {
     /// a function value, whose type describes it, or a generic call whose
     /// instantiated result the callee could not prove.
     CallResult,
+    /// The value an `as` conversion converts.
+    Conversion,
     /// What a `foreign` function returns, which host code gives.
     ForeignResult,
 }

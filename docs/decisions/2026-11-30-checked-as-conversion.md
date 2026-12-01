@@ -2,9 +2,12 @@
 
 ## Status
 
-Accepted on 2026-11-30. Part of the path of [strict typing
+Accepted on 2026-11-30, and implemented. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md): one of the explicit runtime checks
 that stay after the switch, beside `match`, `must`, and `assertType`.
+`value as Type` lowers to a call of a builtin identity, `as<Type>(value)`,
+whose result is unproven, so the call site checks it, or, where the type
+names the enclosing function's type parameters, the caller does.
 
 ## Context
 

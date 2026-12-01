@@ -1,0 +1,25 @@
+// `value as Type` checks the value deeply where it is written and gives it as
+// that type; where the type names the function's type parameters, the
+// caller checks it, knowing them.
+type Config = {name: str, port: num}
+val parsed:any|nil = {name: "x", port: 8}
+val c = parsed as Config
+println(c.name, c.port + 1)
+val bad = fn() {
+    defer onerror(e) { return e.type + ": " + e.msg }
+    val wrong:any|nil = {name: 3, port: 8}
+    wrong as Config
+}
+println(bad())
+val rows = fn<T>(data:any|nil):list<T> { data as list<T> }
+val good:list<{id: num}> = rows([{id: 1}])
+println(good)
+val worse = fn() {
+    defer onerror(e) { return e.type }
+    val r:list<{id: num}> = rows([{id: "x"}])
+    r
+}
+println(worse())
+// It binds tighter than binary operators and looser than prefix ones.
+val one:any|nil = 1
+println(2 + one as num, -3 as num)

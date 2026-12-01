@@ -20,14 +20,13 @@ println(tag([1]))
 type Item = {kind: 0, n: num}|{kind: 1, s: str}
 val show = fn(i:Item):str { if (i.kind == 0) { "" + i.n } else { i.s } }
 println(show({kind: 0, n: 5}), show({kind: 1, s: "s"}))
-val cast = fn<T>(value:any|nil):T { value }
 val float:any|nil = [1.0]
-val one:[1] = cast(float)
+val one = float as [1]
 println(one)
 val wrong = fn() {
     defer onerror(error) { return error.type }
     val reply:list<any|nil> = [3]
-    val r:[0]|[1] = cast(reply)
+    val r = reply as [0]|[1]
     r
 }
 println(wrong())

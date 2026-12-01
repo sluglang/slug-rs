@@ -205,9 +205,6 @@ export val read = fn(db:sqlite.Database):Result<game.Saved, StoreError> {
         acc + {[row.key]: json.parse(row.counts)}
     })
     val snapshot = {world: metaOf(db, "world"), rng: metaOf(db, "rng"), levels: levels, players: players, populations: populations}
-    Result.Ok { value: savedAs<game.Saved>(snapshot) }
+    // The stored JSON as a snapshot `load` continues, checked as it is read.
+    Result.Ok { value: snapshot as game.Saved }
 }
-
-// The world as the stored JSON gives it, as a snapshot `load` continues:
-// checked where it is called, as it is given.
-val savedAs = fn<T>(value:any|nil):T { value }

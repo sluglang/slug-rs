@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "x 9\nannotation_mismatch: expected {name: str, port: num}, got map: the converted value: the part `.name` is num, but must be str\n[{\"id\": 1}]\nannotation_mismatch\n3 -3\n"
+stderr = ""

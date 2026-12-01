@@ -6262,6 +6262,22 @@ fn declare_vm_builtins(environment: &mut Environment) {
             environment.declare(name.into(), binding);
         }
     }
+    // `value as Type`, which the parser makes `as<Type>(value)`: its result
+    // is unproven, so each call checks it against the type, or, where the
+    // type names its function's type parameters, its caller does.
+    if environment.lookup("as").is_none() {
+        let mut binding = SemanticBinding::callable(CallableSignature {
+            generic_arity: 1,
+            type_parameter_names: vec!["T".into()],
+            parameters: vec![parameter("value", Type::universal(), false)],
+            result: Type::Generic(0),
+            inferred_alternatives: Vec::new(),
+            result_unproven: Some(true),
+            parametric: false,
+        });
+        binding.implicit = true;
+        environment.declare("as".into(), binding);
+    }
 }
 
 /// Declares the enum type `name` and its binding, whose members are its
@@ -7056,6 +7072,18 @@ fn check_call(
                 environment,
             );
         }
+        // A conversion, `value as Type`, is checked where it is written,
+        // unless the checker proves its value is of the type already.
+        let conversion = matches!(&callee.kind,
+            ExprKind::TypeApply { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if name == "as"));
+        if conversion
+            && actuals.last().is_some_and(|actual| {
+                !actual.contains_part(&|part| matches!(part, Type::Any | Type::Unknown))
+                    && actual.is_exactly_assignable_to(&most_specific[0].result)
+            })
+        {
+            return Ok(most_specific[0].result.clone());
+        }
         check_generic_result(
             &callables,
             most_specific[0],
@@ -7063,6 +7091,11 @@ fn check_call(
             &actuals[..piped_count],
             expression,
             environment,
+            if conversion {
+                CheckPlace::Conversion
+            } else {
+                CheckPlace::CallResult
+            },
         );
         Ok(most_specific[0].result.clone())
     })
@@ -7517,6 +7550,7 @@ fn check_generic_result(
     piped: &[Type],
     expression: &Expr,
     environment: &Environment,
+    place: CheckPlace,
 ) {
     let Some(signature) = callables
         .iter()
@@ -7524,8 +7558,7 @@ fn check_generic_result(
     else {
         return;
     };
-    if first_generic_parameter(&signature.result).is_none() || selected.result.accepts_every_value()
-    {
+    if first_generic_parameter(&signature.result).is_none() {
         return;
     }
     let unproven_function = piped.iter().any(holds_function_signature)
@@ -7535,7 +7568,22 @@ fn check_generic_result(
             }
             CallArgument::Spread(_) => false,
         });
-    if !unproven_function && signature.result_unproven != Some(true) {
+    let unproven = unproven_function || signature.result_unproven == Some(true);
+    // A check here tests nothing of the enclosing function's own type
+    // parameters, so where they appear in an unproven result, the enclosing
+    // function's result is unproven too, and its callers check it: even a
+    // bare `T`, which nothing here can test.
+    if unproven
+        && selected
+            .result
+            .contains_part(&|part| matches!(part, Type::Generic(_)))
+    {
+        environment.mark_result_unproven();
+    }
+    if selected.result.accepts_every_value() {
+        return;
+    }
+    if !unproven {
         if signature.result_unproven.is_none() {
             environment.record_conditional_result(
                 expression.span.clone(),
@@ -7545,21 +7593,7 @@ fn check_generic_result(
         }
         return;
     }
-    environment.record_boundary_check(
-        &expression.span,
-        &Type::Unknown,
-        &selected.result,
-        CheckPlace::CallResult,
-    );
-    // The check tests nothing of the enclosing function's own type
-    // parameters, so where they appear in the result, the enclosing
-    // function's result is unproven too, and its callers check it.
-    if selected
-        .result
-        .contains_part(&|part| matches!(part, Type::Generic(_)))
-    {
-        environment.mark_result_unproven();
-    }
+    environment.record_boundary_check(&expression.span, &Type::Unknown, &selected.result, place);
 }
 
 /// Whether `value` may hold a function whose type the checker has but
@@ -9483,6 +9517,48 @@ mod tests {
         ] {
             let error = compiles(body).expect_err(body);
             assert!(error.message.contains(message), "{body}: {}", error.message);
+        }
+    }
+
+    #[test]
+    fn as_converts_with_a_check_where_it_is_written() {
+        let checks = recorded_checks("val v:any|nil = 1\nval n = v as num\nval m:num = 1 as num\n");
+        // The unproven value is checked as the conversion; the proven one is
+        // not checked at all.
+        assert!(
+            checks.iter().any(|(line, place, expected)| *line == 2
+                && matches!(place, CheckPlace::Conversion)
+                && expected == "num"),
+            "{checks:?}"
+        );
+        assert!(!checks.iter().any(|(line, _, _)| *line == 3), "{checks:?}");
+        // It binds tighter than binary operators: `1 + v as num` adds a num.
+        super::super::compile("test.slug", "val v:any|nil = 1\nval n:num = 1 + v as num\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        let error = super::super::compile("test.slug", "val v:any|nil = 1\nval s:str = v as num\n")
+            .expect_err("a num is not a str");
+        assert!(
+            error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn as_of_a_type_parameter_leaves_its_check_to_the_caller() {
+        let checks = recorded_checks(
+            "val rowsOf = fn<T>(data:any|nil):list<T> { data as list<T> }\n\
+             val one = fn<T>(data:any|nil):T { data as T }\n\
+             val rows:list<{id: num}> = rowsOf([{id: 1}])\n\
+             val n:num = one(1)\n",
+        );
+        for line in [3, 4] {
+            assert!(
+                checks
+                    .iter()
+                    .any(|(at, place, _)| *at == line && matches!(place, CheckPlace::CallResult)),
+                "line {line}: {checks:?}"
+            );
         }
     }
 

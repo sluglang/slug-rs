@@ -1182,6 +1182,17 @@ preconditions above as the condition for switching; its path is:
     opt-in exact record types, `{| x: num |}` as exact map patterns are
     written, which have exactly their fields, are assignable to a record
     type whose extra fields are optional, and are what literals are.
+  - [x] A checked conversion, `value as Type` (decided and implemented
+    2026-11-30, docs/decisions/2026-11-30-checked-as-conversion.md),
+    replacing the private `fn<T>(v:any|nil):T { v }` helpers, which checked
+    only through the caller's check of an unproven generic result and
+    checked nothing when the type argument was not inferred. It lowers to a
+    call of a builtin identity with the type as its type argument, which
+    keeps that mechanism and states it. Implementing it found that an
+    unproven result of a bare type parameter, as `value as T`, returned
+    before marking its function's result unproven, since a bare `T` accepts
+    every value; and that the compiler applied only `CallResult` checks at
+    calls.
   - [ ] Planned next feature, before exact types (agreed 2026-11-30):
     bounded generics, `fn<T:{x: num}>(p:T):T`. Width subtyping loses a
     record's own type through a function that returns it: `shift(p:{x:

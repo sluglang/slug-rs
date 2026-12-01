@@ -183,9 +183,6 @@ export val query = fn<T>(statement:Statement, ...parameters:any|nil):list<T> {
         clearRaw(statement)
     }
     bindAll(statement, parameters, 1)
-    rowsAs(rows(statement, []))
+    // As the caller's row type, which the caller checks.
+    rows(statement, []) as list<T>
 }
-
-// The rows as the caller's row type. Nothing here can test that type, so the
-// caller checks the rows it is given.
-val rowsAs = fn<T>(rows:any|nil):T { rows }

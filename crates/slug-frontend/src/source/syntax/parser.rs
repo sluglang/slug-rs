@@ -961,7 +961,7 @@ const MAX_EXPRESSION_DEPTH: u32 = 4096;
 impl Parser {
     fn binary(&mut self, minimum: u8) -> Result<Expr, SourceError> {
         super::stack::grow(|| {
-            let mut left = self.prefix()?;
+            let mut left = self.converted()?;
             loop {
                 let (operator, precedence) = match self.kind() {
                     TokenKind::OrOr => (Binary::Or, 1),
@@ -1009,6 +1009,35 @@ impl Parser {
             }
             Ok(left)
         })
+    }
+    /// An operand with any conversions, `value as Type`, applied: they bind
+    /// tighter than every binary operator and looser than prefix ones. A
+    /// conversion is a call of the builtin `as` with its type as the type
+    /// argument, `as<Type>(value)`, whose result the checker checks.
+    fn converted(&mut self) -> Result<Expr, SourceError> {
+        let mut value = self.prefix()?;
+        while self.matches(&TokenKind::As) {
+            let span = self.next().span;
+            let annotation = self.type_annotation()?;
+            let end = self.previous_end();
+            let callee = Expr::new(
+                ExprKind::TypeApply {
+                    callee: Box::new(Expr::new(ExprKind::Name("as".into()), span.clone(), end)),
+                    arguments: vec![annotation],
+                },
+                span.clone(),
+                end,
+            );
+            value = Expr::new(
+                ExprKind::Call {
+                    callee: Box::new(callee),
+                    arguments: vec![CallArgument::Positional(value)],
+                },
+                span,
+                end,
+            );
+        }
+        Ok(value)
     }
     fn prefix(&mut self) -> Result<Expr, SourceError> {
         super::stack::grow(|| {

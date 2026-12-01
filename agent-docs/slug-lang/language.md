@@ -52,6 +52,11 @@ variable. Use a pinned pattern (`^name`) to compare to an existing value.
 Type constraints such as `items:list` narrow a case's value. Cover all possible
 inputs; use a deliberate fallback when the input is open-ended.
 
+`value as Type` converts a value from outside the type system, such as parsed
+JSON, to a type, checking it deeply and throwing `annotation_mismatch` when it
+is not one: `val config = json.parse(text) as {name: str, port: num}`. Use it
+at boundaries; use `match` when a mismatch should be handled rather than thrown.
+
 ## Immutable collections and records
 
 ```slug

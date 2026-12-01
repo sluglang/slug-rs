@@ -27,6 +27,9 @@ pub enum Builtin {
     Int,
     Stacktrace,
     Describe,
+    /// `value as Type`, the checked conversion: the value itself, which the
+    /// call site checks against the type.
+    As,
 }
 
 impl Builtin {
@@ -35,7 +38,7 @@ impl Builtin {
     pub const fn parameter_names(self) -> &'static [&'static str] {
         match self {
             Self::Cfg => &["key", "default"],
-            Self::Int => &["value"],
+            Self::Int | Self::As => &["value"],
             Self::Stacktrace => &["error"],
             Self::Describe => &["module", "unexported"],
         }
