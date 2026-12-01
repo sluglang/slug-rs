@@ -1165,6 +1165,40 @@ preconditions above as the condition for switching; its path is:
       `{links: nil}` and `{maxBytes: nil}` are defaults now.
     - Markdown's suite, CommonMark and GFM spec examples included, runs at
       1.01x of HEAD.
+  - Decided 2026-11-30: record types keep width subtyping and keep
+    describing structs; shared-shape code uses one wide type, as markdown's
+    `Raw` does. The reason a record type cannot pass where another lists an
+    optional field it lacks is width subtyping, not structs: a value typed
+    `{x}` may hold a `y` of any type, so a missing field reads as unknown,
+    not `nil`. A survey with each rule switched off, compiled over every
+    file, found both in idiomatic use. Without width subtyping, a
+    `Settlement` passed as `{cx, cy}`, a `Thing` as `{x, y}`, a `Tag` as
+    `{arguments}`, and a markdown node as `{sourceStart, sourceEnd}` fail;
+    with records describing maps only, `data.slug`'s `ItemKind` structs
+    passed as `list<{weight: num}>` and markdown's `Position` and `Span`,
+    record aliases with struct constructors, fail. So making records
+    maps-only would break deliberate uses and still not let markdown's three
+    shapes share fields. The planned answer, if a second program needs it:
+    opt-in exact record types, `{| x: num |}` as exact map patterns are
+    written, which have exactly their fields, are assignable to a record
+    type whose extra fields are optional, and are what literals are.
+  - [ ] Planned next feature, before exact types (agreed 2026-11-30):
+    bounded generics, `fn<T:{x: num}>(p:T):T`. Width subtyping loses a
+    record's own type through a function that returns it: `shift(p:{x:
+    num}):{x: num}` given a `Settlement` gives a `{x: num}`. A bound keeps
+    it: the body may read `p.x`, since every `T` has one, and the caller
+    gets its own type back. Bound fields are invariant, as Java's fields
+    are: `T:{x: num}` means `T` has an `x` of exactly `num` and any other
+    fields. Depth subtyping would otherwise make `p + {x: p.x + 1}` unsound
+    for a `T` of `{x: 0}`, now that whole numbers are literal types. So a
+    `Settlement` qualifies and a `{x: 0}` does not; in the body, setting a
+    bound field to a value of its type keeps a `T`, and fields the bound
+    does not list can be neither read nor set. It would let the empire's
+    `note` be `fn<E:{leader: str|nil}>(...)`, replacing the member-by-member
+    union merges, and serves the "take a record, return it changed" helpers
+    the remaining migration may find. Row polymorphism, `{x: num, ...R}`,
+    is the heavier alternative, which can also say "the same record with a
+    field added"; not planned. Needs a decision record and a spec section.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents
   finish them.
 - [ ] Switch: what the report lists is a source error, and the gradual
