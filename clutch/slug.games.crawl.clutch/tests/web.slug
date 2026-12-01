@@ -4,7 +4,7 @@ val level = import("slug.games.crawl.level")
 val {toBytes, fromBytes, split, join} = import("slug.string")
 val {recv} = import("slug.channel")
 val json = import("slug.fmt.json")
-val {map, filter, reduce, range} = import("slug.std")
+val {map, filter, reduce, range, must} = import("slug.std")
 val {assertEqual, assertTrue} = import("slug.test")
 val http = import("slug.net.http")
 
@@ -44,9 +44,15 @@ val textOf = fn(response:http.Answer):str {
 val bytesOf = fn(response:http.Answer):bytes {
     match response.body { data:bytes => data; _ => 0x"" }
 }
-val streamOf = fn(response:http.Answer):chan {
-    match response.body { stream:chan => stream; _ => throw Error {type: "test", msg: "the response does not stream"} }
+val streamOf = fn(response:http.Answer):chan<str> {
+    match response.body { stream:chan => stream as chan<str>; _ => throw Error {type: "test", msg: "the response does not stream"} }
 }
+
+// A map event's data: where the player is, and the rows in view.
+type Drawn = {you: [num, num], rows: list<str>, left: num, top: num, sight: list<json.Json>}
+
+// The next event `response` streams, which must come within a second.
+val nextEvent = fn(response:http.Answer):str { must(recv(streamOf(response), 1000)) }
 
 // The id a response's cookie gives.
 val cookieOf = fn(response:http.Answer):str {
@@ -120,7 +126,7 @@ val aPlayerCanQueueOnlyAFewKeys = fn() {
     assertEqual(web.press(id, "space", false), true)
 }
 
-val map4 = fn(body:fn):list { [body(), body(), body(), body()] }
+val map4 = fn<T>(body:fn<T>):list<T> { [body(), body(), body(), body()] }
 
 @test
 val itemPromptsOfferMatchingItems = fn() {
@@ -187,7 +193,7 @@ val eventsStreamTheGameAfterEachChange = fn() {
     val events = get("/events", id)
     assertEqual((events.headers ?? {})["Content-Type"], "text/event-stream")
     // The stream starts with every part of the game, the map drawn too.
-    val first = recv(streamOf(events), 1000)
+    val first = nextEvent(events)
     assertTrue(includes(first, "event: parts\ndata: "))
     assertTrue(includes(first, "Welcome! The dungeon lies below."))
     map(["top", "map", "menu", "over", "log", "foes", "stats", "pack"], fn(part) {
@@ -198,7 +204,7 @@ val eventsStreamTheGameAfterEachChange = fn() {
     // pack asks which item, but the stats are as they were.
     web.press(id, "e", false)
     web.tickOnce()
-    val asked = recv(streamOf(events), 1000)
+    val asked = nextEvent(events)
     assertTrue(includes(asked, "Eat which item?"))
     assertTrue(includes(asked, "id=\"part-pack\""))
     assertTrue(!includes(asked, "id=\"part-stats\""))
@@ -215,23 +221,20 @@ val pagesThatDrawTheirMapsAreSentItAsData = fn() {
     defer web.renderMaps("server")
     val id = web.newPlayer()
     val events = get("/events", id, {cols: "40", rows: "12"})
-    val data = fn(event:str, kind:str):map {
+    // An event's data, as JSON, of the kind it says it is.
+    val data = fn(event:str, kind:str):json.Json {
         assertTrue(includes(event, "event: " + kind + "\ndata: "))
-        // An event's data is a JSON object.
-        match json.parse(split(event, "\ndata: ")[1]) {
-            m: map => m
-            other => throw Error {type: "test", msg: "event data is not an object: ${other}"}
-        }
+        json.parse(split(event, "\ndata: ")[1])
     }
-    val legend = data(recv(streamOf(events), 1000), "legend")
+    val legend = data(nextEvent(events), "legend") as {width: num, height: num, classes: map<str, str>}
     assertEqual([legend.width, legend.height, legend.classes["%"]], [level.WIDTH, level.HEIGHT, "stairs"])
-    val first = data(recv(streamOf(events), 1000), "map")
+    val first = data(nextEvent(events), "map") as Drawn
     val p = game.playerOf(id)
     assertEqual(first.you, [p.x, p.y])
     assertEqual(first.rows, game.view(id, first.left, first.top, 40, 12))
     assertTrue(len(first.sight) > 0)
     // The game's HTML holds the element that draws it, not the map.
-    val html = recv(streamOf(events), 1000)
+    val html = nextEvent(events)
     assertTrue(includes(html, "<crawl-map></crawl-map>"))
     assertTrue(!includes(html, "<pre class=\"map\">"))
     // A move sends the map again.
@@ -239,7 +242,7 @@ val pagesThatDrawTheirMapsAreSentItAsData = fn() {
     web.press(id, "j", false)
     web.tickOnce()
     web.tickOnce()
-    val moved = data(recv(streamOf(events), 1000), "map")
+    val moved = data(nextEvent(events), "map") as Drawn
     assertTrue(moved.you != first.you || moved.rows != first.rows)
     close(streamOf(events))
 }
@@ -248,20 +251,20 @@ val pagesThatDrawTheirMapsAreSentItAsData = fn() {
 val deathOffersANewCharacterInTheSameWorld = fn() {
     web.start(1)
     val id = web.newPlayer()
-    val alive:any = game.snapshot()
-    val p = alive.players[id]
+    val alive = game.snapshot()
+    val p = must(alive.players[id])
     game.load(alive + {players: alive.players + {[id]: p + {dead: true, gold: 99}}})
     assertTrue(includes(web.gameHtml(id), "You died."))
     post("/key", "key=enter", id)
     web.tickOnce()
-    val now:any = game.current()
+    val now = game.current()
     assertEqual(now.world.seed, alive.world.seed)
     val kept = keys(alive.levels)
     assertEqual(map(kept, fn(k) { now.levels[k] }), map(kept, fn(k) { alive.levels[k] }))
-    assertEqual(now.players[id].dead, false)
-    assertEqual(now.players[id].depth, 0)
-    assertEqual(now.players[id].gold, 0)
-    assertEqual(now.players[id].name, p.name)
+    assertEqual(must(now.players[id]).dead, false)
+    assertEqual(must(now.players[id]).depth, 0)
+    assertEqual(must(now.players[id]).gold, 0)
+    assertEqual(must(now.players[id]).name, p.name)
 }
 
 @test
@@ -270,10 +273,10 @@ val playersSeeEachOther = fn() {
     val a = web.newPlayer()
     val b = web.newPlayer()
     // Put b next to a.
-    val s:any = game.snapshot()
-    val pa = s.players[a]
+    val s = game.snapshot()
+    val pa = must(s.players[a])
     val spot = if (game.here(a).map[pa.y][pa.x + 1] == ".") { pa.x + 1 } else { pa.x - 1 }
-    game.load(s + {players: s.players + {[b]: s.players[b] + {cx: pa.cx, cy: pa.cy, depth: pa.depth, x: spot, y: pa.y}}})
+    game.load(s + {players: s.players + {[b]: must(s.players[b]) + {cx: pa.cx, cy: pa.cy, depth: pa.depth, x: spot, y: pa.y}}})
     val html = web.gameHtml(a)
     assertTrue(includes(html, "class=\"ally\" title=\"Player 2\""))
     assertTrue(includes(html, "<i class=\"ally\">@</i>"))
@@ -287,12 +290,12 @@ val aCrowdInViewNamesTheNearestAndCountsTheRest = fn() {
     // Players 2-10 stand next to player 1, and players 11-13, joining
     // last, on their square.
     val crowd = map(range(12), fn(i) { web.newPlayer() })
-    val s:any = game.snapshot()
-    val p = s.players[me]
+    val s = game.snapshot()
+    val p = must(s.players[me])
     val spot = if (game.here(me).map[p.y][p.x + 1] == ".") { p.x + 1 } else { p.x - 1 }
     val placed = reduce(range(12), s.players, fn(acc, i) {
         val x = if (i < 9) { spot } else { p.x }
-        acc + {[crowd[i]]: acc[crowd[i]] + {cx: p.cx, cy: p.cy, depth: p.depth, x: x, y: p.y}}
+        acc + {[crowd[i]]: must(acc[crowd[i]]) + {cx: p.cx, cy: p.cy, depth: p.depth, x: x, y: p.y}}
     })
     game.load(s + {players: placed})
     val html = web.gameHtml(me)
@@ -338,7 +341,7 @@ val aPromptStaysAboveTheMapWhileTheWorldMoves = fn() {
 }
 
 // The text of the map in `html`, row by row, without its markup.
-val mapText = fn(html:str):list {
+val mapText = fn(html:str):list<str> {
     val start = split(html, "<pre class=\"map\">")[1]
     val inside = split(start, "</pre>")[0]
     val strip = fn(text:str, i:num, out:str, tag:bool):str {
@@ -363,16 +366,16 @@ val theMapScrollsOnlyNearItsEdges = fn() {
     val id = web.newPlayer()
     // Put the player at the start of a run of floor eight squares long.
     val rows = game.here(id).map
-    val find = fn(i:num):map {
+    val find = fn(i:num):{x: num, y: num} {
         val x = i % 70
         val y = int(i / 70)
         if (rows[y][x:x + 8] == "........") { {x: x, y: y} } else { recur(i + 1) }
     }
     val spot = find(0)
-    val s:any = game.snapshot()
-    game.load(s + {levels: s.levels + {[game.chunkKey(s.players[id].cx, s.players[id].cy, s.players[id].depth)]: game.here(id) + {monsters: [], characters: []}}})
-    val t:any = game.snapshot()
-    game.load(t + {players: t.players + {[id]: t.players[id] + {x: spot.x, y: spot.y}}})
+    val s = game.snapshot()
+    game.load(s + {levels: s.levels + {[game.chunkKey(must(s.players[id]).cx, must(s.players[id]).cy, must(s.players[id]).depth)]: game.here(id) + {monsters: [], characters: []}}})
+    val t = game.snapshot()
+    game.load(t + {players: t.players + {[id]: must(t.players[id]) + {x: spot.x, y: spot.y}}})
     val events = get("/events", id, {cols: "20", rows: "8"})
     val first = mapText(web.gameHtml(id))
     assertEqual(len(first), 8)
@@ -387,7 +390,7 @@ val theMapScrollsOnlyNearItsEdges = fn() {
 
 // What five players' pages are sent over a few ticks, drawn in `forks`
 // forks: each page's events in order.
-val streamed = fn(forks:num):list {
+val streamed = fn(forks:num):list<list<str>> {
     web.start(1)
     web.drawInForks(forks)
     defer web.drawInForks(1)
@@ -406,7 +409,7 @@ val streamed = fn(forks:num):list {
     tick(0)
     map(streams, fn(stream) {
         close(stream)
-        val drain = fn(out:list):list {
+        val drain = fn(out:list<str>):list<str> {
             match recv(stream, 0) {
                 nil => out
                 event => recur(out :+ event)
@@ -424,14 +427,14 @@ val forksDrawThePagesAsOneTaskDoes = fn() {
 }
 
 // Two new players, the second just east of the first on an open square.
-val twoSideBySide = fn():list {
+val twoSideBySide = fn():list<str> {
     web.start(1)
     val a = web.newPlayer()
     val b = web.newPlayer()
-    val s:any = game.snapshot()
-    val pa = s.players[a]
+    val s = game.snapshot()
+    val pa = must(s.players[a])
     val rows = game.here(a).map
-    val go = fn(i:num):list {
+    val go = fn(i:num):[num, num] {
         val x = i % (level.WIDTH - 1)
         val y = int(i / (level.WIDTH - 1))
         if (rows[y][x] == "." && rows[y][x + 1] == ".") { [x, y] } else { recur(i + 1) }
@@ -439,7 +442,7 @@ val twoSideBySide = fn():list {
     val [x, y] = go(0)
     game.load(s + {players: s.players + {
         [a]: pa + {x: x, y: y},
-        [b]: s.players[b] + {cx: pa.cx, cy: pa.cy, depth: pa.depth, x: x + 1, y: y},
+        [b]: must(s.players[b]) + {cx: pa.cx, cy: pa.cy, depth: pa.depth, x: x + 1, y: y},
     }})
     [a, b]
 }

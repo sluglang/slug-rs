@@ -4,12 +4,12 @@ val lore = import("slug.games.crawl.lore")
 val level = import("slug.games.crawl.level")
 val rng = import("slug.games.crawl.rng")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range, reduce, all, any} = import("slug.std")
+val {filter, map, range, reduce, all, any, must} = import("slug.std")
 
 // Changes the player with `id` by `fields`, and the world by `world`.
-val change = fn(id:str, fields:map, world:map = {}) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}, world: s.world + world})
+val change = fn(id:str, fields:map<str, any|nil>, world:map<str, any|nil> = {}) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}, world: s.world + world})
 }
 
 // A world with a little history and Mara in it, just down the stairs from
@@ -28,9 +28,9 @@ val starve = fn() {
     game.command("a", "space", false)
 }
 
-val levelOf = fn(id:str):any|nil {
+val levelOf = fn(id:str):level.Chunk {
     val p = game.playerOf(id)
-    game.current().levels[game.chunkKey(p.cx, p.cy, p.depth)]
+    must(game.current().levels[game.chunkKey(p.cx, p.cy, p.depth)])
 }
 
 @test
@@ -39,9 +39,9 @@ val theDeadLeaveAGraveWithWhatTheyCarriedAroundIt = fn() {
     val p = game.playerOf("a")
     val pack = p.pack
     starve()
-    val lv:any|nil = levelOf("a")
+    val lv = levelOf("a")
     val season = game.current().world.empire.step
-    assertEqual(lv.graves, [{x: p.x, y: p.y, name: "Mara", level: 1, cause: "starved to death", step: season}])
+    assertEqual((lv.graves ?? []), [{x: p.x, y: p.y, name: "Mara", level: 1, cause: "starved to death", step: season}])
     val laid = filter(lv.items, fn(i) { i.dropped == true })
     // Each thing, and the gold, on its own square beside the grave.
     assertEqual(map(laid, fn(i) { i.item }), map(pack, fn(e) { e.item }) :+ {kind: "gold", amount: 37})
@@ -83,7 +83,7 @@ val walkingOntoAGraveReadsIt = fn() {
     game.command("b", "l", false)
     val b = game.playerOf("b")
     assertEqual([b.x, b.y], [p.x, p.y])
-    val grave = levelOf("b").graves[0]
+    val grave = (levelOf("b").graves ?? [])[0]
     assertTrue(any(b.messages, fn(m) { m == lore.epitaph(grave) }))
     assertEqual(lore.epitaph(grave), "Here lies Mara, level 1, starved to death, in " + empire.dateOf(grave.step) + ".")
     // The map shows the grave where nothing lies on it.
@@ -101,13 +101,13 @@ val theFirstToComeDeeperIsRemembered = fn() {
     change("a", {x: down.x, y: down.y})
     game.command("a", "enter", false)
     val e = game.current().world.empire
-    val deed = e.annals[len(e.annals) - 1]
+    val deed = e.annals[len(e.annals) - 1] as empire.Descent
     assertEqual([deed.kind, deed.deed, deed.who, deed.depth], ["deed", "descent", "Mara", 1])
     assertEqual(game.current().world.deepest, 1)
     assertTrue(any(game.playerOf("a").messages, fn(m) { m == "No one has come this deep before." }))
     assertEqual(empire.tell(game.current().world.seed, e, deed), "Mara was the first to reach depth 1, " + empire.placeName(game.current().world.seed, deed.at) + ".")
     // Going back up and down again is no deed.
-    val up:any|nil = game.here("a").up
+    val up = must(game.here("a").up)
     change("a", {x: up.x, y: up.y})
     game.command("a", "enter", false)
     val again = game.here("a").down
@@ -119,7 +119,7 @@ val theFirstToComeDeeperIsRemembered = fn() {
 @test
 val deedsAreToldInWords = fn() {
     val e = {factions: [{name: "the Gnash Pack"}], annals: [], chronicle: []}
-    val tell = fn(event:map):str { empire.tell(7, e, {step: 0, kind: "deed", who: "Mara", at: "1,1,2"} + event) }
+    val tell = fn(event:map<str, any|nil>):str { empire.tell(7, e, ({step: 0, kind: "deed", who: "Mara", at: "1,1,2"} + event) as empire.Event) }
     val where = empire.placeName(7, "1,1,2")
     assertEqual(tell({deed: "slew", what: "ogre"}), "Mara slew an ogre " + where + ".")
     assertEqual(tell({deed: "slew", what: "dragon"}), "Mara slew a dragon " + where + ".")
@@ -136,9 +136,9 @@ val aHunterWhoThinsAFactionsRanksIsRemembered = fn() {
     val held = filter(keys(e0.holds), fn(k) { e0.factions[e0.holds[k]].people == "orcs" })[0]
     val i = e0.holds[held]
     val kills = fn(n:num, who:str):empire.Empire { reduce(range(n), e0, fn(e, _) { empire.killed(e, held, "orc", who) }) }
-    val after = fn(e:empire.Empire):list {
+    val after = fn(e:empire.Empire):list<empire.Weakened> {
         val stepped = rng.within(5, fn() { empire.step(e, w.seed) })
-        filter(stepped.annals, fn(a) { a.kind == "deed" })
+        filter(stepped.annals, fn(a) { a.kind == "deed" }) as list<empire.Weakened>
     }
     assertEqual(after(kills(9, "Mara")), [])
     val deeds = after(kills(10, "Mara"))
@@ -156,7 +156,7 @@ val theAnnalsKeepOnlyTheLatestOfThePlayersEvents = fn() {
     val e0 = game.current().world.empire
     val great = len(e0.annals)
     val e = reduce(range(70), e0, fn(e, n) { empire.record(e, {step: e.step, kind: "death", who: "P" + n, level: 1, cause: "starved to death", at: "0,0,1", depth: 1}) })
-    val deaths = filter(e.annals, fn(a) { a.kind == "death" })
+    val deaths = filter(e.annals, fn(a) { a.kind == "death" }) as list<empire.Death>
     assertEqual(len(deaths), 60)
     assertEqual([deaths[0].who, deaths[59].who], ["P10", "P69"])
     assertEqual(len(e.annals), great + 60)
@@ -166,17 +166,17 @@ val theAnnalsKeepOnlyTheLatestOfThePlayersEvents = fn() {
 val innkeepersKeepARollOfTheFallen = fn() {
     game.newGame(2, {history: 10})
     game.join("a", "Ann")
-    val lv:any|nil = game.here("a")
-    val inn = filter(lv.characters, fn(c) { c.role == "innkeeper" })[0]
+    val lv = game.here("a")
+    val inn = filter((lv.characters ?? []), fn(c) { c.role == "innkeeper" })[0]
     val sides = filter([["h", 1, 0], ["l", -1, 0], ["k", 0, 1], ["j", 0, -1]], fn(d) {
         val ch = lv.map[inn.y + d[2]][inn.x + d[1]]
-        (ch == level.FLOOR || ch == level.ROAD) && !any(lv.characters, fn(o) { o.x == inn.x + d[1] && o.y == inn.y + d[2] })
+        (ch == level.FLOOR || ch == level.ROAD) && !any(lv.characters ?? [], fn(o) { o.x == inn.x + d[1] && o.y == inn.y + d[2] })
     })
     change("a", {x: inn.x + sides[0][1], y: inn.y + sides[0][2]})
     game.command("a", sides[0][0], false)
     game.command("a", "4", false)
     assertEqual(game.playerOf("a").messages, [inn.name + " says: \"No one has fallen yet. May it stay that way.\""])
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     val death:empire.Event = {step: game.current().world.empire.step, kind: "death", who: "Mara", level: 3, cause: "killed by the orc", at: "1,1,1", depth: 2}
     game.load(s + {world: s.world + {empire: empire.record(s.world.empire, death)}})
     game.command("a", "4", false)
@@ -193,31 +193,31 @@ val battlefieldsAreStrewnWithTheRemainsOfBattles = fn() {
     val home = game.playerOf("a")
     // The land under the start town has seen ten battles.
     val under = empire.territoryOf(home.cx, home.cy, 1)
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     val e = s.world.empire
     game.load(s + {world: s.world + {empire: e + {lands: (e.lands ?? {}) + {[under]: {changes: 0, battles: 10, fought: [4, 2]}}}}})
     val down = game.here("a").down
     change("a", {x: down.x, y: down.y})
     game.command("a", "enter", false)
-    val lv:any|nil = levelOf("a")
-    assertEqual(len(lv.remains), 5)
+    val lv = levelOf("a")
+    assertEqual(len((lv.remains ?? [])), 5)
     // Walking onto remains tells of the battle; the map shows them.
-    val r = filter(lv.remains, fn(q) { lv.map[q.y][q.x - 1] == level.FLOOR && indexAtList(lv.items, q.x - 1, q.y) && indexAtList(lv.remains, q.x - 1, q.y) })[0]
+    val r = filter((lv.remains ?? []), fn(q) { lv.map[q.y][q.x - 1] == level.FLOOR && indexAtList(lv.items, q.x - 1, q.y) && indexAtList((lv.remains ?? []), q.x - 1, q.y) })[0]
     change("a", {x: r.x - 1, y: r.y})
     game.command("a", "l", false)
     val w = game.current().world
-    assertTrue(any(game.playerOf("a").messages, fn(m) { m == lore.remains(w.empire, under) }))
+    assertTrue(any(game.playerOf("a").messages, fn(m) { m == (lore.remains ?? [])(w.empire, under) }))
     assertEqual(lore.remains(w.empire, under), "Old bones and broken blades lie here, where " + empire.factionName(w.empire, 4) + " fought " + empire.factionName(w.empire, 2) + ".")
     // Coming again strews no more than the battles call for.
-    val up:any|nil = game.here("a").up
+    val up = must(game.here("a").up)
     change("a", {x: up.x, y: up.y})
     game.command("a", "enter", false)
     // Arriving in town pages on with --More--.
     val down2 = game.here("a").down
     change("a", {x: down2.x, y: down2.y, more: [], messages: []})
     game.command("a", "enter", false)
-    assertEqual(len(levelOf("a").remains), 5)
+    assertEqual(len(levelOf("a").remains ?? []), 5)
 }
 
 // Whether nothing in `xs` is at (x, y).
-val indexAtList = fn(xs:list, x:num, y:num):bool { !any(xs, fn(q) { q.x == x && q.y == y }) }
+val indexAtList = fn(xs:list<{x: num, y: num}>, x:num, y:num):bool { !any(xs, fn(q) { q.x == x && q.y == y }) }

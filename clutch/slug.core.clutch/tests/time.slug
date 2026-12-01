@@ -16,7 +16,7 @@ val clocksAreWholeMilliseconds = fn() {
 // sleepMs waits on select timers, which a slim runtime leaves out. There
 // these tests check that it refuses cleanly; an onerror handler recovers
 // unless it throws, so any other failure is rethrown and still fails.
-val unlessWithoutTimers = fn(err) {
+val unlessWithoutTimers = fn(err:struct<Error>) {
     if (err.type != "capability_unavailable") { throw err }
 }
 

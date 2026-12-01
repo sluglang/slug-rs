@@ -1,19 +1,19 @@
 val game = import("slug.games.crawl")
 val level = import("slug.games.crawl.level")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range} = import("slug.std")
+val {filter, map, range, must} = import("slug.std")
 val math = import("slug.math")
 
 // Changes the player with `id` by `fields`.
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 // Two open squares side by side in the chunk player "a" is in.
-val openPair = fn():list {
+val openPair = fn():list<{x: num, y: num}> {
     val rows = game.here("a").map
-    val go = fn(i:num):list {
+    val go = fn(i:num):list<{x: num, y: num}> {
         val x = i % (level.WIDTH - 1)
         val y = int(i / (level.WIDTH - 1))
         if (rows[y][x] == "." && rows[y][x + 1] == ".") { [{x: x, y: y}, {x: x + 1, y: y}] } else { recur(i + 1) }
@@ -39,14 +39,14 @@ val sideBySide = fn(seed:num) {
 val meetBo = fn() { game.command("a", "l", false) }
 
 // The menu the player with `id` has open; fails the test when none is.
-val openMenu = fn(id:str):map {
+val openMenu = fn(id:str):{title: str, page: str, entries: list<{key: str, label: str}>} {
     match game.menu(id) {
         m: map => m
         _ => throw Error {type: "test", msg: id + " has no menu open"}
     }
 }
 
-val messagesOf = fn(id:str):list { game.playerOf(id).messages }
+val messagesOf = fn(id:str):list<str> { game.playerOf(id).messages }
 
 @test
 val walkingIntoAnotherPlayerOpensAMenuAndTakesNoTime = fn() {
@@ -184,8 +184,8 @@ val playersMeetAcrossAChunkEdge = fn() {
     val edge = fn(y:num):num { if (here[y][level.WIDTH - 1] == ".") { y } else { recur(y + 1) } }
     setPlayer("a", {x: level.WIDTH - 1, y: edge(0)})
     game.command("a", "space", false)
-    val all:any = game.snapshot()
-    val east = all.levels[game.chunkKey(a.cx + 1, a.cy, a.depth)].map
+    val all = game.snapshot()
+    val east = must(all.levels[game.chunkKey(a.cx + 1, a.cy, a.depth)]).map
     val open = fn(y:num):num {
         if (here[y][level.WIDTH - 1] == "." && east[y][0] == ".") { y } else { recur(y + 1) }
     }
@@ -197,7 +197,7 @@ val playersMeetAcrossAChunkEdge = fn() {
     assertEqual(game.playerOf("a").cx, a.cx)
 }
 
-val contains = fn(xs:list, v):bool { len(filter(xs, fn(x) { x == v })) > 0 }
+val contains = fn(xs:list<str>, v:str|nil):bool { len(filter(xs, fn(x) { x == v })) > 0 }
 
 @test
 val playersCanNameThemselvesAndThoseInSightHear = fn() {
@@ -226,10 +226,10 @@ val aFullPackSaysWhatIsLeftBehind = fn() {
     val full = map(range(22), fn(i) { {letter: "abcdefghijklmnopqrstuv"[i], item: {kind: "weapon", type: 0, bonus: i}, count: 1} })
     // Ann knows healing potions, so she knows what she leaves.
     setPlayer("a", {pack: full, weapon: nil, armour: nil, known: {potions: [0], scrolls: []}})
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     val a = game.playerOf("a")
     val key = game.chunkKey(a.cx, a.cy, a.depth)
-    game.load(s + {levels: s.levels + {[key]: s.levels[key] + {
+    game.load(s + {levels: s.levels + {[key]: must(s.levels[key]) + {
         items: [{x: b.x, y: b.y, item: {kind: "potion", type: 0}}], monsters: [], characters: [],
     }}})
     game.command("a", "l", false)
@@ -239,9 +239,9 @@ val aFullPackSaysWhatIsLeftBehind = fn() {
 }
 
 // Three open squares in a row in the chunk player "a" is in.
-val openRow = fn():list {
+val openRow = fn():list<{x: num, y: num}> {
     val rows = game.here("a").map
-    val go = fn(i:num):list {
+    val go = fn(i:num):list<{x: num, y: num}> {
         val x = i % (level.WIDTH - 2)
         val y = int(i / (level.WIDTH - 2))
         if (rows[y][x] == "." && rows[y][x + 1] == "." && rows[y][x + 2] == ".") {

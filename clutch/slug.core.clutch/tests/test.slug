@@ -2,7 +2,7 @@ val test = import("slug.test")
 
 @test
 val assertionsThrowTestFailures = fn() {
-    val thrown = test.assertThrows(fn() { test.assertEqual(1, 2, "numbers") }, "test.failure")
+    val thrown = test.assertThrows(fn() { test.assertEqual(1, 2, "numbers") }, "test.failure") as {msg: str, data: any|nil}
     test.assertEqual(thrown.msg, "numbers")
     test.assertEqual(thrown.data, {expected: 2, actual: 1})
     test.assertThrows(fn() { test.assertTrue(1) }, "test.failure")
@@ -13,16 +13,16 @@ val assertionsThrowTestFailures = fn() {
 
 @test
 val assertThrowsChecksTheType = fn() {
-    val wrongType = test.assertThrows(fn() { test.assertThrows(fn() { 1 / 0 }, "math.range") })
+    val wrongType = test.assertThrows(fn() { test.assertThrows(fn() { 1 / 0 }, "math.range") }) as {data: any|nil}
     test.assertEqual(wrongType.data, {expected: "math.range", actual: "divide_by_zero"})
-    val nothing = test.assertThrows(fn() { test.assertThrows(fn() { 1 }) })
+    val nothing = test.assertThrows(fn() { test.assertThrows(fn() { 1 }) }) as {msg: str}
     test.assertEqual(nothing.msg, "expected an error")
     test.assertEqual(test.assertThrows(fn() { throw "plain" }), "plain")
 }
 
 @test
 val checkAndRunTestReportFailuresWithoutThrowing = fn() {
-    val add = fn(a, b) { a + b }
+    val add = fn(a:num, b:num):num { a + b }
     test.assertEqual(test.check(add, [1, 2], 3), nil)
     test.assertEqual(test.check(add, [1, 2], 4), {msg: "wrong result", expected: 4, actual: 3})
     test.assertEqual((test.check(add, 1, 2) ?? {}).msg, "example arguments must be a list")

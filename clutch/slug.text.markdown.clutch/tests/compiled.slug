@@ -7,7 +7,7 @@ val unit = import("markdown")
 val spec = import("spec")
 val document = import("document")
 
-val run = fn(suite:str, tests:map):num {
+val run = fn(suite:str, tests:map<str, any|nil>):num {
     val names = keys(tests)
     val go = fn(i:num, failed:num):num {
         if (i >= len(names)) { return failed }

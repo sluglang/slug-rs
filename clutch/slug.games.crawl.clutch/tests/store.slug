@@ -1,6 +1,7 @@
 val game = import("slug.games.crawl")
 val web = import("slug.games.crawl.web")
 val store = import("slug.games.crawl.store")
+val sqlite = import("slug.db.sqlite")
 val {assertEqual, assertTrue} = import("slug.test")
 val {map, filter, Result, orThrow, must} = import("slug.std")
 
@@ -8,16 +9,16 @@ val KEYS = ["h", "j", "k", "l", "y", "u", "b", "n", "enter", ",", "s"]
 
 // The key player `who` presses on tick `i`: a fixed walk that wanders,
 // runs, and takes stairs.
-val keyFor = fn(i:num, who:num):map {
-    {key: KEYS[(i * 7 + who * 3 + int(i / 5)) % len(KEYS)], shift: (i + who) % 3 == 0}
+val keyFor = fn(i:num, who:num, id:str):game.Action {
+    {id: id, key: KEYS[(i * 7 + who * 3 + int(i / 5)) % len(KEYS)], shift: (i + who) % 3 == 0}
 }
 
 // Runs `n` ticks from tick `from` with players `ids` all present, writing
 // the changes to `db` every `every` ticks when there is one.
-val play = fn(ids:list, from:num, n:num, db = nil, every:num = 10) {
+val play = fn(ids:list<str>, from:num, n:num, db:sqlite.Database|nil = nil, every:num = 10) {
     val go = fn(i:num) {
         if (i < from + n) {
-            val actions = map([0, 1], fn(w) { keyFor(i, w) + {id: ids[w]} })
+            val actions = map([0, 1], fn(w) { keyFor(i, w, ids[w]) })
             game.tick(actions, ids)
             if (db != nil && i % every == 0) { store.write(db, game.changes()) }
             recur(i + 1)
@@ -26,7 +27,7 @@ val play = fn(ids:list, from:num, n:num, db = nil, every:num = 10) {
     go(from)
 }
 
-val twoPlaying = fn(seed:num):list {
+val twoPlaying = fn(seed:num):list<str> {
     game.newGame(seed, {size: 8})
     game.join("a", "Al")
     game.join("b", "Bo")
@@ -53,7 +54,6 @@ val aMissingWorldIsAnError = fn() {
 @test
 val anotherLayoutIsRefused = fn() {
     val fs = import("slug.io.fs")
-    val sqlite = import("slug.db.sqlite")
     val root = fs.temporaryDirectory("crawl-store-test-")
     defer fs.removeAll(root)
     val path = fs.join([root, "crawl.db"])
@@ -77,7 +77,7 @@ val aSavedWorldReadsBackAsItWas = fn() {
     assertTrue(store.has(db))
     assertEqual(store.seed(db), 3)
     val saved = saved(db)
-    val now:any = game.snapshot()
+    val now = game.snapshot()
     assertTrue(len(keys(now.levels)) > 1)
     assertEqual(saved.world, now.world)
     assertEqual(saved.rng, now.rng)
@@ -93,7 +93,7 @@ val aResumedWorldGoesOnAsIfItNeverStopped = fn() {
     play(ids, 0, 100, db)
     store.write(db, game.changes())
     play(ids, 100, 150)
-    val unbroken:any = game.snapshot()
+    val unbroken = game.snapshot()
     game.load(saved(db))
     play(ids, 100, 150)
     assertEqual(game.snapshot(), unbroken)
@@ -126,8 +126,8 @@ val aNewCharacterRemembersNothingOfTheOldOne = fn() {
     // A chunk far from where new characters start, remembered.
     store.write(db, game.changes() + {memories: [{id: "a", key: "0,0,9", rows: ["#"]}]})
     assertEqual(must(saved(db).players.a).memory["0,0,9"], ["#"])
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {a: s.players.a + {dead: true}}})
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {a: must(s.players.a) + {dead: true}}})
     game.tick([{id: "a", key: "enter"}], ids)
     store.write(db, game.changes())
     val memory = game.playerOf("a").memory

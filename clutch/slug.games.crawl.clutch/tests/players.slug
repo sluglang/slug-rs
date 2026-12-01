@@ -2,7 +2,7 @@ val game = import("slug.games.crawl")
 val data = import("slug.games.crawl.data")
 val level = import("slug.games.crawl.level")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, reduce} = import("slug.std")
+val {filter, map, reduce, must} = import("slug.std")
 val math = import("slug.math")
 
 val kindNamed = fn(name:str):num {
@@ -11,25 +11,25 @@ val kindNamed = fn(name:str):num {
 }
 
 // Changes the player with `id` by `fields`.
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 // Replaces the monsters of the chunk the player with `id` is in.
-val setMonsters = fn(id:str, monsters:list) {
+val setMonsters = fn(id:str, monsters:list<level.Monster>) {
     val p = game.playerOf(id)
     val key = game.chunkKey(p.cx, p.cy, p.depth)
-    val s:any = game.snapshot()
-    game.load(s + {levels: s.levels + {[key]: s.levels[key] + {monsters: monsters}}})
+    val s = game.snapshot()
+    game.load(s + {levels: s.levels + {[key]: must(s.levels[key]) + {monsters: monsters}}})
 }
 
 // Two floor squares side by side in the chunk the player with `id` is in,
 // at least three squares from them.
-val floorPair = fn(id:str):list {
+val floorPair = fn(id:str):list<{x: num, y: num}> {
     val p = game.playerOf(id)
     val rows = game.here(id).map
-    val go = fn(i:num):list {
+    val go = fn(i:num):list<{x: num, y: num}> {
         val x = i % (level.WIDTH - 1)
         val y = int(i / (level.WIDTH - 1))
         val far = math.max(math.abs(x - p.x), math.abs(y - p.y)) >= 3
@@ -39,7 +39,7 @@ val floorPair = fn(id:str):list {
 }
 
 // Two players, "a" and "b", with b moved into a's chunk.
-val twoTogether = fn(seed:num):list {
+val twoTogether = fn(seed:num):list<{x: num, y: num}> {
     game.newGame(seed)
     game.join("a", "Ann")
     game.join("b", "Bo")
@@ -61,9 +61,9 @@ val joiningTwiceKeepsTheSamePlayer = fn() {
     assertEqual(assertThrowsType(fn() { game.playerOf("b") }), "crawl.player")
 }
 
-val assertThrowsType = fn(body:fn):str {
+val assertThrowsType = fn(body:fn<any|nil>):str {
     val {assertThrows} = import("slug.test")
-    assertThrows(body).type
+    (assertThrows(body) as {type: str}).type
 }
 
 @test
@@ -145,7 +145,7 @@ val playersSeeEachOtherOnTheirScreens = fn() {
 val snapshotsHoldEveryPlayer = fn() {
     twoTogether(7)
     game.command("a", "space", false)
-    val saved:any = game.snapshot()
+    val saved = game.snapshot()
     game.command("b", "space", false)
     game.load(saved)
     assertEqual(game.snapshot(), saved)

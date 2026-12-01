@@ -1,8 +1,8 @@
 val {ord, chr, sort, join, toInt, chars, fromBytes, toBytes, split, trim, lower, upper} = import("slug.string")
 val {assertEqual, assertThrows} = import("slug.test")
 
-val failure = fn(work:fn):list {
-    val error = assertThrows(work)
+val failure = fn(work:fn<any|nil>):list<str> {
+    val error = assertThrows(work) as {type: str, msg: str}
     [error.type, error.msg]
 }
 

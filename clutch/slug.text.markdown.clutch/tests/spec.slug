@@ -8,6 +8,7 @@ val markdown = import("slug.text.markdown")
 val json = import("slug.fmt.json")
 val {fromBytes} = import("slug.string")
 val {assertEqual, assertTrue} = import("slug.test")
+val {must} = import("slug.std")
 
 // The schemes the examples link to; links and images are otherwise as the
 // spec renders them.
@@ -16,30 +17,31 @@ val OPTIONS = {
     images: ["relative", "http", "https"],
 }
 
-// Each file is a list of examples, which `parse` gives as a `Json`.
-val examples = fn(document:json.Json):list {
-    match document {
-        l: list => l
-        _ => throw Error {type: "spec", msg: "an examples file must be a list"}
-    }
-}
+// An example of the spec, and one whose output here differs by design, with
+// the reason; each file is a list of one of them.
+type Example = {example: num, markdown: str, html: str, section: str}
+type Deviation = {example: num, html: str, reason: str}
 
-val commonmark = examples(json.parse(fromBytes(asset("commonmark-0.31.2.json"))))
-val gfm = examples(json.parse(fromBytes(asset("gfm-0.29-extensions.json"))))
-val deviations = examples(json.parse(fromBytes(asset("commonmark-deviations.json"))))
+val read = fn(file:bytes):json.Json { json.parse(fromBytes(file)) }
+val commonmark = read(asset("commonmark-0.31.2.json")) as list<Example>
+val gfm = read(asset("gfm-0.29-extensions.json")) as list<Example>
+val deviations = read(asset("commonmark-deviations.json")) as list<Deviation>
 
-val byExample = fn(entries:list):map {
-    val go = fn(i:num, out:map):map {
+// The entries by their example's number, which `number` gives.
+val byExample = fn<T>(entries:list<T>, number:fn<num, T>):map<num, T> {
+    val go = fn(i:num, out:map<num, T>):map<num, T> {
         if (i >= len(entries)) { return out }
-        recur(i + 1, out + {[entries[i].example]: entries[i]})
+        recur(i + 1, out + {[number(entries[i])]: entries[i]})
     }
     go(0, {})
 }
 
 // The examples whose output is not what `expected` (by example number) or
 // the example gives, with the output.
-val failures = fn(examples:list, expected:map):list {
-    val go = fn(i:num, out:list):list {
+type Failure = {example: num, section: str, actual: str, treeHtml: str}
+
+val failures = fn(examples:list<Example>, expected:map<num, Deviation>):list<Failure> {
+    val go = fn(i:num, out:list<Failure>):list<Failure> {
         if (i >= len(examples)) { return out }
         val e = examples[i]
         val deviation = expected[e.example]
@@ -54,16 +56,16 @@ val failures = fn(examples:list, expected:map):list {
 @test
 export val commonmarkExamples = fn() {
     assertEqual(len(commonmark), 652)
-    assertEqual(failures(commonmark, byExample(deviations)), [])
+    assertEqual(failures(commonmark, byExample(deviations, fn(d:Deviation):num { d.example })), [])
 }
 
 @test
 export val deviationsAreOnlyRawHtmlAndAutolinks = fn() {
-    val spec = byExample(commonmark)
+    val spec = byExample(commonmark, fn(e:Example):num { e.example })
     val each = fn(i:num) {
         if (i < len(deviations)) {
             val d = deviations[i]
-            val source = spec[d.example].markdown
+            val source = must(spec[d.example]).markdown
             if (d.reason == "raw-html") {
                 assertTrue(contains(source, "<"), "example ${d.example} has no HTML")
                 assertTrue(!contains(d.html, "<" + "div") && !contains(d.html, "<" + "script"), "example ${d.example} keeps a tag")

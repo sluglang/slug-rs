@@ -3,8 +3,8 @@ val {assertEqual, assertThrows} = import("slug.test")
 val {toBytes} = import("slug.string")
 
 // The thrown error's type and message.
-val failure = fn(work:fn):list {
-    val error = assertThrows(work)
+val failure = fn(work:fn<any|nil>):list<str> {
+    val error = assertThrows(work) as {type: str, msg: str}
     [error.type, error.msg]
 }
 
@@ -20,7 +20,7 @@ val fromOutsideTheBytesIsARangeError = fn() {
 val findWalksEveryOccurrence = fn() {
     val data = toBytes("a, b, c")
     val needle = toBytes(", ")
-    val all = fn(from:num, found:list):list {
+    val all = fn(from:num, found:list<num>):list<num> {
         match bytes.find(data, needle, from) {
             at: num => recur(at + 2, found :+ at)
             _ => found

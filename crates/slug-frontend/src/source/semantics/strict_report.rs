@@ -46,6 +46,7 @@ pub(super) fn write_if_asked(path: &str, expressions: &[Expr], analysis: &Semant
         modules: imported_modules(expressions),
         module_values: module_values(expressions),
         callees: HashSet::new(),
+        namespaces: HashSet::new(),
         parameters: Vec::new(),
         findings: Vec::new(),
         seen: HashSet::new(),
@@ -82,6 +83,11 @@ struct Survey<'a> {
     /// The names called, which name functions: a function's name has no
     /// value type, as the call does.
     callees: HashSet<(u32, u32)>,
+    /// The reads of an imported module's member that name one of its cases,
+    /// as `store.StoreError` in `store.StoreError.Missing`: an enum, which
+    /// has no value type, as its cases do. Kept by identity, as such a read
+    /// starts where the read of its case does.
+    namespaces: HashSet<*const Expr>,
     /// The module's own top-level names, with where each is declared.
     module_values: std::collections::HashMap<String, (u32, u32)>,
     /// The unannotated parameters of each enclosing function literal, with
@@ -188,6 +194,16 @@ impl Survey<'_> {
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Name(_)) => {
                 self.callees.insert((callee.span.line, callee.span.column));
             }
+            ExprKind::Index { collection, .. } => {
+                if let ExprKind::Index {
+                    collection: module, ..
+                } = &collection.kind
+                    && matches!(&module.kind, ExprKind::Name(name) if self.modules.contains::<str>(name))
+                {
+                    self.namespaces
+                        .insert(std::ptr::from_ref(collection.as_ref()));
+                }
+            }
             _ => {}
         }
         self.origin(expression);
@@ -218,7 +234,10 @@ impl Survey<'_> {
     /// An expression of unknown type whose parts, those the checker
     /// recorded apart from it, are known.
     fn origin(&mut self, expression: &Expr) {
-        if !self.wholly_unknown(expression) || is_empty_literal(expression) {
+        if !self.wholly_unknown(expression)
+            || is_empty_literal(expression)
+            || self.namespaces.contains(&std::ptr::from_ref(expression))
+        {
             return;
         }
         let mut parts_known = true;

@@ -138,6 +138,12 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Strict typing migration, the test suites: Crawl's, `slug.core`'s, and
+  `slug.text.markdown`'s tests read state through their types, not `any`,
+  converting data from outside the type system with `as`. A literal-key read
+  of a declared map, `m["a"]`, is now of the map's value type rather than
+  unknown, and the strict report no longer counts an enum read through a
+  module, `store.StoreError`, as unknown.
 - `value as Type`, a checked conversion: it gives the value as the type when
   it is one, checked deeply, and throws `annotation_mismatch` naming the part
   that differs otherwise; where the type names the function's type

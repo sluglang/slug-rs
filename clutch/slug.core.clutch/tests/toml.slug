@@ -27,7 +27,7 @@ val headersAndDottedKeysBuildTables = fn() {
 
 // Where `text` fails and why, as "line:column message".
 val error = fn(text:str):str {
-    val thrown = assertThrows(fn() { toml.parse(text) }, "toml.parse")
+    val thrown = assertThrows(fn() { toml.parse(text) }, "toml.parse") as {msg: str, data: {line: num, column: num}}
     val line = thrown.data.line
     val column = thrown.data.column
     val msg = thrown.msg

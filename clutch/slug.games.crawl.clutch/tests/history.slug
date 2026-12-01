@@ -3,15 +3,18 @@ val empire = import("slug.games.crawl.empire")
 val town = import("slug.games.crawl.town")
 val level = import("slug.games.crawl.level")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range, reduce, all, any} = import("slug.std")
+val {filter, map, range, reduce, all, any, must} = import("slug.std")
 
 // The count of squares in `rows` that are `c`.
-val count = fn(rows:list, c:str):num {
+val count = fn(rows:list<str>, c:str):num {
     reduce(rows, 0, fn(n, row) { n + len(filter(range(len(row)), fn(x) { row[x] == c })) })
 }
 
-val inside = fn(walls:any|nil, x:num, y:num):bool {
-    x > walls.left && x < walls.right && y > walls.top && y < walls.bottom
+val inside = fn(walls:level.Walls|nil, x:num, y:num):bool {
+    match walls {
+        nil => false
+        w => x > w.left && x < w.right && y > w.top && y < w.bottom
+    }
 }
 
 @test
@@ -49,7 +52,7 @@ val aRuinIsEmptyBrokenAndHasAWayDownInside = fn() {
     val standing = town.build(1, ground, s)
     val ruin = town.build(1, ground, s + {kind: "ruin", was: "town"})
     assertEqual(ruin.place, {kind: "ruin", name: "the ruins of " + s.name, was: s.name})
-    assertEqual(ruin.characters, [])
+    assertEqual((ruin.characters ?? []), [])
     assertTrue(count(ruin.map, level.HWALL) < count(standing.map, level.HWALL))
     assertEqual(count(ruin.map, level.DOOR), 0)
     assertTrue(inside(ruin.walls, ruin.down.x, ruin.down.y))
@@ -65,10 +68,10 @@ val theDungeonUnderARuinIsRicher = fn() {
     val key = game.chunkKey(s.cx, s.cy, 0)
     val seed = game.current().world.seed
     val ruin = town.build(seed, level.generate(seed, s.cx, s.cy, 0, 32), s)
-    val snap:any = game.snapshot()
+    val snap = game.snapshot()
     game.load(snap + {
         levels: snap.levels + {[key]: ruin},
-        players: snap.players + {a: snap.players.a + {cx: s.cx, cy: s.cy, depth: 0, x: ruin.down.x, y: ruin.down.y}},
+        players: snap.players + {a: must(snap.players.a) + {cx: s.cx, cy: s.cy, depth: 0, x: ruin.down.x, y: ruin.down.y}},
     })
     game.command("a", "enter", false)
     assertEqual(game.playerOf("a").depth, 1)
@@ -85,7 +88,7 @@ val told = {
 @test
 val eventsAreToldInWords = fn() {
     val where = empire.placeName(7, "1,2,1")
-    val tell = fn(event:map):str { empire.tell(7, told, {step: 0, at: "1,2,1"} + event) }
+    val tell = fn(event:map<str, any|nil>):str { empire.tell(7, told, ({step: 0, at: "1,2,1"} + event) as empire.Event) }
     assertEqual(tell({kind: "settled", by: 0}), "The Redaxe Horde settled the land " + where + ".")
     assertEqual(tell({kind: "took", by: 0, against: 1}), "The Redaxe Horde took the land " + where + " from the Iron Compact of Elmby.")
     assertEqual(tell({kind: "repelled", by: 1, against: 0}), "The Iron Compact of Elmby threw back the Redaxe Horde " + where + ".")
@@ -108,12 +111,12 @@ val theAnnalsKeepTheGreatEventsForGood = fn() {
     assertTrue(all(e.annals, fn(a) { any(["siege", "broken", "rose", "war"], fn(k) { a.kind == k }) }))
     assertTrue(any(e.annals, fn(a) { a.step < e.chronicle[0].step }))
     // Every fall ends a siege; one siege is one entry, however long.
-    val fell = filter(e.annals, fn(a) { a.kind == "siege" && a.fell })
+    val fell = filter(e.annals, fn(a) { a.kind == "siege" && a.fell }) as list<empire.Siege>
     assertTrue(len(fell) > 0)
     assertEqual(map(fell, fn(a) { [a.name, e.factions[a.by].name, a.last] }), map(e.fallen, fn(f) { [f.name, f.by, f.step] }))
     assertTrue(any(e.annals, fn(a) { a.kind == "siege" && a.held > 1 }))
     // A broken faction holds no land.
-    assertTrue(all(filter(e.annals, fn(a) { a.kind == "broken" }), fn(a) { !any(keys(e.holds), fn(k) { e.holds[k] == a.against }) }))
+    assertTrue(all(filter(e.annals, fn(a) { a.kind == "broken" }) as list<empire.Broken>, fn(a) { !any(keys(e.holds), fn(k) { e.holds[k] == a.against }) }))
 }
 
 @test

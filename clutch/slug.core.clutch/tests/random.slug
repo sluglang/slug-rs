@@ -26,7 +26,7 @@ val betweenIsInclusive = fn() {
     val r = random.generator(42)
     assertEqual([r.between(1, 6), r.between(1, 6), r.between(1, 6), r.between(1, 6), r.between(1, 6)], [1, 5, 4, 3, 1])
     val dice = random.generator(3)
-    val roll = fn(n:num, seen:map):map {
+    val roll = fn(n:num, seen:map<str, bool>):map<str, bool> {
         if (n == 0) { seen } else { recur(n - 1, seen + {[string.chr(48 + dice.between(1, 6))]: true}) }
     }
     assertEqual(string.sort(keys(roll(200, {}))), ["1", "2", "3", "4", "5", "6"])
@@ -56,15 +56,15 @@ val shuffleKeepsTheElements = fn() {
 @test
 val pickChoosesAnElement = fn() {
     val r = random.generator(11)
-    assertTrue(r.pick([10, 20, 30]) % 10 == 0)
+    assertTrue((r.pick([10, 20, 30]) as num) % 10 == 0)
 }
 
 @test
 val emptyRangesThrow = fn() {
     val r = random.generator(1)
-    assertEqual(assertThrows(fn() { r.below(0) }).type, "random.range")
-    assertEqual(assertThrows(fn() { r.between(3, 2) }).type, "random.range")
-    assertEqual(assertThrows(fn() { r.pick([]) }).type, "random.range")
+    assertEqual((assertThrows(fn() { r.below(0) }) as {type: str}).type, "random.range")
+    assertEqual((assertThrows(fn() { r.between(3, 2) }) as {type: str}).type, "random.range")
+    assertEqual((assertThrows(fn() { r.pick([]) }) as {type: str}).type, "random.range")
 }
 
 @test

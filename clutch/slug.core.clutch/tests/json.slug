@@ -79,7 +79,7 @@ val rejectsNumbersTooLargeForBinary64 = fn() {
     ["\"a\\u00\""], 6
 )
 val reportsTheOffset = fn(text:str):num {
-    assertThrows(fn() { json.parse(text) }, "json.parse").data.offset
+    (assertThrows(fn() { json.parse(text) }, "json.parse") as {data: {offset: num}}).data.offset
 }
 
 @test
@@ -107,8 +107,8 @@ val readsDeepNesting = fn() {
     ["[{}, {\"k\":[{\"z\":0,\"z\":0}]}]"], [18, "z"],
     ["{\"\\ud83d\\ude00\":1,\"😀\":2}"], [18, "😀"]
 )
-val parseStrictRejectsRepeatedKeys = fn(text:str):list {
-    val e = assertThrows(fn() { json.parseStrict(text) }, "json.parse")
+val parseStrictRejectsRepeatedKeys = fn(text:str):[num, str] {
+    val e = assertThrows(fn() { json.parseStrict(text) }, "json.parse") as {data: {offset: num, key: str}}
     [e.data.offset, e.data.key]
 }
 
@@ -118,7 +118,7 @@ val parseStrictKeepsParseBehavior = fn() {
     assertEqual(json.parseStrict(text), json.parse(text))
     assertEqual(json.parse("{\"x\":null,\"x\":1}"), {x: 1})
     assertEqual(json.parse("{\"body\":1,\"\\u0062ody\":2}"), {body: 2})
-    assertEqual(assertThrows(fn() { json.parseStrict("{\"a\":1,}") }, "json.parse").data.offset, 7)
+    assertEqual((assertThrows(fn() { json.parseStrict("{\"a\":1,}") }, "json.parse") as {data: {offset: num}}).data.offset, 7)
 }
 
 // A document may have `maxDepth` arrays and objects open at once, 1000 by
@@ -132,16 +132,16 @@ val limitsDepth = fn() {
         _ => -1
     }
     assertEqual(deepest, 1)
-    val e = assertThrows(fn() { json.parse(nested(json.DEFAULT_MAX_DEPTH + 1)) }, "json.limit")
+    val e = assertThrows(fn() { json.parse(nested(json.DEFAULT_MAX_DEPTH + 1)) }, "json.limit") as {data: {limit: str, max: num, offset: num}}
     assertEqual(e.data, {limit: "depth", max: 1000, offset: 1000})
     assertEqual(json.parse("[[1]]", {maxDepth: 2}), [[1]])
-    assertEqual(assertThrows(fn() { json.parse("[[[1]]]", {maxDepth: 2}) }, "json.limit").data.offset, 2)
-    assertEqual(assertThrows(fn() { json.parse("{\"a\": {\"b\": [1]}}", {maxDepth: 2}) }, "json.limit").data.offset, 12)
-    assertEqual(assertThrows(fn() { json.parseStrict("{\"a\": [[]]}", {maxDepth: 2}) }, "json.limit").data.offset, 7)
+    assertEqual((assertThrows(fn() { json.parse("[[[1]]]", {maxDepth: 2}) }, "json.limit") as {data: {offset: num}}).data.offset, 2)
+    assertEqual((assertThrows(fn() { json.parse("{\"a\": {\"b\": [1]}}", {maxDepth: 2}) }, "json.limit") as {data: {offset: num}}).data.offset, 12)
+    assertEqual((assertThrows(fn() { json.parseStrict("{\"a\": [[]]}", {maxDepth: 2}) }, "json.limit") as {data: {offset: num}}).data.offset, 7)
     assertEqual(json.parse("7", {maxDepth: 1}), 7)
     // A document far past the limit is refused at its first level too many,
     // before reading on: a few hundred kilobytes of brackets cost little.
-    assertEqual(assertThrows(fn() { json.parse("[" * 300000) }, "json.limit").data.offset, 1000)
+    assertEqual((assertThrows(fn() { json.parse("[" * 300000) }, "json.limit") as {data: {offset: num}}).data.offset, 1000)
 }
 
 @test

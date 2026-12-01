@@ -6123,7 +6123,18 @@ fn expression_binding(expression: &Expr, environment: &Environment) -> Option<Se
             let ExprKind::Value(Value::Str(name)) = &index.kind else {
                 return None;
             };
-            collection.members.get(name.as_ref()).cloned()
+            // A member that says nothing of its value, as a map literal's
+            // key does, leaves the read to the collection's type.
+            collection
+                .members
+                .get(name.as_ref())
+                .filter(|member| {
+                    !matches!(member.value_type, Type::Unknown)
+                        || !member.callables.is_empty()
+                        || !member.members.is_empty()
+                        || member.schema_identity.is_some()
+                })
+                .cloned()
         }
         ExprKind::Call { callee, arguments } if matches!(&callee.kind, ExprKind::Name(name) if name == "import") => {
             imported_modules(arguments, environment)
@@ -9537,6 +9548,21 @@ mod tests {
             .unwrap_or_else(|error| panic!("{}", error.message));
         let error = super::super::compile("test.slug", "val v:any|nil = 1\nval s:str = v as num\n")
             .expect_err("a num is not a str");
+        assert!(
+            error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_literal_key_reads_a_typed_maps_value() {
+        // The read is typed, not left unknown by the literal's member.
+        let error = super::super::compile(
+            "test.slug",
+            "val m:map<str, num> = {a: 1}\nval s:str = m[\"a\"]\n",
+        )
+        .expect_err("a num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
             "{}",

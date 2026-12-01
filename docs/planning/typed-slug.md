@@ -1193,6 +1193,31 @@ preconditions above as the condition for switching; its path is:
     before marking its function's result unproven, since a bare `T` accepts
     every value; and that the compiler applied only `CallResult` checks at
     calls.
+  - The test suites (2026-11-30): Crawl's 758 findings, `slug.core`'s 100,
+    and `slug.text.markdown`'s 39 to one, a bare `list` `slug.core`'s
+    string test keeps to test the runtime check it leaves. The tests had
+    read state through `any`: snapshots, chunks, and players are now their
+    types, with `must` where a lookup may be `nil`, and a test helper's
+    bare `list` or `map` result its element's type. `as` is where a test
+    builds or reads data outside the type system: an event from parts, a
+    thrown error's fields (`assertThrows` gives `any|nil`, as anything can
+    be thrown), the spec examples' JSON, a streamed event's data. Typing
+    the reads exposed what the loose ones hid: a stream's `recv` with a
+    timeout may give `nil`, and optional chunk fields, `walls`, `up`,
+    `characters`, were read as present. What it found of the language:
+    - A filter by tag does not narrow: `filter(annals, fn(a) { a.kind ==
+      "war" })` is still a `list<Event>`, so the tests convert it, `as
+      list<Fought>`. A type-guard predicate, or filter narrowing by a
+      literal tag test, would remove this.
+    - A literal-key read of a declared map, `m["a"]`, was unknown: the map
+      literal's member binding, which says nothing of its value, stood in
+      for the read. Fixed.
+    - The report counted the enum read through a module, `store.StoreError`
+      in `store.StoreError.Missing`, as unknown, though its case is typed.
+      Fixed.
+    - The spec runner indexes two kinds of example by number, a use for
+      bounded generics, `fn<T:{example: num}>`; it takes a key function
+      instead.
   - [ ] Planned next feature, before exact types (agreed 2026-11-30):
     bounded generics, `fn<T:{x: num}>(p:T):T`. Width subtyping loses a
     record's own type through a function that returns it: `shift(p:{x:

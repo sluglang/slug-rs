@@ -2,7 +2,7 @@ val game = import("slug.games.crawl")
 val data = import("slug.games.crawl.data")
 val level = import("slug.games.crawl.level")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter} = import("slug.std")
+val {filter, must} = import("slug.std")
 val {await} = import("slug.channel")
 val math = import("slug.math")
 
@@ -12,24 +12,24 @@ val kindNamed = fn(name:str):num {
 }
 
 // Changes the player with `id` by `fields`.
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 // Changes the chunk the player with `id` is in by `fields`.
-val setChunk = fn(id:str, fields:map) {
+val setChunk = fn(id:str, fields:map<str, any|nil>) {
     val p = game.playerOf(id)
     val key = game.chunkKey(p.cx, p.cy, p.depth)
-    val s:any = game.snapshot()
-    game.load(s + {levels: s.levels + {[key]: s.levels[key] + fields}})
+    val s = game.snapshot()
+    game.load(s + {levels: s.levels + {[key]: must(s.levels[key]) + fields}})
 }
 
 // A floor square in the chunk the player with `id` is in with `n` more floor
 // squares to its right.
-val floorRun = fn(id:str, n:num):map {
+val floorRun = fn(id:str, n:num):{x: num, y: num} {
     val rows = game.here(id).map
-    val go = fn(i:num):map {
+    val go = fn(i:num):{x: num, y: num} {
         val x = i % (level.WIDTH - n)
         val y = int(i / (level.WIDTH - n))
         if (rows[y][x:x + n + 1] == "." * (n + 1)) { {x: x, y: y} } else { recur(i + 1) }
@@ -39,7 +39,7 @@ val floorRun = fn(id:str, n:num):map {
 
 // Player "a" alone in an empty stretch of floor; "b" joined and went
 // down the stairs, out of the town where both started.
-val setUp = fn(seed:num):map {
+val setUp = fn(seed:num):{x: num, y: num} {
     game.newGame(seed)
     game.join("a", "Ann")
     game.join("b", "Bo")
@@ -53,11 +53,11 @@ val setUp = fn(seed:num):map {
 }
 
 // A tick in which monsters act, as every tick of these tests does.
-val tick1 = fn(actions:list, present:list) { game.tick(actions, present, 1) }
+val tick1 = fn(actions:list<game.Action>, present:list<str>) { game.tick(actions, present, 1) }
 
-val key = fn(id:str, k:str):map { {id: id, key: k, shift: false} }
+val key = fn(id:str, k:str):game.Action { {id: id, key: k, shift: false} }
 
-val kobold = fn(x:num, y:num):map {
+val kobold = fn(x:num, y:num):level.Monster {
     {x: x, y: y, kind: kindNamed("kobold"), hp: 50, maxHp: 50, state: "awake"}
 }
 
@@ -157,7 +157,7 @@ val monstersActEveryFewTicks = fn() {
 // What "a", in town, and "b", down the stairs, remember after three steps
 // each: looked at as a tick does, or with `apart`, found in a fork and kept
 // by `applySights`.
-val rememberedAfterSteps = fn(seed:num, apart:bool):list {
+val rememberedAfterSteps = fn(seed:num, apart:bool):list<map<str, list<str>>> {
     setUp(seed)
     val steps = fn(n:num) {
         if (n > 0) {

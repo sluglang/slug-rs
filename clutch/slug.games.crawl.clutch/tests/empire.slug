@@ -3,7 +3,7 @@ val empire = import("slug.games.crawl.empire")
 val town = import("slug.games.crawl.town")
 val rng = import("slug.games.crawl.rng")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range, reduce, all, any} = import("slug.std")
+val {filter, map, range, reduce, all, any, must} = import("slug.std")
 
 val created = fn(seed:num):empire.Empire {
     rng.within(rng.mix([seed, 60]), fn() { empire.create(seed, 32, town.place(seed, 32)) })
@@ -15,7 +15,7 @@ val steps = fn(e:empire.Empire, seed:num, n:num):empire.Empire {
     recur(rng.within(rng.mix([seed, 61, e.step]), fn() { empire.step(e, seed) }), seed, n - 1)
 }
 
-val heldBy = fn(e:empire.Empire, i:num):list { filter(keys(e.holds), fn(k) { e.holds[k] == i }) }
+val heldBy = fn(e:empire.Empire, i:num):list<str> { filter(keys(e.holds), fn(k) { e.holds[k] == i }) }
 
 @test
 val territoriesAreRegionsAtABandOfDepths = fn() {
@@ -102,9 +102,9 @@ val marketsChargeMoreAtWarAndUnderGreed = fn() {
 
 // --- In the game ------------------------------------------------------------
 
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 @test
@@ -118,7 +118,7 @@ val theEmpireTakesAStepEverySoManyTicks = fn() {
 @test
 val aWorldSavedBeforeEmpiresGainsOne = fn() {
     game.newGame(8)
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     game.load(s + {world: s.world + {empire: nil}})
     assertEqual(game.current().world.empire, s.world.empire)
 }
@@ -131,16 +131,16 @@ val aCaptainPaysForKillsUnderTheirRegion = fn() {
     val key = game.chunkKey(p.cx, p.cy, 0)
     val rx = int(p.cx / empire.REGION)
     val ry = int(p.cy / empire.REGION)
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     // Orcs hold the depths under the start town, and a captain stands
     // beside Ann.
     val e = s.world.empire + {holds: s.world.empire.holds + {["" + rx + "," + ry + ",2"]: 4}}
-    val lv:any|nil = s.levels[key]
-    val spot = filter(range(lv.walls.left + 1, lv.walls.right), fn(x) { lv.map[10][x] == "=" && lv.map[10][x + 1] == "=" })[0]
+    val lv = must(s.levels[key])
+    val spot = filter(range(must(lv.walls).left + 1, must(lv.walls).right), fn(x) { lv.map[10][x] == "=" && lv.map[10][x + 1] == "=" })[0]
     game.load(s + {
         world: s.world + {empire: e},
-        levels: s.levels + {[key]: lv + {characters: lv.characters :+ {x: spot + 1, y: 10, role: "captain", name: "Gil"}}},
-        players: s.players + {a: s.players.a + {x: spot, y: 10, gold: 0, kills: {["" + rx + "," + ry + "|orc"]: 3, ["" + rx + "," + ry + "|bat"]: 2, "0,0|orc": 1}}},
+        levels: s.levels + {[key]: lv + {characters: (lv.characters ?? []) :+ {x: spot + 1, y: 10, role: "captain", name: "Gil"}}},
+        players: s.players + {a: must(s.players.a) + {x: spot, y: 10, gold: 0, kills: {["" + rx + "," + ry + "|orc"]: 3, ["" + rx + "," + ry + "|bat"]: 2, "0,0|orc": 1}}},
     })
     game.command("a", "l", false)
     val m = match game.menu("a") {
@@ -161,12 +161,12 @@ val killingAPeoplesMonsterCountsForTheEmpireAndForBounties = fn() {
     game.join("a", "Ann")
     val p = game.playerOf("a")
     val key = game.chunkKey(p.cx, p.cy, 0)
-    val s:any = game.snapshot()
-    val lv:any|nil = s.levels[key]
-    val spot = filter(range(lv.walls.left + 1, lv.walls.right), fn(x) { lv.map[10][x] == "=" && lv.map[10][x + 1] == "=" })[0]
+    val s = game.snapshot()
+    val lv = must(s.levels[key])
+    val spot = filter(range(must(lv.walls).left + 1, must(lv.walls).right), fn(x) { lv.map[10][x] == "=" && lv.map[10][x + 1] == "=" })[0]
     game.load(s + {
         levels: s.levels + {[key]: lv + {monsters: [{x: spot + 1, y: 10, kind: 0, hp: 1, maxHp: 1, state: "awake"}]}},
-        players: s.players + {a: s.players.a + {x: spot, y: 10, str: 18, level: 10}},
+        players: s.players + {a: must(s.players.a) + {x: spot, y: 10, str: 18, level: 10}},
     })
     val hit = fn(n:num) { if (n > 0 && len(game.here("a").monsters) > 0) { game.command("a", "l", false); recur(n - 1) } }
     hit(20)
@@ -180,17 +180,17 @@ val killingAPeoplesMonsterCountsForTheEmpireAndForBounties = fn() {
 
 val string = import("slug.string")
 
-val contains = fn(xs, v):bool {
+val contains = fn(xs:str|list<str>, v:str):bool {
     match xs {
         text: str => len(string.split(text, v)) > 1
-        list: list => any(list, fn(x) { x == v })
+        items: list<str> => any(items, fn(x) { x == v })
     }
 }
 
 @test
 val factionsGoToWarAndMakePeace = fn() {
     val e = steps(created(2), 2, 150)
-    val wars = filter(e.annals, fn(a) { a.kind == "war" })
+    val wars = filter(e.annals, fn(a) { a.kind == "war" }) as list<empire.Fought>
     assertTrue(len(wars) >= 3)
     assertTrue(all(wars, fn(w) { w.by != w.against && w.last >= w.step + 1 }))
     // Each war began with a declaration and ended in peace.
@@ -208,7 +208,7 @@ val factionsGoToWarAndMakePeace = fn() {
 @test
 val warsAreToldInWords = fn() {
     val e = {factions: [{name: "the Gnash Pack"}, {name: "the Stonebrow Clan"}], annals: [], chronicle: []}
-    val tell = fn(event:map):str { empire.tell(7, e, {step: 4, by: 0, against: 1, at: "1,1,1"} + event) }
+    val tell = fn(event:map<str, any|nil>):str { empire.tell(7, e, ({step: 4, by: 0, against: 1, at: "1,1,1"} + event) as empire.Event) }
     assertEqual(tell({kind: "declared"}), "The Gnash Pack went to war with the Stonebrow Clan.")
     assertEqual(tell({kind: "peace", began: 0, gains: [3, 1]}), "The Gnash Pack made peace with the Stonebrow Clan, the richer by two lands.")
     assertEqual(tell({kind: "peace", began: 0, gains: [0, 1]}), "The Gnash Pack made peace with the Stonebrow Clan, the poorer by one land.")
@@ -229,7 +229,7 @@ val aBrokenFactionRisesAgain = fn() {
         factions: e0.factions[:trolls] + [e0.factions[trolls] + {strength: 5, brokenAt: e0.step - 10}] + e0.factions[trolls + 1:],
     }
     val later = steps(broken, 2, 60)
-    val risen = filter(later.annals, fn(a) { a.kind == "rose" && a.by == trolls })
+    val risen = filter(later.annals, fn(a) { a.kind == "rose" && a.by == trolls }) as list<empire.Rose>
     assertTrue(len(risen) > 0)
     // They rose at their home band.
     assertTrue(all(risen, fn(a) { string.split(a.at, ",")[2] == "" + e0.factions[trolls].home }))
@@ -255,18 +255,18 @@ val factionsHaveLeadersWhoDieAndAreSucceeded = fn() {
     assertTrue(all(range(len(e0.factions)), fn(i) { empire.leaderOf(e0, i) != nil }))
     assertEqual(string.split(empire.leaderOf(e0, 4) ?? "", " ")[0], "Warlord")
     val e = steps(e0, 2, 150)
-    val successions = filter(e.chronicle, fn(c) { c.kind == "succeeded" })
+    val successions = filter(e.chronicle, fn(c) { c.kind == "succeeded" }) as list<empire.Succeeded>
     assertTrue(len(successions) > 0)
     assertTrue(all(successions, fn(c) { c.who != c.leader }))
     // What a faction does, its leader leads.
-    assertTrue(all(filter(e.chronicle, fn(c) { c.kind == "declared" }), fn(c) { c.leader != nil }))
-    assertTrue(all(filter(e.annals, fn(a) { a.kind == "war" }), fn(a) { a.leader != nil }))
+    assertTrue(all(filter(e.chronicle, fn(c) { c.kind == "declared" }) as list<empire.Declared>, fn(c) { c.leader != nil }))
+    assertTrue(all(filter(e.annals, fn(a) { a.kind == "war" }) as list<empire.Fought>, fn(a) { a.leader != nil }))
 }
 
 @test
 val leadersAreToldOf = fn() {
     val e = {factions: [{name: "the Gnash Pack"}, {name: "the Stonebrow Clan"}], annals: [], chronicle: []}
-    val tell = fn(event:map):str { empire.tell(7, e, {step: 4, by: 0, against: 1, at: "1,1,1"} + event) }
+    val tell = fn(event:map<str, any|nil>):str { empire.tell(7, e, ({step: 4, by: 0, against: 1, at: "1,1,1"} + event) as empire.Event) }
     assertEqual(tell({kind: "declared", leader: "Chief Yip the Sly"}), "Chief Yip the Sly led the Gnash Pack to war with the Stonebrow Clan.")
     assertEqual(tell({kind: "succeeded", who: "Chief Yip the Sly", leader: "Chief Nok the Bold", how: "died"}),
         "Chief Yip the Sly of the Gnash Pack died; Chief Nok the Bold leads them now.")

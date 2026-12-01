@@ -2,7 +2,7 @@ val markdown = import("slug.text.markdown")
 val {assertEqual, assertTrue, assertThrows} = import("slug.test")
 val {chr, join} = import("slug.string")
 
-val html = fn(source:str, options:map = {}):str { markdown.toHtml(source, options) }
+val html = fn(source:str, options:markdown.HtmlOptions = {}):str { markdown.toHtml(source, options) }
 
 val contains = fn(text:str, part:str):bool {
     val go = fn(i:num):bool {
@@ -25,7 +25,7 @@ val isNameChar = fn(c:str):bool { (c >= "a" && c <= "z") || (c >= "0" && c <= "9
 // Whether an `href` or `src` value, as a browser reads it, is relative, or
 // uses one of `schemes`: a scheme is a letter, then letters, digits, `+`,
 // `-`, and `.`, before a `:`.
-val urlAllowed = fn(value:str, schemes:list):bool {
+val urlAllowed = fn(value:str, schemes:list<str>):bool {
     val text = join(splitOn(value, "&amp;"), "&")
     val isSchemeChar = fn(c:str):bool { (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "+" || c == "-" || c == "." }
     val colon = fn(i:num):num {
@@ -42,9 +42,9 @@ val urlAllowed = fn(value:str, schemes:list):bool {
     go(0)
 }
 
-val splitOn = fn(text:str, separator:str):list {
+val splitOn = fn(text:str, separator:str):list<str> {
     val width = len(separator)
-    val go = fn(i:num, start:num, out:list):list {
+    val go = fn(i:num, start:num, out:list<str>):list<str> {
         if (i + width > len(text)) { return out :+ text[start:] }
         if (text[i:i + width] == separator) { return recur(i + width, i + width, out :+ text[start:i]) }
         recur(i + 1, start, out)
@@ -57,9 +57,9 @@ val splitOn = fn(text:str, separator:str):list {
  * attribute value quoted, and every URL relative or of `schemes`; returns
  * the problem, or "".
  */
-val problems = fn(output:str, schemes:list):str {
+val problems = fn(output:str, schemes:list<str>):str {
     val n = len(output)
-    val tag = fn(i:num):list {
+    val tag = fn(i:num):[num, str] {
         val closing = i + 1 < n && output[i + 1] == "/"
         val nameStart = if (closing) { i + 2 } else { i + 1 }
         val name = fn(j:num):num { if (j < n && isNameChar(output[j])) { recur(j + 1) } else { j } }
@@ -68,7 +68,7 @@ val problems = fn(output:str, schemes:list):str {
         val allowed = ALLOWED[tagName]
         if (allowed == nil) { return [-1, "element <$tagName>"] }
         if (closing) { return if (nameEnd < n && output[nameEnd] == ">") { [nameEnd + 1, ""] } else { [-1, "bad </$tagName"] } }
-        val attributes = fn(j:num):list {
+        val attributes = fn(j:num):[num, str] {
             if (j < n && output[j] == ">") { return [j + 1, ""] }
             if (j + 2 < n && output[j:j + 3] == " />") { return [j + 3, ""] }
             if (j >= n || output[j] != " ") { return [-1, "bad <$tagName"] }
@@ -315,8 +315,8 @@ export val emptyInput = fn() {
 
 // --- Limits and options --------------------------------------------------------
 
-val limitOf = fn(work):map {
-    val error = assertThrows(work, "markdown.limit")
+val limitOf = fn(work:fn<any|nil>):{limit: str, max: num} {
+    val error = assertThrows(work, "markdown.limit") as {data: {limit: str, max: num}}
     error.data
 }
 

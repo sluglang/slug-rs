@@ -4,8 +4,8 @@ val {assertEqual, assertThrows} = import("slug.test")
 val MIN = -9223372036854775807 - 1
 
 // The thrown error's type and message.
-val failure = fn(work:fn):list {
-    val error = assertThrows(work)
+val failure = fn(work:fn<any|nil>):list<str> {
+    val error = assertThrows(work) as {type: str, msg: str}
     [error.type, error.msg]
 }
 

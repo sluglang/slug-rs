@@ -3,16 +3,16 @@ val level = import("slug.games.crawl.level")
 val region = import("slug.games.crawl.region")
 val rng = import("slug.games.crawl.rng")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range, reduce, all, any} = import("slug.std")
+val {filter, map, range, reduce, all, any, must} = import("slug.std")
 
 // The chunk with `key`, read loosely.
-val chunkAt = fn(key:str):any|nil { game.current().levels[key] }
+val chunkAt = fn(key:str):level.Chunk { must(game.current().levels[key]) }
 
 // `n` visits in a row to a chunk starting with `counts`, each under its own
 // generator, as if it were closed: one that leaves comes back. Returns the
 // counts after each.
-val visits = fn(counts:map, habitat:list, cap:num, n:num, seed:num = 1):list {
-    val go = fn(i:num, now:map, acc:list):list {
+val visits = fn(counts:region.Counts, habitat:list<str>, cap:num, n:num, seed:num = 1):list<region.Counts> {
+    val go = fn(i:num, now:region.Counts, acc:list<region.Counts>):list<region.Counts> {
         if (i == n) { return acc }
         val r = rng.within(rng.mix([seed, i]), fn() { region.visit(now, habitat, cap) })
         val back = match r.leaving {
@@ -83,13 +83,13 @@ val oneThatLeavesIsTakenFromTheCounts = fn() {
 // --- In the game ------------------------------------------------------------
 
 // Changes the player with `id` by `fields`.
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 // Player "a" in a world with seed `seed`, gone down the start town's stairs.
-val below = fn(seed:num, options:map = {}) {
+val below = fn(seed:num, options:game.Options = {}) {
     game.newGame(seed, options)
     game.join("a", "Ann")
     val down = game.here("a").down
@@ -112,7 +112,7 @@ val aChunkIsMadeWithTheMonstersItsCountsSay = fn() {
     below(2)
     val p = game.playerOf("a")
     val key = game.chunkKey(p.cx, p.cy, 2)
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     game.load(s + {populations: s.populations + {[key]: {orc: 2, kobold: 1}}})
     setPlayer("a", {x: game.here("a").down.x, y: game.here("a").down.y})
     game.command("a", "enter", false)
@@ -125,10 +125,10 @@ val anEmptiedChunkFillsAgainInTime = fn() {
     below(3, {regionEvery: 2})
     val p = game.playerOf("a")
     val key = game.chunkKey(p.cx, p.cy, 1)
-    val s:any = game.snapshot()
-    game.load(s + {levels: s.levels + {[key]: s.levels[key] + {monsters: []}}})
+    val s = game.snapshot()
+    game.load(s + {levels: s.levels + {[key]: must(s.levels[key]) + {monsters: []}}})
     // Ann goes back up, so no one is there.
-    val up:any|nil = game.here("a").up
+    val up = must(game.here("a").up)
     setPlayer("a", {x: up.x, y: up.y})
     game.command("a", "enter", false)
     map(range(600), fn(_) { game.tick([], ["a"]) })

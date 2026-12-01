@@ -4,17 +4,17 @@ val town = import("slug.games.crawl.town")
 val empire = import("slug.games.crawl.empire")
 val lore = import("slug.games.crawl.lore")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range, any, all, reduce, contains} = import("slug.std")
+val {filter, map, range, any, all, reduce, contains, must} = import("slug.std")
 val math = import("slug.math")
 val string = import("slug.string")
 
 // The chunk with `key`, read loosely.
-val chunkAt = fn(key:str):any|nil { game.current().levels[key] }
+val chunkAt = fn(key:str):level.Chunk { must(game.current().levels[key]) }
 
 // Changes the player with `id` by `fields`.
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 val OPEN = [level.FLOOR, level.SCRUB, level.TREE, level.ROAD, level.DOOR, level.STAIRS]
@@ -23,12 +23,13 @@ val isOpen = fn(c:str):bool { any(OPEN, fn(o) { o == c }) }
 
 // The squares of `lv` reachable from (x, y) by straight steps over open
 // ground, around its characters, as a set of y * WIDTH + x.
-val reach = fn(lv:level.Chunk, x:num, y:num):map {
+val reach = fn(lv:level.Chunk, x:num, y:num):map<num, bool> {
     val blocked = fn(x:num, y:num):bool { any(lv.characters ?? [], fn(c) { c.x == x && c.y == y }) }
-    val fill = fn(queue:list, seen:map):map {
+    val fill = fn(queue:list<[num, num]>, seen:map<num, bool>):map<num, bool> {
         if (len(queue) == 0) { return seen }
         val [cx, cy] = queue[0]
-        val next = filter([[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]], fn(s) {
+        val around:list<[num, num]> = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]
+        val next = filter(around, fn(s) {
             val [nx, ny] = s
             nx >= 0 && nx < level.WIDTH && ny >= 0 && ny < level.HEIGHT && seen[ny * level.WIDTH + nx] == nil
                 && isOpen(lv.map[ny][nx]) && !blocked(nx, ny)
@@ -39,17 +40,20 @@ val reach = fn(lv:level.Chunk, x:num, y:num):map {
     fill([[x, y]], {[y * level.WIDTH + x]: true})
 }
 
-val reduceSeen = fn(squares:list, seen:map):map {
+val reduceSeen = fn(squares:list<[num, num]>, seen:map<num, bool>):map<num, bool> {
     if (len(squares) == 0) { seen } else { recur(squares[1:], seen + {[squares[0][1] * level.WIDTH + squares[0][0]]: true}) }
 }
 
 // Whether a square next to (x, y) is in `reached`.
-val besideReached = fn(reached:map, x:num, y:num):bool {
+val besideReached = fn(reached:map<num, bool>, x:num, y:num):bool {
     any([[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]], fn(s) { reached[s[1] * level.WIDTH + s[0]] == true })
 }
 
-val inside = fn(walls:any|nil, x:num, y:num):bool {
-    x > walls.left && x < walls.right && y > walls.top && y < walls.bottom
+val inside = fn(walls:level.Walls|nil, x:num, y:num):bool {
+    match walls {
+        nil => false
+        w => x > w.left && x < w.right && y > w.top && y < w.bottom
+    }
 }
 
 // The settlement chunk for `s` in the world with seed `seed`.
@@ -79,9 +83,9 @@ val settlementsAreOnLandApartWithTheStartTownNearTheMiddle = fn() {
 val aTownHasAMarketAnInnGuardsAndAWayOut = fn() {
     map([1, 2, 3, 4], fn(seed) {
         val s = town.place(seed, 32)[0]
-        val lv:any|nil = built(seed, 32, s)
+        val lv = built(seed, 32, s)
         assertEqual(lv.place, {kind: "town", name: s.name})
-        val roles = map(lv.characters, fn(c) { c.role })
+        val roles = map((lv.characters ?? []), fn(c) { c.role })
         assertTrue(any(roles, fn(r) { r == "trader" }) && any(roles, fn(r) { r == "innkeeper" }))
         assertEqual(len(filter(roles, fn(r) { r == "guard" })), 2)
         assertEqual(lv.monsters, [])
@@ -89,7 +93,7 @@ val aTownHasAMarketAnInnGuardsAndAWayOut = fn() {
         // can be reached, and so can the way down and every edge of the chunk.
         assertTrue(!inside(lv.walls, lv.down.x, lv.down.y))
         val reached = reach(lv, lv.start.x, lv.start.y)
-        assertTrue(all(lv.characters, fn(c) { besideReached(reached, c.x, c.y) }))
+        assertTrue(all((lv.characters ?? []), fn(c) { besideReached(reached, c.x, c.y) }))
         assertTrue(besideReached(reached, lv.down.x, lv.down.y))
         assertTrue(reached[0 * level.WIDTH + 40] == true && reached[(level.HEIGHT - 1) * level.WIDTH + 40] == true)
         assertTrue(reached[10 * level.WIDTH + 0] == true && reached[10 * level.WIDTH + level.WIDTH - 1] == true)
@@ -99,13 +103,13 @@ val aTownHasAMarketAnInnGuardsAndAWayOut = fn() {
 @test
 val aFortGuardsAWayDownInsideItsWalls = fn() {
     val forts = filter(town.place(2, 32), fn(s) { s.kind == "fort" })
-    val lv:any|nil = built(2, 32, forts[0])
+    val lv = built(2, 32, forts[0])
     assertTrue(inside(lv.walls, lv.down.x, lv.down.y))
     assertEqual(lv.map[lv.down.y][lv.down.x], level.STAIRS)
     assertEqual(len(filter(lv.map, fn(row) { len(filter(range(level.WIDTH), fn(x) { row[x] == level.STAIRS })) > 0 })), 1)
-    assertTrue(any(lv.characters, fn(c) { c.role == "quartermaster" }))
+    assertTrue(any((lv.characters ?? []), fn(c) { c.role == "quartermaster" }))
     val reached = reach(lv, lv.start.x, lv.start.y)
-    assertTrue(all(lv.characters, fn(c) { besideReached(reached, c.x, c.y) }))
+    assertTrue(all((lv.characters ?? []), fn(c) { besideReached(reached, c.x, c.y) }))
     assertTrue(reached[lv.down.y * level.WIDTH + lv.down.x] == true)
 }
 
@@ -128,10 +132,10 @@ val newCharactersStartOutsideTheWallsWhenTheTownIsFull = fn() {
     game.newGame(5)
     game.join("a", "Ann")
     val home = game.current().world.settlements[0]
-    val lv:any|nil = game.here("a")
+    val lv = game.here("a")
     val w = lv.walls
     val held = fn(x:num, y:num):bool {
-        any(lv.items + lv.characters, fn(t) { t.x == x && t.y == y })
+        any(lv.items + (lv.characters ?? []), fn(t) { t.x == x && t.y == y })
     }
     // Everyone who ever came stays, so every street in town can be taken.
     val streets = reduce(range(level.HEIGHT), [], fn(acc, y) {
@@ -139,10 +143,10 @@ val newCharactersStartOutsideTheWallsWhenTheTownIsFull = fn() {
             inside(w, x, y) && lv.map[y][x] == level.ROAD && !held(x, y)
         }), fn(x) { [x, y] })
     })
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     val crowd = reduce(range(len(streets)), {}, fn(acc, i) {
         val [x, y] = streets[i]
-        acc + {["c" + i]: s.players.a + {name: "c" + i, x: x, y: y}}
+        acc + {["c" + i]: must(s.players.a) + {name: "c" + i, x: x, y: y}}
     })
     game.load(s + {players: crowd})
     game.join("b", "Bo")
@@ -160,11 +164,11 @@ val newCharactersStartOutsideTheWallsWhenTheTownIsFull = fn() {
 // Puts player "a" on an open square straight beside the character in `role`
 // in their chunk, with `gold`; returns the key that walks into them.
 val besideRole = fn(role:str, gold:num):str {
-    val lv:any|nil = game.here("a")
-    val c = filter(lv.characters, fn(c) { c.role == role })[0]
+    val lv = game.here("a")
+    val c = filter((lv.characters ?? []), fn(c) { c.role == role })[0]
     val sides = filter([["h", 1, 0], ["l", -1, 0], ["k", 0, 1], ["j", 0, -1]], fn(s) {
         val ch = lv.map[c.y + s[2]][c.x + s[1]]
-        (ch == level.FLOOR || ch == level.ROAD) && !any(lv.characters, fn(o) { o.x == c.x + s[1] && o.y == c.y + s[2] })
+        (ch == level.FLOOR || ch == level.ROAD) && !any(lv.characters ?? [], fn(o) { o.x == c.x + s[1] && o.y == c.y + s[2] })
     })
     setPlayer("a", {x: c.x + sides[0][1], y: c.y + sides[0][2], gold: gold})
     sides[0][0]
@@ -175,7 +179,7 @@ val inTown = fn(seed:num) {
     game.join("a", "Ann")
 }
 
-val openMenu = fn():map {
+val openMenu = fn():{title: str, page: str, entries: list<{key: str, label: str}>} {
     match game.menu("a") {
         m: map => m
         _ => throw Error {type: "test", msg: "no menu open"}
@@ -259,9 +263,9 @@ val anInnFeedsHealsAndTellsRumours = fn() {
     setPlayer("a", {hp: 3, food: 100})
     game.command("a", key, false)
     game.command("a", "1", false)
-    val shown:any|nil = game.here("a")
-    val asked:any|nil = game.playerOf("a")
-    assertTrue(any(town.RUMOURS, fn(r) { last() == shown.characters[asked.menu.character].name + " says: \"" + r + "\"" }))
+    val shown = game.here("a")
+    val asked = game.playerOf("a")
+    assertTrue(any(town.RUMOURS, fn(r) { last() == (shown.characters ?? [])[must(must(asked.menu).character)].name + " says: \"" + r + "\"" }))
     // Prices are the land's: read them off the menu.
     val labels = map(openMenu().entries, fn(e) { e.label })
     val meal = priceOf(labels[1])
@@ -286,13 +290,13 @@ val noMonstersComeToATown = fn() {
     map(range(300), fn(_) { game.tick([], ["a"]) })
     assertEqual(chunkAt(key).monsters, [])
     assertEqual(game.current().populations[key], nil)
-    assertTrue(len(chunkAt(key).characters) >= 4)
+    assertTrue(len(chunkAt(key).characters ?? []) >= 4)
 }
 
 @test
 val aWorldSavedBeforeSettlementsGainsThem = fn() {
     game.newGame(11)
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     game.load(s + {world: s.world + {settlements: nil}})
     assertEqual(game.current().world.settlements, s.world.settlements)
 }

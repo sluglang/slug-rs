@@ -113,7 +113,7 @@ val parses = fn(text:str) { json.parse(text) }
 
 // Where parsing `text` fails.
 val failsAt = fn(text:str):num {
-    assertThrows(fn() { json.parse(text) }, "json.parse").data.offset
+    (assertThrows(fn() { json.parse(text) }, "json.parse") as {data: {offset: num}}).data.offset
 }
 
 @testWith(
@@ -174,7 +174,7 @@ val reportsTheOffset = failsAt
 
 // Numbers too large for binary64 fail; the spec does not fix the offset.
 val failsWith = fn(text:str):str {
-    assertThrows(fn() { json.parse(text) }, "json.parse").type
+    (assertThrows(fn() { json.parse(text) }, "json.parse") as {type: str}).type
 }
 
 @testWith(
@@ -239,11 +239,11 @@ val roundTrips = fn(text:str):str { json.stringify(json.parse(text)) }
     // stringify-non-ascii-keys
     [{"é": 1, "z": 2}], "{\"z\":2,\"é\":1}"
 )
-val writes = fn(value):str { json.stringify(value) }
+val writes = fn(value:any|nil):str { json.stringify(value) }
 
 // What writing `value` throws.
-val refuses = fn(value):str {
-    assertThrows(fn() { json.stringify(value) }, "json.type").type
+val refuses = fn(value:any|nil):str {
+    (assertThrows(fn() { json.stringify(value) }, "json.type") as {type: str}).type
 }
 
 @testWith(
@@ -275,7 +275,7 @@ val roundTripsALargeDocument = fn() {
             nested: {depth: [index, [index + 1, {leaf: index % 5}]]},
         }
     }
-    val records = fn(i:num, out:list):list { if (i == 1000) { out } else { recur(i + 1, out :+ record(i)) } }
+    val records = fn(i:num, out:list<map<str, json.Json>>):list<map<str, json.Json>> { if (i == 1000) { out } else { recur(i + 1, out :+ record(i)) } }
     val written = json.stringify(records(0, []))
     assertEqual(json.parse(written), records(0, []))
     assertEqual(json.stringify(json.parse(written)), written)

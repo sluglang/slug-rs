@@ -2,14 +2,14 @@ val game = import("slug.games.crawl")
 val level = import("slug.games.crawl.level")
 val rng = import("slug.games.crawl.rng")
 val {assertEqual, assertTrue} = import("slug.test")
-val {map, filter, range} = import("slug.std")
+val {map, filter, range, must} = import("slug.std")
 
 // The chunk with `key`, read loosely.
-val chunkAt = fn(key:str):any|nil { game.current().levels[key] }
+val chunkAt = fn(key:str):level.Chunk { must(game.current().levels[key]) }
 
 val PASSABLE = [level.FLOOR, level.CORRIDOR, level.DOOR, level.STAIRS, level.UP, level.SCRUB, level.TREE]
 
-val contains = fn(xs:list, v):bool {
+val contains = fn(xs:list<str>, v:str):bool {
     val go = fn(i:num):bool {
         if (i == len(xs)) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
     }
@@ -22,11 +22,11 @@ val passable = fn(lv:level.Chunk, x:num, y:num):bool {
 
 // The squares reachable from `start` by the game's step rule, as a map from
 // "x,y" to true.
-val reach = fn(lv:level.Chunk, start:level.Spot):map {
-    val go = fn(queue:list, head:num, seen:map):map {
+val reach = fn(lv:level.Chunk, start:level.Spot):map<str, bool> {
+    val go = fn(queue:list<[num, num]>, head:num, seen:map<str, bool>):map<str, bool> {
         if (head == len(queue)) { return seen }
         val c = queue[head]
-        val each = fn(i:num, q:list, seen:map):list {
+        val each = fn(i:num, q:list<[num, num]>, seen:map<str, bool>):[list<[num, num]>, map<str, bool>] {
             if (i == 8) { return [q, seen] }
             val d = [[-1, 0], [0, 1], [0, -1], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]][i]
             val x = c[0] + d[0]
@@ -43,18 +43,18 @@ val reach = fn(lv:level.Chunk, start:level.Spot):map {
     go([[start.x, start.y]], 0, {["" + start.x + "," + start.y]: true})
 }
 
-val reached = fn(seen:map, x:num, y:num):bool { seen["" + x + "," + y] == true }
+val reached = fn(seen:map<str, bool>, x:num, y:num):bool { seen["" + x + "," + y] == true }
 
 // The open squares on a border: a column when `x` is a number, else a row.
-val openOnColumn = fn(lv:level.Chunk, x:num):list {
-    val go = fn(y:num, acc:list):list {
+val openOnColumn = fn(lv:level.Chunk, x:num):list<num> {
+    val go = fn(y:num, acc:list<num>):list<num> {
         if (y == level.HEIGHT) { acc } else { recur(y + 1, if (passable(lv, x, y)) { acc :+ y } else { acc }) }
     }
     go(0, [])
 }
 
-val openOnRow = fn(lv:level.Chunk, y:num):list {
-    val go = fn(x:num, acc:list):list {
+val openOnRow = fn(lv:level.Chunk, y:num):list<num> {
+    val go = fn(x:num, acc:list<num>):list<num> {
         if (x == level.WIDTH) { acc } else { recur(x + 1, if (passable(lv, x, y)) { acc :+ x } else { acc }) }
     }
     go(0, [])
@@ -62,7 +62,7 @@ val openOnRow = fn(lv:level.Chunk, y:num):list {
 
 // Calls `body(cx, cy, depth)` for each chunk from -1 to 1 on each axis of
 // depths 1 and 2.
-val eachChunk = fn(body:fn) {
+val eachChunk = fn(body:fn<any|nil, num, num, num>) {
     val go = fn(i:num) {
         if (i < 18) {
             body(i % 3 - 1, int(i / 3) % 3 - 1, int(i / 9) + 1)
@@ -90,7 +90,7 @@ val chunksAreTheSameEachTime = fn() {
 @test
 val neighboursShareOneOpeningOnEachEdge = fn() {
     eachChunk(fn(cx, cy, depth) {
-        val lv:any|nil = level.generate(5, cx, cy, depth)
+        val lv = level.generate(5, cx, cy, depth)
         val east = level.generate(5, cx + 1, cy, depth)
         val south = level.generate(5, cx, cy + 1, depth)
         val row = openOnColumn(lv, level.WIDTH - 1)
@@ -105,10 +105,10 @@ val neighboursShareOneOpeningOnEachEdge = fn() {
 @test
 val everythingInAChunkIsReachable = fn() {
     eachChunk(fn(cx, cy, depth) {
-        val lv:any|nil = level.generate(9, cx, cy, depth)
+        val lv = level.generate(9, cx, cy, depth)
         val seen = reach(lv, lv.start)
         assertTrue(reached(seen, lv.down.x, lv.down.y))
-        assertTrue(reached(seen, lv.up.x, lv.up.y))
+        assertTrue(reached(seen, must(lv.up).x, must(lv.up).y))
         assertTrue(reached(seen, level.WIDTH - 1, openOnColumn(lv, level.WIDTH - 1)[0]))
         assertTrue(reached(seen, 0, openOnColumn(lv, 0)[0]))
         assertTrue(reached(seen, openOnRow(lv, 0)[0], 0))
@@ -125,7 +125,7 @@ val everythingInAChunkIsReachable = fn() {
 
 @test
 val deepChunksHaveMonstersFromTheDeepestTable = fn() {
-    val lv:any|nil = level.generate(3, 0, 0, 40)
+    val lv = level.generate(3, 0, 0, 40)
     assertTrue(lv.up != nil)
     assertTrue(len(lv.map) == level.HEIGHT)
 }
@@ -134,13 +134,13 @@ val ME = "me"
 
 // Moves the player to (x, y) in the chunk they are in.
 val placePlayer = fn(x:num, y:num) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[ME]: s.players[ME] + {x: x, y: y}}})
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[ME]: must(s.players[ME]) + {x: x, y: y}}})
 }
 
 // Starts a world with `seed` and `options`, joins it, and takes the stairs
 // from the surface down to depth 1.
-val intoTheDungeon = fn(seed:num, options:map = {}) {
+val intoTheDungeon = fn(seed:num, options:game.Options = {}) {
     game.newGame(seed, options)
     game.join(ME, "me")
     val down = game.here(ME).down
@@ -167,10 +167,10 @@ val wallsAtTheEdgeDoNotLeadAnywhere = fn() {
     intoTheDungeon(4)
     val row = openOnColumn(game.here(ME), level.WIDTH - 1)[0]
     placePlayer(level.WIDTH - 1, row)
-    val before:any = game.current()
+    val before = game.current()
     game.command(ME, "u", false)
     game.command(ME, "n", false)
-    assertEqual(game.playerOf(ME).cx, before.players[ME].cx)
+    assertEqual(game.playerOf(ME).cx, must(before.players[ME]).cx)
 }
 
 @test
@@ -187,7 +187,7 @@ val stairsLeadDownAndBackUp = fn() {
     val again = game.playerOf(ME)
     assertEqual([again.cx, again.cy, again.depth, again.x, again.y], [top.cx, top.cy, 1, down.x, down.y])
     // From depth 1 the stairs up lead to the surface.
-    val up:any|nil = game.here(ME).up
+    val up = must(game.here(ME).up)
     placePlayer(up.x, up.y)
     game.command(ME, "enter", false)
     val out = game.playerOf(ME)
@@ -202,7 +202,7 @@ val chunksKeepWhatHappenedInThem = fn() {
     assertEqual(game.playerOf(ME).depth, 1)
     val down = game.here(ME).down
     placePlayer(down.x, down.y)
-    val before:any|nil = chunkAt(key)
+    val before = chunkAt(key)
     game.command(ME, "enter", false)
     game.command(ME, "enter", false)
     assertEqual(chunkAt(key).map, before.map)
@@ -249,7 +249,7 @@ val newCharactersStartOnTheSurfaceNearTheMiddle = fn() {
 val theSurfaceIsOpenCountryWithAWayDown = fn() {
     val each = fn(i:num) {
         if (i < 9) {
-            val lv:any|nil = level.generate(5, 10 + i % 3, 10 + int(i / 3), 0, 32)
+            val lv = level.generate(5, 10 + i % 3, 10 + int(i / 3), 0, 32)
             assertEqual(lv.map, level.generate(5, 10 + i % 3, 10 + int(i / 3), 0, 32).map)
             assertEqual(lv.map[lv.down.y][lv.down.x], level.STAIRS)
             assertEqual(lv.up, nil)
@@ -274,7 +274,7 @@ val theSurfaceEndsInSeaAtTheWorldsBounds = fn() {
 
 @test
 val dungeonEdgesAtTheWorldsBoundsHaveNoOpening = fn() {
-    val lv:any|nil = level.generate(5, 0, 0, 1, 32)
+    val lv = level.generate(5, 0, 0, 1, 32)
     assertEqual(openOnColumn(lv, 0), [])
     assertEqual(openOnRow(lv, 0), [])
     assertEqual(len(openOnColumn(lv, level.WIDTH - 1)), 1)
@@ -304,10 +304,10 @@ val anyOpenSquareOfASurfaceEdgeLeadsAcross = fn() {
 val noOneWalksOffTheWorld = fn() {
     game.newGame(4)
     game.join(ME, "me")
-    val s:any = game.snapshot()
+    val s = game.snapshot()
     val key = game.chunkKey(0, 16, 0)
     val edge = level.generate(4, 0, 16, 0, 32)
-    val moved = s.players[ME] + {cx: 0, cy: 16, depth: 0, x: 0, y: 10}
+    val moved = must(s.players[ME]) + {cx: 0, cy: 16, depth: 0, x: 0, y: 10}
     game.load(s + {levels: s.levels + {[key]: edge}, players: s.players + {[ME]: moved}})
     game.command(ME, "h", false)
     assertEqual([game.playerOf(ME).cx, game.playerOf(ME).x], [0, 0])
@@ -317,13 +317,13 @@ val noOneWalksOffTheWorld = fn() {
 val outdoorsPlayersSeeFarButNotThroughTrees = fn() {
     game.newGame(4)
     game.join(ME, "me")
-    val s:any = game.snapshot()
-    val p = s.players[ME]
+    val s = game.snapshot()
+    val p = must(s.players[ME])
     val key = game.chunkKey(p.cx, p.cy, 0)
     val open = map(range(level.HEIGHT), fn(y) {
         if (y == 11) { "." * 45 + level.TREE + "." * 34 } else { "." * level.WIDTH }
     })
-    val lv:any|nil = s.levels[key] + {map: open, items: [], monsters: []}
+    val lv = must(s.levels[key]) + {map: open, items: [], monsters: []}
     game.load(s + {levels: s.levels + {[key]: lv}, players: s.players + {[ME]: p + {x: 40, y: 11}}})
     assertTrue(game.visible(ME, 45, 11))
     assertTrue(!game.visible(ME, 50, 11))

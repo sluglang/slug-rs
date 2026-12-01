@@ -5,9 +5,9 @@ val level = import("slug.games.crawl.level")
 val region = import("slug.games.crawl.region")
 val rng = import("slug.games.crawl.rng")
 val {assertEqual, assertTrue} = import("slug.test")
-val {filter, map, range, reduce, all, any} = import("slug.std")
+val {filter, map, range, reduce, all, any, must} = import("slug.std")
 
-val named = fn(name:str):struct { filter(bestiary.monsters, fn(m) { m.name == name })[0] }
+val named = fn(name:str):{name: str, depths: list<num>} { filter(bestiary.monsters, fn(m) { m.name == name })[0] }
 
 val indexOf = fn(name:str):num { filter(range(len(bestiary.monsters)), fn(i) { bestiary.monsters[i].name == name })[0] }
 
@@ -23,7 +23,7 @@ val theEvalsKindsKeepTheirPlacesAndGoDeeper = fn() {
 
 @test
 val eachDepthHasItsOwnKinds = fn() {
-    val at = fn(d:num):list { level.habitat(d) }
+    val at = fn(d:num):list<str> { level.habitat(d) }
     assertTrue(any(at(0), fn(k) { k == "wolf" }) && any(at(0), fn(k) { k == "giant rat" }))
     assertTrue(!any(at(9), fn(k) { k == "dragon" }))
     assertTrue(any(at(10), fn(k) { k == "dragon" }) && any(at(30), fn(k) { k == "dragon" }))
@@ -35,7 +35,7 @@ val eachDepthHasItsOwnKinds = fn() {
 
 @test
 val dragonsLiveAlone = fn() {
-    val go = fn(i:num, counts:map, most:num):num {
+    val go = fn(i:num, counts:region.Counts, most:num):num {
         if (i == 300) { return most }
         val r = rng.within(i, fn() { region.visit(counts, ["dragon"], 8) })
         val back = if (r.leaving != nil) { r.counts + {dragon: (r.counts.dragon ?? 0) + 1} } else { r.counts }
@@ -46,16 +46,16 @@ val dragonsLiveAlone = fn() {
 
 @test
 val newKindsTurnUpInTheDungeon = fn() {
-    val seen = reduce(range(60), {}, fn(acc, i) {
-        val lv:any|nil = level.generate(3, i % 6, int(i / 6), 1 + i % 12, 32)
-        reduce(lv.monsters, acc, fn(a, m) { a + {[bestiary.monsters[m.kind].name]: true} })
+    val seen = reduce(range(60), {}, fn(acc:map<str, bool>, i:num):map<str, bool> {
+        val lv = level.generate(3, i % 6, int(i / 6), 1 + i % 12, 32)
+        reduce(lv.monsters, acc, fn(a:map<str, bool>, m:level.Monster):map<str, bool> { a + {[bestiary.monsters[m.kind].name]: true} })
     })
     assertTrue(any(["giant rat", "wolf", "goblin", "giant ant", "skeleton", "ogre", "wraith"], fn(k) { seen[k] == true }))
 }
 
-val setPlayer = fn(id:str, fields:map) {
-    val s:any = game.snapshot()
-    game.load(s + {players: s.players + {[id]: s.players[id] + fields}})
+val setPlayer = fn(id:str, fields:map<str, any|nil>) {
+    val s = game.snapshot()
+    game.load(s + {players: s.players + {[id]: must(s.players[id]) + fields}})
 }
 
 @test
@@ -64,13 +64,13 @@ val aWraithsBlowsSapStrength = fn() {
     game.join("a", "Ann")
     val p = game.playerOf("a")
     val key = game.chunkKey(p.cx, p.cy, p.depth)
-    val s:any = game.snapshot()
-    val lv:any|nil = s.levels[key]
-    val spot = filter(range(lv.walls.left + 1, lv.walls.right), fn(x) { lv.map[10][x] == "=" && lv.map[10][x + 1] == "=" })[0]
+    val s = game.snapshot()
+    val lv = must(s.levels[key])
+    val spot = filter(range(must(lv.walls).left + 1, must(lv.walls).right), fn(x) { lv.map[10][x] == "=" && lv.map[10][x + 1] == "=" })[0]
     val wraith = {x: spot + 1, y: 10, kind: indexOf("wraith"), hp: 999, maxHp: 999, state: "awake"}
     game.load(s + {
         levels: s.levels + {[key]: lv + {monsters: [wraith], characters: []}},
-        players: s.players + {a: s.players.a + {x: spot, y: 10, hp: 999, maxHp: 999}},
+        players: s.players + {a: must(s.players.a) + {x: spot, y: 10, hp: 999, maxHp: 999}},
     })
     map(range(40), fn(_) { if (!game.playerOf("a").dead) { game.command("a", "space", false) } })
     assertTrue(game.playerOf("a").str < 16)

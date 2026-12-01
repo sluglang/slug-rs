@@ -19,7 +19,7 @@ val rangeFeedsMap = fn() {
 @test
 val anyAndAllStopEarly = fn() {
     var calls = 0
-    val count = fn(pass:bool):fn { fn(n) { calls = calls + 1; pass } }
+    val count = fn(pass:bool):fn<bool, num> { fn(n:num):bool { calls = calls + 1; pass } }
     assertEqual(any([1, 2, 3], count(true)), true)
     assertEqual(calls, 1)
     assertEqual(all([1, 2, 3], count(false)), false)
@@ -140,6 +140,6 @@ val mustGivesAPresentValueItsType = fn() {
     // `m["a"]` is a `list<num>|nil`; `must` makes it a `list<num>`.
     val xs:list<num> = must(m["a"])
     assertEqual(xs, [1])
-    val thrown = assertThrows(fn() { must(m["b"], "no b") }, "must")
+    val thrown = assertThrows(fn() { must(m["b"], "no b") }, "must") as {type: str, msg: str}
     assertEqual(thrown.msg, "no b")
 }
