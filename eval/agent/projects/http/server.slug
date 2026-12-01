@@ -11,9 +11,18 @@ val text = fn(data:bytes):str {
     fromBytes(data)
 }
 
+// A request as the task specifies it. The module is the agent's, whose
+// types the grader does not assume: a handler takes its request as any value
+// and reads it as this.
+type Request = {
+    method: str, path: str, query: map<str, str>, headers: map<str, str>, body: bytes,
+    params: map<str, str>,
+}
+
 // The request as sorted `key=value` lines, which the grader compares exactly.
-val echo = fn(request) {
-    val section = fn(prefix:str, values:map):list<str> {
+val echo = fn(given:any|nil):any|nil {
+    val request = given as Request
+    val section = fn(prefix:str, values:map<str, str>):list<str> {
         val names = keys(values)
         val go = fn(i:num, out:list<str>):list<str> {
             if (i == len(names)) { return out }
@@ -37,9 +46,9 @@ val repeat = fn(text:str, times:num):str {
     if (times == 0) { text } else { recur(text + text, times - 1) }
 }
 
-val routes = [
-    ["GET", "/hello", fn(request) { "hello" }],
-    ["GET", "/users/me", fn(request) { "me" }],
+val routes:list<[str, str, fn<any|nil, any|nil>]> = [
+    ["GET", "/hello", fn(request:any|nil):any|nil { "hello" }],
+    ["GET", "/users/me", fn(request:any|nil):any|nil { "me" }],
     ["GET", "/users/:id", echo],
     ["DELETE", "/users/:id", echo],
     ["GET", "/users/:id/posts/:post", echo],
@@ -49,26 +58,26 @@ val routes = [
     ["PUT", "/echo", echo],
     ["PATCH", "/echo", echo],
     ["DELETE", "/echo", echo],
-    ["POST", "/items", fn(request) {
+    ["POST", "/items", fn(request:any|nil):any|nil {
         {status: 201, headers: {Location: "/items/1"}, body: "created"}
     }],
-    ["GET", "/status/:code", fn(request) {
-        {status: toInt(request.params.code) ?? 500, body: "status body"}
+    ["GET", "/status/:code", fn(request:any|nil):any|nil {
+        {status: toInt((request as Request).params.code ?? "") ?? 500, body: "status body"}
     }],
-    ["GET", "/bytes", fn(request) { {status: 200, body: 0x"00ff10"} }],
-    ["GET", "/empty", fn(request) { {status: 200} }],
-    ["GET", "/typed", fn(request) {
+    ["GET", "/bytes", fn(request:any|nil):any|nil { {status: 200, body: 0x"00ff10"} }],
+    ["GET", "/empty", fn(request:any|nil):any|nil { {status: 200} }],
+    ["GET", "/typed", fn(request:any|nil):any|nil {
         {status: 200, headers: {"Content-Type": "application/json"}, body: "{}"}
     }],
-    ["GET", "/wrong-length", fn(request) {
+    ["GET", "/wrong-length", fn(request:any|nil):any|nil {
         {status: 200, headers: {"content-length": "999"}, body: "four"}
     }],
-    ["GET", "/headers", fn(request) {
+    ["GET", "/headers", fn(request:any|nil):any|nil {
         {status: 200, headers: {"X-One": "1", "X-Two": "two"}, body: "h"}
     }],
-    ["GET", "/big", fn(request) { repeat("0123456789abcdef", 16) }],
-    ["GET", "/throw", fn(request) { throw Error {type: "app.failure", msg: "on purpose"} }],
-    ["GET", "/slow", fn(request) {
+    ["GET", "/big", fn(request:any|nil):any|nil { repeat("0123456789abcdef", 16) }],
+    ["GET", "/throw", fn(request:any|nil):any|nil { throw Error {type: "app.failure", msg: "on purpose"} }],
+    ["GET", "/slow", fn(request:any|nil):any|nil {
         select { after 300 /> fn(_) { nil } }
         "slow"
     }],

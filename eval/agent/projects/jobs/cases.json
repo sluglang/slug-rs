@@ -1,5 +1,5 @@
 {
- "prelude": "val jobs = import(\"{module}\")\nval J = jobs.Job\nval S = jobs.Status\nval sleep = fn(ms) { select { after ms } }\nval value = fn(v) { fn(inputs) { v } }\nval fails = fn(message) { fn(inputs) { throw Error { type: \"test\", msg: message } } }\nvar problems = []\nval expect = fn(label, actual, wanted) {\n    if (actual != wanted) { problems = problems :+ [label, actual, wanted] }\n}\nval finish = fn() {\n    if (len(problems) == 0) { println(\"PASS\") } else { println(\"FAIL\", problems) }\n}\nval outcome = fn(results, name, status, result, attempts, error) {\n    val got = results[name]\n    if (got == nil) {\n        problems = problems :+ [name, \"missing from results\"]\n    } else {\n        expect(name + \" status\", got.status, status)\n        expect(name + \" value\", got.value, result)\n        expect(name + \" attempts\", got.attempts, attempts)\n        expect(name + \" error\", got.error, error)\n    }\n}\nval invalidData = fn(body) {\n    defer onerror(err) {\n        return if (err.type == \"jobs.invalid\") { err.data } else { {reason: \"wrong error\", error: err} }\n    }\n    body()\n    return {reason: \"no error\"}\n}\nvar active = 0\nvar peak = 0\nvar events = []\nval tracked = fn(name, ms, result) {\n    fn(inputs) {\n        events = events :+ [\"start\", name]\n        active = active + 1\n        if (active > peak) { peak = active }\n        sleep(ms)\n        active = active - 1\n        events = events :+ [\"end\", name]\n        result\n    }\n}",
+ "prelude": "val jobs = import(\"{module}\")\nval {Status} = import(\"{module}\")\nval {must} = import(\"slug.std\")\nval J = jobs.Job\n// The library is the agent's, whose types the cases do not assume: a job's\n// action takes its inputs as any value, which it reads as the task says\n// they are, and what `run` gives is read as the task says it is.\nval input = fn(inputs:any|nil, name:str):any|nil { (inputs as map<str, any|nil>)[name] }\nval number = fn(inputs:any|nil, name:str):num { input(inputs, name) as num }\nval text = fn(inputs:any|nil, name:str):str { input(inputs, name) as str }\nval sleep = fn(ms:num) { select { after ms } }\nval value = fn(v:any|nil):fn<any|nil, any|nil> { fn(inputs:any|nil):any|nil { v } }\nval fails = fn(message:str):fn<any|nil, any|nil> {\n    fn(inputs:any|nil):any|nil { throw Error { type: \"test\", msg: message } }\n}\nvar problems:list<list<any|nil>> = []\nval expect = fn(label:str, actual:any|nil, wanted:any|nil) {\n    if (actual != wanted) { problems = problems :+ [label, actual, wanted] }\n}\nval finish = fn() {\n    if (len(problems) == 0) { println(\"PASS\") } else { println(\"FAIL\", problems) }\n}\n// The outcome `run` gave the job `name`, or nil.\nval outcomeOf = fn(results:any|nil, name:str):struct<jobs.Outcome>|nil {\n    match (results as map<str, any|nil>)[name] {\n        nil => nil\n        got => got as struct<jobs.Outcome>\n    }\n}\nval count = fn(results:any|nil):num { len(results as map<str, any|nil>) }\nval outcome = fn(results:any|nil, name:str, status:Status, result:any|nil, attempts:num, error:str|nil) {\n    match outcomeOf(results, name) {\n        nil => { problems = problems :+ [name, \"missing from results\"] }\n        got => {\n            expect(name + \" status\", got.status, status)\n            expect(name + \" value\", got.value, result)\n            expect(name + \" attempts\", got.attempts, attempts)\n            expect(name + \" error\", got.error, error)\n        }\n    }\n}\nval invalidData = fn(body:fn<any|nil>):map<str, any|nil> {\n    defer onerror(err) {\n        return if (err.type == \"jobs.invalid\") { err.data as map<str, any|nil> } else { {reason: \"wrong error\", error: err} }\n    }\n    body()\n    return {reason: \"no error\"}\n}\nvar active = 0\nvar peak = 0\nvar events:list<[str, str]> = []\nval tracked = fn(name:str, ms:num, result:any|nil):fn<any|nil, any|nil> {\n    fn(inputs:any|nil):any|nil {\n        events = events :+ [\"start\", name]\n        active = active + 1\n        if (active > peak) { peak = active }\n        sleep(ms)\n        active = active - 1\n        events = events :+ [\"end\", name]\n        result\n    }\n}",
  "cases": [
   {
    "id": "plan-empty",
@@ -39,7 +39,7 @@
   {
    "id": "plan-does-not-run-actions",
    "kind": "program",
-   "source": "var calls = 0\nval counted = fn(inputs) { calls = calls + 1 }\njobs.plan([J { name: \"a\", action: counted }, J { name: \"b\", deps: [\"a\"], action: counted }])\nexpect(\"calls\", calls, 0)\nfinish()"
+   "source": "var calls = 0\nval counted = fn(inputs:any|nil):any|nil { calls = calls + 1 }\njobs.plan([J { name: \"a\", action: counted }, J { name: \"b\", deps: [\"a\"], action: counted }])\nexpect(\"calls\", calls, 0)\nfinish()"
   },
   {
    "id": "invalid-duplicate",
@@ -84,22 +84,22 @@
   {
    "id": "invalid-run-runs-nothing",
    "kind": "program",
-   "source": "var calls = 0\nval counted = fn(inputs) { calls = calls + 1 }\nval list = [\n    J { name: \"fine\", action: counted },\n    J { name: \"a\", deps: [\"b\"], action: counted },\n    J { name: \"b\", deps: [\"a\"], action: counted },\n]\nval data = invalidData(fn() { jobs.run(list) })\nexpect(\"reason\", data.reason, \"cycle\")\nexpect(\"names\", data.names, [\"a\", \"b\"])\nexpect(\"calls\", calls, 0)\nfinish()"
+   "source": "var calls = 0\nval counted = fn(inputs:any|nil):any|nil { calls = calls + 1 }\nval list = [\n    J { name: \"fine\", action: counted },\n    J { name: \"a\", deps: [\"b\"], action: counted },\n    J { name: \"b\", deps: [\"a\"], action: counted },\n]\nval data = invalidData(fn() { jobs.run(list) })\nexpect(\"reason\", data.reason, \"cycle\")\nexpect(\"names\", data.names, [\"a\", \"b\"])\nexpect(\"calls\", calls, 0)\nfinish()"
   },
   {
    "id": "invalid-concurrency-zero",
    "kind": "program",
-   "source": "var calls = 0\nval data = invalidData(fn() { jobs.run([J { name: \"a\", action: fn(inputs) { calls = calls + 1 } }], concurrency = 0) })\nexpect(\"reason\", data.reason, \"concurrency\")\nexpect(\"calls\", calls, 0)\nfinish()"
+   "source": "var calls = 0\nval data = invalidData(fn() { jobs.run([J { name: \"a\", action: fn(inputs:any|nil):any|nil { calls = calls + 1 } }], concurrency = 0) })\nexpect(\"reason\", data.reason, \"concurrency\")\nexpect(\"calls\", calls, 0)\nfinish()"
   },
   {
    "id": "invalid-concurrency-fraction",
    "kind": "program",
-   "source": "var calls = 0\nval data = invalidData(fn() { jobs.run([J { name: \"a\", action: fn(inputs) { calls = calls + 1 } }], concurrency = 1.5) })\nexpect(\"reason\", data.reason, \"concurrency\")\nexpect(\"calls\", calls, 0)\nfinish()"
+   "source": "var calls = 0\nval data = invalidData(fn() { jobs.run([J { name: \"a\", action: fn(inputs:any|nil):any|nil { calls = calls + 1 } }], concurrency = 1.5) })\nexpect(\"reason\", data.reason, \"concurrency\")\nexpect(\"calls\", calls, 0)\nfinish()"
   },
   {
    "id": "invalid-concurrency-negative",
    "kind": "program",
-   "source": "var calls = 0\nval data = invalidData(fn() { jobs.run([J { name: \"a\", action: fn(inputs) { calls = calls + 1 } }], concurrency = -2) })\nexpect(\"reason\", data.reason, \"concurrency\")\nexpect(\"calls\", calls, 0)\nfinish()"
+   "source": "var calls = 0\nval data = invalidData(fn() { jobs.run([J { name: \"a\", action: fn(inputs:any|nil):any|nil { calls = calls + 1 } }], concurrency = -2) })\nexpect(\"reason\", data.reason, \"concurrency\")\nexpect(\"calls\", calls, 0)\nfinish()"
   },
   {
    "id": "run-empty",
@@ -109,128 +109,128 @@
   {
    "id": "run-single",
    "kind": "program",
-   "source": "val results = jobs.run([J { name: \"only\", action: value(42) }])\noutcome(results, \"only\", S.Ok, 42, 1, nil)\nexpect(\"keys\", len(results), 1)\nfinish()"
+   "source": "val results = jobs.run([J { name: \"only\", action: value(42) }])\noutcome(results, \"only\", Status.Ok, 42, 1, nil)\nexpect(\"keys\", count(results), 1)\nfinish()"
   },
   {
    "id": "run-inputs",
    "kind": "program",
-   "source": "var seen = nil\nval list = [\n    J { name: \"sum\", deps: [\"x\", \"y\"], action: fn(inputs) { seen = inputs; inputs[\"x\"] + inputs[\"y\"] } },\n    J { name: \"x\", action: value(2) },\n    J { name: \"y\", deps: [\"x\"], action: fn(inputs) { inputs[\"x\"] * 10 } },\n]\nval results = jobs.run(list)\noutcome(results, \"x\", S.Ok, 2, 1, nil)\noutcome(results, \"y\", S.Ok, 20, 1, nil)\noutcome(results, \"sum\", S.Ok, 22, 1, nil)\nexpect(\"inputs\", seen, {x: 2, y: 20})\nfinish()"
+   "source": "var seen:any|nil = nil\nval list = [\n    J { name: \"sum\", deps: [\"x\", \"y\"], action: fn(inputs:any|nil):any|nil { seen = inputs; number(inputs, \"x\") + number(inputs, \"y\") } },\n    J { name: \"x\", action: value(2) },\n    J { name: \"y\", deps: [\"x\"], action: fn(inputs:any|nil):any|nil { number(inputs, \"x\") * 10 } },\n]\nval results = jobs.run(list)\noutcome(results, \"x\", Status.Ok, 2, 1, nil)\noutcome(results, \"y\", Status.Ok, 20, 1, nil)\noutcome(results, \"sum\", Status.Ok, 22, 1, nil)\nexpect(\"inputs\", seen, {x: 2, y: 20})\nfinish()"
   },
   {
    "id": "run-inputs-only-direct-deps",
    "kind": "program",
-   "source": "var seen = nil\nval list = [\n    J { name: \"a\", action: value(\"A\") },\n    J { name: \"b\", deps: [\"a\"], action: value(\"B\") },\n    J { name: \"c\", deps: [\"b\"], action: fn(inputs) { seen = inputs; \"C\" } },\n]\njobs.run(list)\nexpect(\"inputs\", seen, {b: \"B\"})\nfinish()"
+   "source": "var seen:any|nil = nil\nval list = [\n    J { name: \"a\", action: value(\"A\") },\n    J { name: \"b\", deps: [\"a\"], action: value(\"B\") },\n    J { name: \"c\", deps: [\"b\"], action: fn(inputs:any|nil):any|nil { seen = inputs; \"C\" } },\n]\njobs.run(list)\nexpect(\"inputs\", seen, {b: \"B\"})\nfinish()"
   },
   {
    "id": "run-no-deps-gets-empty-map",
    "kind": "program",
-   "source": "var seen = nil\njobs.run([J { name: \"a\", action: fn(inputs) { seen = inputs; 1 } }])\nexpect(\"inputs\", seen, {})\nfinish()"
+   "source": "var seen:any|nil = nil\njobs.run([J { name: \"a\", action: fn(inputs:any|nil):any|nil { seen = inputs; 1 } }])\nexpect(\"inputs\", seen, {})\nfinish()"
   },
   {
    "id": "run-any-result-value",
    "kind": "program",
-   "source": "val list = [\n    J { name: \"list\", action: value([1, [2]]) },\n    J { name: \"map\", action: value({k: \"v\"}) },\n    J { name: \"text\", action: value(\"t\") },\n    J { name: \"nothing\", action: fn(inputs) { nil } },\n    J { name: \"uses\", deps: [\"list\", \"map\", \"nothing\"], action: fn(inputs) { [inputs[\"list\"][1][0], inputs[\"map\"].k, inputs[\"nothing\"]] } },\n]\nval results = jobs.run(list)\noutcome(results, \"list\", S.Ok, [1, [2]], 1, nil)\noutcome(results, \"map\", S.Ok, {k: \"v\"}, 1, nil)\noutcome(results, \"nothing\", S.Ok, nil, 1, nil)\noutcome(results, \"uses\", S.Ok, [2, \"v\", nil], 1, nil)\nfinish()"
+   "source": "val list = [\n    J { name: \"list\", action: value([1, [2]]) },\n    J { name: \"map\", action: value({k: \"v\"}) },\n    J { name: \"text\", action: value(\"t\") },\n    J { name: \"nothing\", action: fn(inputs:any|nil):any|nil { nil } },\n    J { name: \"uses\", deps: [\"list\", \"map\", \"nothing\"], action: fn(inputs:any|nil):any|nil { [((input(inputs, \"list\") as list<any|nil>)[1] as list<num>)[0], (input(inputs, \"map\") as {k: str}).k, input(inputs, \"nothing\")] } },\n]\nval results = jobs.run(list)\noutcome(results, \"list\", Status.Ok, [1, [2]], 1, nil)\noutcome(results, \"map\", Status.Ok, {k: \"v\"}, 1, nil)\noutcome(results, \"nothing\", Status.Ok, nil, 1, nil)\noutcome(results, \"uses\", Status.Ok, [2, \"v\", nil], 1, nil)\nfinish()"
   },
   {
    "id": "run-failure",
    "kind": "program",
-   "source": "val results = jobs.run([J { name: \"bad\", action: fails(\"it broke\") }])\noutcome(results, \"bad\", S.Failed, nil, 1, \"it broke\")\nfinish()"
+   "source": "val results = jobs.run([J { name: \"bad\", action: fails(\"it broke\") }])\noutcome(results, \"bad\", Status.Failed, nil, 1, \"it broke\")\nfinish()"
   },
   {
    "id": "run-failure-skips-dependents",
    "kind": "program",
-   "source": "var calls = 0\nval counted = fn(inputs) { calls = calls + 1 }\nval list = [\n    J { name: \"bad\", action: fails(\"no\") },\n    J { name: \"child\", deps: [\"bad\"], action: counted },\n    J { name: \"grandchild\", deps: [\"child\"], action: counted },\n    J { name: \"mixed\", deps: [\"ok\", \"grandchild\"], action: counted },\n    J { name: \"ok\", action: value(1) },\n    J { name: \"fine\", deps: [\"ok\"], action: fn(inputs) { inputs[\"ok\"] + 1 } },\n]\nval results = jobs.run(list)\noutcome(results, \"bad\", S.Failed, nil, 1, \"no\")\noutcome(results, \"child\", S.Skipped, nil, 0, nil)\noutcome(results, \"grandchild\", S.Skipped, nil, 0, nil)\noutcome(results, \"mixed\", S.Skipped, nil, 0, nil)\noutcome(results, \"ok\", S.Ok, 1, 1, nil)\noutcome(results, \"fine\", S.Ok, 2, 1, nil)\nexpect(\"calls\", calls, 0)\nexpect(\"keys\", len(results), 6)\nfinish()"
+   "source": "var calls = 0\nval counted = fn(inputs:any|nil):any|nil { calls = calls + 1 }\nval list = [\n    J { name: \"bad\", action: fails(\"no\") },\n    J { name: \"child\", deps: [\"bad\"], action: counted },\n    J { name: \"grandchild\", deps: [\"child\"], action: counted },\n    J { name: \"mixed\", deps: [\"ok\", \"grandchild\"], action: counted },\n    J { name: \"ok\", action: value(1) },\n    J { name: \"fine\", deps: [\"ok\"], action: fn(inputs:any|nil):any|nil { number(inputs, \"ok\") + 1 } },\n]\nval results = jobs.run(list)\noutcome(results, \"bad\", Status.Failed, nil, 1, \"no\")\noutcome(results, \"child\", Status.Skipped, nil, 0, nil)\noutcome(results, \"grandchild\", Status.Skipped, nil, 0, nil)\noutcome(results, \"mixed\", Status.Skipped, nil, 0, nil)\noutcome(results, \"ok\", Status.Ok, 1, 1, nil)\noutcome(results, \"fine\", Status.Ok, 2, 1, nil)\nexpect(\"calls\", calls, 0)\nexpect(\"keys\", count(results), 6)\nfinish()"
   },
   {
    "id": "run-failure-does-not-cancel-siblings",
    "kind": "program",
-   "source": "val list = [\n    J { name: \"quick-fail\", action: fails(\"early\") },\n    J { name: \"slow-1\", action: tracked(\"slow-1\", 60, \"one\") },\n    J { name: \"slow-2\", action: tracked(\"slow-2\", 80, \"two\") },\n    J { name: \"after-slow\", deps: [\"slow-1\", \"slow-2\"], action: fn(inputs) { inputs[\"slow-1\"] + inputs[\"slow-2\"] } },\n]\nval results = jobs.run(list)\noutcome(results, \"quick-fail\", S.Failed, nil, 1, \"early\")\noutcome(results, \"slow-1\", S.Ok, \"one\", 1, nil)\noutcome(results, \"slow-2\", S.Ok, \"two\", 1, nil)\noutcome(results, \"after-slow\", S.Ok, \"onetwo\", 1, nil)\nfinish()"
+   "source": "val list = [\n    J { name: \"quick-fail\", action: fails(\"early\") },\n    J { name: \"slow-1\", action: tracked(\"slow-1\", 60, \"one\") },\n    J { name: \"slow-2\", action: tracked(\"slow-2\", 80, \"two\") },\n    J { name: \"after-slow\", deps: [\"slow-1\", \"slow-2\"], action: fn(inputs:any|nil):any|nil { text(inputs, \"slow-1\") + text(inputs, \"slow-2\") } },\n]\nval results = jobs.run(list)\noutcome(results, \"quick-fail\", Status.Failed, nil, 1, \"early\")\noutcome(results, \"slow-1\", Status.Ok, \"one\", 1, nil)\noutcome(results, \"slow-2\", Status.Ok, \"two\", 1, nil)\noutcome(results, \"after-slow\", Status.Ok, \"onetwo\", 1, nil)\nfinish()"
   },
   {
    "id": "run-retries-succeed",
    "kind": "program",
-   "source": "var calls = 0\nval flaky = fn(inputs) {\n    calls = calls + 1\n    if (calls < 3) { throw Error { type: \"test\", msg: \"attempt $calls\" } }\n    \"steady\"\n}\nval results = jobs.run([J { name: \"flaky\", action: flaky, retries: 5 }])\noutcome(results, \"flaky\", S.Ok, \"steady\", 3, nil)\nexpect(\"calls\", calls, 3)\nfinish()"
+   "source": "var calls = 0\nval flaky = fn(inputs:any|nil):any|nil {\n    calls = calls + 1\n    if (calls < 3) { throw Error { type: \"test\", msg: \"attempt $calls\" } }\n    \"steady\"\n}\nval results = jobs.run([J { name: \"flaky\", action: flaky, retries: 5 }])\noutcome(results, \"flaky\", Status.Ok, \"steady\", 3, nil)\nexpect(\"calls\", calls, 3)\nfinish()"
   },
   {
    "id": "run-retries-exhausted",
    "kind": "program",
-   "source": "var calls = 0\nval broken = fn(inputs) {\n    calls = calls + 1\n    throw Error { type: \"test\", msg: \"attempt $calls\" }\n}\nval list = [J { name: \"broken\", action: broken, retries: 2 }, J { name: \"next\", deps: [\"broken\"], action: value(1) }]\nval results = jobs.run(list)\noutcome(results, \"broken\", S.Failed, nil, 3, \"attempt 3\")\noutcome(results, \"next\", S.Skipped, nil, 0, nil)\nexpect(\"calls\", calls, 3)\nfinish()"
+   "source": "var calls = 0\nval broken = fn(inputs:any|nil):any|nil {\n    calls = calls + 1\n    throw Error { type: \"test\", msg: \"attempt $calls\" }\n}\nval list = [J { name: \"broken\", action: broken, retries: 2 }, J { name: \"next\", deps: [\"broken\"], action: value(1) }]\nval results = jobs.run(list)\noutcome(results, \"broken\", Status.Failed, nil, 3, \"attempt 3\")\noutcome(results, \"next\", Status.Skipped, nil, 0, nil)\nexpect(\"calls\", calls, 3)\nfinish()"
   },
   {
    "id": "run-retries-get-same-inputs",
    "kind": "program",
-   "source": "var seen = []\nvar calls = 0\nval list = [\n    J { name: \"src\", action: value(7) },\n    J { name: \"use\", deps: [\"src\"], retries: 1, action: fn(inputs) {\n        seen = seen :+ inputs\n        calls = calls + 1\n        if (calls == 1) { throw Error { type: \"test\", msg: \"first\" } }\n        inputs[\"src\"]\n    } },\n]\nval results = jobs.run(list)\noutcome(results, \"use\", S.Ok, 7, 2, nil)\nexpect(\"seen\", seen, [{src: 7}, {src: 7}])\nfinish()"
+   "source": "var seen:list<any|nil> = []\nvar calls = 0\nval list = [\n    J { name: \"src\", action: value(7) },\n    J { name: \"use\", deps: [\"src\"], retries: 1, action: fn(inputs:any|nil):any|nil {\n        seen = seen :+ inputs\n        calls = calls + 1\n        if (calls == 1) { throw Error { type: \"test\", msg: \"first\" } }\n        number(inputs, \"src\")\n    } },\n]\nval results = jobs.run(list)\noutcome(results, \"use\", Status.Ok, 7, 2, nil)\nexpect(\"seen\", seen, [{src: 7}, {src: 7}])\nfinish()"
   },
   {
    "id": "run-timeout",
    "kind": "program",
-   "source": "var calls = 0\nval list = [\n    J { name: \"slow\", timeout: 40, action: fn(inputs) { sleep(400); \"late\" } },\n    J { name: \"after\", deps: [\"slow\"], action: fn(inputs) { calls = calls + 1 } },\n]\nval results = jobs.run(list)\noutcome(results, \"slow\", S.TimedOut, nil, 1, \"timeout\")\noutcome(results, \"after\", S.Skipped, nil, 0, nil)\nexpect(\"calls\", calls, 0)\nfinish()",
+   "source": "var calls = 0\nval list = [\n    J { name: \"slow\", timeout: 40, action: fn(inputs:any|nil):any|nil { sleep(400); \"late\" } },\n    J { name: \"after\", deps: [\"slow\"], action: fn(inputs:any|nil):any|nil { calls = calls + 1 } },\n]\nval results = jobs.run(list)\noutcome(results, \"slow\", Status.TimedOut, nil, 1, \"timeout\")\noutcome(results, \"after\", Status.Skipped, nil, 0, nil)\nexpect(\"calls\", calls, 0)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-timeout-then-retry",
    "kind": "program",
-   "source": "var calls = 0\nval list = [J { name: \"sometimes\", timeout: 50, retries: 2, action: fn(inputs) {\n    calls = calls + 1\n    if (calls == 1) { sleep(300) }\n    \"attempt $calls\"\n} }]\nval results = jobs.run(list)\noutcome(results, \"sometimes\", S.Ok, \"attempt 2\", 2, nil)\nfinish()",
+   "source": "var calls = 0\nval list = [J { name: \"sometimes\", timeout: 50, retries: 2, action: fn(inputs:any|nil):any|nil {\n    calls = calls + 1\n    if (calls == 1) { sleep(300) }\n    \"attempt $calls\"\n} }]\nval results = jobs.run(list)\noutcome(results, \"sometimes\", Status.Ok, \"attempt 2\", 2, nil)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-timeout-retries-exhausted",
    "kind": "program",
-   "source": "val list = [J { name: \"stuck\", timeout: 30, retries: 1, action: fn(inputs) { sleep(200); 1 } }]\nval results = jobs.run(list)\noutcome(results, \"stuck\", S.TimedOut, nil, 2, \"timeout\")\nfinish()",
+   "source": "val list = [J { name: \"stuck\", timeout: 30, retries: 1, action: fn(inputs:any|nil):any|nil { sleep(200); 1 } }]\nval results = jobs.run(list)\noutcome(results, \"stuck\", Status.TimedOut, nil, 2, \"timeout\")\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-timeout-failure-reports-failure",
    "kind": "program",
-   "source": "val list = [J { name: \"fast-fail\", timeout: 500, action: fails(\"quickly\") }]\nval results = jobs.run(list)\noutcome(results, \"fast-fail\", S.Failed, nil, 1, \"quickly\")\nfinish()",
+   "source": "val list = [J { name: \"fast-fail\", timeout: 500, action: fails(\"quickly\") }]\nval results = jobs.run(list)\noutcome(results, \"fast-fail\", Status.Failed, nil, 1, \"quickly\")\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-timeout-not-reached",
    "kind": "program",
-   "source": "val list = [J { name: \"in-time\", timeout: 500, action: fn(inputs) { sleep(20); \"made it\" } }]\noutcome(jobs.run(list), \"in-time\", S.Ok, \"made it\", 1, nil)\nfinish()",
+   "source": "val list = [J { name: \"in-time\", timeout: 500, action: fn(inputs:any|nil):any|nil { sleep(20); \"made it\" } }]\noutcome(jobs.run(list), \"in-time\", Status.Ok, \"made it\", 1, nil)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-zero-timeout-waits",
    "kind": "program",
-   "source": "val list = [J { name: \"patient\", action: fn(inputs) { sleep(150); \"done\" } }]\noutcome(jobs.run(list), \"patient\", S.Ok, \"done\", 1, nil)\nfinish()",
+   "source": "val list = [J { name: \"patient\", action: fn(inputs:any|nil):any|nil { sleep(150); \"done\" } }]\noutcome(jobs.run(list), \"patient\", Status.Ok, \"done\", 1, nil)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-timeout-abandoned-failure-is-contained",
    "kind": "program",
-   "source": "val list = [\n    J { name: \"slow-fail\", timeout: 30, action: fn(inputs) { sleep(150); throw Error { type: \"test\", msg: \"late\" } } },\n    J { name: \"neighbour\", action: tracked(\"neighbour\", 250, \"fine\") },\n]\nval results = jobs.run(list)\noutcome(results, \"slow-fail\", S.TimedOut, nil, 1, \"timeout\")\noutcome(results, \"neighbour\", S.Ok, \"fine\", 1, nil)\nfinish()",
+   "source": "val list = [\n    J { name: \"slow-fail\", timeout: 30, action: fn(inputs:any|nil):any|nil { sleep(150); throw Error { type: \"test\", msg: \"late\" } } },\n    J { name: \"neighbour\", action: tracked(\"neighbour\", 250, \"fine\") },\n]\nval results = jobs.run(list)\noutcome(results, \"slow-fail\", Status.TimedOut, nil, 1, \"timeout\")\noutcome(results, \"neighbour\", Status.Ok, \"fine\", 1, nil)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-concurrency-default",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 10) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []))\nexpect(\"peak\", peak, 4)\nexpect(\"active\", active, 0)\nexpect(\"count\", len(results), 10)\nexpect(\"value\", results[\"job-3\"].value, 3)\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 10) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []))\nexpect(\"peak\", peak, 4)\nexpect(\"active\", active, 0)\nexpect(\"count\", count(results), 10)\nexpect(\"value\", must(outcomeOf(results, \"job-3\")).value, 3)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-concurrency-two",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 7) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []), concurrency = 2)\nexpect(\"peak\", peak, 2)\nexpect(\"active\", active, 0)\nexpect(\"count\", len(results), 7)\nexpect(\"value\", results[\"job-3\"].value, 3)\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 7) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []), concurrency = 2)\nexpect(\"peak\", peak, 2)\nexpect(\"active\", active, 0)\nexpect(\"count\", count(results), 7)\nexpect(\"value\", must(outcomeOf(results, \"job-3\")).value, 3)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-concurrency-one",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 4) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []), concurrency = 1)\nexpect(\"peak\", peak, 1)\nexpect(\"active\", active, 0)\nexpect(\"count\", len(results), 4)\nexpect(\"value\", results[\"job-3\"].value, 3)\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 4) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []), concurrency = 1)\nexpect(\"peak\", peak, 1)\nexpect(\"active\", active, 0)\nexpect(\"count\", count(results), 4)\nexpect(\"value\", must(outcomeOf(results, \"job-3\")).value, 3)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-concurrency-above-job-count",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 5) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []), concurrency = 10)\nexpect(\"peak\", peak, 5)\nexpect(\"active\", active, 0)\nexpect(\"count\", len(results), 5)\nexpect(\"value\", results[\"job-3\"].value, 3)\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 5) { out } else {\n        val name = \"job-$i\"\n        recur(i + 1, out :+ J { name: name, action: tracked(name, 40, i) })\n    }\n}\nval results = jobs.run(make(0, []), concurrency = 10)\nexpect(\"peak\", peak, 5)\nexpect(\"active\", active, 0)\nexpect(\"count\", count(results), 5)\nexpect(\"value\", must(outcomeOf(results, \"job-3\")).value, 3)\nfinish()",
    "seconds": 10
   },
   {
    "id": "run-deps-finish-before-dependents-start",
    "kind": "program",
-   "source": "val list = [\n    J { name: \"d\", deps: [\"b\", \"c\"], action: tracked(\"d\", 10, 4) },\n    J { name: \"c\", deps: [\"a\"], action: tracked(\"c\", 10, 3) },\n    J { name: \"b\", deps: [\"a\"], action: tracked(\"b\", 50, 2) },\n    J { name: \"a\", action: tracked(\"a\", 30, 1) },\n    J { name: \"e\", action: tracked(\"e\", 5, 5) },\n]\njobs.run(list, concurrency = 3)\nval position = fn(event, i) {\n    if (i == len(events)) { -1 } else if (events[i] == event) { i } else { recur(event, i + 1) }\n}\nval before = fn(dep, job) {\n    expect(dep + \" ends before \" + job + \" starts\", position([\"end\", dep], 0) < position([\"start\", job], 0), true)\n}\nbefore(\"a\", \"b\")\nbefore(\"a\", \"c\")\nbefore(\"b\", \"d\")\nbefore(\"c\", \"d\")\nexpect(\"events\", len(events), 10)\nfinish()",
+   "source": "val list = [\n    J { name: \"d\", deps: [\"b\", \"c\"], action: tracked(\"d\", 10, 4) },\n    J { name: \"c\", deps: [\"a\"], action: tracked(\"c\", 10, 3) },\n    J { name: \"b\", deps: [\"a\"], action: tracked(\"b\", 50, 2) },\n    J { name: \"a\", action: tracked(\"a\", 30, 1) },\n    J { name: \"e\", action: tracked(\"e\", 5, 5) },\n]\njobs.run(list, concurrency = 3)\nval position = fn(event:[str, str], i:num):num {\n    if (i == len(events)) { -1 } else if (events[i] == event) { i } else { recur(event, i + 1) }\n}\nval before = fn(dep:str, job:str) {\n    expect(dep + \" ends before \" + job + \" starts\", position([\"end\", dep], 0) < position([\"start\", job], 0), true)\n}\nbefore(\"a\", \"b\")\nbefore(\"a\", \"c\")\nbefore(\"b\", \"d\")\nbefore(\"c\", \"d\")\nexpect(\"events\", len(events), 10)\nfinish()",
    "seconds": 10
   },
   {
@@ -242,7 +242,7 @@
   {
    "id": "log-lines",
    "kind": "program",
-   "source": "val fs = import(\"slug.io.fs\")\nval path = \"jobs-log.txt\"\nval list = [\n    J { name: \"a\", action: value(1) },\n    J { name: \"b\", deps: [\"a\"], action: fails(\"x\"), retries: 1 },\n    J { name: \"c\", deps: [\"b\"], action: value(1) },\n    J { name: \"t\", timeout: 20, action: fn(inputs) { sleep(200) } },\n    J { name: \"d\", deps: [\"a\"], action: value(1) },\n]\njobs.run(list, log = path)\nval file = fs.openRead(path)\nval read = fn(out) {\n    val line = fs.readLine(file)\n    if (line == nil) { out } else { recur(out :+ line) }\n}\nval lines = read([])\nfs.close(file)\nval s = import(\"slug.string\")\nexpect(\"lines\", s.sort(lines), [\"a ok 1\", \"b failed 2\", \"c skipped 0\", \"d ok 1\", \"t timed_out 1\"])\nval index = fn(prefix, i) {\n    if (i == len(lines)) { -1 } else if (lines[i][:len(prefix)] == prefix) { i } else { recur(prefix, i + 1) }\n}\nexpect(\"a before b\", index(\"a \", 0) < index(\"b \", 0), true)\nexpect(\"b before c\", index(\"b \", 0) < index(\"c \", 0), true)\nexpect(\"a before d\", index(\"a \", 0) < index(\"d \", 0), true)\nfinish()",
+   "source": "val fs = import(\"slug.io.fs\")\nval path = \"jobs-log.txt\"\nval list = [\n    J { name: \"a\", action: value(1) },\n    J { name: \"b\", deps: [\"a\"], action: fails(\"x\"), retries: 1 },\n    J { name: \"c\", deps: [\"b\"], action: value(1) },\n    J { name: \"t\", timeout: 20, action: fn(inputs:any|nil):any|nil { sleep(200) } },\n    J { name: \"d\", deps: [\"a\"], action: value(1) },\n]\njobs.run(list, log = path)\nval file = fs.openRead(path)\nval read = fn(out:list<str>):list<str> {\n    val line = fs.readLine(file)\n    if (line == nil) { out } else { recur(out :+ line) }\n}\nval lines = read([])\nfs.close(file)\nval s = import(\"slug.string\")\nexpect(\"lines\", s.sort(lines), [\"a ok 1\", \"b failed 2\", \"c skipped 0\", \"d ok 1\", \"t timed_out 1\"])\nval index = fn(prefix:str, i:num):num {\n    if (i == len(lines)) { -1 } else if (lines[i][:len(prefix)] == prefix) { i } else { recur(prefix, i + 1) }\n}\nexpect(\"a before b\", index(\"a \", 0) < index(\"b \", 0), true)\nexpect(\"b before c\", index(\"b \", 0) < index(\"c \", 0), true)\nexpect(\"a before d\", index(\"a \", 0) < index(\"d \", 0), true)\nfinish()",
    "seconds": 10
   },
   {
@@ -258,25 +258,25 @@
   {
    "id": "size-plan-wide",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 2000) { out } else { recur(i + 1, out :+ J { name: \"n$i\", action: value(i) }) }\n}\nval waves = jobs.plan(make(0, []))\nexpect(\"waves\", len(waves), 1)\nexpect(\"width\", len(waves[0]), 2000)\nexpect(\"first\", waves[0][0], \"n0\")\nexpect(\"sorted\", waves[0][1], \"n1\")\nexpect(\"sorted later\", waves[0][2], \"n10\")\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 2000) { out } else { recur(i + 1, out :+ J { name: \"n$i\", action: value(i) }) }\n}\nval waves = jobs.plan(make(0, []))\nexpect(\"waves\", len(waves), 1)\nexpect(\"width\", len(waves[0]), 2000)\nexpect(\"first\", waves[0][0], \"n0\")\nexpect(\"sorted\", waves[0][1], \"n1\")\nexpect(\"sorted later\", waves[0][2], \"n10\")\nfinish()",
    "seconds": 10
   },
   {
    "id": "size-plan-chain",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 400) { out } else {\n        val prev = i - 1\n        val deps = if (i == 0) { [] } else { [\"n$prev\"] }\n        recur(i + 1, [J { name: \"n$i\", deps: deps, action: value(i) }] + out)\n    }\n}\nval waves = jobs.plan(make(0, []))\nexpect(\"waves\", len(waves), 400)\nexpect(\"last\", waves[399], [\"n399\"])\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 400) { out } else {\n        val prev = i - 1\n        val deps = if (i == 0) { [] } else { [\"n$prev\"] }\n        recur(i + 1, [J { name: \"n$i\", deps: deps, action: value(i) }] + out)\n    }\n}\nval waves = jobs.plan(make(0, []))\nexpect(\"waves\", len(waves), 400)\nexpect(\"last\", waves[399], [\"n399\"])\nfinish()",
    "seconds": 10
   },
   {
    "id": "size-run-chain",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 300) { out } else {\n        val name = fn(k) { \"n$k\" }\n        val deps = if (i == 0) { [] } else { [name(i - 1)] }\n        val dep = if (i == 0) { nil } else { name(i - 1) }\n        recur(i + 1, out :+ J { name: name(i), deps: deps, action: fn(inputs) { if (dep == nil) { 0 } else { inputs[dep] + 1 } } })\n    }\n}\nval results = jobs.run(make(0, []))\noutcome(results, \"n299\", S.Ok, 299, 1, nil)\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 300) { out } else {\n        val name = fn(k:num):str { \"n$k\" }\n        val deps = if (i == 0) { [] } else { [name(i - 1)] }\n        val dep = if (i == 0) { nil } else { name(i - 1) }\n        recur(i + 1, out :+ J { name: name(i), deps: deps, action: fn(inputs:any|nil):any|nil { if (dep == nil) { 0 } else { number(inputs, dep) + 1 } } })\n    }\n}\nval results = jobs.run(make(0, []))\noutcome(results, \"n299\", Status.Ok, 299, 1, nil)\nfinish()",
    "seconds": 10
   },
   {
    "id": "size-run-wide",
    "kind": "program",
-   "source": "val make = fn(i, out) {\n    if (i == 1000) { out } else { recur(i + 1, out :+ J { name: \"w$i\", action: value(i) }) }\n}\nval list = make(0, []) :+ J { name: \"total\", deps: [\"w0\", \"w500\", \"w999\"], action: fn(inputs) { inputs[\"w0\"] + inputs[\"w500\"] + inputs[\"w999\"] } }\nval results = jobs.run(list, concurrency = 16)\nexpect(\"count\", len(results), 1001)\noutcome(results, \"total\", S.Ok, 1499, 1, nil)\nfinish()",
+   "source": "val make = fn(i:num, out:list<struct<jobs.Job>>):list<struct<jobs.Job>> {\n    if (i == 1000) { out } else { recur(i + 1, out :+ J { name: \"w$i\", action: value(i) }) }\n}\nval list = make(0, []) :+ J { name: \"total\", deps: [\"w0\", \"w500\", \"w999\"], action: fn(inputs:any|nil):any|nil { number(inputs, \"w0\") + number(inputs, \"w500\") + number(inputs, \"w999\") } }\nval results = jobs.run(list, concurrency = 16)\nexpect(\"count\", count(results), 1001)\noutcome(results, \"total\", Status.Ok, 1499, 1, nil)\nfinish()",
    "seconds": 10
   }
  ]

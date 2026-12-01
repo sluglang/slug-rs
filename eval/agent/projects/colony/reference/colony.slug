@@ -108,7 +108,7 @@ val peek = fn<T>(id:str, body:fn<T>):T {
  * Makes a new world `w` squares across and `h` down from `seed`, with
  * `count` ants, and forgets the old one.
  */
-export val start = fn(seed:num, w:num, h:num, count:num) {
+export val start = fn(seed:num, w:num, h:num, count:num):nil {
     gen = random.generator(seed)
     world = world + 1
     width = w
@@ -140,6 +140,7 @@ export val start = fn(seed:num, w:num, h:num, count:num) {
     regrow = math.div(count, 10) + 1
     stats = {looks: 0, moves: 0, blocked: 0, gathered: 0}
     sightCache = {}
+    nil
 }
 
 // The squares visible from (x0, y0): along a ray to each square on the edge
@@ -283,7 +284,7 @@ val decideAll = fn(forks:num):map<str, [num, num]> {
  * Runs one tick, as the module's description says, with the ants'
  * decisions shared among `forks` forks, an integer from 1.
  */
-export val tick = fn(forks:num = 1) {
+export val tick = fn(forks:num = 1):nil {
     if (forks < 1 || forks != int(forks)) {
         throw Error {type: "colony.forks", msg: "forks must be an integer from 1", data: {forks: forks}}
     }
@@ -331,12 +332,13 @@ export val tick = fn(forks:num = 1) {
         if (at(x, y) == FLOOR && occupied["" + x + "," + y] == nil) { setAt(x, y, FOOD) }
     })
     turn = turn + 1
+    nil
 }
 
 /**
  * Runs `ticks` ticks, each with `forks` forks.
  */
-export val run = fn(ticks:num, forks:num = 1) {
+export val run = fn(ticks:num, forks:num = 1):nil {
     map(range(ticks), fn(_:num) { tick(forks) })
     nil
 }

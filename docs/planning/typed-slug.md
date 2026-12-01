@@ -1254,8 +1254,18 @@ preconditions above as the condition for switching; its path is:
       `jobs.run(...)["job-3"].value`, `json.parse(text).a`, and the like
       without narrowing. A reference whose public result is precise fails
       to compile them, so those results stay `any|nil` or `map<str,
-      any|nil>`, with a comment saying why. The cases need migrating before
-      the switch, or the switch breaks the evaluation.
+      any|nil>`, with a comment saying why. Migrated 2026-12-01 (jobs 107
+      findings, colony 32, tiny 13, json 1, the HTTP grading server 5, to
+      none): decided with the user, a grader treats the module under test
+      as the agent's, whose types it does not assume. A callback it passes
+      takes `any|nil` and reads it with `as`, which conforms to whatever
+      parameter type the agent declares, as function parameters are
+      contravariant; what the module gives is converted with `as` to the
+      shape the task specifies. Every case passes against the typed
+      references and against the untyped ones from before their migration;
+      colony's workspace fails the same four `forks` cases as before. The
+      task specifications, which agents see, are unchanged. Colony's
+      reference's `start`, `tick`, and `run` now declare `nil` results.
   - [ ] Later, if a user-written function needs to narrow by a predicate:
     type guards, as TypeScript's `x is S`. A function type would say what
     its predicate narrows to, `filter = fn<T, S:T>(xs:list<T>, f:fn<is S,

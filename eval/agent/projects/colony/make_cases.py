@@ -23,29 +23,29 @@ val colony = import("{module}")
 val json = import("slug.fmt.json")
 val {map, range, reduce, filter} = import("slug.std")
 val {await} = import("slug.channel")
-var problems = []
-val expect = fn(label, actual, wanted) {
+var problems:list<str> = []
+val expect = fn(label:str, actual:any|nil, wanted:any|nil) {
     if (actual != wanted) { problems = problems :+ label }
 }
 val finish = fn() {
     if (len(problems) == 0) { println("PASS") } else { println("FAIL", problems) }
 }
 // Compares the colony's snapshot with `wanted`, JSON text, field by field.
-val object = fn(value:json.Json):map {
+val object = fn(value:json.Json):map<str, json.Json> {
     match value {
         m: map => m
         _ => {}
     }
 }
-val same = fn(label, wanted:str) {
+val same = fn(label:str, wanted:str) {
     val want = object(json.parse(wanted))
     val got = object(json.parse(json.stringify(colony.snapshot())))
-    map(["turn", "store", "stats", "rows", "ants"], fn(k) {
+    map(["turn", "store", "stats", "rows", "ants"], fn(k:str) {
         if (got[k] != want[k]) { problems = problems :+ (label + " " + k) }
     })
 }
 // What `body` throws for a bad `forks`: its data, or what went wrong.
-val forksError = fn(body) {
+val forksError = fn(body:fn<any|nil>):any|nil {
     defer onerror(err) {
         return if (err.type == "colony.forks") { err.data } else { {wrong: "" + err} }
     }

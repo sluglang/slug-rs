@@ -32,7 +32,7 @@ CASE_TIMEOUT_SECONDS = 20
 PROGRAMS = {
     "parse": """\
 val json = import("{module}")
-val expected = {expect}
+val expected:any|nil = {expect}
 val check = fn() {{
   defer onerror(err) {{ println("FAIL threw", err) }}
   val actual = json.parse(cfg("input", ""))

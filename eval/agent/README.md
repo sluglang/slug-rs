@@ -115,6 +115,14 @@ the features it enables. After a failed run the wrapper reruns the command in
 JSON mode, only to log its diagnostic codes, so every arm records which
 failure classes the agent hit.
 
+The grading programs, the cases' preludes and programs, the harness's
+templates, and `http/server.slug`, are strictly typed, and treat the module
+under test as the agent's, whose types they do not assume: a callback they
+pass it takes `any|nil` and reads it as the task specifies with `as`, and
+what the module gives back is converted with `as` to the shape the task
+specifies. So a case compiles and checks the same against any module that
+does what the task asks, typed or not.
+
 Since 2026-10-18 the Slug prompts also say that single-quoted strings are
 raw, after agents in nearly every Tiny run wrote escapes inside them in their
 own tests. Runs from before then are not comparable on that count.

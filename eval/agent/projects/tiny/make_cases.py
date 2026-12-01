@@ -13,8 +13,8 @@ from pathlib import Path
 
 PRELUDE = r'''
 val tiny = import("{module}")
-var problems = []
-val runs = fn(label, source, wanted) {
+var problems:list<list<any|nil>> = []
+val runs = fn(label:str, source:str, wanted:list<str>) {
     defer onerror(err) {
         problems = problems :+ [label, "threw", err]
         return nil
@@ -22,9 +22,12 @@ val runs = fn(label, source, wanted) {
     val got = tiny.run(source)
     if (got != wanted) { problems = problems :+ [label, "got", got, "wanted", wanted] }
 }
-val fails = fn(label, source, kind, line, column) {
+val fails = fn(label:str, source:str, kind:str, line:num, column:num) {
     defer onerror(err) {
-        val matched = err.type == "tiny.error" && err.data.kind == kind && err.data.line == line && err.data.column == column
+        val matched = err.type == "tiny.error" && match err.data {
+            {kind: k, line: l, column: c} => k == kind && l == line && c == column
+            _ => false
+        }
         if (!matched) { problems = problems :+ [label, "wrong error", err, "wanted", [kind, line, column]] }
         return nil
     }
