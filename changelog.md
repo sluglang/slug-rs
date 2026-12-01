@@ -147,8 +147,12 @@
 - The checker narrows the cases after a bare kind case, `l:list`, types a
   record pattern's bindings when its subject's union has members that are
   not records, accepts an alias cycle guarded anywhere along it, and reads a
-  field of a union with a recursive member. It caches whether recursive
-  types conform, which halves the time to check mutually recursive ones.
+  field of a union with a recursive member.
+- Checking mutually recursive types is fast: a recursive type shares its
+  body, unfolding it copies only the paths to its recursion, and each
+  unfolding is computed once. The tiny evaluation's interpreter, whose
+  syntax tree and values are mutually recursive, checks in 0.28s rather
+  than 7.2s.
 - Strict typing migration, the evaluation's references and task solutions:
   1,285 findings to 108, all in what agents are given, which is unchanged.
 - `slug.std`'s `filter` and `find` narrow by their predicate: when its body

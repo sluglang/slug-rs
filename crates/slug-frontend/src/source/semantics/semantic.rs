@@ -180,7 +180,7 @@ pub(super) enum Type {
     /// unfolds without the environment.
     Recursive {
         name: String,
-        body: Box<Type>,
+        body: std::rc::Rc<Type>,
     },
     /// Inside a `Recursive` body named `name`, the recursive type itself.
     RecursionVar(String),
@@ -409,52 +409,118 @@ std::thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// A recursive type's unfolding, by its body's address and its name, with
+/// the body it unfolds, which the entry keeps alive.
+type Unfoldings = HashMap<(usize, String), (std::rc::Rc<Type>, Type)>;
+
+std::thread_local! {
+    /// Each recursive type's unfolding once, by its body's address: the
+    /// body is shared, so the same type unfolds alike wherever it is met,
+    /// and what an unfolding holds shares its own bodies in turn, so the
+    /// types inside it unfold from here too. The entry keeps its body alive,
+    /// so the address is not reused.
+    static UNFOLDINGS: std::cell::RefCell<Unfoldings> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// Forgets the unfoldings and assignability decisions kept for recursive
+/// types, as each analysis starts: they are only a cache, and a long-lived
+/// process, as the interactive server, would otherwise keep every
+/// analysis's types alive.
+pub(super) fn clear_type_caches() {
+    UNFOLDINGS.with(|unfoldings| unfoldings.borrow_mut().clear());
+    RECURSIVE_ASSIGNABLE.with(|decided| decided.borrow_mut().clear());
+}
+
+/// The recursive type `recursive`, named `name` with `body`, unfolded once.
+fn unfold_once(name: &str, body: &std::rc::Rc<Type>, recursive: &Type) -> Type {
+    let key = (std::rc::Rc::as_ptr(body) as usize, name.to_owned());
+    if let Some(unfolded) = UNFOLDINGS.with(|unfoldings| {
+        unfoldings
+            .borrow()
+            .get(&key)
+            .map(|(_, unfolded)| unfolded.clone())
+    }) {
+        return unfolded;
+    }
+    let unfolded = replace_recursion(body, name, recursive);
+    UNFOLDINGS.with(|unfoldings| {
+        unfoldings
+            .borrow_mut()
+            .insert(key, (body.clone(), unfolded.clone()));
+    });
+    unfolded
+}
+
 /// `body` with each free `RecursionVar(name)` replaced by `replacement`: a
 /// nested recursive type of the same name binds its own.
 fn replace_recursion(body: &Type, name: &str, replacement: &Type) -> Type {
-    let recur = |value: &Type| replace_recursion(value, name, replacement);
+    replaced(body, name, replacement).unwrap_or_else(|| body.clone())
+}
+
+/// `body` with each free `RecursionVar(name)` replaced by `replacement`, or
+/// `None` when it has none, so a part without one is shared rather than
+/// rebuilt: unfolding a recursive type then copies only the paths to its
+/// recursion, as `Rc` bodies and the parts beside them are kept.
+fn replaced(body: &Type, name: &str, replacement: &Type) -> Option<Type> {
+    let recur = |value: &Type| replaced(value, name, replacement);
+    // Each item replaced, or `None` when none of them is.
+    let all = |items: &[Type]| -> Option<Vec<Type>> {
+        let changed = items.iter().map(recur).collect::<Vec<_>>();
+        changed.iter().any(Option::is_some).then(|| {
+            changed
+                .into_iter()
+                .zip(items)
+                .map(|(changed, item)| changed.unwrap_or_else(|| item.clone()))
+                .collect()
+        })
+    };
+    let boxed = |value: &Type| recur(value).map(Box::new);
     match body {
-        Type::RecursionVar(var) if var == name => replacement.clone(),
-        Type::Recursive { name: inner, .. } if inner == name => body.clone(),
-        Type::Recursive { name: inner, body } => Type::Recursive {
+        Type::RecursionVar(var) if var == name => Some(replacement.clone()),
+        Type::Recursive { name: inner, .. } if inner == name => None,
+        Type::Recursive { name: inner, body } => recur(body).map(|body| Type::Recursive {
             name: inner.clone(),
-            body: Box::new(recur(body)),
+            body: std::rc::Rc::new(body),
+        }),
+        Type::List(Some(element)) => boxed(element).map(|element| Type::List(Some(element))),
+        Type::Map(Some((key, value))) => match (recur(key), recur(value)) {
+            (None, None) => None,
+            (new_key, new_value) => Some(Type::Map(Some((
+                Box::new(new_key.unwrap_or_else(|| key.as_ref().clone())),
+                Box::new(new_value.unwrap_or_else(|| value.as_ref().clone())),
+            )))),
         },
-        Type::List(element) => {
-            Type::List(element.as_deref().map(|element| Box::new(recur(element))))
-        }
-        Type::Map(entries) => Type::Map(
-            entries
-                .as_ref()
-                .map(|(key, value)| (Box::new(recur(key)), Box::new(recur(value)))),
-        ),
-        Type::Function(signature) => Type::Function(
-            signature
-                .as_ref()
-                .map(|types| types.iter().map(recur).collect()),
-        ),
-        Type::Task(result) => Type::Task(result.as_deref().map(|result| Box::new(recur(result)))),
-        Type::Channel(value) => Type::Channel(value.as_deref().map(|value| Box::new(recur(value)))),
-        Type::Tuple(elements) => Type::Tuple(elements.iter().map(recur).collect()),
-        Type::Record { fields, map } => Type::Record {
-            fields: fields
+        Type::Function(Some(types)) => all(types).map(|types| Type::Function(Some(types))),
+        Type::Task(Some(result)) => boxed(result).map(|result| Type::Task(Some(result))),
+        Type::Channel(Some(value)) => boxed(value).map(|value| Type::Channel(Some(value))),
+        Type::Tuple(elements) => all(elements).map(Type::Tuple),
+        Type::Record { fields, map } => {
+            let values = fields
                 .iter()
-                .map(|(field, value)| (field.clone(), recur(value)))
-                .collect::<Vec<_>>()
-                .into(),
-            map: *map,
-        },
+                .map(|(_, value)| value.clone())
+                .collect::<Vec<_>>();
+            all(&values).map(|values| Type::Record {
+                fields: fields
+                    .iter()
+                    .zip(values)
+                    .map(|((field, _), value)| (field.clone(), value))
+                    .collect::<Vec<_>>()
+                    .into(),
+                map: *map,
+            })
+        }
         Type::Struct(identity, arguments) => {
-            Type::Struct(identity.clone(), arguments.iter().map(recur).collect())
+            all(arguments).map(|arguments| Type::Struct(identity.clone(), arguments))
         }
         Type::Enum(identity, arguments) => {
-            Type::Enum(identity.clone(), arguments.iter().map(recur).collect())
+            all(arguments).map(|arguments| Type::Enum(identity.clone(), arguments))
         }
-        Type::Union(members) => Type::Union(members.iter().map(recur).collect()),
+        Type::Union(members) => all(members).map(Type::Union),
         Type::AliasApplication(alias, arguments) => {
-            Type::AliasApplication(alias.clone(), arguments.iter().map(recur).collect())
+            all(arguments).map(|arguments| Type::AliasApplication(alias.clone(), arguments))
         }
-        other => other.clone(),
+        _ => None,
     }
 }
 
@@ -962,7 +1028,7 @@ impl Type {
     pub(super) fn unfolded(&self) -> Self {
         let mut value = self.clone();
         while let Self::Recursive { name, body } = &value {
-            value = replace_recursion(body, name, &value);
+            value = unfold_once(name, body, &value);
         }
         value
     }
@@ -1000,10 +1066,10 @@ impl Type {
             return true;
         }
         match self {
-            Self::List(Some(inner))
-            | Self::Task(Some(inner))
-            | Self::Channel(Some(inner))
-            | Self::Recursive { body: inner, .. } => inner.contains_part(test),
+            Self::List(Some(inner)) | Self::Task(Some(inner)) | Self::Channel(Some(inner)) => {
+                inner.contains_part(test)
+            }
+            Self::Recursive { body, .. } => body.contains_part(test),
             Self::Map(Some((key, value))) => key.contains_part(test) || value.contains_part(test),
             Self::Function(Some(types))
             | Self::Tuple(types)
@@ -1764,7 +1830,11 @@ pub(super) fn resolve_resource_references(
         }
         Type::Recursive { name, body } => Ok(Type::Recursive {
             name,
-            body: Box::new(resolve_resource_references(*body, span, environment)?),
+            body: std::rc::Rc::new(resolve_resource_references(
+                std::rc::Rc::unwrap_or_clone(body),
+                span,
+                environment,
+            )?),
         }),
         Type::AliasApplication(name, arguments) => {
             let arguments = arguments
@@ -1920,7 +1990,11 @@ pub(super) fn resolve_schema_references(
         }
         Type::Recursive { name, body } => Ok(Type::Recursive {
             name,
-            body: Box::new(resolve_schema_references(*body, span, environment)?),
+            body: std::rc::Rc::new(resolve_schema_references(
+                std::rc::Rc::unwrap_or_clone(body),
+                span,
+                environment,
+            )?),
         }),
         Type::AliasApplication(name, arguments) => {
             let arguments = arguments
@@ -2230,7 +2304,7 @@ pub(super) fn substitute(value_type: &Type, substitutions: &HashMap<usize, Type>
         ),
         Type::Recursive { name, body } => Type::Recursive {
             name: name.clone(),
-            body: Box::new(substitute(body, substitutions)),
+            body: std::rc::Rc::new(substitute(body, substitutions)),
         },
         Type::Record { fields, map } => Type::Record {
             fields: fields

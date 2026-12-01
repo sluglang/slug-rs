@@ -34,6 +34,7 @@ pub(super) fn analyze_with_imports(
     imports: ImportSnapshots,
     module_name: Option<&str>,
 ) -> Result<SemanticAnalysis, SourceError> {
+    super::semantic::clear_type_caches();
     for expression in expressions {
         validate_expression(expression, &[])?;
     }
@@ -50,6 +51,7 @@ pub(super) fn analyze_with_imports_and_session(
     imports: ImportSnapshots,
     session: &SessionSnapshot,
 ) -> Result<SemanticAnalysis, SourceError> {
+    super::semantic::clear_type_caches();
     for expression in expressions {
         validate_expression(expression, &[])?;
     }
@@ -2369,7 +2371,7 @@ fn expand_alias(
         Ok(if expansion.recursive {
             Type::Recursive {
                 name: name.into(),
-                body: Box::new(expanded),
+                body: std::rc::Rc::new(expanded),
             }
         } else {
             expanded

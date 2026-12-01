@@ -1243,8 +1243,13 @@ preconditions above as the condition for switching; its path is:
       `Scope -> Value`, took 7.2s to check, as each comparison unfolds a
       recursive type by copying it whole. Caching top-level assignability
       of such pairs halved it to 3.5s; caching unfoldings, keyed by the
-      type, made it slower. The fix is structural sharing in `Type`, so an
-      unfolding shares its body rather than copying it.
+      type, made it slower, as hashing the type cost more than unfolding.
+      Fixed 2026-12-01 by structural sharing: a recursive type's body is an
+      `Rc`, unfolding rebuilds only the paths to its recursion variable and
+      shares the rest, and each body's unfolding is cached by its address,
+      which the shared bodies inside an unfolding keep for the types in it.
+      Tiny now checks in 0.28s; both caches are cleared as each analysis
+      starts.
     - The graded cases are programs written for gradual typing: they read
       `jobs.run(...)["job-3"].value`, `json.parse(text).a`, and the like
       without narrowing. A reference whose public result is precise fails
