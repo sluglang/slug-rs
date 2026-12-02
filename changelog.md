@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Updated the TextMate bundle for expression interpolation (including nested
+  strings and braces), `fork`, `as`, `task var`, `??`, `???`, and the `\b`
+  and `\f` string escapes.
+
 - Releases: the archive now includes `agent-docs/`, the documentation package
   to copy into a Slug application for its agents. Its docs now write the
   runner as `slug`, the path an application records, and give both a release

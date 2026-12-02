@@ -79,14 +79,34 @@
       ]
     },
     "interpolation": {
-      "match": "(\\$)([_\\p{L}][_\\p{L}\\p{M}\\p{N}]*)",
-      "captures": {
-        "1": { "name": "punctuation.definition.interpolation.slug" },
-        "2": { "name": "variable.other.interpolated.slug" }
-      }
+      "patterns": [
+        {
+          "name": "meta.interpolation.slug",
+          "contentName": "meta.embedded.expression.slug",
+          "begin": "\\$\\{",
+          "end": "\\}",
+          "beginCaptures": { "0": { "name": "punctuation.definition.interpolation.begin.slug" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.interpolation.end.slug" } },
+          "patterns": [{ "include": "#interpolation-braces" }, { "include": "$self" }]
+        },
+        {
+          "match": "(\\$)([_\\p{L}][_\\p{L}\\p{M}\\p{N}]*)",
+          "captures": {
+            "1": { "name": "punctuation.definition.interpolation.slug" },
+            "2": { "name": "variable.other.interpolated.slug" }
+          }
+        }
+      ]
+    },
+    "interpolation-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": { "name": "punctuation.section.group.slug" } },
+      "endCaptures": { "0": { "name": "punctuation.section.group.slug" } },
+      "patterns": [{ "include": "#interpolation-braces" }, { "include": "$self" }]
     },
     "escapes": {
-      "match": "\\\\(?:[nrt\\\\\"$]|[0-7]{1,3})",
+      "match": "\\\\(?:[nrtbf\\\\\"$]|[0-7]{1,3})",
       "name": "constant.character.escape.slug"
     },
     "bytes": {
@@ -140,12 +160,20 @@
     "keywords": {
       "patterns": [
         {
+          "match": "\\btask\\b(?=\\s+var\\b)",
+          "name": "storage.modifier.task.slug"
+        },
+        {
           "match": "\\b(?:export|foreign|resource|enum|type|struct|val|var|fn)\\b",
           "name": "keyword.declaration.slug"
         },
         {
-          "match": "\\b(?:if|else|match|select|return|throw|defer|onsuccess|onerror|recur|nursery|limit|spawn|recv|send|after|await|copy)\\b",
+          "match": "\\b(?:if|else|match|select|return|throw|defer|onsuccess|onerror|recur|nursery|limit|spawn|fork|recv|send|after|await|copy)\\b",
           "name": "keyword.control.slug"
+        },
+        {
+          "match": "\\bas\\b",
+          "name": "keyword.operator.conversion.slug"
         },
         {
           "match": "\\b(?:true|false|nil)\\b",
@@ -173,7 +201,7 @@
       }
     },
     "operators": {
-      "match": "/>|\\+:|:\\+|==|!=|<=|>=|<<|>>|&&|\\|\\||=>|\\.\\.\\.|[=+\\-*/%<>!&|^~]",
+      "match": "\\?\\?\\?|\\?\\?|/>|\\+:|:\\+|==|!=|<=|>=|<<|>>|&&|\\|\\||=>|\\.\\.\\.|[=+\\-*/%<>!&|^~]",
       "name": "keyword.operator.slug"
     },
     "punctuation": {

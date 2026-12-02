@@ -265,26 +265,102 @@
 		</dict>
 		<key>interpolation</key>
 		<dict>
-			<key>match</key>
-			<string>(\$)([_\p{L}][_\p{L}\p{M}\p{N}]*)</string>
-			<key>captures</key>
-			<dict>
-				<key>1</key>
+			<key>patterns</key>
+			<array>
 				<dict>
 					<key>name</key>
-					<string>punctuation.definition.interpolation.slug</string>
+					<string>meta.interpolation.slug</string>
+					<key>contentName</key>
+					<string>meta.embedded.expression.slug</string>
+					<key>begin</key>
+					<string>\$\{</string>
+					<key>end</key>
+					<string>\}</string>
+					<key>beginCaptures</key>
+					<dict>
+						<key>0</key>
+						<dict>
+							<key>name</key>
+							<string>punctuation.definition.interpolation.begin.slug</string>
+						</dict>
+					</dict>
+					<key>endCaptures</key>
+					<dict>
+						<key>0</key>
+						<dict>
+							<key>name</key>
+							<string>punctuation.definition.interpolation.end.slug</string>
+						</dict>
+					</dict>
+					<key>patterns</key>
+					<array>
+						<dict>
+							<key>include</key>
+							<string>#interpolation-braces</string>
+						</dict>
+						<dict>
+							<key>include</key>
+							<string>$self</string>
+						</dict>
+					</array>
 				</dict>
-				<key>2</key>
+				<dict>
+					<key>match</key>
+					<string>(\$)([_\p{L}][_\p{L}\p{M}\p{N}]*)</string>
+					<key>captures</key>
+					<dict>
+						<key>1</key>
+						<dict>
+							<key>name</key>
+							<string>punctuation.definition.interpolation.slug</string>
+						</dict>
+						<key>2</key>
+						<dict>
+							<key>name</key>
+							<string>variable.other.interpolated.slug</string>
+						</dict>
+					</dict>
+				</dict>
+			</array>
+		</dict>
+		<key>interpolation-braces</key>
+		<dict>
+			<key>begin</key>
+			<string>\{</string>
+			<key>end</key>
+			<string>\}</string>
+			<key>beginCaptures</key>
+			<dict>
+				<key>0</key>
 				<dict>
 					<key>name</key>
-					<string>variable.other.interpolated.slug</string>
+					<string>punctuation.section.group.slug</string>
 				</dict>
 			</dict>
+			<key>endCaptures</key>
+			<dict>
+				<key>0</key>
+				<dict>
+					<key>name</key>
+					<string>punctuation.section.group.slug</string>
+				</dict>
+			</dict>
+			<key>patterns</key>
+			<array>
+				<dict>
+					<key>include</key>
+					<string>#interpolation-braces</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>$self</string>
+				</dict>
+			</array>
 		</dict>
 		<key>escapes</key>
 		<dict>
 			<key>match</key>
-			<string>\\(?:[nrt\\"$]|[0-7]{1,3})</string>
+			<string>\\(?:[nrtbf\\"$]|[0-7]{1,3})</string>
 			<key>name</key>
 			<string>constant.character.escape.slug</string>
 		</dict>
@@ -393,15 +469,27 @@
 			<array>
 				<dict>
 					<key>match</key>
+					<string>\btask\b(?=\s+var\b)</string>
+					<key>name</key>
+					<string>storage.modifier.task.slug</string>
+				</dict>
+				<dict>
+					<key>match</key>
 					<string>\b(?:export|foreign|resource|enum|type|struct|val|var|fn)\b</string>
 					<key>name</key>
 					<string>keyword.declaration.slug</string>
 				</dict>
 				<dict>
 					<key>match</key>
-					<string>\b(?:if|else|match|select|return|throw|defer|onsuccess|onerror|recur|nursery|limit|spawn|recv|send|after|await|copy)\b</string>
+					<string>\b(?:if|else|match|select|return|throw|defer|onsuccess|onerror|recur|nursery|limit|spawn|fork|recv|send|after|await|copy)\b</string>
 					<key>name</key>
 					<string>keyword.control.slug</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\bas\b</string>
+					<key>name</key>
+					<string>keyword.operator.conversion.slug</string>
 				</dict>
 				<dict>
 					<key>match</key>
@@ -450,7 +538,7 @@
 		<key>operators</key>
 		<dict>
 			<key>match</key>
-			<string>/&gt;|\+:|:\+|==|!=|&lt;=|&gt;=|&lt;&lt;|&gt;&gt;|&amp;&amp;|\|\||=&gt;|\.\.\.|[=+\-*/%&lt;&gt;!&amp;|^~]</string>
+			<string>\?\?\?|\?\?|/&gt;|\+:|:\+|==|!=|&lt;=|&gt;=|&lt;&lt;|&gt;&gt;|&amp;&amp;|\|\||=&gt;|\.\.\.|[=+\-*/%&lt;&gt;!&amp;|^~]</string>
 			<key>name</key>
 			<string>keyword.operator.slug</string>
 		</dict>
