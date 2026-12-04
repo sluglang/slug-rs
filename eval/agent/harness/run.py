@@ -499,6 +499,53 @@ def wrapper_directory(run_temp, install, run):
     return directory
 
 
+# What an agent's environment keeps of the harness's own: the basics a CLI
+# and its shell need, and nothing else, so a token or setting in the user's
+# environment never reaches an agent.
+AGENT_ENVIRONMENT_KEYS = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"]
+
+
+def AGENT_PATH(arguments):
+    """The directories an agent's `PATH` holds after the wrapper's: its CLI's
+    own, Homebrew's, and the system's, none from the user's shell."""
+    cli = shutil.which("codex" if arguments.agent == "codex" else "claude")
+    directories = [str(Path(cli).parent)] if cli else []
+    for directory in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]:
+        if directory not in directories:
+            directories.append(directory)
+    return directories
+
+
+def agent_base_environment(run_temp, arguments):
+    """The agent's environment before the harness's own settings. Its shell
+    reads zsh's startup files from an empty directory, `ZDOTDIR`, so the
+    user's `~/.zshrc`, which may put a `slug` ahead of the wrapper or set
+    `SLUG_HOME`, does not run in it."""
+    zdotdir = run_temp / "zdotdir"
+    zdotdir.mkdir()
+    environment = {key: os.environ[key] for key in AGENT_ENVIRONMENT_KEYS if key in os.environ}
+    environment["ZDOTDIR"] = str(zdotdir)
+    return environment
+
+
+def preflight(environment, workspace, install, run):
+    """Stops the batch unless a login shell, as the agent starts one, runs
+    the wrapper as `slug` with the isolated `SLUG_HOME`."""
+    if language(run) == "python":
+        return
+    completed = subprocess.run(
+        ["/bin/zsh", "-lc", 'command -v slug; echo "$SLUG_HOME"'],
+        cwd=workspace, env=environment, capture_output=True, text=True, timeout=60,
+    )
+    lines = completed.stdout.splitlines()
+    wrapper = str(Path(environment["PATH"].split(os.pathsep)[0]) / "slug")
+    if lines[:2] != [wrapper, str(install / "home")]:
+        raise SystemExit(
+            f"preflight: an agent's shell would run {lines[:1]} with SLUG_HOME {lines[1:2]}, "
+            f"not the wrapper {wrapper} with {install / 'home'}; stopping"
+        )
+
+
 def execute(run, arguments, slug, install, results_dir, references, codex_home):
     run_dir = results_dir / run["task"] / run["arm"] / str(run["repeat"])
     run_dir.mkdir(parents=True)
@@ -512,8 +559,8 @@ def execute(run, arguments, slug, install, results_dir, references, codex_home):
     log.touch()
     arm = ARMS[run["arm"]]
     environment = {
-        **os.environ,
-        "PATH": str(wrapper_directory(run_temp, install, run)) + os.pathsep + os.environ.get("PATH", ""),
+        **agent_base_environment(run_temp, arguments),
+        "PATH": os.pathsep.join([str(wrapper_directory(run_temp, install, run)), *AGENT_PATH(arguments)]),
         "SLUG_EVAL_PYTHON": PYTHON,
         "SLUG_HOME": str(install / "home"),
         # The wrapper resets SLUG_HOME from this: an agent's login shell can
@@ -528,6 +575,7 @@ def execute(run, arguments, slug, install, results_dir, references, codex_home):
     }
     command, agent_environment = agent_command(run, arguments, workspace, log_directory, codex_home)
     environment.update(agent_environment)
+    preflight(environment, workspace, install, run)
     started = time.monotonic()
     try:
         completed = subprocess.run(

@@ -84,6 +84,16 @@ hold-outs, and replace a hold-out once it has driven a change.
 | `python`   | -           | -       | -             | `tiny`, `crawl` |
 | `strict`   | JSON        | kept    | blocked       | coding, projects |
 
+An agent's environment is not the user's: the harness gives it only a few
+basics (`HOME`, `USER`, `TMPDIR`, the locale, and the like), a `PATH` of the
+wrapper, the agent's CLI, Homebrew, and the system, and an empty `ZDOTDIR`,
+so the user's zsh startup files do not run in its shell. Before each run it
+checks that a shell started as the agent's runs the wrapper as `slug` with
+the isolated `SLUG_HOME`, and stops if not. Without this, a `~/.zshrc` that
+put the repository's `target/release` on `PATH` made Codex runs bypass the
+wrapper, its log, and the arm, and see the withheld modules, and passed the
+user's tokens to the agent (`results/codex-strict-pilot-1/INVALID.md`).
+
 The `strict` arm is `fixes` with strict typing previewed: the wrapper sets
 `SLUG_STRICT=1` for every `slug` the agent runs, grading runs with it too,
 and the prompt says what strict typing asks. Compare it with `fixes` runs of
