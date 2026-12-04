@@ -1217,7 +1217,7 @@ preconditions above as the condition for switching; its path is:
       well give what its predicate fails; a local `filter` narrows nothing.
   - The evaluation's references and task solutions (2026-12-01): 1,285
     findings to 108, every one of them in what agents are given, which is
-    left as it is, since changing it changes the evaluation: the colony
+    left as it is for now, since changing it changes the evaluation: the colony
     workspace (87), the HTTP project's grading server (5), and the review
     fixtures (15); and one in tiny, an unknown `match` result, since fixed:
     a bare kind case, `l:list`, bound a list of anything rather than the
@@ -1269,6 +1269,15 @@ preconditions above as the condition for switching; its path is:
       colony's workspace fails the same four `forks` cases as before. The
       task specifications, which agents see, are unchanged. Colony's
       reference's `start`, `tick`, and `run` now declare `nil` results.
+  - What agents are given (2026-12-03, decided with the user): typed
+    before the switch, at which it would stop compiling. Colony's workspace
+    (87 findings to none), whose cases regenerate byte for byte from it and
+    which still passes the same 66 of 70; the review fixtures (15 to one),
+    whose answers are unchanged. The one left was 05's dynamic import:
+    `import(library)` with a computed name has no static types. Decided
+    with the user (docs/decisions/2026-12-04-computed-imports-under-strict-typing.md):
+    a computed import is a `map<str, any|nil>`, its members converted with
+    `as`; static imports only stays open, as nothing uses the feature.
   - [ ] Later, if a user-written function needs to narrow by a predicate:
     type guards, as TypeScript's `x is S`. A function type would say what
     its predicate narrows to, `filter = fn<T, S:T>(xs:list<T>, f:fn<is S,

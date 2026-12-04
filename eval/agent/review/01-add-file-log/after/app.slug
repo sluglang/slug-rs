@@ -1,9 +1,9 @@
 val {reduce} = import("slug.std")
 val fs = import("slug.io.fs")
 
-val total = fn(values) { reduce(values, 0, fn(sum, value) { sum + value }) }
+val total = fn(values:list<num>):num { reduce(values, 0, fn(sum:num, value:num):num { sum + value }) }
 
-val report = fn(name, values) {
+val report = fn(name:str, values:list<num>) {
   val line = "$name: " + "${total(values)}"
   println(line)
 }

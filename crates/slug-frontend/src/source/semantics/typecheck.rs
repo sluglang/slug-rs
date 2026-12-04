@@ -7062,6 +7062,36 @@ fn check_call(
         if super::assets::is_asset(callee) {
             return Ok(Type::Bytes);
         }
+        // An import whose module names are not all written out loads modules
+        // the checker cannot know, so what it gives is a map of their
+        // exports' values, of no type known here: each is converted with
+        // `as` where it is used.
+        if matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+            && environment
+                .lookup("import")
+                .is_none_or(|binding| binding.implicit)
+            && !arguments.iter().all(|argument| {
+                matches!(
+                    argument,
+                    CallArgument::Positional(Expr {
+                        kind: ExprKind::Value(Value::Str(_)),
+                        ..
+                    })
+                )
+            })
+        {
+            for argument in arguments {
+                let (CallArgument::Positional(value)
+                | CallArgument::Named { value, .. }
+                | CallArgument::Spread(value)) = argument;
+                let name = check_expression(value, environment, type_parameters)?;
+                require(&Type::Str, &name, &value.span)?;
+            }
+            return Ok(Type::Map(Some((
+                Box::new(Type::Str),
+                Box::new(Type::universal()),
+            ))));
+        }
         let callee_type = check_expression(callee, environment, type_parameters)?;
         // A function literal argument of a callee with one signature takes
         // its parameters' types from what the signature expects there, with
@@ -10002,6 +10032,15 @@ mod tests {
             "val words = cfg(\"w\", [\"a\", \"b\"])\nval w:list<str> = words :+ \"c\"\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_computed_import_is_a_map_of_any_value() {
+        refuses(
+            "val name = \"slug.\" + \"std\"\nval std = import(name)\nval z:bool = std\n",
+            "got map<str, any|nil>",
+        );
+        refuses("val std = import(1)\n", "expected str, got num");
     }
 
     #[test]

@@ -142,6 +142,12 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- A computed import, as `import(prefix + "std")`, is a `map<str, any|nil>`,
+  whose members are converted with `as` where they are used, rather than
+  of unknown type. The evaluation's dynamic import review fixture converts
+  the `map` it imports so.
+- Colony's workspace and the review fixtures, which agents are given, are
+  strictly typed; colony's cases regenerate unchanged from its workspace.
 - A bare kind case in a `match`, as `l:list`, binds what of the subject is
   of that kind, as a `Value`'s `list<Value>`, rather than a list of
   anything, through recursive types too. Crawl's store reads the stored

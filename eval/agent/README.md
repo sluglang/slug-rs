@@ -123,6 +123,12 @@ what the module gives back is converted with `as` to the shape the task
 specifies. So a case compiles and checks the same against any module that
 does what the task asks, typed or not.
 
+Since 2026-12-03 what agents are given is strictly typed too: colony's
+workspace, whose cases regenerate byte for byte from it, and the review
+fixtures, whose answers are unchanged. Typed code is valid gradual Slug, so
+runs before the switch to strict typing are unaffected but for what the
+code reads like; runs after it are a new generation either way.
+
 Since 2026-10-18 the Slug prompts also say that single-quoted strings are
 raw, after agents in nearly every Tiny run wrote escapes inside them in their
 own tests. Runs from before then are not comparable on that count.

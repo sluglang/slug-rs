@@ -763,6 +763,14 @@ clutch providers, installed in `$SLUG_HOME/clutch` and a project's own
 `clutch/`, are searched last ([Clutches](../reference/clutches.md)).
 A missing or malformed module is a language error.
 
+An import whose module names are all string literals is typed from the
+modules it names. One whose names are computed, as `import(prefix + "std")`,
+loads modules the checker cannot know: it is a `map<str, any|nil>`, and a
+member is converted with `as` where it is used, as `std.map as
+fn<list<num>, list<num>, fn<num, num>>`. A conversion to a function type
+checks only that the value is a function; the function checks its own
+parameters when called, and the call checks its result.
+
 ```slug
 val math = import("mod.simple")
 val answer = math["forty"]

@@ -1,5 +1,6 @@
 val prefix = "slug."
 val library = prefix + "std"
 val {map} = import(library)
+val increments = map as fn<list<num>, list<num>, fn<num, num>>
 
-println(map([1, 2, 3], fn(n) { n + 1 }))
+println(increments([1, 2, 3], fn(n:num):num { n + 1 }))

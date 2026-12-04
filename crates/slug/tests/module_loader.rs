@@ -1594,7 +1594,13 @@ fn source_imports_check_module_name_values_and_loader_failures() {
     let main_path = root.join("main.slug");
     let loader = ModuleLoader::new(&root, None);
 
-    let program = compile(&main_path.to_string_lossy(), "import(42)\n").expect("compile import");
+    // A name the checker cannot see is a number, as an untyped parameter's;
+    // `import(42)` itself is a compile error.
+    let program = compile(
+        &main_path.to_string_lossy(),
+        "val load = fn(name) { import(name) }\nload(42)\n",
+    )
+    .expect("compile import");
     let error = Vm::with_module_loader(loader.clone())
         .run_named(&program, "main")
         .expect_err("non-string imports must fail");
