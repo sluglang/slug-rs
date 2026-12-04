@@ -16,6 +16,7 @@ from environment variables set by the harness:
   `fixes` of diagnostics and the `edits` of their `suggestions`, keeping each
   suggestion's message, in JSON and in text alike.
 - SLUG_EVAL_REPORT: `off` rejects `slug report` as an unknown command would be.
+- SLUG_EVAL_STRICT: `on` previews strict typing, with `SLUG_STRICT=1`.
 
 Programs run headless unless the agent sets SLUG_ARCADE_HEADLESS itself, so a
 slug.arcade program never opens a window on the machine running the evaluation.
@@ -98,6 +99,10 @@ def main():
     diagnostics = os.environ.get("SLUG_EVAL_DIAGNOSTICS", "text")
     fixes = os.environ.get("SLUG_EVAL_FIXES", "on")
     report = os.environ.get("SLUG_EVAL_REPORT", "on")
+    # Set here, where the agent cannot unset it, for every run of the real
+    # binary, the shadow runs that log codes too.
+    if os.environ.get("SLUG_EVAL_STRICT") == "on":
+        os.environ["SLUG_STRICT"] = "1"
 
     _, rest = runner_arguments(sys.argv[1:])
     command = rest[0] if rest else None

@@ -6779,8 +6779,12 @@ fn check_pattern(
             annotation,
             span,
         } => {
-            let constraint =
-                resolve_static_annotation(annotation, type_parameters, span, environment)?;
+            let constraint = kind_test(resolve_static_annotation(
+                annotation,
+                type_parameters,
+                span,
+                environment,
+            )?);
             if !constraint.is_reifiable_match_constraint() {
                 return Err(unreifiable_constraint(&constraint, span));
             }
@@ -6819,8 +6823,12 @@ fn check_case_pattern(
 ) -> Result<Option<Type>, SourceError> {
     super::stack::grow(|| {
         let constraint = if let Some(constraint) = &pattern.constraint {
-            let constraint =
-                resolve_static_annotation(constraint, type_parameters, span, environment)?;
+            let constraint = kind_test(resolve_static_annotation(
+                constraint,
+                type_parameters,
+                span,
+                environment,
+            )?);
             if !constraint.is_reifiable_match_constraint() {
                 return Err(unreifiable_constraint(&constraint, span));
             }
@@ -6831,6 +6839,26 @@ fn check_case_pattern(
         check_pattern(&pattern.pattern, environment, type_parameters)?;
         Ok(constraint)
     })
+}
+
+/// A match constraint as a test of its value's kind where it names a bare
+/// collection: under strict typing `list` resolves to `list<any|nil>` as an
+/// annotation, but as a constraint it tests that the value is a list, and
+/// the case binds what of the subject is one.
+fn kind_test(constraint: Type) -> Type {
+    if !super::semantic::strict_typing() {
+        return constraint;
+    }
+    let universal = Type::universal();
+    match constraint {
+        Type::List(Some(element)) if *element == universal => Type::List(None),
+        Type::Map(Some((key, value))) if *key == Type::Any && *value == universal => {
+            Type::Map(None)
+        }
+        Type::Task(Some(result)) if *result == universal => Type::Task(None),
+        Type::Channel(Some(value)) if *value == universal => Type::Channel(None),
+        other => other,
+    }
 }
 
 /// The members of `value_type`, a union of tuple or record types, that
@@ -8060,7 +8088,13 @@ fn check_function_value_call(
     span: &SourceSpan,
 ) -> Result<Type, SourceError> {
     let Type::Function(Some(signature)) = value_type else {
-        return Ok(Type::Unknown);
+        // Under strict typing a function of unknown parameters, as a bare
+        // `fn`, gives a value of any type, which is narrowed before use.
+        return Ok(if super::semantic::strict_typing() {
+            Type::universal()
+        } else {
+            Type::Unknown
+        });
     };
     let Some((result, parameters)) = signature.split_first() else {
         return Ok(Type::Unknown);
@@ -8836,7 +8870,11 @@ fn infer_payload(
     let Type::Generic(index) = expected else {
         return infer(expected, actual, substitutions, span);
     };
-    if matches!(actual, Type::Unknown) || (preserve_unknown && actual == &Type::universal()) {
+    // Under gradual typing a channel of any value leaves `T` to be filled;
+    // under strict typing `any|nil` is its type, as any other.
+    if matches!(actual, Type::Unknown)
+        || (preserve_unknown && actual == &Type::universal() && !super::semantic::strict_typing())
+    {
         substitutions.entry(*index).or_insert(Type::Unknown);
         return Ok(());
     }
@@ -9380,7 +9418,7 @@ fn validate_case_pattern(
 ) -> Result<(), SourceError> {
     super::stack::grow(|| {
         if let Some(constraint) = &pattern.constraint {
-            let constraint = resolve_annotation(constraint, type_parameters, span)?;
+            let constraint = kind_test(resolve_annotation(constraint, type_parameters, span)?);
             if !constraint.is_reifiable_match_constraint() {
                 return Err(unreifiable_constraint(&constraint, span));
             }

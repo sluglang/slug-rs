@@ -82,6 +82,12 @@ hold-outs, and replace a hold-out once it has driven a change.
 | `testing`  | JSON        | kept    | blocked       | projects       |
 | `report`   | text        | removed | available     | review         |
 | `python`   | -           | -       | -             | `tiny`, `crawl` |
+| `strict`   | JSON        | kept    | blocked       | coding, projects |
+
+The `strict` arm is `fixes` with strict typing previewed: the wrapper sets
+`SLUG_STRICT=1` for every `slug` the agent runs, grading runs with it too,
+and the prompt says what strict typing asks. Compare it with `fixes` runs of
+the same tasks and agent.
 
 The `testing` arm is `fixes` plus `docs/language/testing.md`, a guide to
 testing a program's logic in one `slug` run, which its prompt points to.

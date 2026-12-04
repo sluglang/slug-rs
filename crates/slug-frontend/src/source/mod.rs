@@ -122,6 +122,10 @@ pub enum SourceErrorCode {
     InvalidEntrypoint,
     InvalidAsset,
     InvalidImport,
+    UntypedParameter,
+    UntypedValue,
+    UnnarrowedAny,
+    BareCollectionType,
     Internal,
 }
 
@@ -165,6 +169,10 @@ impl SourceErrorCode {
         Self::InvalidEntrypoint,
         Self::InvalidAsset,
         Self::InvalidImport,
+        Self::UntypedParameter,
+        Self::UntypedValue,
+        Self::UnnarrowedAny,
+        Self::BareCollectionType,
         Self::Internal,
     ];
 
@@ -209,6 +217,10 @@ impl SourceErrorCode {
             Self::InvalidEntrypoint => "invalid_entrypoint",
             Self::InvalidAsset => "invalid_asset",
             Self::InvalidImport => "invalid_import",
+            Self::UntypedParameter => "untyped_parameter",
+            Self::UntypedValue => "untyped_value",
+            Self::UnnarrowedAny => "unnarrowed_any",
+            Self::BareCollectionType => "bare_collection_type",
             Self::Internal => "internal",
         }
     }
@@ -793,6 +805,7 @@ fn compile_expressions(
     stack::grow(|| {
         let analysis = typecheck::analyze_with_imports(&expressions, imports, module_name)?;
         strict_report::write_if_asked(path, &expressions, &analysis);
+        strict_report::enforce_if_asked(path, &expressions, &analysis)?;
         updates::check_lost_updates(&expressions)?;
         forks::check_forks(&expressions, false)?;
         let mut compiler = Compiler::new(path, expressions, &analysis).with_assets(assets);

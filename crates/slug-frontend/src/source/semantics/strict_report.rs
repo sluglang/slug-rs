@@ -15,6 +15,10 @@
 //!
 //! It reads only what the checker recorded, after it has run, and does
 //! nothing unless asked.
+//!
+//! With `SLUG_STRICT` set, the first finding in a module is a compile error
+//! instead, under one of four codes: strict typing, previewed before it is
+//! the only typing.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -23,6 +27,7 @@ use std::io::Write as _;
 use slug_vm::Value;
 
 use super::{
+    SourceError, SourceErrorCode,
     ast::{Binary, Expr, ExprKind, Parameter, TypeAnnotation},
     environment::SemanticAnalysis,
     semantic::Type,
@@ -33,6 +38,8 @@ struct Finding {
     column: u32,
     kind: &'static str,
     detail: String,
+    /// The type found, where one says what is wrong, as an operand's `any`.
+    actual: Option<String>,
 }
 
 /// Appends the report's findings for the module at `path` to the file
@@ -41,21 +48,9 @@ pub(super) fn write_if_asked(path: &str, expressions: &[Expr], analysis: &Semant
     let Some(out) = std::env::var_os("SLUG_STRICT_REPORT") else {
         return;
     };
-    let mut survey = Survey {
-        analysis,
-        modules: imported_modules(expressions),
-        module_values: module_values(expressions),
-        callees: HashSet::new(),
-        namespaces: HashSet::new(),
-        parameters: Vec::new(),
-        findings: Vec::new(),
-        seen: HashSet::new(),
-    };
-    for expression in expressions {
-        survey.visit(expression);
-    }
+    let findings = survey(expressions, analysis);
     let mut text = String::new();
-    for finding in &survey.findings {
+    for finding in &findings {
         let _ = writeln!(
             text,
             "{{\"path\": {}, \"line\": {}, \"column\": {}, \"kind\": \"{}\", \"detail\": {}}}",
@@ -73,6 +68,136 @@ pub(super) fn write_if_asked(path: &str, expressions: &[Expr], analysis: &Semant
     {
         let _ = file.write_all(text.as_bytes());
     }
+}
+
+/// What strict typing would reject in a module, in the order the survey
+/// meets it.
+fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
+    let mut survey = Survey {
+        analysis,
+        modules: imported_modules(expressions),
+        module_values: module_values(expressions),
+        callees: HashSet::new(),
+        namespaces: HashSet::new(),
+        parameters: Vec::new(),
+        findings: Vec::new(),
+        seen: HashSet::new(),
+    };
+    for expression in expressions {
+        survey.visit(expression);
+    }
+    survey.findings
+}
+
+/// With `SLUG_STRICT` set, the module's first finding, by where it is, as
+/// a compile error: strict typing, previewed.
+pub(super) fn enforce_if_asked(
+    path: &str,
+    expressions: &[Expr],
+    analysis: &SemanticAnalysis,
+) -> Result<(), SourceError> {
+    if std::env::var_os("SLUG_STRICT").is_none_or(|value| value.is_empty() || value == "0") {
+        return Ok(());
+    }
+    // A bare collection annotation is allowed: under strict typing it holds
+    // values of any type, which are narrowed where they are used.
+    let findings = survey(expressions, analysis)
+        .into_iter()
+        .filter(|finding| finding.kind != "bare")
+        .collect::<Vec<_>>();
+    // Of findings at one place, an operation on `any` says best what to do.
+    let Some(first) = findings
+        .iter()
+        .min_by_key(|finding| (finding.line, finding.column, finding.kind != "any"))
+    else {
+        return Ok(());
+    };
+    let span = slug_vm::SourceSpan::new(path, first.line, first.column);
+    let (code, message) = strict_message(first);
+    let mut error = SourceError::semantic(code, message, span);
+    if let Some(actual) = &first.actual {
+        error.actual = Some(actual.as_str().into());
+    }
+    Err(error)
+}
+
+/// The code and message of a strict typing error for `finding`.
+fn strict_message(finding: &Finding) -> (SourceErrorCode, String) {
+    let detail = &finding.detail;
+    match finding.kind {
+        "parameter" => (
+            SourceErrorCode::UntypedParameter,
+            format!(
+                "parameter `{detail}` has no type: annotate it with the type of value it takes, \
+                 as `{detail}:list<num>` for a list of numbers, or pass the function where its \
+                 parameters' types are known"
+            ),
+        ),
+        "bare" => {
+            let name = detail.split_whitespace().next().unwrap_or(detail);
+            let example = match name {
+                "map" => "map<str, num>",
+                "fn" => "fn<num, str>, its result first",
+                "struct" => "struct<Point>",
+                "task" => "task<num>",
+                "chan" => "chan<str>",
+                _ => "list<num>",
+            };
+            (
+                SourceErrorCode::BareCollectionType,
+                format!(
+                    "`{name}` here ({detail}) says nothing of what it holds: write its type \
+                     arguments, as `{example}`"
+                ),
+            )
+        }
+        "any" => (
+            SourceErrorCode::UnnarrowedAny,
+            format!(
+                "this {detail} uses a value of type {}, which must be narrowed first: match it by \
+                 its type, as `n: num => ...`, or convert it with `as`, as `value as num`",
+                finding.actual.as_deref().unwrap_or("any")
+            ),
+        ),
+        _ => (SourceErrorCode::UntypedValue, untyped_message(detail)),
+    }
+}
+
+/// The message for a value of no known type, by what the survey found.
+fn untyped_message(detail: &str) -> String {
+    let named = |prefix: &str| {
+        detail
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.split('`').next())
+            .map(str::to_string)
+    };
+    if let Some(callee) = named("call of `") {
+        return format!(
+            "what `{callee}` returns has no type: annotate its result, or convert what it \
+             gives with `as`"
+        );
+    }
+    if let Some(field) = named("read of `") {
+        return format!(
+            "this read of `{field}` has no type, as the value read does not list `{field}`: \
+             give that value a type that does, or convert what it gives with `as`"
+        );
+    }
+    if let Some(name) = named("module value `") {
+        if detail.ends_with("read before it is declared") {
+            return format!(
+                "`{name}` is read before its declaration, where its type is not yet known: \
+                 declare it before it is read, or annotate it"
+            );
+        }
+        return format!(
+            "`{name}` has no type: annotate its declaration, as `val {name}:num = ...`"
+        );
+    }
+    format!(
+        "this {} has no type: annotate the values it uses, or convert them with `as`",
+        detail.to_lowercase()
+    )
 }
 
 struct Survey<'a> {
@@ -106,6 +231,7 @@ impl Survey<'_> {
                 column,
                 kind,
                 detail,
+                actual: None,
             });
         }
     }
@@ -125,6 +251,7 @@ impl Survey<'_> {
                 column,
                 kind,
                 detail,
+                actual: None,
             });
         }
     }
@@ -293,14 +420,14 @@ impl Survey<'_> {
     /// An operation strict typing would reject until its operand of type
     /// `any` is narrowed: a read, a call, or arithmetic.
     fn any_operation(&mut self, expression: &Expr) {
-        let detail = match &expression.kind {
+        let (detail, operand) = match &expression.kind {
             ExprKind::Index { collection, .. } if self.type_of(collection).is_some_and(is_any) => {
-                "read"
+                ("read", self.type_of(collection))
             }
             ExprKind::Call { callee, .. }
                 if callee.span != expression.span && self.type_of(callee).is_some_and(is_any) =>
             {
-                "call"
+                ("call", self.type_of(callee))
             }
             ExprKind::Binary {
                 left,
@@ -318,11 +445,27 @@ impl Survey<'_> {
                 // The value `:+` and `+:` add is only stored.
                 || (!matches!(operator, Binary::Append) && self.type_of(right).is_some_and(is_any))) =>
             {
-                "operator"
+                let left_any =
+                    !matches!(operator, Binary::Prepend) && self.type_of(left).is_some_and(is_any);
+                (
+                    "operation",
+                    if left_any {
+                        self.type_of(left)
+                    } else {
+                        self.type_of(right)
+                    },
+                )
             }
             _ => return,
         };
+        let actual = operand.map(ToString::to_string);
         self.note(expression, "any", detail.to_string());
+        if let Some(finding) = self.findings.last_mut()
+            && finding.kind == "any"
+            && finding.actual.is_none()
+        {
+            finding.actual = actual;
+        }
     }
 }
 

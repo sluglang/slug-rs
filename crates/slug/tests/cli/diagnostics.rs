@@ -1238,3 +1238,76 @@ fn a_module_above_the_search_is_named_without_an_edit() {
     );
     assert_eq!(suggestion["edits"], serde_json::json!([]));
 }
+
+/// Runs `source` with strict typing previewed, `SLUG_STRICT=1`, giving its
+/// exit code and its diagnostic's `code`, from JSON diagnostics.
+fn run_strict(kind: &str, source: &str) -> (Option<i32>, String) {
+    let path = fixture_path(kind);
+    fs::write(&path, source).expect("write strict source");
+    let output = slug()
+        .env("SLUG_STRICT", "1")
+        .arg("--diagnostic-format=json")
+        .arg(&path)
+        .output()
+        .expect("run strict source");
+    fs::remove_file(path).expect("remove strict source");
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    let code = stderr
+        .split("\"code\":\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or("")
+        .to_string();
+    (output.status.code(), code)
+}
+
+#[test]
+fn strict_typing_reports_each_kind_of_untyped_code() {
+    assert_eq!(
+        run_strict(
+            "strict-parameter",
+            "val total = fn(values) { values[0] + values[1] }\nprintln(total([1, 2]))\n"
+        ),
+        (Some(1), "untyped_parameter".to_string())
+    );
+    assert_eq!(
+        run_strict(
+            "strict-any",
+            "val pick = fn(m:map<str, any|nil>):num { m.count + 1 }\nprintln(pick({count: 1}))\n"
+        ),
+        (Some(1), "unnarrowed_any".to_string())
+    );
+    // A bare `list` is allowed and holds values of any type, narrowed before
+    // they are used.
+    assert_eq!(
+        run_strict(
+            "strict-bare",
+            "val first = fn(items:list):num { items[0] + 1 }\nprintln(first([1]))\n"
+        ),
+        (Some(1), "unnarrowed_any".to_string())
+    );
+    assert_eq!(
+        run_strict(
+            "strict-typed",
+            "val first = fn(items:list):num { (items[0] as num) + 1 }\nprintln(first([1]))\n"
+        ),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
+fn untyped_code_runs_without_strict_typing() {
+    let path = fixture_path("gradual-parameter");
+    fs::write(
+        &path,
+        "val total = fn(values) { values[0] + values[1] }\nprintln(total([1, 2]))\n",
+    )
+    .expect("write gradual source");
+    let output = slug().arg(&path).output().expect("run gradual source");
+    fs::remove_file(path).expect("remove gradual source");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).expect("stdout is UTF-8"),
+        "3\n"
+    );
+}

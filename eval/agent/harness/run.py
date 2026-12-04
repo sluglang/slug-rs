@@ -14,6 +14,7 @@ See eval/agent/README.md.
 
 import argparse
 import collections
+import contextlib
 import concurrent.futures
 import datetime
 import json
@@ -58,6 +59,9 @@ ARMS = {
     "testing": {"diagnostics": "json", "fixes": "on", "report": "off", "testing": "on"},
     "report": {"diagnostics": "text", "fixes": "off", "report": "on"},
     "python": {"diagnostics": "text", "fixes": "off", "report": "off", "language": "python"},
+    # `fixes` with strict typing, previewed by `SLUG_STRICT=1`, for the agent's
+    # runs and for grading alike.
+    "strict": {"diagnostics": "json", "fixes": "on", "report": "off", "strict": "on"},
 }
 # The interpreter Python-arm agents and their grading use: the one running
 # the harness.
@@ -215,6 +219,16 @@ ARM_NOTES = {
         "safe to apply. slug-docs/testing.md shows how to test a program's\n"
         "logic in one `slug` run.\n"
     ),
+    "strict": (
+        "\n`slug` reports errors as JSON diagnostics, described in\n"
+        "slug-docs/diagnostics.md. A diagnostic's `fixes` are edits that are\n"
+        "safe to apply. Slug is strictly typed here: every parameter's type\n"
+        "is annotated or follows from how it is used, and a value of type\n"
+        "`any|nil`, such as JSON that `slug.fmt.json` parses, is narrowed with\n"
+        "`match` or converted with `value as Type` before it is read, called,\n"
+        "or computed with. slug-docs/language-specification.md describes\n"
+        "types, `as`, and `match`.\n"
+    ),
     "report": (
         "\n`slug report <file>` prints a JSON capability report of what a\n"
         "program can touch, described in slug-docs/capability-report.md.\n"
@@ -245,7 +259,7 @@ def plan(arguments):
             # for review. Skipping the other pairings keeps runs informative.
             if kind in ("coding", "project") and arm == "report":
                 continue
-            if kind == "review" and arm in ("json", "fixes", "testing"):
+            if kind == "review" and arm in ("json", "fixes", "testing", "strict"):
                 continue
             if arm == "python" and not (kind == "project" and projects.supports_python(directory)):
                 continue
@@ -510,6 +524,7 @@ def execute(run, arguments, slug, install, results_dir, references, codex_home):
         "SLUG_EVAL_DIAGNOSTICS": arm["diagnostics"],
         "SLUG_EVAL_FIXES": arm["fixes"],
         "SLUG_EVAL_REPORT": arm["report"],
+        "SLUG_EVAL_STRICT": arm.get("strict", "off"),
     }
     command, agent_environment = agent_command(run, arguments, workspace, log_directory, codex_home)
     environment.update(agent_environment)
@@ -567,7 +582,8 @@ def execute(run, arguments, slug, install, results_dir, references, codex_home):
             record["slug_stopped"] = stopped(invocations)
         record["python_version"] = platform.python_version()
         record["program_runs"] = dict(collections.Counter(item.get("program") for item in invocations))
-    record.update(check(run, workspace, slug, references))
+    with strict_typing(run):
+        record.update(check(run, workspace, slug, references))
     shutil.copytree(workspace, run_dir / "workspace", ignore=shutil.ignore_patterns("slug-docs"))
     shutil.copy2(log, run_dir / "slug-invocations.jsonl")
     shutil.rmtree(run_temp, ignore_errors=True)
@@ -700,6 +716,24 @@ def codex_python_commands(stdout):
             found.append({"command": text.strip()[:200], "program": program, "exit": item.get("exit_code")})
             break
     return found
+
+
+@contextlib.contextmanager
+def strict_typing(run):
+    """Grades a strict-arm run under strict typing, as its agent wrote it:
+    every program grading runs inherits the environment."""
+    if ARMS[run["arm"]].get("strict") != "on":
+        yield
+        return
+    previous = os.environ.get("SLUG_STRICT")
+    os.environ["SLUG_STRICT"] = "1"
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("SLUG_STRICT", None)
+        else:
+            os.environ["SLUG_STRICT"] = previous
 
 
 def check(run, workspace, slug, references):

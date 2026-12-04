@@ -1323,7 +1323,18 @@ preconditions above as the condition for switching; its path is:
     is the heavier alternative, which can also say "the same record with a
     field added"; not planned. Needs a decision record and a spec section.
 - [ ] Run the agent evaluation projects, to check the diagnostics let agents
-  finish them.
+  finish them. Strict typing is previewed with `SLUG_STRICT=1` (2026-12-04):
+  the first strict report finding in a module is a compile error, under
+  `untyped_parameter`, `untyped_value`, or `unnarrowed_any`, and a bare
+  collection annotation holds values of any type, as decided, rather than
+  being an error; a bare kind in a match stays a kind test. The harness's
+  `strict` arm is `fixes` with it, for agents and grading alike. Every
+  reference and grader passes under it, and every library module compiles
+  under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
+  import each other, and a module in a cycle has no types where the other
+  is checked. Typing an import cycle, by declaring each module's exported
+  signatures before checking the bodies, is left for later; the switch
+  needs it.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

@@ -209,11 +209,15 @@ val main = fn(args:list<str>):num {
     }
     // Without the permission no module can be described, so say so once.
     val probe = test.attempt(fn() { describe("slug.test", unexported = true) })
-    if (probe.threw && probe.value.type == "permission") {
-        val msg = probe.value.msg
-        println("cannot run tests: $msg")
-        println(usage)
-        return 2
+    if (probe.threw) {
+        match probe.value {
+            {type: "permission", msg: msg} => {
+                println("cannot run tests: $msg")
+                println(usage)
+                return 2
+            }
+            _ => nil
+        }
     }
     val failed = map(args, runClutch)
     val count = fn(i:num, sum:num):num { if (i == len(failed)) { sum } else { recur(i + 1, sum + failed[i]) } }

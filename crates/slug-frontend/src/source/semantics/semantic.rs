@@ -2166,7 +2166,30 @@ fn map_record_fields(
         })
 }
 
+/// Whether strict typing is previewed, with `SLUG_STRICT` set: a bare
+/// collection annotation then holds values of any type, as it will once
+/// typing is only strict (docs/decisions/2026-11-28-strict-typing-only.md).
+pub(super) fn strict_typing() -> bool {
+    static STRICT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STRICT.get_or_init(|| {
+        std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0")
+    })
+}
+
 fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
+    // Under strict typing a bare collection holds values of any type, which
+    // are narrowed before use, rather than of types inference may fill.
+    if strict_typing() {
+        match name {
+            "list" => return Type::List(Some(Box::new(Type::universal()))),
+            "map" => {
+                return Type::Map(Some((Box::new(Type::Any), Box::new(Type::universal()))));
+            }
+            "task" => return Type::Task(Some(Box::new(Type::universal()))),
+            "chan" => return Type::Channel(Some(Box::new(Type::universal()))),
+            _ => {}
+        }
+    }
     if let Some(index) = type_parameters
         .iter()
         .position(|parameter| parameter == name)
