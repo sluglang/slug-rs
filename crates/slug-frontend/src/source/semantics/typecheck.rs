@@ -8954,7 +8954,20 @@ fn require(expected: &Type, actual: &Type, span: &SourceSpan) -> Result<(), Sour
         } else {
             ""
         };
-        let detail = format!("{detail}{literal}");
+        // A value of any type, as an element of a bare `list` or a field of
+        // parsed JSON, is narrowed or converted before it is used as one.
+        let any = if actual.contains_part(&|part| matches!(part, Type::Any))
+            && !expected.contains_part(&|part| matches!(part, Type::Any))
+        {
+            format!(
+                "; a value of any type is narrowed first: match it by its type, or convert it \
+                 with `as`, as `value as {expected_display}`, or give where it comes from a \
+                 type, as `list<{expected_display}>` for a bare `list`"
+            )
+        } else {
+            String::new()
+        };
+        let detail = format!("{detail}{literal}{any}");
         Err(SourceError::semantic(
             SourceErrorCode::TypeMismatch,
             format!("expected {expected_display}, got {actual_display}{detail}"),
@@ -8985,6 +8998,13 @@ fn explain_nil_start(
     };
     if binding.nil_start.is_none() {
         return error;
+    }
+    // What started as `nil` says better than the general hint how to type it.
+    if let Some(hint) = error
+        .message
+        .find("; a value of any type is narrowed first")
+    {
+        error.message.truncate(hint);
     }
     if let Some(origin) = nil_start_origin(name, binding) {
         error.message = format!("{}: {origin}", error.message);
@@ -10070,6 +10090,14 @@ mod tests {
             "val words = cfg(\"w\", [\"a\", \"b\"])\nval w:list<str> = words :+ \"c\"\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
+    }
+
+    #[test]
+    fn a_value_of_any_type_says_how_to_narrow_it() {
+        refuses(
+            "val v:any|nil = 1\nval n:num = v\n",
+            "expected num, got any|nil; a value of any type is narrowed first",
+        );
     }
 
     #[test]

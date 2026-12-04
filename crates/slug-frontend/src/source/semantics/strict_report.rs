@@ -99,6 +99,15 @@ pub(super) fn enforce_if_asked(
     if std::env::var_os("SLUG_STRICT").is_none_or(|value| value.is_empty() || value == "0") {
         return Ok(());
     }
+    // A module that imports one that does not compile has no types for what
+    // it uses of it: that module's own error is the one to fix.
+    if let Some((import, module, reason)) = first_unavailable_import(expressions, analysis) {
+        return Err(SourceError::semantic(
+            SourceErrorCode::UntypedValue,
+            format!("module `{module}` has no types here, because {reason}"),
+            import,
+        ));
+    }
     // A bare collection annotation is allowed: under strict typing it holds
     // values of any type, which are narrowed where they are used.
     let findings = survey(expressions, analysis)
@@ -119,6 +128,47 @@ pub(super) fn enforce_if_asked(
         error.actual = Some(actual.as_str().into());
     }
     Err(error)
+}
+
+/// Calls `visit` with `expression` and each expression in it.
+fn walk(expression: &Expr, visit: &mut impl FnMut(&Expr)) {
+    visit(expression);
+    expression.for_each_child(|child| walk(child, visit));
+}
+
+/// The first `import` of a module, by where it is written, that could not
+/// be loaded: where it is, the module, and why.
+fn first_unavailable_import(
+    expressions: &[Expr],
+    analysis: &SemanticAnalysis,
+) -> Option<(slug_vm::SourceSpan, String, String)> {
+    if analysis.unavailable_imports.is_empty() {
+        return None;
+    }
+    let mut found: Option<(slug_vm::SourceSpan, String, String)> = None;
+    let mut visit = |expression: &Expr| {
+        if let ExprKind::Call { callee, arguments } = &expression.kind
+            && matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+        {
+            for argument in arguments {
+                if let super::ast::CallArgument::Positional(Expr {
+                    kind: ExprKind::Value(Value::Str(module)),
+                    ..
+                }) = argument
+                    && let Some(reason) = analysis.unavailable_imports.get(module.as_ref())
+                    && found.as_ref().is_none_or(|(span, ..)| {
+                        (expression.span.line, expression.span.column) < (span.line, span.column)
+                    })
+                {
+                    found = Some((expression.span.clone(), module.to_string(), reason.clone()));
+                }
+            }
+        }
+    };
+    for expression in expressions {
+        walk(expression, &mut visit);
+    }
+    found
 }
 
 /// The code and message of a strict typing error for `finding`.
@@ -175,6 +225,17 @@ fn untyped_message(detail: &str) -> String {
         return format!(
             "what `{callee}` returns has no type: annotate its result, or convert what it \
              gives with `as`"
+        );
+    }
+    if let Some(member) = named("member `") {
+        let module = detail
+            .split("of module `")
+            .nth(1)
+            .and_then(|rest| rest.split('`').next())
+            .unwrap_or("the module");
+        return format!(
+            "`{module}.{member}` has no type: give `{member}` a type where `{module}` \
+             declares it, annotating its parameters and result"
         );
     }
     if let Some(field) = named("read of `") {
@@ -407,11 +468,18 @@ impl Survey<'_> {
                 }
             }
             ExprKind::Call { callee, .. } => format!("call of `{}`", callee_name(callee)),
-            ExprKind::Index { index, .. } => match &index.kind {
-                ExprKind::Value(Value::Str(field)) => format!("read of `{field}`"),
+            ExprKind::Index { collection, index } => match (&collection.kind, &index.kind) {
+                (ExprKind::Name(module), ExprKind::Value(Value::Str(member)))
+                    if self.modules.contains(module) =>
+                {
+                    format!("member `{member}` of module `{module}`")
+                }
+                (_, ExprKind::Value(Value::Str(field))) => format!("read of `{field}`"),
                 _ => "index".to_string(),
             },
-            ExprKind::Binary { operator, .. } => format!("operator {operator:?}"),
+            ExprKind::Binary { operator, .. } => {
+                format!("operator `{}`", operator_symbol(*operator))
+            }
             other => expression_kind(other),
         };
         self.note(expression, "unknown", detail);
@@ -564,6 +632,34 @@ fn callee_name(callee: &Expr) -> String {
             _ => "a value".to_string(),
         },
         _ => "a value".to_string(),
+    }
+}
+
+/// How `operator` is written.
+fn operator_symbol(operator: Binary) -> &'static str {
+    match operator {
+        Binary::Or => "||",
+        Binary::And => "&&",
+        Binary::Coalesce => "??",
+        Binary::BitOr => "|",
+        Binary::BitXor => "^",
+        Binary::BitAnd => "&",
+        Binary::ShiftLeft => "<<",
+        Binary::ShiftRight => ">>",
+        Binary::Pipeline => "/>",
+        Binary::Append => ":+",
+        Binary::Prepend => "+:",
+        Binary::Add => "+",
+        Binary::Subtract => "-",
+        Binary::Multiply => "*",
+        Binary::Divide => "/",
+        Binary::Modulo => "%",
+        Binary::Equal => "==",
+        Binary::NotEqual => "!=",
+        Binary::Greater => ">",
+        Binary::GreaterEqual => ">=",
+        Binary::Less => "<",
+        Binary::LessEqual => "<=",
     }
 }
 

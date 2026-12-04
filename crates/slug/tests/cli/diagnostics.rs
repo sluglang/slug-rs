@@ -1311,3 +1311,36 @@ fn untyped_code_runs_without_strict_typing() {
         "3\n"
     );
 }
+
+#[test]
+fn strict_typing_reports_a_broken_import_where_it_is_imported() {
+    let directory =
+        std::env::temp_dir().join(format!("slug-cli-strict-import-{}", std::process::id()));
+    fs::create_dir_all(&directory).expect("create strict import directory");
+    fs::write(
+        directory.join("bad.slug"),
+        "export val run = fn(source:str):num { source }\n",
+    )
+    .expect("write broken module");
+    fs::write(
+        directory.join("main.slug"),
+        "val b = import(\"bad\")\nprintln(b.run(\"x\"))\n",
+    )
+    .expect("write importer");
+    let output = slug()
+        .env("SLUG_STRICT", "1")
+        .current_dir(&directory)
+        .arg("main.slug")
+        .output()
+        .expect("run importer");
+    fs::remove_dir_all(&directory).expect("remove strict import directory");
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert_eq!(output.status.code(), Some(1));
+    // The module's own error, not an untyped call of what it exports.
+    assert!(
+        stderr.contains(
+            "module `bad` has no types here, because it does not compile: expected num, got str"
+        ),
+        "{stderr}"
+    );
+}

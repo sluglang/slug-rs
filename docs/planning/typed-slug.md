@@ -1328,7 +1328,17 @@ preconditions above as the condition for switching; its path is:
   `untyped_parameter`, `untyped_value`, or `unnarrowed_any`, and a bare
   collection annotation holds values of any type, as decided, rather than
   being an error; a bare kind in a match stays a kind test. The harness's
-  `strict` arm is `fixes` with it, for agents and grading alike. Every
+  `strict` arm is `fixes` with it, for agents and grading alike. A first
+  Codex pilot was invalid, as the user's shell setup made agents bypass the
+  harness's `slug`; the harness now isolates agents' environment. The
+  second (`codex-strict-pilot-2`) passed every case of jobs, json, and tiny,
+  with about 1.5 to 2 times the turns of `fixes` runs and many more failed
+  runs. Most strict errors were misplaced: a test file importing a module
+  that no longer compiled was told what the module's function returns has
+  no type, at the call, rather than the module's own error. Fixed: such an
+  import is now reported where it is imported, with the module's error; a
+  module member of unknown type, and an operator, are named as written; and
+  a mismatch whose value is of any type says how to narrow it. Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other

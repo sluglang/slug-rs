@@ -490,6 +490,9 @@ pub(super) struct SemanticAnalysis {
     /// The names `{*}` declarations define, or `None` when one selects from
     /// a map whose entries are not known until it runs.
     pub(super) selected_globals: Option<HashSet<String>>,
+    /// Each module the module imports that could not be loaded, as one that
+    /// does not compile, with why.
+    pub(super) unavailable_imports: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1585,6 +1588,7 @@ impl Environment {
             boundary_checks,
             selected_globals: (!records.unknown_selection)
                 .then(|| records.selected_globals.clone()),
+            unavailable_imports: self.imports.unavailable.clone(),
         }
     }
 
