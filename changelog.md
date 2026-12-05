@@ -153,6 +153,14 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- **Breaking:** a match no case of which matches throws the runtime error
+  `match` ("no case of this match matched the value"), as a destructuring
+  that does not match does, rather than giving `nil`
+  ([exhaustive matches](docs/decisions/2026-12-04-exhaustive-matches.md),
+  step 3). Checked matches cover every value; this is reached only by a
+  subject of unknown type in gradual code, or a value that broke its type.
+  `MatchFailure` carries which failure it is; existing bytecode's is a
+  destructuring's.
 - **Breaking:** every match must be exhaustive, whatever its subject's type
   ([exhaustive matches](docs/decisions/2026-12-04-exhaustive-matches.md),
   step 2). A match over a list, map, record, or `any|nil` that leaves

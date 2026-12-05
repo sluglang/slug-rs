@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted on 2026-12-04; steps 1 and 2 of its path, list and tuple
-coverage and the compile error for every subject type, are implemented. Part of the path of [strict typing
+Accepted on 2026-12-04; steps 1 to 3 of its path, list and tuple
+coverage, the compile error for every subject type, and the runtime error,
+are implemented. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md). It replaces the rule of
 [static match coverage](2026-08-29-static-match-coverage.md) that coverage
 is checked only for closed subject types, and that a match no case matches
@@ -71,10 +72,12 @@ behaviour, under every subject type, not an option or a mode.
   when each key's pattern covers its field, and never covers a `map<K, V>`
   or `any|nil`, whose keys may be absent; such a subject needs a binding
   or `_`.
-- **An unmatched match throws** the runtime error `match`, as a failed
-  destructuring does, rather than giving `nil`. Checked code cannot reach it;
-  it is the backstop for a subject whose value broke its type, as through a
-  native function.
+- **An unmatched match throws** the runtime error `match`, "no case of this
+  match matched the value", as a failed destructuring does, rather than
+  giving `nil`. Checked code cannot reach it; it is the backstop for a
+  subject whose value broke its type, as through a native function, and
+  for a subject of unknown type in gradual code, which the checker leaves
+  to run time.
 - **Unreachable cases** stay an error, `unreachable_match_case`, and gain
   the same list and tuple knowledge.
 

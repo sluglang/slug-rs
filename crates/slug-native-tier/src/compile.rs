@@ -105,7 +105,7 @@ fn supported(op: &Op) -> bool {
             | Op::LeaveScope
             | Op::Return
             | Op::Throw
-            | Op::MatchFailure
+            | Op::MatchFailure { .. }
             | Op::CheckFailed(_)
             | Op::CheckKinds { .. }
             | Op::NotImplemented
@@ -749,7 +749,7 @@ impl<'a> Lowering<'a> {
             // others' block ends leave to the interpreter, which runs them.
             Op::RecurPositional(_)
             | Op::Throw
-            | Op::MatchFailure
+            | Op::MatchFailure { .. }
             | Op::CheckFailed(_)
             | Op::NotImplemented => {}
             Op::CallGlobalPooled { .. } | Op::CallPositional(_) | Op::CallPositionalProven(_) => {

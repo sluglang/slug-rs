@@ -218,7 +218,11 @@ pub enum Op {
         operands: usize,
         target: usize,
     },
-    MatchFailure,
+    /// Fails a pattern: a destructuring declaration's, or, `unmatched`, a
+    /// `match` no case of which matched, which every match must cover.
+    MatchFailure {
+        unmatched: bool,
+    },
     /// Fails an annotation check of the value on the stack: a runtime type
     /// error whose message is the string constant at the index, followed by
     /// the value's type.

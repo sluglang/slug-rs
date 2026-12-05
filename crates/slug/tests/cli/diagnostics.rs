@@ -1429,3 +1429,32 @@ fn a_match_of_an_empty_list_a_typed_list_and_a_throw_is_typed() {
     );
     assert_eq!((code, error.as_str()), (Some(0), ""));
 }
+
+#[test]
+fn a_match_no_case_matches_throws_at_run_time() {
+    // The checker leaves a subject of unknown type to run time, where a
+    // match no case matches throws, as a destructuring does.
+    let path = fixture_path("unmatched-match");
+    fs::write(
+        &path,
+        "val f = fn(op) { match op { \"+\" => 1; \"-\" => 2 } }\nprintln(f(\"+\"))\nprintln(f(\"*\"))\n",
+    )
+    .expect("write unmatched match source");
+    let output = slug()
+        .arg("--diagnostic-format=json")
+        .arg(&path)
+        .output()
+        .expect("run unmatched match source");
+    fs::remove_file(path).expect("remove unmatched match source");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(output.stdout).expect("stdout is UTF-8"),
+        "1\n"
+    );
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(
+        stderr
+            .contains("\"code\":\"match\",\"message\":\"no case of this match matched the value\""),
+        "{stderr}"
+    );
+}

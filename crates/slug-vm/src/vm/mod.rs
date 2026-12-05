@@ -3428,7 +3428,11 @@ impl Vm {
             PackedOpcode::MatchFailure => {
                 return Err(self.error_at(
                     RuntimeErrorKind::Match,
-                    "destructuring pattern did not match".into(),
+                    if instruction.a == 0 {
+                        "destructuring pattern did not match".into()
+                    } else {
+                        "no case of this match matched the value".into()
+                    },
                 ));
             }
             PackedOpcode::CheckFailed => {

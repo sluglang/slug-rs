@@ -1909,10 +1909,12 @@ impl Compiler {
                     state.patch(jump);
                 }
             }
+            // Every match covers its subject's values, which the checker
+            // proves; one that does not match throws, as a destructuring does.
             if !locals {
                 state.emit(Op::Pop, &subject.span);
             }
-            state.emit(Op::Nil, &subject.span);
+            state.emit(Op::MatchFailure { unmatched: true }, &subject.span);
             for end in ends {
                 state.patch(end);
             }
@@ -2145,7 +2147,7 @@ impl Compiler {
             for _ in &bindings {
                 state.emit(Op::Pop, span);
             }
-            state.emit(Op::MatchFailure, span);
+            state.emit(Op::MatchFailure { unmatched: false }, span);
             state.patch(end);
             Ok(())
         })

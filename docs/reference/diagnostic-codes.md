@@ -67,6 +67,10 @@ Runtime and module diagnostics use these codes: `invalid_bytecode`, `type`,
 `module_not_found`, `not_implemented`, `match`, `thrown`, `permission`,
 `fork`, or `annotation_mismatch`. `annotation_mismatch` is a value that
 failed an [annotation check](../language/annotation-checks.md).
+`match` is a pattern that did not match: a destructuring declaration's,
+or a `match` no case of which matched, which a subject of unknown type
+leaves to run time ([exhaustive
+matches](../decisions/2026-12-04-exhaustive-matches.md)).
 `capability_unavailable` is an operation the runtime build leaves
 out: `spawn`, `nursery`, or a timer or task-await `select` case without
 Slug-managed concurrency. `out_of_bounds` is an index past either end

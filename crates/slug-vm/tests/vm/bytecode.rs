@@ -599,7 +599,10 @@ fn concatenates_lists_through_private_add_bytecode() {
 #[test]
 fn turns_destructuring_match_failure_into_a_source_located_runtime_error() {
     let mut main = Chunk::new("main", 0);
-    main.emit_at(Op::MatchFailure, SourceSpan::new("destructure.slug", 4, 7));
+    main.emit_at(
+        Op::MatchFailure { unmatched: false },
+        SourceSpan::new("destructure.slug", 4, 7),
+    );
     let error = Vm::new()
         .run(&program_with_main(main), 0)
         .expect_err("match failure must be checked");

@@ -1012,7 +1012,9 @@ impl Program {
                 operand(*target),
                 operand(*operands),
             ),
-            Op::MatchFailure => (PackedOpcode::MatchFailure, 0, 0, 0),
+            Op::MatchFailure { unmatched } => {
+                (PackedOpcode::MatchFailure, u32::from(*unmatched), 0, 0)
+            }
             Op::CheckFailed(message) => (PackedOpcode::CheckFailed, operand(*message), 0, 0),
             Op::CheckKinds { kinds, message } => {
                 (PackedOpcode::CheckKinds, *kinds, operand(*message), 0)
@@ -1211,7 +1213,9 @@ impl Program {
                 target: n(instruction.b),
                 operands: n(instruction.c),
             },
-            PackedOpcode::MatchFailure => Op::MatchFailure,
+            PackedOpcode::MatchFailure => Op::MatchFailure {
+                unmatched: instruction.a != 0,
+            },
             PackedOpcode::CheckFailed => Op::CheckFailed(n(instruction.a)),
             PackedOpcode::CheckKinds => Op::CheckKinds {
                 kinds: instruction.a,
@@ -1897,9 +1901,11 @@ impl Program {
         next: Option<(usize, usize)>,
     ) -> Option<Vec<(usize, usize)>> {
         Some(match op {
-            Op::Return | Op::Throw | Op::MatchFailure | Op::CheckFailed(_) | Op::NotImplemented => {
-                Vec::new()
-            }
+            Op::Return
+            | Op::Throw
+            | Op::MatchFailure { .. }
+            | Op::CheckFailed(_)
+            | Op::NotImplemented => Vec::new(),
             Op::Recur(_) | Op::RecurPooled(_) | Op::RecurPositional(_) => return None,
             Op::Jump(target) => vec![(*target, height)],
             Op::JumpIfFalse(target)
@@ -2006,7 +2012,7 @@ impl Program {
                     instruction.op,
                     Op::Return
                         | Op::Throw
-                        | Op::MatchFailure
+                        | Op::MatchFailure { .. }
                         | Op::CheckFailed(_)
                         | Op::NotImplemented
                 )
@@ -2234,7 +2240,7 @@ impl Program {
             | Op::JumpIfProvided { .. }
             | Op::EnterScope
             | Op::LeaveScope
-            | Op::MatchFailure
+            | Op::MatchFailure { .. }
             | Op::CheckFailed(_)
             | Op::CheckKinds { .. }
             | Op::NotImplemented => (0, 0),
