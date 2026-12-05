@@ -1370,7 +1370,9 @@ preconditions above as the condition for switching; its path is:
   done: those three are typed as pairs; subjects of unknown type are exempt
   until typed, which the switch ends; and seven test programs that relied
   on the fallthrough say what they mean. Step 3, the runtime `match` error,
-  is done; no test, clutch suite, reference, or benchmark reached it. Every
+  is done; no test, clutch suite, reference, or benchmark reached it.
+  Steps 4 and 5, the migration (done with step 2) and the documentation,
+  are done: the decision is implemented. Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other

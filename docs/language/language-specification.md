@@ -575,7 +575,14 @@ rule and current implementation boundary.
 ## Pattern matching
 
 `match` selects the first matching case. A case may have a guard introduced by
-`if`. Pattern alternatives in one case are separated by `,`, as in
+`if`. A match covers every value of its subject, or is the compile error
+`non_exhaustive_match`; `_ => nil` gives `nil` for the values no other case
+matches. List, tuple, record, and literal patterns count toward coverage, as
+`[]` and `[h, ...t]` cover a list, and a guarded case covers nothing. A
+subject of unknown type, in gradual code, is checked once it has a type; a
+match no case of which matches at run time throws the runtime error `match`.
+[Match and Destructuring](match-and-destructuring.md#coverage) gives the rules.
+Pattern alternatives in one case are separated by `,`, as in
 `"+", "-" => ...`, and are allowed only when they do not create bindings. If the subject is a map literal, it must be parenthesized to avoid
 being read as the case block: `match ({name: "Slug"}) { {name} => name }`.
 A guard whose ordering comparison receives incompatible operand types evaluates

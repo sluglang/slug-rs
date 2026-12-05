@@ -49,8 +49,11 @@ println(display("ready"))
 Match cases use `=>` and are separated by newlines or semicolons. `_` is a
 wildcard; ordinary names bind values, rather than comparing to an existing
 variable. Use a pinned pattern (`^name`) to compare to an existing value.
-Type constraints such as `items:list` narrow a case's value. Cover all possible
-inputs; use a deliberate fallback when the input is open-ended. A tag test in
+Type constraints such as `items:list` narrow a case's value. A match must
+cover every value its subject may have, or it does not compile: `[]` and
+`[h, ...t]` cover a list, and a binding or `_` covers the rest. End a match
+of an open-ended value, as a map or `any|nil`, with `_ => nil` when the
+rest should give `nil`. A tag test in
 `slug.std`'s `filter` or `find` narrows what they give, so `filter(events,
 fn(e) { e.kind == "war" })` is a list of the `"war"` events.
 
@@ -142,7 +145,10 @@ println(safe())
 enclosing scope exits. `defer onsuccess` runs only after success.
 `defer onerror(error)` recovers if its handler completes without throwing;
 its result becomes the function result. A handler that only logs must end
-with `throw error` to preserve failure. Slug has no `try`/`catch` syntax.
+with `throw error` to preserve failure. What it catches is `any|nil`:
+match its shape, as `match error { {type: "io", msg: m} => ...; _ => throw
+error }`, so errors it does not name keep propagating. Slug has no
+`try`/`catch` syntax.
 For expected invalid input, consider an explicit result value instead of
 recovering from an unrelated runtime fault.
 

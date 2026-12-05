@@ -2,9 +2,7 @@
 
 ## Status
 
-Accepted on 2026-12-04; steps 1 to 3 of its path, list and tuple
-coverage, the compile error for every subject type, and the runtime error,
-are implemented. Part of the path of [strict typing
+Accepted on 2026-12-04, and implemented on 2026-12-05. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md). It replaces the rule of
 [static match coverage](2026-08-29-static-match-coverage.md) that coverage
 is checked only for closed subject types, and that a match no case matches

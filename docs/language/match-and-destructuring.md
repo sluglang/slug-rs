@@ -2,7 +2,11 @@
 
 `match` evaluates its optional subject once and tests cases from top to bottom.
 The first matching case whose optional `if` guard is true supplies the result.
-If no case matches, the result is `nil`.
+A match covers every value its subject may have: one that does not is the
+compile error `non_exhaustive_match`. End it with `_ => nil` to give `nil` for
+the values no other case matches. A match no case of which matches at run
+time, which only a subject of unknown type in gradual code can reach, throws
+the runtime error `match`, as a destructuring that does not match does.
 
 ```slug
 match value {
@@ -24,6 +28,28 @@ A match in a pipeline omits its subject because the pipeline supplies it:
 ```slug
 value /> match { [head, ...] => head; _ => nil }
 ```
+
+## Coverage
+
+The checker proves a match covers its subject's values by the types its cases
+take whole, as `n: num` and `_: str` cover a `num|str`, and by their
+structure:
+
+- `[]` and `[h, ...t]` together cover a list; a list pattern with a rest
+  covers the lists at least as long as its items;
+- items that each cover their element cover a tuple, as `[n, _]` covers a
+  `[num, str]`, and a list literal subject, including a function's `match`
+  body over its arguments, is the tuple it is;
+- `true` and `false` cover a `bool`, `nil` covers `nil`, and a string or
+  number literal covers its literal type;
+- map patterns cover a record type when each field's patterns cover that
+  field's values. A map pattern never covers a `map<K, V>` or `any|nil`,
+  whose keys may be absent, so such a match ends with a binding or `_`.
+
+A guard may be false, so a guarded case covers nothing. A case that earlier
+cases already cover is `unreachable_match_case`. In an `onerror` handler,
+whose caught value is `any|nil`, end a match of it with `_ => throw err`, so
+errors it does not name keep propagating.
 
 ## Patterns
 

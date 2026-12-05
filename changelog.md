@@ -153,6 +153,10 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- The specification, `match-and-destructuring.md`'s new Coverage section,
+  and the agent guide's language and troubleshooting pages say that every
+  match is exhaustive, what covers a list, tuple, or record, and to end an
+  `onerror` handler's match with `_ => throw error`.
 - **Breaking:** a match no case of which matches throws the runtime error
   `match` ("no case of this match matched the value"), as a destructuring
   that does not match does, rather than giving `nil`

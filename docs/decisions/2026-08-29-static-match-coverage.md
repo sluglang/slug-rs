@@ -1,5 +1,12 @@
 # Diagnose closed type-constrained match coverage
 
+## Status
+
+Superseded in part by [exhaustive
+matches](2026-12-04-exhaustive-matches.md): every match must be exhaustive,
+whatever its subject's type, structural patterns establish coverage, and an
+unmatched match throws rather than giving `nil`.
+
 ## Context
 
 Whole-case type constraints let Slug describe a match over a known union, but
