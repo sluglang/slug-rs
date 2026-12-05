@@ -153,6 +153,9 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- The ESP32-S3 firmware programs, `blink.slug` and `tasks.slug`, are typed,
+  so every Slug file in the repository but the fixtures meant to fail now
+  compiles under strict typing.
 - Under strict typing a module used as a value, an import binding or a
   static `import(...)` call, as a fork's result or a `var`'s, is the map
   of its exports, `map<str, any|nil>`, read by key, as a computed import

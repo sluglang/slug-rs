@@ -3,12 +3,12 @@ val time = import("slug.time")
 
 // Three tasks blink three PinPulse LEDs, each at its own pace on the VM's
 // timers, while the main task counts their blinks from a channel.
-val BLINKERS = [[4, 150], [5, 400], [6, 1000]]
+val BLINKERS:list<[num, num]> = [[4, 150], [5, 400], [6, 1000]]
 
 // Blinks `pin` every `period` milliseconds, sending it to `blinks` after
 // each blink.
-val blink = fn(pin, period, blinks) {
-    val go = fn(on) {
+val blink = fn(pin:num, period:num, blinks:chan<num>) {
+    val go = fn(on:bool) {
         gpio.write(pin, on)
         time.sleepMs(period)
         if (!on) { select { send blinks, pin } }
@@ -18,8 +18,8 @@ val blink = fn(pin, period, blinks) {
 }
 
 val main = fn() {
-    val blinks = chan(8)
-    val start = fn(i) {
+    val blinks:chan<num> = chan(8)
+    val start = fn(i:num) {
         if (i < len(BLINKERS)) {
             val [pin, period] = BLINKERS[i]
             spawn { blink(pin, period, blinks) }
@@ -27,7 +27,7 @@ val main = fn() {
         }
     }
     start(0)
-    val count = fn(n) {
+    val count = fn(n:num) {
         val pin = select { recv blinks }
         if ((n + 1) % 10 == 0) { println("blinks: ", n + 1, " (last on GPIO ", pin, ")") }
         recur(n + 1)

@@ -7,7 +7,7 @@ val pins = [
     1, 2, 42, 41, 40, 39, 38, 0, 45, 48, 47, 21,
 ]
 
-val setAll = fn(index, level) {
+val setAll = fn(index:num, level:bool):nil {
     if (index == len(pins)) {
         nil
     } else {
@@ -16,7 +16,7 @@ val setAll = fn(index, level) {
     }
 }
 
-val chase = fn(index) {
+val chase = fn(index:num):nil {
     if (index == len(pins)) {
         nil
     } else {
