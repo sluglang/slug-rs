@@ -1417,3 +1417,15 @@ fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_match_of_an_empty_list_a_typed_list_and_a_throw_is_typed() {
+    // Under strict typing the empty literal joins the other case's
+    // `list<any|nil>`, rather than the union keeping its bare `list`.
+    let (code, error) = run_strict(
+        "empty-list-union",
+        "val fail = fn(kind:str) {\n    throw Error {type: kind, msg: kind}\n}\n\
+         val f = fn(k:str, xs:list<any|nil>):list {\n    match k {\n        \"a\" => { println(1); [] }\n        \"b\" => xs\n        _ => fail(\"x\")\n    }\n}\nprintln(f(\"a\", []))\n",
+    );
+    assert_eq!((code, error.as_str()), (Some(0), ""));
+}

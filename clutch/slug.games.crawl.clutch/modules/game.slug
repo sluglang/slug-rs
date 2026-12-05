@@ -2761,10 +2761,13 @@ val characterMenu = fn(c:level.Character, page:str):Shown {
             val greeting = if (c.role == "guard" || c.role == "townsperson") { name + "." }
                 else if (c.role == "captain") { name + ": \"" + posted + "\"" }
                 else { name + ": \"" + (prices ?? lines[0]) + "\"" }
-            val entries = match c.role {
-                "captain" => (if (here.gold > 0) {
-                    [{key: "1", label: "Claim " + here.gold + " gold for " + here.kills + (if (here.kills == 1) { " kill" } else { " kills" }), act: ["claim"]}]
-                } else { [] }) + [{key: "2", label: "Talk", act: ["talk"]}]
+            val entries:list<Choice> = match c.role {
+                "captain" => {
+                    val talk:Choice = {key: "2", label: "Talk", act: ["talk"]}
+                    if (here.gold > 0) {
+                        [{key: "1", label: "Claim " + here.gold + " gold for " + here.kills + (if (here.kills == 1) { " kill" } else { " kills" }), act: ["claim"]}, talk]
+                    } else { [talk] }
+                }
                 "trader", "quartermaster" => [
                     {key: "1", label: "Buy", act: ["page", "buy"]},
                     {key: "2", label: "Sell", act: ["page", "sell"]},
@@ -2889,11 +2892,11 @@ val menuOf = fn():Shown {
             val worn = player.armour
             val items = filter(player.pack, fn(e) { e.letter != worn })
             val gold = player.gold
-            val some = if (gold >= 20) { [{key: "1", label: "10 gold", act: ["gold", 10]}] } else { [] }
-            val all = if (gold > 0) { [{key: "2", label: "All your gold (" + gold + ")", act: ["gold", gold]}] } else { [] }
+            val some:list<Choice> = if (gold >= 20) { [{key: "1", label: "10 gold", act: ["gold", 10]}] } else { [] }
+            val all:list<Choice> = if (gold > 0) { [{key: "2", label: "All your gold (" + gold + ")", act: ["gold", gold]}] } else { [] }
             {
                 title: "Give " + name + ":",
-                entries: map(items, fn(e) {
+                entries: map(items, fn(e):Choice {
                     val held = if (e.letter == player.weapon) { " (weapon in hand)" } else { "" }
                     {key: e.letter, label: nameOf(e.item, 1) + held, act: ["item", e.letter]}
                 }) + some + all,

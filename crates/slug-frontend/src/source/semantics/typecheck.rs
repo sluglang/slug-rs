@@ -3482,7 +3482,7 @@ fn check_expression_inner(
                     .transpose()?
                     .unwrap_or(Type::Nil);
                 environment.merge_compatible_types(&then_environment, &else_environment);
-                Ok(Type::union([left, right]))
+                Ok(join_branches(vec![left, right]))
             }
             ExprKind::Binary {
                 left,
@@ -4210,7 +4210,7 @@ fn check_expression_inner(
                     {
                         Type::Never
                     } else {
-                        Type::union(results)
+                        join_branches(results)
                     },
                 )
             }
@@ -6875,6 +6875,27 @@ fn matched_from_any(value_type: &Type) -> bool {
     super::semantic::strict_typing() && value_type.contains_part(&|part| matches!(part, Type::Any))
 }
 
+/// What branches of these types give together. Under strict typing a bare
+/// kind beside the same kind of known contents, as an empty literal's `list`
+/// beside a `list<str>`, is of the other's type, which an empty one is too:
+/// a union keeps whichever sorts first, and that may be the bare kind.
+fn join_branches(mut results: Vec<Type>) -> Type {
+    if super::semantic::strict_typing() {
+        let typed = |bare: &Type| {
+            results.iter().any(|other| {
+                matches!(
+                    (bare, other),
+                    (Type::List(None), Type::List(Some(_))) | (Type::Map(None), Type::Map(Some(_)))
+                )
+            })
+        };
+        let bare = results.iter().map(typed).collect::<Vec<_>>();
+        let mut flags = bare.into_iter();
+        results.retain(|_| !flags.next().unwrap_or(false));
+    }
+    Type::union(results)
+}
+
 /// Under strict typing, a kind with nothing said of its contents, as a
 /// bare `list` a case binds, holds values of any type, as the annotation
 /// `list` does.
@@ -7047,9 +7068,9 @@ fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Env
             // What matches is of the type named, and of the value's.
             Pattern::Typed { pattern, span, .. } => {
                 let narrowed = match environment.pattern_constraint(span) {
-                    Some(constraint) => {
-                        type_intersection(value_type, &constraint).unwrap_or(constraint)
-                    }
+                    Some(constraint) => strict_kind(
+                        type_intersection(value_type, &constraint).unwrap_or(constraint),
+                    ),
                     None => value_type.clone(),
                 };
                 bind_case_pattern(pattern, &narrowed, environment);

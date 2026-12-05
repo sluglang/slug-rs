@@ -88,8 +88,8 @@ val check = fn() {{
   defer onerror(err) {{ println("FAIL threw", err) }}
   val template = cfg("template", "")
   val data = json.parse(cfg("data", "null"))
-  val partials = match json.parse(cfg("partials", "{{}}")) {{
-    p: map => p
+  val partials:map<str, str> = match json.parse(cfg("partials", "{{}}")) {{
+    p: map => p as map<str, str>
     _ => {{}}
   }}
   val direct = mustache.render(template, data, partials)
@@ -115,8 +115,8 @@ val check = fn() {{
       e => println("FAIL wrong error", e)
     }}
   }}
-  val partials = match json.parse(cfg("partials", "{{}}")) {{
-    p: map => p
+  val partials:map<str, str> = match json.parse(cfg("partials", "{{}}")) {{
+    p: map => p as map<str, str>
     _ => {{}}
   }}
   val actual = if (len(keys(partials)) == 0) {{

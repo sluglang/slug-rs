@@ -367,8 +367,8 @@ export val offer = fn(item:level.Item):num { math.max(1, math.div(price(item), 2
 export val wares = fn(role:str):list<level.Item> {
     match role {
         "trader" => [{kind: "food"}, {kind: "potion", type: 0}, {kind: "scroll", type: 0}]
-        "quartermaster" => map(range(len(data.weapons)), fn(t) { {kind: "weapon", type: t, bonus: 0} })
-            + map(range(len(data.armours)), fn(t) { {kind: "armour", type: t, bonus: 0} })
+        "quartermaster" => map(range(len(data.weapons)), fn(t:num):level.Item { {kind: "weapon", type: t, bonus: 0} })
+            + map(range(len(data.armours)), fn(t:num):level.Item { {kind: "armour", type: t, bonus: 0} })
         _ => []
     }
 }

@@ -153,6 +153,12 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Under strict typing, a `match` or `if` whose branches give an empty
+  literal's bare `list` or `map` beside the same kind of known contents is
+  of that kind of known contents, as `[]` is too; the union kept the bare
+  kind, which sorts first, so such a `match` with a case that throws was
+  reported as having no type. A typed binding inside a pattern, as
+  `{data: d:map}`, binds the strict meaning of its kind.
 - `struct<m.S>` for a module `m` that does not compile says why, as other
   types of such a module do, rather than that `m.S` must resolve to a
   schema binding.

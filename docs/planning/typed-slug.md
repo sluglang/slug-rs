@@ -1349,7 +1349,14 @@ preconditions above as the condition for switching; its path is:
   type. What a list or map pattern binds of an `any|nil` is `any|nil` too,
   where it was unknown; the handlers that read the caught value directly
   (graders, references, conformance tests, `slug.test`, `slug.net.http`)
-  now match it. Every
+  now match it. A fourth pilot (`codex-strict-pilot-4`): every handler agents
+  wrote matched the caught error by shape. Tiny's agent still met "this
+  match has no type": a union kept an empty literal's bare `list` beside a
+  `list<any|nil>`, as it sorts first. Under strict typing a `match` or `if`
+  now joins such branches at the known kind, which uncovered literals
+  widened where nothing expected their type in Crawl's menus and wares and
+  in the mustache graders; they are annotated or converted. Two agents
+  wrote `:never` for functions that always throw; held for now. Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other
