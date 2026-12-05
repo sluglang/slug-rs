@@ -20,6 +20,23 @@ use slug_vm::{
 #[cfg(feature = "metrics")]
 use slug_vm::MatchPattern;
 
+/// Whether this run previews strict typing, `SLUG_STRICT=1`.
+fn strict_preview() -> bool {
+    std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0")
+}
+
+/// Ends a test of gradual typing itself, as of operations on values of no
+/// known type, when the run previews strict typing, under which it has
+/// nothing to test. The switch to strict typing deletes every test that
+/// uses it.
+macro_rules! gradual_only {
+    () => {
+        if crate::strict_preview() {
+            return;
+        }
+    };
+}
+
 fn program_with_main(main: Chunk) -> Program {
     let mut program = Program::new();
     program.add_chunk(main);

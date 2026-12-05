@@ -26,6 +26,17 @@ impl VmWithModuleLoader for Vm {
 
 /// `chan(capacity = 0)`, as the CLI defines it, for modules that make
 /// channels.
+/// Ends a test of gradual typing itself when the run previews strict
+/// typing, `SLUG_STRICT=1`, under which it has nothing to test. The switch
+/// to strict typing deletes every test that uses it.
+macro_rules! gradual_only {
+    () => {
+        if std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0") {
+            return;
+        }
+    };
+}
+
 fn channel_builtin(call: &mut NativeCall<'_>) -> NativeStatus {
     let capacity = if call.argument_count() == 0 {
         0
@@ -1034,12 +1045,13 @@ fn source_imports_use_the_configured_library_fallback() {
     fs::write(library.join("slug/std.slug"), "export val answer = 42\n")
         .expect("write library module");
     let main_path = source.join("main.slug");
-    let program = compile(
-        &main_path.to_string_lossy(),
-        "val std = import(\"slug.std\")\nexport val answer = std.answer\n",
-    )
-    .expect("compile library importer");
     let loader = ModuleLoader::new(&source, Some(library));
+    let program = loader
+        .compile_source(
+            &main_path.to_string_lossy(),
+            "val std = import(\"slug.std\")\nexport val answer = std.answer\n",
+        )
+        .expect("compile library importer");
     let mut vm = Vm::with_module_loader(loader.clone());
 
     vm.run_named(&program, "main")
@@ -1242,6 +1254,7 @@ fn imported_callable_snapshots_constrain_local_wrapper_signatures() {
 
 #[test]
 fn imported_callables_preserve_inferred_plus_alternatives() {
+    gradual_only!();
     let root = root("imported-inferred-plus-alternatives");
     fs::create_dir_all(&root).expect("create inferred plus module directory");
     fs::write(
@@ -1283,6 +1296,7 @@ fn imported_callables_preserve_inferred_plus_alternatives() {
 
 #[test]
 fn imported_callables_preserve_inferred_subtract_alternatives() {
+    gradual_only!();
     let root = root("imported-inferred-subtract-alternatives");
     fs::create_dir_all(&root).expect("create inferred subtract module directory");
     fs::write(
@@ -1324,6 +1338,7 @@ fn imported_callables_preserve_inferred_subtract_alternatives() {
 
 #[test]
 fn imported_callables_preserve_inferred_multiply_alternatives() {
+    gradual_only!();
     let root = root("imported-inferred-multiply-alternatives");
     fs::create_dir_all(&root).expect("create inferred multiply module directory");
     fs::write(
@@ -1365,6 +1380,7 @@ fn imported_callables_preserve_inferred_multiply_alternatives() {
 
 #[test]
 fn imported_inferred_alternatives_propagate_after_independent_selection() {
+    gradual_only!();
     let root = root("imported-inferred-alternative-wrapper");
     fs::create_dir_all(&root).expect("create inferred alternative wrapper module directory");
     fs::write(
@@ -1405,7 +1421,7 @@ fn in_memory_resolver_serves_static_and_runtime_imports() {
     let resolver = Rc::new(MemoryResolver {
         modules: [(
             "math".into(),
-            "export val double = fn(value) { value * 2 }\n".into(),
+            "export val double = fn(value:num):num { value * 2 }\n".into(),
         )]
         .into_iter()
         .collect(),
@@ -1589,6 +1605,7 @@ fn source_imports_return_cached_export_maps_in_module_order() {
 
 #[test]
 fn source_imports_check_module_name_values_and_loader_failures() {
+    gradual_only!();
     let root = root("source-import-errors");
     fs::create_dir_all(&root).expect("create module directory");
     let main_path = root.join("main.slug");
@@ -1729,12 +1746,13 @@ fn cyclic_imports_resolve_predeclared_function_bindings() {
     )
     .expect("write second cyclic module");
     let main_path = root.join("main.slug");
-    let program = compile(
-        &main_path.to_string_lossy(),
-        "val a = import(\"a\")\nexport val output = a.a()\n",
-    )
-    .expect("compile cycle importer");
     let loader = ModuleLoader::new(&root, None);
+    let program = loader
+        .compile_source(
+            &main_path.to_string_lossy(),
+            "val a = import(\"a\")\nexport val output = a.a()\n",
+        )
+        .expect("compile cycle importer");
     let mut vm = Vm::with_module_loader(loader.clone());
 
     vm.run_named(&program, "main")
@@ -1756,13 +1774,14 @@ fn imported_functions_run_in_their_defining_module_and_observe_live_exports() {
     )
     .expect("write counter module");
     let main_path = root.join("main.slug");
-    let program = compile(
-        &main_path.to_string_lossy(),
-        "val counter = import(\"counter\")\n\
-         export val total = counter.next() + counter.next() + counter.count\n",
-    )
-    .expect("compile importer");
     let loader = ModuleLoader::new(&root, None);
+    let program = loader
+        .compile_source(
+            &main_path.to_string_lossy(),
+            "val counter = import(\"counter\")\n\
+             export val total = counter.next() + counter.next() + counter.count\n",
+        )
+        .expect("compile importer");
     let mut vm = Vm::with_module_loader(loader);
 
     vm.run_named(&program, "main")
@@ -1779,12 +1798,13 @@ fn import_conflicts_keep_the_first_binding_and_report_a_warning() {
     fs::write(root.join("first.slug"), "export val value = 1\n").expect("write first module");
     fs::write(root.join("second.slug"), "export val value = 2\n").expect("write second module");
     let main_path = root.join("main.slug");
-    let program = compile(
-        &main_path.to_string_lossy(),
-        "val imports = import(\"first\", \"second\")\nexport val value = imports.value\n",
-    )
-    .expect("compile importer");
     let loader = ModuleLoader::new(&root, None);
+    let program = loader
+        .compile_source(
+            &main_path.to_string_lossy(),
+            "val imports = import(\"first\", \"second\")\nexport val value = imports.value\n",
+        )
+        .expect("compile importer");
     let mut vm = Vm::with_module_loader(loader.clone());
 
     vm.run_named(&program, "main").expect("run imports");
@@ -2129,7 +2149,7 @@ fn matches_enum_types_in_the_declaring_module_and_its_importers() {
     fs::write(
         root.join("colors.slug"),
         "export enum Color { Red, Blue }\n\
-         export val kind = fn(value) { match value { _:Color => \"color\"; _ => \"other\" } }\n",
+         export val kind = fn(value:any|nil):str { match value { _:Color => \"color\"; _ => \"other\" } }\n",
     )
     .expect("write enum module");
     let main_path = root.join("main.slug");
@@ -2138,7 +2158,7 @@ fn matches_enum_types_in_the_declaring_module_and_its_importers() {
         .compile_source(
             &main_path.to_string_lossy(),
             "val colors = import(\"colors\")\n\
-             val kind = fn(value) { match value { _:colors.Color => \"color\"; _ => \"other\" } }\n\
+             val kind = fn(value:any|nil):str { match value { _:colors.Color => \"color\"; _ => \"other\" } }\n\
              export val value = [colors.kind(colors.Color.Red), colors.kind(3), kind(colors.Color.Blue), kind(3)]\n",
         )
         .expect("compile enum importer");
@@ -2800,22 +2820,23 @@ fn duplicate_callable_signatures_keep_the_first_import_with_a_warning() {
     fs::create_dir_all(&root).expect("create module directory");
     fs::write(
         root.join("first.slug"),
-        "export val select = fn(value) { value + 1 }\n",
+        "export val select = fn(value:num):num { value + 1 }\n",
     )
     .expect("write first callable module");
     fs::write(
         root.join("second.slug"),
-        "export val select = fn(value) { value + 2 }\n",
+        "export val select = fn(value:num):num { value + 2 }\n",
     )
     .expect("write second callable module");
     let main_path = root.join("main.slug");
-    let program = compile(
-        &main_path.to_string_lossy(),
-        "val values = import(\"first\", \"second\")\n\
-         export val result = values.select(4)\n",
-    )
-    .expect("compile duplicate callable import");
     let loader = ModuleLoader::new(&root, None);
+    let program = loader
+        .compile_source(
+            &main_path.to_string_lossy(),
+            "val values = import(\"first\", \"second\")\n\
+             export val result = values.select(4)\n",
+        )
+        .expect("compile duplicate callable import");
     let mut vm = Vm::with_module_loader(loader.clone());
 
     vm.run_named(&program, "main")

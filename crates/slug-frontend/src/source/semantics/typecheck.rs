@@ -4618,13 +4618,24 @@ fn check_expression_inner(
                 {
                     return Ok(field.clone());
                 }
-                // A field every member of a union of records lists is of any
-                // of their types for it, as a tag is.
+                // A field every member of a union lists is of any of their
+                // types for it, as a tag is: a record's or a struct's field,
+                // or a string-keyed map's value or `nil`.
                 if let ExprKind::Value(Value::Str(name)) = &index.kind
                     && let Type::Union(members) = collection.unfolded()
                     && let Some(fields) = members
                         .iter()
-                        .map(|member| member.unfolded().record_field(name).cloned())
+                        .map(|member| match member.unfolded() {
+                            Type::Struct(Some(identity), arguments) => {
+                                super::semantic::schema_fields(&identity, &arguments)?
+                                    .get(name.as_ref())
+                                    .cloned()
+                            }
+                            Type::Map(Some((key, value))) if Type::Str.is_assignable_to(&key) => {
+                                Some(Type::union([*value, Type::Nil]))
+                            }
+                            other => other.record_field(name).cloned(),
+                        })
                         .collect::<Option<Vec<_>>>()
                 {
                     return Ok(Type::union(fields));
@@ -10098,7 +10109,7 @@ mod tests {
 
     /// How many annotation checks `source` compiles to.
     fn check_count(source: &str) -> usize {
-        let program = super::super::compile("test.slug", source)
+        let program = compile_with_builtins(source)
             .unwrap_or_else(|error| panic!("{source}: {}", error.message));
         (0..program.chunk_count())
             .map(|index| {
@@ -10141,10 +10152,7 @@ mod tests {
             "val m:map<str, [num, num]> = {a: [1]}\n",
             "val pick = fn():list<num>|nil { nil }\nval xs:list<num> = pick() ?? {}\n",
         ] {
-            assert!(
-                super::super::compile("test.slug", source).is_err(),
-                "{source}"
-            );
+            assert!(compile_with_builtins(source).is_err(), "{source}");
         }
     }
 
@@ -10163,11 +10171,8 @@ mod tests {
             ),
             0
         );
-        let error = super::super::compile(
-            "test.slug",
-            "val f = fn():str { later }\nvar later:num = 1\n",
-        )
-        .expect_err("a num is not a str");
+        let error = compile_with_builtins("val f = fn():str { later }\nvar later:num = 1\n")
+            .expect_err("a num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
             "{}",
@@ -10194,21 +10199,19 @@ mod tests {
             0
         );
         // The type it infers holds where it is used.
-        let error = super::super::compile(
-            "test.slug",
-            &format!(
-                "{REDUCE}val r = reduce([1, 2], [], fn(acc, x) {{ acc :+ x }})\nval s:str = r\n"
-            ),
-        )
+        let error = compile_with_builtins(&format!(
+            "{REDUCE}val r = reduce([1, 2], [], fn(acc, x) {{ acc :+ x }})\nval s:str = r\n"
+        ))
         .expect_err("a list<num> is not a str");
         assert!(error.message.contains("got list<num>"), "{}", error.message);
         // A literal that does not keep what it first makes leaves the start
         // a bare list, as before.
         assert!(
-            super::super::compile(
-                "test.slug",
-                &fold("[]", "if (x > 1) { [\"s\"] } else { acc :+ x }", "list"),
-            )
+            compile_with_builtins(&fold(
+                "[]",
+                "if (x > 1) { [\"s\"] } else { acc :+ x }",
+                "list"
+            ),)
             .is_ok()
         );
     }
@@ -10217,8 +10220,7 @@ mod tests {
     fn a_function_literal_gives_the_tuple_its_call_expects() {
         // A literal whose result the call's other arguments determine, as a
         // fold's tuple accumulator, makes that tuple of a list literal.
-        super::super::compile(
-            "test.slug",
+        compile_with_builtins(
             "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
                [[], ...] => v\n\
                [[h, ...t], ...] => recur(t, f(v, h), f)\n\
@@ -10255,7 +10257,7 @@ mod tests {
             "val early = fn() { later(1) }\nval later = fn(n:num) { n + 1 }\nval s:str = early()\n",
             "val reads = fn() { LIMIT + 1 }\nval LIMIT = 3\nval s:str = reads()\n",
         ] {
-            let error = super::super::compile("test.slug", source).expect_err(source);
+            let error = compile_with_builtins(source).expect_err(source);
             assert!(
                 error.message.contains("expected str, got num"),
                 "{}",
@@ -10279,8 +10281,7 @@ mod tests {
     #[test]
     fn an_annotated_var_keeps_the_tuples_its_annotation_names() {
         // Only an unannotated `var` from a tuple literal holds a list.
-        super::super::compile(
-            "test.slug",
+        compile_with_builtins(
             "var c:map<str, list<[str, num]>> = {}\n\
              val get = fn(k:str):list<[str, num]> { c[k] ?? [] }\n",
         )
@@ -10296,9 +10297,7 @@ mod tests {
              val p = assertType<P>({name: \"a\"})\n\
              val s:str = p.name\n";
         assert!(check_count(narrowing) > 0);
-        assert!(
-            super::super::compile("test.slug", "val f = fn<T>(value:num):T { value }\n").is_err()
-        );
+        assert!(compile_with_builtins("val f = fn<T>(value:num):T { value }\n").is_err());
     }
 
     #[test]
@@ -10325,7 +10324,7 @@ mod tests {
             "val f = fn(m:\"a\"|\"b\"):num { len(m) }\nval n:num = f(\"a\")\n",
             "type M = \"GET\"|\"POST\"\nval f = fn(m:M):str { m + \"!\" }\nval s = f(\"GET\")\n",
         ] {
-            super::super::compile("test.slug", source)
+            compile_with_builtins(source)
                 .unwrap_or_else(|error| panic!("{source}: {}", error.message));
         }
         // Elsewhere a string is a `str`, which a literal type does not
@@ -10345,7 +10344,7 @@ mod tests {
                 "got {kind: str, type: num}",
             ),
         ] {
-            let error = super::super::compile("test.slug", source).expect_err(source);
+            let error = compile_with_builtins(source).expect_err(source);
             assert!(error.message.contains(message), "{}", error.message);
         }
     }
@@ -10356,7 +10355,7 @@ mod tests {
             type Gold = {kind: \"gold\", amount: num}\n\
             type Item = Potion|Gold\n\
             type Act = [\"buy\", num]|[\"sell\", str]\n";
-        let compiles = |body: &str| super::super::compile("test.slug", &format!("{TYPES}{body}"));
+        let compiles = |body: &str| compile_with_builtins(&format!("{TYPES}{body}"));
         // Each is a `num` where narrowed, which a `str` result rejects; a
         // narrowed member's fields are its own.
         for body in [
@@ -10405,7 +10404,7 @@ mod tests {
     fn a_match_over_a_tagged_union_is_exhaustive_by_its_patterns() {
         const TYPES: &str = "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
             type Act = [\"buy\", num]|[\"sell\", str]\n";
-        let compiles = |body: &str| super::super::compile("test.slug", &format!("{TYPES}{body}"));
+        let compiles = |body: &str| compile_with_builtins(&format!("{TYPES}{body}"));
         for body in [
             "val f = fn(a:Act):num { match a { [\"buy\", n] => n\n [\"sell\", s] => len(s) } }\n",
             "val f = fn(i:Item):num { match i { {kind: \"potion\", type: t} => t\n {kind: \"gold\", amount} => amount } }\n",
@@ -10446,9 +10445,9 @@ mod tests {
         );
         assert!(!checks.iter().any(|(line, _, _)| *line == 3), "{checks:?}");
         // It binds tighter than binary operators: `1 + v as num` adds a num.
-        super::super::compile("test.slug", "val v:any|nil = 1\nval n:num = 1 + v as num\n")
+        compile_with_builtins("val v:any|nil = 1\nval n:num = 1 + v as num\n")
             .unwrap_or_else(|error| panic!("{}", error.message));
-        let error = super::super::compile("test.slug", "val v:any|nil = 1\nval s:str = v as num\n")
+        let error = compile_with_builtins("val v:any|nil = 1\nval s:str = v as num\n")
             .expect_err("a num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
@@ -10457,13 +10456,70 @@ mod tests {
         );
     }
 
+    /// Ends a test of gradual typing itself when the run previews strict
+    /// typing, `SLUG_STRICT=1`, under which it has nothing to test. The
+    /// switch to strict typing deletes every test that uses it.
+    macro_rules! gradual_only {
+        () => {
+            if super::super::semantic::strict_typing() {
+                return;
+            }
+        };
+    }
+
+    /// A function's code past the checks of its annotated parameters, each
+    /// `GetLocal, CheckKinds, Pop` for a kind, or `GetLocal, MatchCase,
+    /// Jump, CheckFailed, Pop` for a type of parts, which a test of its body
+    /// looks past.
+    fn without_entry_checks(mut opcodes: Vec<slug_vm::PackedOpcode>) -> Vec<slug_vm::PackedOpcode> {
+        use slug_vm::PackedOpcode::{CheckFailed, CheckKinds, GetLocal, Jump, MatchCase, Pop};
+        loop {
+            if opcodes.starts_with(&[GetLocal, CheckKinds, Pop]) {
+                opcodes.drain(..3);
+            } else if opcodes.starts_with(&[GetLocal, MatchCase, Jump, CheckFailed, Pop]) {
+                opcodes.drain(..5);
+            } else {
+                return opcodes;
+            }
+        }
+    }
+
+    /// `source` compiled as the desktop host compiles it, with its builtin
+    /// contract's names and types, as `len`'s.
+    fn compile_with_builtins(source: &str) -> Result<slug_vm::Program, SourceError> {
+        let contract = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../lib/slug/builtin.slug"
+        ));
+        super::super::compile_with_resolver(
+            "test.slug",
+            source,
+            None,
+            |name| {
+                if name != "slug.builtin" {
+                    return Err(format!("no module `{name}` here"));
+                }
+                super::super::compile_with_resolver(
+                    "<slug.builtin>",
+                    contract,
+                    Some("slug.builtin"),
+                    |_| Err("the builtin contract imports nothing".into()),
+                    super::super::no_assets,
+                )
+                .map(|compiled| compiled.snapshot)
+                .map_err(|error| error.message)
+            },
+            super::super::no_assets,
+        )
+        .map(|compiled| compiled.program)
+    }
+
     fn compiles(source: &str) {
-        super::super::compile("test.slug", source)
-            .unwrap_or_else(|error| panic!("{}", error.message));
+        compile_with_builtins(source).unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     fn refuses(source: &str, message: &str) {
-        let error = super::super::compile("test.slug", source).expect_err(message);
+        let error = compile_with_builtins(source).expect_err(message);
         assert!(error.message.contains(message), "{}", error.message);
     }
 
@@ -10541,22 +10597,34 @@ mod tests {
         compiles("val first = [1, 2] /> match { [h, ...] => h; [] => 0 }\n");
         refuses("val first = [1, 2] /> match { [h, ...] => h }\n", gap);
         // A subject of unknown type is gradual code, checked once it has one.
-        compiles("val f = fn(xs) { match xs { [] => 0; [h, ...t] => h } }\n");
+        if !super::super::semantic::strict_typing() {
+            compiles("val f = fn(xs) { match xs { [] => 0; [h, ...t] => h } }\n");
+        }
     }
 
     #[test]
     fn a_non_exhaustive_match_suggests_a_last_case_giving_nil() {
-        let error = super::super::compile(
-            "test.slug",
-            "val f = fn(xs:list<num>) { match xs { [a] => a } }\n",
-        )
-        .expect_err("not exhaustive");
+        let error = compile_with_builtins("val f = fn(xs:list<num>) { match xs { [a] => a } }\n")
+            .expect_err("not exhaustive");
         assert!(
             error.suggestions().iter().any(|suggestion| suggestion
                 .edits
                 .iter()
                 .any(|edit| edit.text == "; _ => nil")),
             "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_field_of_a_union_of_a_map_and_a_struct_is_any_members() {
+        compiles(
+            "val Point = struct { x:num }\n\
+             val get = fn(m:map<str, str>|struct<Point>):num|str|nil { m.x }\n",
+        );
+        refuses(
+            "val Point = struct { x:num }\n\
+             val get = fn(m:map<str, str>|struct<Point>):num { m.x }\n",
+            "expected num",
         );
     }
 
@@ -10782,7 +10850,7 @@ mod tests {
 
     #[test]
     fn cfg_gives_its_fallbacks_type_widened_as_a_vars() {
-        let error = super::super::compile("test.slug", "val n = cfg(\"n\", 1)\nval s:str = n\n")
+        let error = compile_with_builtins("val n = cfg(\"n\", 1)\nval s:str = n\n")
             .expect_err("a configured num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
@@ -10790,8 +10858,7 @@ mod tests {
             error.message
         );
         // A list literal's length is not the configured list's.
-        super::super::compile(
-            "test.slug",
+        compile_with_builtins(
             "val words = cfg(\"w\", [\"a\", \"b\"])\nval w:list<str> = words :+ \"c\"\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
@@ -10832,8 +10899,7 @@ mod tests {
 
     #[test]
     fn a_bare_kind_case_leaves_the_other_members() {
-        super::super::compile(
-            "test.slug",
+        compile_with_builtins(
             "val f = fn(v:list<num>|{name: str}):str {\n\
              match v {\n\
              l:list => \"list\"\n\
@@ -10846,8 +10912,7 @@ mod tests {
 
     #[test]
     fn a_record_pattern_binds_its_fields_types() {
-        let error = super::super::compile(
-            "test.slug",
+        let error = compile_with_builtins(
             "val f = fn(v:num|{kind: \"a\", xs: list<str>}|{kind: \"b\"}):bool {\n\
              match v {\n\
              {kind: \"a\", xs: xs} => xs\n\
@@ -10861,8 +10926,7 @@ mod tests {
 
     #[test]
     fn an_alias_cycle_through_a_list_is_contractive() {
-        super::super::compile(
-            "test.slug",
+        compile_with_builtins(
             "type Stmt = Block|{node: \"print\", text: str}\n\
              type Block = {node: \"block\", body: list<Stmt>}\n\
              val count = fn(s:Stmt):num {\n\
@@ -10877,18 +10941,13 @@ mod tests {
 
     #[test]
     fn a_function_serves_with_a_narrower_result_or_wider_parameters() {
-        super::super::compile(
-            "test.slug",
-            "val f:fn<any|nil, num> = fn(x:num):str { \"s\" }\n\
+        compile_with_builtins("val f:fn<any|nil, num> = fn(x:num):str { \"s\" }\n\
              val g:fn<num, num> = fn(x:any|nil):num { 1 }\n\
              val handlers:list<[str, fn<any|nil, num>]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
-        let error = super::super::compile(
-            "test.slug",
-            "val h:fn<num, any|nil> = fn(x:num):num { x }\n",
-        )
-        .expect_err("a function taking only nums cannot take any value");
+        let error = compile_with_builtins("val h:fn<num, any|nil> = fn(x:num):num { x }\n")
+            .expect_err("a function taking only nums cannot take any value");
         assert!(
             error.message.contains("expected fn<num, any|nil>"),
             "{}",
@@ -10900,8 +10959,7 @@ mod tests {
     fn only_std_filter_narrows_by_its_predicate() {
         // A function of `filter`'s type may give what its predicate fails, as
         // this one does, so a local `filter` narrows nothing.
-        let error = super::super::compile(
-            "test.slug",
+        let error = compile_with_builtins(
             "val filter = fn<T>(xs:list<T>, keep:fn<bool, T>):list<T> { xs }\n\
              val events:list<{kind: \"war\"}|{kind: \"rose\"}> = [{kind: \"rose\"}]\n\
              val wars:list<{kind: \"war\"}> = filter(events, fn(a) { a.kind == \"war\" })\n",
@@ -10917,11 +10975,8 @@ mod tests {
     #[test]
     fn a_literal_key_reads_a_typed_maps_value() {
         // The read is typed, not left unknown by the literal's member.
-        let error = super::super::compile(
-            "test.slug",
-            "val m:map<str, num> = {a: 1}\nval s:str = m[\"a\"]\n",
-        )
-        .expect_err("a num is not a str");
+        let error = compile_with_builtins("val m:map<str, num> = {a: 1}\nval s:str = m[\"a\"]\n")
+            .expect_err("a num is not a str");
         assert!(
             error.message.contains("expected str, got num"),
             "{}",
@@ -10950,18 +11005,14 @@ mod tests {
     #[test]
     fn a_return_leaves_where_it_is_written() {
         // `found` is never `nil`: the case that would give it returns.
-        super::super::compile(
-            "test.slug",
-            "val f = fn(t:str|nil):str {\n val found = match t {\n nil => return \"none\"\n s => s\n }\n found + \"!\"\n}\n",
+        compile_with_builtins("val f = fn(t:str|nil):str {\n val found = match t {\n nil => return \"none\"\n s => s\n }\n found + \"!\"\n}\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]
     fn a_union_of_map_literals_merges_member_by_member() {
-        super::super::compile(
-            "test.slug",
-            "type I = {type: str, from: num|nil, to: num|nil}\n\
+        compile_with_builtins("type I = {type: str, from: num|nil, to: num|nil}\n\
              val f = fn(at:bool):I {\n val location = if (at) { {from: 1, to: 2} } else { {} }\n location + {type: \"x\"}\n}\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
@@ -10969,9 +11020,7 @@ mod tests {
 
     #[test]
     fn a_call_of_a_function_valued_field_is_of_its_result() {
-        let error = super::super::compile(
-            "test.slug",
-            "type G = {state: fn<num>}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
+        let error = compile_with_builtins("type G = {state: fn<num>}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
         )
         .expect_err("state gives a num");
         assert!(
@@ -10983,9 +11032,7 @@ mod tests {
 
     #[test]
     fn a_spread_call_of_one_signature_is_of_its_plain_result() {
-        let error = super::super::compile(
-            "test.slug",
-            "val f = fn(...xs:any|nil):num { 1 }\nval args:list<any|nil> = [1]\nval a:str = f(...args)\n",
+        let error = compile_with_builtins("val f = fn(...xs:any|nil):num { 1 }\nval args:list<any|nil> = [1]\nval a:str = f(...args)\n",
         )
         .expect_err("f gives a num");
         assert!(
@@ -10997,7 +11044,7 @@ mod tests {
 
     #[test]
     fn a_typed_binding_inside_a_pattern_binds_its_type() {
-        let compiles = |body: &str| super::super::compile("test.slug", body);
+        let compiles = |body: &str| compile_with_builtins(body);
         compiles(
             "val f = fn(r:[bool, str|nil]):str { match r {\n [true, c: str] => c\n _ => \"\"\n} }\n\
              val g = fn(m:map<str, any|nil>):num { match m {\n {n: n: num} => n + 1\n _ => 0\n} }\n\
@@ -11015,7 +11062,7 @@ mod tests {
     #[test]
     fn a_whole_number_is_a_literal_type_that_tags_a_union() {
         const REPLY: &str = "type Reply = [0, str]|[1]|[2, num, str]\n";
-        let compiles = |body: &str| super::super::compile("test.slug", body);
+        let compiles = |body: &str| compile_with_builtins(body);
         compiles(&format!(
             "{REPLY}val read = fn(r:Reply):str {{ match r {{\n [0, line] => line\n [1] => \"end\"\n [2, errno, msg] => msg + errno\n}} }}\n\
              val tag = fn(r:Reply):str {{ match r[0] {{\n 0 => \"a\"\n 1 => \"b\"\n 2 => \"c\"\n}} }}\n\
@@ -11036,11 +11083,9 @@ mod tests {
 
     #[test]
     fn describe_gives_a_modules_declarations_typed() {
-        let error = super::super::compile(
-            "test.slug",
-            "val d = describe(\"slug.string\")[0]\nval n:num = d.name\n",
-        )
-        .expect_err("a name is a str");
+        let error =
+            compile_with_builtins("val d = describe(\"slug.string\")[0]\nval n:num = d.name\n")
+                .expect_err("a name is a str");
         assert!(
             error.message.contains("expected num, got str"),
             "{}",
@@ -11050,7 +11095,7 @@ mod tests {
 
     #[test]
     fn a_select_is_of_the_values_its_cases_select_with() {
-        let compiles = |body: &str| super::super::compile("test.slug", body);
+        let compiles = |body: &str| compile_with_builtins(body);
         for (body, message) in [
             (
                 "val c:chan<num> = chan(1)\nval v:bool = select { recv c }\n",
@@ -11069,7 +11114,7 @@ mod tests {
 
     #[test]
     fn an_inner_function_names_its_enclosing_functions_type_parameters() {
-        let compiles = |body: &str| super::super::compile("test.slug", body);
+        let compiles = |body: &str| compile_with_builtins(body);
         compiles(
             "val first = fn<T>(xs:list<T>):T|nil {\n\
                val go = fn(i:num, ys:list<T>):T|nil { if (i < len(ys)) { ys[i] } else { nil } }\n\
@@ -11090,11 +11135,8 @@ mod tests {
 
     #[test]
     fn a_key_of_a_maps_own_key_type_removes() {
-        super::super::compile(
-            "test.slug",
-            "val remove = fn<K, V>(m:map<K, V>, k:K):map<K, V> { m - k }\n",
-        )
-        .unwrap_or_else(|error| panic!("{}", error.message));
+        compile_with_builtins("val remove = fn<K, V>(m:map<K, V>, k:K):map<K, V> { m - k }\n")
+            .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]
@@ -11115,10 +11157,12 @@ mod tests {
 
     #[test]
     fn appending_a_value_a_lists_elements_accept_keeps_their_type() {
-        let compiles = |body: &str| super::super::compile("test.slug", body);
+        let compiles = |body: &str| compile_with_builtins(body);
         compiles("val xs:list<any|nil> = []\nval v:any|nil = 1\nval ys:list<any|nil> = xs :+ v\n")
             .unwrap_or_else(|error| panic!("{}", error.message));
-        // One they do not accept leaves a list checked where it is used.
+        // One they do not accept leaves a list checked where it is used,
+        // as a value of no type does only in gradual code.
+        gradual_only!();
         compiles("val xs:list<num> = [1]\nval v:any|nil = 2\nval ys:list<num> = xs :+ v\n")
             .unwrap_or_else(|error| panic!("{}", error.message));
     }
@@ -11126,7 +11170,7 @@ mod tests {
     #[test]
     fn a_merge_into_a_union_of_records_sets_each_members_field() {
         const TYPES: &str = "type E = {kind: \"a\", by: num, leader: str|nil}|{kind: \"b\", who: str, leader: str|nil}\n";
-        let compiles = |body: &str| super::super::compile("test.slug", &format!("{TYPES}{body}"));
+        let compiles = |body: &str| compile_with_builtins(&format!("{TYPES}{body}"));
         compiles("val f = fn(e:E):E { e + {leader: \"x\"} }\n")
             .unwrap_or_else(|error| panic!("{}", error.message));
         // A field one member lacks is not set on any.
@@ -11148,7 +11192,7 @@ mod tests {
                  \"weakened\" => { val x:bool = e.against\n \"\" }\n\
                }\n\
              }\n";
-        let error = super::super::compile("test.slug", source).expect_err("against is a num");
+        let error = compile_with_builtins(source).expect_err("against is a num");
         assert!(
             error.message.contains("expected bool, got num"),
             "{}",
@@ -11169,15 +11213,13 @@ mod tests {
              val menu = fn():Menu {\n\
                {entries: map([1, 2], fn(i) { {key: \"k\", act: [\"buy\", i]} })}\n\
              }\n";
-        super::super::compile("test.slug", source)
-            .unwrap_or_else(|error| panic!("{}", error.message));
+        compile_with_builtins(source).unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]
     fn a_val_of_a_vars_value_ranges_over_its_keys() {
         // A `val` holding a `var`'s map is no `var`: its keys read values.
-        super::super::compile(
-            "test.slug",
+        compile_with_builtins(
             "val filter = fn<T>(vs:list<T>, f:fn<bool, T>, acc:list<T> = []):list<T> match {\n\
                [[], ...] => acc\n\
                [[h, ...t], ...] if h /> f() => recur(t, f, acc :+ h)\n\
@@ -11195,6 +11237,7 @@ mod tests {
     #[test]
     fn a_literal_given_to_a_parametric_function_checks_no_parameters() {
         use slug_vm::PackedOpcode::CheckFailed;
+        gradual_only!();
         // `fold` passes `f` only its own `v` and elements and `f`'s results,
         // so a literal given it, with a proven start, checks nothing on entry;
         // from an unproven start it checks its accumulator.
@@ -11209,7 +11252,7 @@ mod tests {
                  val dyn = fn(x) {{ x }}\n\
                  val run = fn(e:E):E {{ fold([1, 2], {start}, fn(acc, x) {{ bump(acc, x) }}) }}\n"
             );
-            let program = super::super::compile("test.slug", &source).expect("folds compile");
+            let program = compile_with_builtins(&source).expect("folds compile");
             (0..program.chunk_count())
                 .map(|index| {
                     program
@@ -11239,7 +11282,7 @@ mod tests {
                  val bump = fn(e:E):E {{ e + {{n: e.n + 1}} }}\n\
                  val run = fn(e:E) {{ g(e, fn(acc) {{ bump(acc) }}) }}\n"
             );
-            let program = super::super::compile("test.slug", &source).expect("calls compile");
+            let program = compile_with_builtins(&source).expect("calls compile");
             (0..program.chunk_count())
                 .map(|index| {
                     program
@@ -11506,6 +11549,7 @@ mod tests {
 
     #[test]
     fn cyclic_unannotated_calls_do_not_create_body_derived_constraints() {
+        gradual_only!();
         let signatures = analyzed_signatures(
             "export val self = fn(value) { self(value) }\n\
              export val left = fn(value) { right(value) }\n\
@@ -11776,11 +11820,8 @@ mod tests {
 
     #[test]
     fn solved_parameter_signature_rejects_an_incompatible_direct_call() {
-        let error = super::super::compile(
-            "test.slug",
-            "val divide = fn(value) { value / 10 }\ndivide(\"no\")",
-        )
-        .expect_err("a known string argument cannot satisfy the inferred num parameter");
+        let error = compile_with_builtins("val divide = fn(value) { value / 10 }\ndivide(\"no\")")
+            .expect_err("a known string argument cannot satisfy the inferred num parameter");
 
         assert_eq!(error.kind, super::super::SourceErrorKind::Semantic);
         assert!(error.message.contains("expected num, got str"));
@@ -11788,8 +11829,7 @@ mod tests {
 
     #[test]
     fn solved_parameter_facts_select_numeric_lowering_opcodes() {
-        let program = super::super::compile(
-            "test.slug",
+        let program = compile_with_builtins(
             // A constant on the left keeps each operator a standalone
             // instruction; `value / 10` would fuse into `LocalConstantBinary`.
             "val divide = fn(value) { 10 / value }\nval before = fn(value) { 10 < value }",
@@ -11813,22 +11853,25 @@ mod tests {
     #[test]
     fn local_constant_operations_fuse_unless_a_jump_lands_inside() {
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
-            program
-                .chunk(0)
-                .expect("function chunk")
-                .code
-                .iter()
-                .map(|instruction| instruction.opcode)
-                .collect::<Vec<_>>()
+            let program = compile_with_builtins(source).expect("source compiles");
+            without_entry_checks(
+                program
+                    .chunk(0)
+                    .expect("function chunk")
+                    .code
+                    .iter()
+                    .map(|instruction| instruction.opcode)
+                    .collect::<Vec<_>>(),
+            )
         };
-        let fused = opcodes("val f = fn(x) { x - 1 }\nf(2)");
+        let fused = opcodes("val f = fn(x:num) { x - 1 }\nf(2)");
         assert!(fused.contains(&slug_vm::PackedOpcode::LocalConstantBinary));
         assert!(!fused.contains(&slug_vm::PackedOpcode::GetLocal));
 
         // The `else` branch's jump lands on `1`, so its `x` must stay a
         // separate instruction.
-        let branched = opcodes("val f = fn(c, x) { (if (c) { 0 } else { x }) - 1 }\nf(true, 2)");
+        let branched =
+            opcodes("val f = fn(c:bool, x:num) { (if (c) { 0 } else { x }) - 1 }\nf(true, 2)");
         assert!(!branched.contains(&slug_vm::PackedOpcode::LocalConstantBinary));
     }
 
@@ -11836,18 +11879,20 @@ mod tests {
     fn discarded_statement_values_push_nothing() {
         use slug_vm::PackedOpcode::{Jump, Nil, Pop};
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
-            program
-                .chunk(0)
-                .expect("function chunk")
-                .code
-                .iter()
-                .map(|instruction| instruction.opcode)
-                .collect::<Vec<_>>()
+            let program = compile_with_builtins(source).expect("source compiles");
+            without_entry_checks(
+                program
+                    .chunk(0)
+                    .expect("function chunk")
+                    .code
+                    .iter()
+                    .map(|instruction| instruction.opcode)
+                    .collect::<Vec<_>>(),
+            )
         };
         // A declaration's `nil` is not pushed only to be popped, and a plain
         // name binds without a pattern match.
-        let declared = opcodes("val f = fn(x) {\n    val y = x + 1\n    y\n}\nf(2)");
+        let declared = opcodes("val f = fn(x:num) {\n    val y = x + 1\n    y\n}\nf(2)");
         assert_eq!(
             declared,
             [
@@ -11860,7 +11905,7 @@ mod tests {
 
         // A statement `if` without `else` pops its branch's value and has
         // no `nil` branch to jump over.
-        let guarded = opcodes("val f = fn(x) {\n    if (x) { x }\n    2\n}\nf(true)");
+        let guarded = opcodes("val f = fn(x:bool) {\n    if (x) { x }\n    2\n}\nf(true)");
         assert!(!guarded.contains(&Nil));
         assert!(!guarded.contains(&Jump));
         assert_eq!(guarded.iter().filter(|opcode| **opcode == Pop).count(), 1);
@@ -11868,7 +11913,7 @@ mod tests {
         // The `then` branch jumps to the `Pop` with its own value, so the
         // `nil` of the declaration ending the `else` branch stays.
         let branched =
-            opcodes("val f = fn(c) {\n    if (c) { 1 } else { val z = c }\n    2\n}\nf(true)");
+            opcodes("val f = fn(c:bool) {\n    if (c) { 1 } else { val z = c }\n    2\n}\nf(true)");
         assert!(branched.contains(&Nil));
         assert!(branched.contains(&Pop));
     }
@@ -11876,18 +11921,19 @@ mod tests {
     #[test]
     fn match_cases_test_their_subject_in_place() {
         use slug_vm::PackedOpcode::{Duplicate, JumpIfFalsePop, MatchCase, TryMatch};
-        let program = super::super::compile(
-            "test.slug",
-            "val f = fn(x) match {\n    1 => 10\n    [a, b] => a + b\n    _ => 0\n}\nf([1, 2])",
+        let program = compile_with_builtins(
+            "val f = fn(x:num|list<num>) match {\n    1 => 10\n    [a, b] => a + b\n    _ => 0\n}\nf([1, 2])",
         )
         .expect("source compiles");
-        let opcodes = program
-            .chunk(0)
-            .expect("function chunk")
-            .code
-            .iter()
-            .map(|instruction| instruction.opcode)
-            .collect::<Vec<_>>();
+        let opcodes = without_entry_checks(
+            program
+                .chunk(0)
+                .expect("function chunk")
+                .code
+                .iter()
+                .map(|instruction| instruction.opcode)
+                .collect::<Vec<_>>(),
+        );
         assert_eq!(
             opcodes
                 .iter()
@@ -11904,17 +11950,19 @@ mod tests {
     fn parameter_matches_read_parameters_in_place() {
         use slug_vm::PackedOpcode::{List, MatchCase, MatchLocals};
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
-            program
-                .chunk(0)
-                .expect("function chunk")
-                .code
-                .iter()
-                .map(|instruction| instruction.opcode)
-                .collect::<Vec<_>>()
+            let program = compile_with_builtins(source).expect("source compiles");
+            without_entry_checks(
+                program
+                    .chunk(0)
+                    .expect("function chunk")
+                    .code
+                    .iter()
+                    .map(|instruction| instruction.opcode)
+                    .collect::<Vec<_>>(),
+            )
         };
         let summed = opcodes(
-            "val f = fn(xs, n) match {\n    [[], _] => n\n    [[h, ...t], ...] => recur(t, n + h)\n}\nf([1], 0)",
+            "val f = fn(xs:list<num>, n:num) match {\n    [[], _] => n\n    [[h, ...t], ...] => recur(t, n + h)\n}\nf([1], 0)",
         );
         assert_eq!(
             summed
@@ -11929,7 +11977,7 @@ mod tests {
 
         // Binding the rest of the parameters needs the list itself.
         let rest = opcodes(
-            "val f = fn(a, b) match {\n    [1, x] => x\n    [x, ...more] => x + len(more)\n}\nf(1, 2)",
+            "val f = fn(a:num, b:num) match {\n    [1, x] => x\n    [x, ...more] => x + len(more)\n}\nf(1, 2)",
         );
         assert!(rest.contains(&List), "{rest:?}");
         assert!(!rest.contains(&MatchLocals), "{rest:?}");
@@ -11939,31 +11987,33 @@ mod tests {
     fn conditions_branch_without_computing_a_value() {
         use slug_vm::PackedOpcode::{JumpIfFalse, Not, Pop};
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
-            program
-                .chunk(0)
-                .expect("function chunk")
-                .code
-                .iter()
-                .map(|instruction| instruction.opcode)
-                .collect::<Vec<_>>()
+            let program = compile_with_builtins(source).expect("source compiles");
+            without_entry_checks(
+                program
+                    .chunk(0)
+                    .expect("function chunk")
+                    .code
+                    .iter()
+                    .map(|instruction| instruction.opcode)
+                    .collect::<Vec<_>>(),
+            )
         };
         // A match pops its subject, so only the `if`s are free of `Pop`.
         for (source, absent) in [
             (
-                "val f = fn(a, b) { if (a && !b) { 1 } else { 2 } }\nf(true, false)",
+                "val f = fn(a:bool, b:bool) { if (a && !b) { 1 } else { 2 } }\nf(true, false)",
                 &[Not, JumpIfFalse, Pop][..],
             ),
             (
-                "val f = fn(a, b) { if (a != b || !a) { 1 } else { 2 } }\nf(1, 2)",
+                "val f = fn(a:num, b:num) { if (a != b || !a) { 1 } else { 2 } }\nf(1, 2)",
                 &[Not, JumpIfFalse, Pop],
             ),
             (
-                "val f = fn(a, b) { if (a >= b) { 1 } else { 2 } }\nf(1, 2)",
+                "val f = fn(a:num, b:num) { if (a >= b) { 1 } else { 2 } }\nf(1, 2)",
                 &[Not, JumpIfFalse, Pop],
             ),
             (
-                "val f = fn(a, b) match {\n    [x, y] if x <= y && !a => 1\n    _ => 2\n}\nf(1, 2)",
+                "val f = fn(a:num, b:num) match {\n    [x, y] if x <= y && !a => 1\n    _ => 2\n}\nf(1, 2)",
                 &[Not, JumpIfFalse],
             ),
         ] {
@@ -11980,27 +12030,30 @@ mod tests {
             BitAnd, Constant, ConstantBinary, Equal, LocalConstantBinary, ShiftRight,
         };
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
-            program
-                .chunk(0)
-                .expect("function chunk")
-                .code
-                .iter()
-                .map(|instruction| instruction.opcode)
-                .collect::<Vec<_>>()
+            let program = compile_with_builtins(source).expect("source compiles");
+            without_entry_checks(
+                program
+                    .chunk(0)
+                    .expect("function chunk")
+                    .code
+                    .iter()
+                    .map(|instruction| instruction.opcode)
+                    .collect::<Vec<_>>(),
+            )
         };
-        let indexed = opcodes("val f = fn(xs, i) { xs[i] == 10 }\nf([10], 0)");
+        let indexed = opcodes("val f = fn(xs:list<num>, i:num) { xs[i] == 10 }\nf([10], 0)");
         assert!(indexed.contains(&ConstantBinary), "{indexed:?}");
         assert!(
             !indexed.contains(&Constant) && !indexed.contains(&Equal),
             "{indexed:?}"
         );
         // A local left operand keeps the fusion that skips the stack.
-        let local = opcodes("val f = fn(n) { n - 1 }\nf(1)");
+        let local = opcodes("val f = fn(n:num) { n - 1 }\nf(1)");
         assert!(local.contains(&LocalConstantBinary), "{local:?}");
         assert!(!local.contains(&ConstantBinary), "{local:?}");
         // Bitwise operators fuse in both forms.
-        let masked = opcodes("val f = fn(xs, n) { (xs[0] & 255) + (n >> 4) }\nf([1], 2)");
+        let masked =
+            opcodes("val f = fn(xs:list<num>, n:num) { (xs[0] & 255) + (n >> 4) }\nf([1], 2)");
         assert!(
             masked.contains(&ConstantBinary) && masked.contains(&LocalConstantBinary),
             "{masked:?}"
@@ -12018,25 +12071,30 @@ mod tests {
             UpdateGlobal,
         };
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
-            program
-                .chunk(0)
-                .expect("function chunk")
-                .code
-                .iter()
-                .map(|instruction| instruction.opcode)
-                .collect::<Vec<_>>()
+            let program = compile_with_builtins(source).expect("source compiles");
+            without_entry_checks(
+                program
+                    .chunk(0)
+                    .expect("function chunk")
+                    .code
+                    .iter()
+                    .map(|instruction| instruction.opcode)
+                    .collect::<Vec<_>>(),
+            )
         };
         for (source, absent) in [
             (
-                "var m = {}\nval f = fn(k) { m = m + {[k]: 1} }\nf(\"a\")",
+                "var m:map<str, num> = {}\nval f = fn(k:str) { m = m + {[k]: 1} }\nf(\"a\")",
                 Add,
             ),
             (
-                "var m = {a: 1}\nval f = fn(k) { m = m - k }\nf(\"a\")",
+                "var m:map<str, num> = {a: 1}\nval f = fn(k:str) { m = m - k }\nf(\"a\")",
                 Subtract,
             ),
-            ("var l = []\nval f = fn(v) { l = l :+ v }\nf(1)", ListAppend),
+            (
+                "var l:list<num> = []\nval f = fn(v:num) { l = l :+ v }\nf(1)",
+                ListAppend,
+            ),
             (
                 "var p = {hp: 1}\nval f = fn() { p = p + {hp: 2} }\nf()",
                 StructCopy,
@@ -12058,7 +12116,7 @@ mod tests {
         }
         // A copy whose last field updates the same field takes its operator in.
         let nested = opcodes(
-            "var p = {hp: 1, log: []}\nval f = fn(m) { p = p + {hp: 2, log: p.log :+ m} }\nf(1)",
+            "var p:{hp: num, log: list<num>} = {hp: 1, log: []}\nval f = fn(m:num) { p = p + {hp: 2, log: p.log :+ m} }\nf(1)",
         );
         assert!(nested.contains(&CopyGlobalUpdate), "{nested:?}");
         assert!(
@@ -12067,11 +12125,11 @@ mod tests {
         );
         // A jump past the operator would skip the assignment it now makes.
         let branched = opcodes(
-            "var m = {}\nval f = fn(c) { m = if (c) { m + {a: 1} } else { m + {b: 2} } }\nf(true)",
+            "var m:map<str, num> = {}\nval f = fn(c:bool) { m = if (c) { m + {a: 1} } else { m + {b: 2} } }\nf(true)",
         );
         assert!(branched.contains(&SetGlobal), "{branched:?}");
         // A local updates in place by moving its last read instead.
-        let local = opcodes("val f = fn(xs) { var l = xs\n l = l :+ 1\n l }\nf([])");
+        let local = opcodes("val f = fn(xs:list<num>) { var l = xs\n l = l :+ 1\n l }\nf([])");
         assert!(!local.contains(&UpdateGlobal), "{local:?}");
     }
 
@@ -12080,7 +12138,7 @@ mod tests {
         use slug_vm::PackedOpcode::{Add, ListAppend, SetCapture, Subtract, UpdateCapture};
         // Every chunk's opcodes: the closure's are among them.
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
+            let program = compile_with_builtins(source).expect("source compiles");
             (0..)
                 .map_while(|index| program.chunk(index))
                 .flat_map(|chunk| chunk.code.iter().map(|instruction| instruction.opcode))
@@ -12088,15 +12146,15 @@ mod tests {
         };
         for (source, absent) in [
             (
-                "val main = fn() { var m = {}\n val f = fn(k) { m = m + {[k]: 1} }\n f(\"a\") }",
+                "val main = fn() { var m:map<str, num> = {}\n val f = fn(k:str) { m = m + {[k]: 1} }\n f(\"a\") }",
                 Add,
             ),
             (
-                "val main = fn() { var m = {a: 1}\n val f = fn(k) { m = m - k }\n f(\"a\") }",
+                "val main = fn() { var m:map<str, num> = {a: 1}\n val f = fn(k:str) { m = m - k }\n f(\"a\") }",
                 Subtract,
             ),
             (
-                "val main = fn() { var l = []\n val f = fn(v) { l = l :+ v }\n f(1) }",
+                "val main = fn() { var l:list<num> = []\n val f = fn(v:num) { l = l :+ v }\n f(1) }",
                 ListAppend,
             ),
         ] {
@@ -12109,7 +12167,7 @@ mod tests {
         }
         // A jump past the operator would skip the assignment it now makes.
         let branched = opcodes(
-            "val main = fn() { var m = {}\n val f = fn(c) { m = if (c) { m + {a: 1} } else { m + {b: 2} } }\n f(true) }",
+            "val main = fn() { var m:map<str, num> = {}\n val f = fn(c:bool) { m = if (c) { m + {a: 1} } else { m + {b: 2} } }\n f(true) }",
         );
         assert!(branched.contains(&SetCapture), "{branched:?}");
     }
@@ -12118,7 +12176,7 @@ mod tests {
     fn module_function_calls_read_their_callee_after_the_arguments() {
         use slug_vm::PackedOpcode::{CallGlobal, CallPositional, GetGlobal};
         let counts = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("source compiles");
+            let program = compile_with_builtins(source).expect("source compiles");
             let opcodes = (0..program.chunk_count())
                 .flat_map(|index| {
                     program
@@ -12135,17 +12193,19 @@ mod tests {
         };
         // Arguments that run no code: one `CallGlobal`, no callee load.
         assert_eq!(
-            counts("val g = fn(x, y) { x }\nval f = fn(n, s) { g(n - 1, [s[0], \"{s}\"]) }"),
+            counts(
+                "val g = fn(x:num, y:list<str>):num { x }\nval f = fn(n:num, s:list<str>) { g(n - 1, [s[0], \"{s}\"]) }"
+            ),
             [1, 0, 0]
         );
         // A call argument could rebind `g`, so the outer call reads it first.
         assert_eq!(
-            counts("val g = fn(x) { x }\nval f = fn(n) { g(g(n)) }"),
+            counts("val g = fn(x:num):num { x }\nval f = fn(n:num) { g(g(n)) }"),
             [1, 1, 1]
         );
         // A native and a local function keep `CallPositional`.
         assert_eq!(
-            counts("val f = fn(s) {\n    val h = fn(x) { x }\n    h(len(s))\n}"),
+            counts("val f = fn(s:str) {\n    val h = fn(x:num):num { x }\n    h(len(s))\n}"),
             [0, 1, 2]
         );
     }
@@ -12154,7 +12214,7 @@ mod tests {
     fn constant_index_keys_lower_to_one_instruction() {
         use slug_vm::PackedOpcode::{GetIndex, GetIndexConstant, ReadIndex, ReadIndexConstant};
         let opcodes = |source: &str| {
-            let program = super::super::compile("test.slug", source).expect("indexing compiles");
+            let program = compile_with_builtins(source).expect("indexing compiles");
             (0..program.chunk_count())
                 .flat_map(|index| {
                     program
@@ -12173,7 +12233,8 @@ mod tests {
         assert!(member.contains(&ReadIndexConstant), "{member:?}");
         assert!(!member.contains(&GetIndexConstant) && !member.contains(&GetIndex));
         // So is a local's or a capture's.
-        let local = opcodes("val f = fn(r) { val g = fn() { r.a }\n r.b + g() }\n");
+        let local =
+            opcodes("val f = fn(r:{a: num, b: num}) { val g = fn() { r.a }\n r.b + g() }\n");
         assert_eq!(
             local.iter().filter(|op| **op == ReadIndexConstant).count(),
             2,
@@ -12185,7 +12246,8 @@ mod tests {
         assert!(!computed.contains(&ReadIndexConstant));
 
         // A computed key that cannot assign the name fuses too.
-        let dynamic = opcodes("val values = [1, 2]\nval at = fn(index) { values[index + 1] }\n");
+        let dynamic =
+            opcodes("val values = [1, 2]\nval at = fn(index:num) { values[index + 1] }\n");
         assert!(dynamic.contains(&ReadIndex), "{dynamic:?}");
         assert!(!dynamic.contains(&GetIndex) && !dynamic.contains(&GetIndexConstant));
         // A key that calls something reads the name first, as written.

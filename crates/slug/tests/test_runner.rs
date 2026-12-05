@@ -119,7 +119,7 @@ fn text(bytes: &[u8]) -> String {
 fn runs_test_and_test_with_declarations_and_reports_failures() {
     let home = Home::new(
         "@testWith([1, 2], 3, [2, 2], 5)\n\
-         export val add = fn(a, b) { a + b }\n\
+         export val add = fn(a:num, b:num):num { a + b }\n\
          \n\
          @test\n\
          val helper = fn() { add(2, 2) == 4 }\n",

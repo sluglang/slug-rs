@@ -464,17 +464,17 @@ fn typed_resources_of_the_same_name_stay_distinct_between_modules() {
         (
             format!(
                 "val more = import(\"fixture.more\")\n\
-                 val invoke = fn(write, handle, text) {{ write(handle, text) }}\n\
-                 [invoke(files.write, files.openWrite(\"{file}\"), \"a\"), \
-                  invoke(more.write, more.openWrite(\"{file}\"), \"bc\")]"
+                 val invoke = fn(write:fn<num, any|nil, str>, handle:any|nil, text:str):num {{ write(handle, text) }}\n\
+                 [invoke(files.write as fn<num, any|nil, str>, files.openWrite(\"{file}\"), \"a\"), \
+                  invoke(more.write as fn<num, any|nil, str>, more.openWrite(\"{file}\"), \"bc\")]"
             ),
             Ok("[1, 2]"),
         ),
         (
             format!(
                 "val more = import(\"fixture.more\")\n\
-                 val invoke = fn(write, handle) {{ write(handle, \"x\") }}\n\
-                 invoke(files.write, more.openWrite(\"{file}\"))"
+                 val invoke = fn(write:fn<num, any|nil, str>, handle:any|nil):num {{ write(handle, \"x\") }}\n\
+                 invoke(files.write as fn<num, any|nil, str>, more.openWrite(\"{file}\"))"
             ),
             Err("native_contract"),
         ),
@@ -502,7 +502,7 @@ fn typed_dynamic_calls_check_resource_arguments() {
     let error = run(
         &directory,
         repository,
-        "val invoke = fn(callback, value) { callback(value) }\ninvoke(files.close, 1)",
+        "val invoke = fn(callback:fn<any|nil, any|nil>, value:any|nil):any|nil { callback(value) }\ninvoke(files.close as fn<any|nil, any|nil>, 1)",
     )
     .expect_err("a dynamic call passes a number where a handle is declared");
     assert!(error.starts_with("native_contract"), "{error}");
@@ -862,14 +862,14 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     fs::write(
         &program,
         "val stream = import(\"fixture.stream\")\n\
-         val numbers = chan(4)\n\
+         val numbers:chan<any|nil> = chan(4)\n\
          println(stream.start(numbers, 200))\n\
-         val total = fn(sum) {\n\
+         val total = fn(sum:num):num {\n\
            val value = select { recv numbers }\n\
-           if (value == nil) { sum } else { recur(sum + value) }\n\
+           if (value == nil) { sum } else { recur(sum + (value as num)) }\n\
          }\n\
          println(total(0))\n\
-         val items = chan(1)\n\
+         val items:chan<any|nil> = chan(1)\n\
          println(stream.pair(items), select { recv items }, select { recv items })\n",
     )
     .expect("write stream program");

@@ -1425,7 +1425,15 @@ preconditions above as the condition for switching; its path is:
   typed halves need tests of their own. When a generic call's type
   parameter cannot be inferred, as `channel.recv(chan(1))`, the strict
   report says the callee has no type, where the argument's type is what
-  is missing.
+  is missing. Every Rust test passes under strict typing (1100 or so),
+  as under gradual typing; the tests to delete at the switch are those that
+  begin `gradual_only!()`. Also for the switch: the native tier's
+  `every_chunk_of_the_repository_sources_lifts_and_checks` compiles sources
+  without a resolver, which under strict typing leaves 26 of 186 with types
+  (its floor of 100 is relaxed under the preview), so it needs a resolver;
+  and tests that build programs on host functions the test registers
+  convert their results, `make_channel(1) as chan<num>`, where an embedder
+  would declare them.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

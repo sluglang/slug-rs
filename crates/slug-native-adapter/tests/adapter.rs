@@ -872,16 +872,22 @@ fn reports_boundary_failures_with_closed_codes() {
         ("fx.narrow(0, -1)", "native.range"),
         ("fx.narrow(0, 65536)", "native.range"),
         ("fx.scale(1e39, 1)", "native.range"),
-        ("dynamic(1.5) /> fx.add(2)", "native.type"),
-        ("fx.flip(dynamic(1))", "native.type"),
-        ("fx.measure(dynamic(0x\"01\"), 0x\"01\")", "native.type"),
+        (
+            "(fx.add as fn<any|nil, any|nil, any|nil>)(1.5, 2)",
+            "native.type",
+        ),
+        ("(fx.flip as fn<any|nil, any|nil>)(1)", "native.type"),
+        (
+            "(fx.measure as fn<any|nil, any|nil, any|nil>)(0x\"01\", 0x\"01\")",
+            "native.type",
+        ),
         ("fx.greet(\"a\\0b\")", "native.interior_nul"),
         ("fx.badText()", "native.encoding"),
         ("fx.huge()", "native.range"),
     ] {
-        // `dynamic` hides the static type, so the adapter sees the value.
-        let program = format!("val dynamic = fn(value) {{ value }}\n{body}");
-        let error = host.run(&program).expect_err(body);
+        // A function converted to a looser type passes what it is given to
+        // the adapter, which checks it.
+        let error = host.run(body).expect_err(body);
         assert_eq!(error.kind, RuntimeErrorKind::Native, "{body}: {error}");
         assert_eq!(native_code(&error), Some(code), "{body}: {error}");
     }
@@ -1238,7 +1244,7 @@ fn a_producer_argument_sends_every_value_type_into_a_slug_channel() {
 
     // A failure on a later argument releases the producer already minted.
     let error = host
-        .run("val dynamic = fn(value) { value }\nfx.feed(fx.makeChannel(1), dynamic(\"x\"))")
+        .run("(fx.feed as fn<any|nil, any|nil, any|nil>)(fx.makeChannel(1), \"x\")")
         .expect_err("a bad second argument is rejected");
     assert_eq!(native_code(&error), Some("native.type"));
 }

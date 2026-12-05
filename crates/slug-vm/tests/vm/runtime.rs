@@ -504,6 +504,7 @@ fn assert_conditions_agree(conditions: &[&str], pairs: &[(&str, &str)]) {
 
 #[test]
 fn constant_operands_agree_with_local_operands() {
+    gradual_only!();
     // Each operator with a constant right operand and a computed left one,
     // beside the same operator reading the constant from a local, which
     // does not fuse. The `if` jumps land on the fused instruction.
@@ -570,14 +571,14 @@ fn constant_operands_agree_with_local_operands() {
 fn module_function_calls_read_the_live_callee() {
     // `pad` takes generic argument binding, and `swap` is rebound after
     // `before` is read: each call reads the function the name holds then.
-    let source = "val inc = fn(x) { x + 1 }\n\
-                  val pad = fn(a, b = 10) { a + b }\n\
-                  var swap = fn(x) { x }\n\
-                  val twice = fn(x) { swap(x) }\n\
-                  val count = fn(n, acc) { if (n == 0) { acc } else { count(n - 1, acc + inc(n)) } }\n\
+    let source = "val inc = fn(x:num):num { x + 1 }\n\
+                  val pad = fn(a:num, b:num = 10):num { a + b }\n\
+                  var swap = fn(x:num):num { x }\n\
+                  val twice = fn(x:num):num { swap(x) }\n\
+                  val count = fn(n:num, acc:num):num { if (n == 0) { acc } else { count(n - 1, acc + inc(n)) } }\n\
                   val main = fn() {\n\
                       val before = twice(1)\n\
-                      swap = fn(x) { x * 10 }\n\
+                      swap = fn(x:num):num { x * 10 }\n\
                       [inc(1), pad(1), pad(1, 2), before, twice(2), count(3, 0)]\n\
                   }\n";
     let program = compile("calls.slug", source).expect("calls compile");
@@ -587,6 +588,7 @@ fn module_function_calls_read_the_live_callee() {
 
 #[test]
 fn branching_conditions_agree_with_their_values() {
+    gradual_only!();
     assert_conditions_agree(
         &[
             "a && b",

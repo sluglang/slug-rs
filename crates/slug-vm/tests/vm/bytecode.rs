@@ -698,7 +698,7 @@ fn reuses_a_frame_for_tail_recursion() {
 fn recur_preserves_cells_captured_by_an_earlier_iteration() {
     let program = compile(
         "recur-capture.slug",
-        "val retain = fn(n, saved) {\n\
+        "val retain = fn(n:num, saved:fn<any|nil>):any|nil {\n\
            val current = n\n\
            if (n == 0) { saved() } else { recur(n - 1, fn() { current }) }\n\
          }\n\

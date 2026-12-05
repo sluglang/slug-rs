@@ -78,7 +78,7 @@ fn encodes_tagged_source_values() {
 #[test]
 fn encodes_functions_and_schemas_as_opaque_descriptors() {
     assert_eq!(
-        source_json("[fn(x) { x }, struct { x }]\n"),
+        source_json("[fn(x:num):num { x }, struct { x:num }]\n"),
         "[{\"$opaque\":\"fn\",\"display\":\"<fn>\"},{\"$opaque\":\"schema\",\"display\":\"<struct schema>\"}]"
     );
     assert_eq!(

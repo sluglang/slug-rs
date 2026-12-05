@@ -41,7 +41,7 @@ fn slim_runtime_pumps_native_channel_select_without_a_scheduler() {
         .unwrap();
     let program = compile(
         "slim-host-pump.slug",
-        "val channel = create_channel()\nselect { recv channel }\n",
+        "val channel = create_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile a channel-only select");
     let mut vm = Vm::new();
@@ -70,7 +70,7 @@ fn slim_runtime_pumps_native_channel_select_without_a_scheduler() {
 fn full_and_slim_compile_the_same_scheduler_source() {
     let program = compile(
         "compiler-feature-equivalence.slug",
-        "val channel = chan(0)\n\
+        "val channel = chan(0) as chan<num>\n\
          val task = spawn { select { recv channel; after 1 } }\n\
          nursery { select { await task; after 1 } }\n",
     );
@@ -93,7 +93,7 @@ fn a_blocked_host_execution_leaves_the_vm_reusable() {
         .unwrap();
     let blocked = compile(
         "blocked-host-execution.slug",
-        "val channel = plain_channel()\nselect { recv channel }\n",
+        "val channel = plain_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile permanently blocked channel wait");
     let complete =
@@ -118,7 +118,7 @@ fn abandoning_a_blocked_host_execution_removes_its_channel_waiter() {
         .unwrap();
     let program = compile(
         "blocked-waiter-cleanup.slug",
-        "val channel = plain_channel()\nselect { recv channel }\n",
+        "val channel = plain_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile permanently blocked channel wait");
     let mut vm = Vm::new();
@@ -150,7 +150,7 @@ fn shutdown_cancels_a_host_execution_suspended_on_a_channel() {
         .unwrap();
     let program = compile(
         "shutdown-suspended-execution.slug",
-        "val channel = plain_channel()\nselect { recv channel }\n",
+        "val channel = plain_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile blocked channel wait");
     let mut vm = Vm::new();

@@ -776,7 +776,7 @@ mod tests {
         // does, so `n` is an integer.
         let versions = versions_of(
             "val advance = fn(n:num, p:num, v:num) { if (n == 0) { p } else { recur(n - 1, p + v, v + 0.25) } }\n\
-             val main = fn() { println(advance(3, 0.0, 0.5)) }\n",
+             val main = fn() { println(advance(3, 0.0, 0.5))\n nil }\n",
             3,
             "recur",
         );
@@ -788,8 +788,8 @@ mod tests {
         // The recursive call's result is taken to be an integer, as `n` is;
         // a float `n` compares a float with `0`, which leaves it general.
         let versions = versions_of(
-            "val f = fn(n:num) { if (n == 0) { 0 } else { f(n - 1) + 1 } }\n\
-             val main = fn() { println(f(3)) }\n",
+            "val f = fn(n:num):num { if (n == 0) { 0 } else { f(n - 1) + 1 } }\n\
+             val main = fn() { println(f(3))\n nil }\n",
             1,
             "Call",
         );
@@ -801,11 +801,11 @@ mod tests {
         for (source, needle) in [
             (
                 "val f = fn(n:num) { println(n)\n n + 1 }\n\
-                 val main = fn() { println(f(3)) }\n",
+                 val main = fn() { println(f(3))\n nil }\n",
                 "Call",
             ),
             (
-                "val f = fn(n:num) { [n] }\nval main = fn() { println(f(3)) }\n",
+                "val f = fn(n:num) { [n] }\nval main = fn() { println(f(3))\n nil }\n",
                 "List",
             ),
         ] {
@@ -819,9 +819,10 @@ mod tests {
 
     #[test]
     fn a_function_without_entry_checks_is_not_a_kernel() {
+        gradual_only!();
         let versions = versions_of(
             "val count = fn(n, acc) { if (n == 0) { acc } else { recur(n - 1, acc + 1) } }\n\
-             val main = fn() { println(count(3, 0)) }\n",
+             val main = fn() { println(count(3, 0))\n nil }\n",
             2,
             "recur",
         );

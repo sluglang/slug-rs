@@ -87,19 +87,17 @@ fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
         findings: Vec::new(),
         seen: HashSet::new(),
     };
-    for expression in expressions {
-        survey.visit(expression);
-    }
+    survey.visit_sequence(expressions);
     survey.findings
 }
 
-/// With `SLUG_STRICT` set, the module's first finding, by where it is, as
-/// a compile error: strict typing, previewed.
 /// Whether this compilation previews strict typing, `SLUG_STRICT=1`.
 pub(super) fn asked() -> bool {
     std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
+/// With `SLUG_STRICT` set, the module's first finding, by where it is, as
+/// a compile error: strict typing, previewed.
 pub(super) fn enforce_if_asked(
     path: &str,
     expressions: &[Expr],
@@ -146,8 +144,10 @@ pub(super) fn enforce_if_asked(
 
 /// Calls `visit` with `expression` and each expression in it.
 fn walk(expression: &Expr, visit: &mut impl FnMut(&Expr)) {
-    visit(expression);
-    expression.for_each_child(|child| walk(child, visit));
+    super::stack::grow(|| {
+        visit(expression);
+        expression.for_each_child(|child| walk(child, visit));
+    });
 }
 
 /// The first `import` of a module, by where it is written, that could not
@@ -376,8 +376,39 @@ impl Survey<'_> {
             && !matches!(expression.kind, ExprKind::Declare { .. } | ExprKind::Value(_))
     }
 
+    /// Surveys statements in order, the last giving their value: a call
+    /// before it, whose result is discarded, need not have a type, as what
+    /// a host function returns, so only what it is made of is surveyed.
+    fn visit_sequence(&mut self, statements: &[Expr]) {
+        let Some((last, discarded)) = statements.split_last() else {
+            return;
+        };
+        for statement in discarded {
+            if let ExprKind::Call { callee, .. } = &statement.kind
+                && matches!(callee.kind, ExprKind::Name(_))
+            {
+                self.callees.insert((callee.span.line, callee.span.column));
+                statement.for_each_child(|child| self.visit(child));
+            } else {
+                self.visit(statement);
+            }
+        }
+        self.visit(last);
+    }
+
+    /// Surveys `expression` and what it is made of, as deep as a source
+    /// nests, as the checker does.
     fn visit(&mut self, expression: &Expr) {
+        super::stack::grow(|| self.visit_one(expression));
+    }
+
+    fn visit_one(&mut self, expression: &Expr) {
         match &expression.kind {
+            ExprKind::Block(statements) => {
+                self.origin(expression);
+                self.visit_sequence(statements);
+                return;
+            }
             ExprKind::Defer {
                 error_name: Some(name),
                 ..
@@ -416,6 +447,28 @@ impl Survey<'_> {
                 if let Some(bare) = bare_name(annotation) {
                     self.note(expression, "bare", bare.to_string());
                 }
+            }
+            // A conversion gives the value it converts its type, so that
+            // value may have none, as what a host function returns: only
+            // what it is made of is surveyed.
+            ExprKind::Call { callee, arguments }
+                if matches!(&callee.kind, ExprKind::TypeApply { callee, .. }
+                    if matches!(&callee.kind, ExprKind::Name(name) if name == "as")) =>
+            {
+                for argument in arguments {
+                    let super::ast::CallArgument::Positional(value) = argument else {
+                        continue;
+                    };
+                    if let ExprKind::Call { callee, .. } = &value.kind
+                        && matches!(callee.kind, ExprKind::Name(_))
+                    {
+                        self.callees.insert((callee.span.line, callee.span.column));
+                    }
+                    value.for_each_child(|child| self.visit(child));
+                }
+                self.origin(expression);
+                self.any_operation(expression);
+                return;
             }
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Name(_)) => {
                 self.callees.insert((callee.span.line, callee.span.column));

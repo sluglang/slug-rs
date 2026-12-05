@@ -423,7 +423,7 @@ fn one_constant_key_lookup_site_follows_maps_with_different_entry_orders() {
     let program = compile(
         "index-hints.slug",
         "val Point = struct { y:num, x:num }\n\
-         val get = fn(m) { m.x }\n\
+         val get = fn(m:map<str, any|nil>|struct<Point>):any|nil { m.x }\n\
          val main = fn() {\n\
              val key = \"x\" + \"\"\n\
              [get({x: 1, y: 2}), get({y: 3, x: 4}), get({y: 5}), get({[key]: 6}),\n\

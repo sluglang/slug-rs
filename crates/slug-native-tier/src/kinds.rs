@@ -205,7 +205,7 @@ mod tests {
     fn a_recur_of_numbers_computed_from_checked_numbers_passes_the_entry_checks() {
         let (kinds, recur) = kinds_of(
             "val advance = fn(n:num, x:num) { if (n == 0) { x } else { recur(n - 1, x + 0.5) } }\n\
-             val main = fn() { println(advance(3, 0.0)) }\n",
+             val main = fn() { println(advance(3, 0.0))\n nil }\n",
             2,
             "recur",
         );
@@ -216,10 +216,11 @@ mod tests {
 
     #[test]
     fn a_recur_of_a_value_not_known_checks_again() {
+        gradual_only!();
         let (_, recur) = kinds_of(
             "val dynamic = fn(v) { v }\n\
              val count = fn(n:num, acc:num) { if (n == 0) { acc } else { recur(n - 1, dynamic(acc)) } }\n\
-             val main = fn() { println(count(3, 0)) }\n",
+             val main = fn() { println(count(3, 0))\n nil }\n",
             2,
             "recur",
         );
@@ -228,9 +229,10 @@ mod tests {
 
     #[test]
     fn a_function_with_no_entry_checks_has_none_to_skip() {
+        gradual_only!();
         let (kinds, recur) = kinds_of(
             "val count = fn(n, acc) { if (n == 0) { acc } else { recur(n - 1, acc + 1) } }\n\
-             val main = fn() { println(count(3, 0)) }\n",
+             val main = fn() { println(count(3, 0))\n nil }\n",
             2,
             "recur",
         );

@@ -168,7 +168,7 @@ fn streams_more_lines_than_the_channel_buffers() {
     }
     let output = run_cli(
         "val { readLines } = import(\"slug.io.stdin\")\n\
-         val count = fn(lines, total, last) {\n\
+         val count = fn(lines:chan<str>, total:num, last:str|nil):[num, str|nil] {\n\
              match select { recv lines } {\n\
                  nil => [total, last]\n\
                  line => recur(lines, total + 1, line)\n\
@@ -329,7 +329,7 @@ fn unknown_signal_names_are_refused() {
     let output = run_cli(
         "val signal = import(\"slug.os.signal\")\n\
          val main = fn() {\n\
-             defer onerror(error) { println(error.type) }\n\
+             defer onerror(error) { println((error as {type: str}).type) }\n\
              signal.notify([\"int\", \"hup\"])\n\
          }\n",
         b"",

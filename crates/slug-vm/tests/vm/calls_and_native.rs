@@ -192,15 +192,15 @@ fn native_collection_round_trips_preserve_pre_update_values() {
 
     let program = compile(
         "native-collection-round-trip.slug",
-        "val User = struct { name, active = true }\n\
+        "val User = struct { name:str, active = true }\n\
          val list = [1, 2]\n\
          val bytes = 0x\"0203\"\n\
          val map = {name: \"Slug\", version: 1}\n\
          val user = User {name: \"Slug\"}\n\
-         val oldList = identity(list)\n\
-         val oldBytes = identity(bytes)\n\
-         val oldMap = identity(map)\n\
-         val oldUser = identity(user)\n\
+         val oldList = identity(list) as list<num>\n\
+         val oldBytes = identity(bytes) as bytes\n\
+         val oldMap = identity(map) as {name: str, version: num}\n\
+         val oldUser = identity(user) as struct<User>\n\
          val nextList = list :+ 3\n\
          val nextBytes = bytes :+ 4\n\
          val nextMap = map + {version: 2}\n\

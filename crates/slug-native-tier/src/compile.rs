@@ -2757,15 +2757,15 @@ mod tests {
         let program = slug_frontend::compile(
             "test.slug",
             "var total = 0\n\
-             var log = []\n\
+             var log:list<num> = []\n\
              var player = {hp: 3, name: \"a\"}\n\
-             val step = fn(i) {\n\
+             val step = fn(i:num) {\n\
                  total = total + i\n\
                  log = log :+ i\n\
                  player = player + { hp: player.hp + i }\n\
                  [i] :+ i\n\
              }\n\
-             val main = fn() { println(step(1), total, log, player) }\n",
+             val main = fn() { println(step(1), total, log, player)\n nil }\n",
         )
         .expect("test source compiles");
         let mut operations = 0;

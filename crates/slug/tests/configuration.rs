@@ -1,7 +1,6 @@
 use std::fs;
 
 use slug::{Configuration, ConfigurationValue, DesktopLoader};
-use slug_frontend::compile;
 use slug_vm::{Value, Vm};
 
 fn root(kind: &str) -> std::path::PathBuf {
@@ -118,12 +117,13 @@ fn exposes_cfg_to_program_and_imported_modules() {
     );
     let loader = DesktopLoader::with_configuration(&root, None, configuration);
     let main_path = root.join("app.slug");
-    let mut program = compile(
-        &main_path.to_string_lossy(),
-        "val library = import(\"library\")\n\
-         export val values = [cfg(\"port\", 80), cfg(\"feature.enabled\", false), cfg(\"missing\", [\"fallback\"]), library.port]\n",
-    )
-    .expect("compile configuration program");
+    let mut program = loader
+        .compile_source(
+            &main_path.to_string_lossy(),
+            "val library = import(\"library\")\n\
+             export val values = [cfg(\"port\", 80), cfg(\"feature.enabled\", false), cfg(\"missing\", [\"fallback\"]), library.port]\n",
+        )
+        .expect("compile configuration program");
     program.set_module_name("app");
     let mut vm = Vm::with_host(slug_vm::Shared::new(loader));
 

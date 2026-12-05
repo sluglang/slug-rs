@@ -54,8 +54,8 @@ fn host_driven_root_settlement_returns_to_the_host_between_turns() {
     // while: each poll runs at most one scheduler turn of them.
     let program = compile(
         "host-driven-settlement.slug",
-        "val ping = make_channel(0)\n\
-         val pong = make_channel(0)\n\
+        "val ping = make_channel(0) as chan<any|nil>\n\
+         val pong = make_channel(0) as chan<any|nil>\n\
          val serve = fn(n:num) { if (n > 0) { select { send ping, n }; select { recv pong }; recur(n - 1) } }\n\
          val echo = fn(n:num) { if (n > 0) { select { recv ping }; select { send pong, n }; recur(n - 1) } }\n\
          spawn { serve(200) }\n\
@@ -141,7 +141,7 @@ fn host_driven_execution_drains_native_ingress_without_producer_reentry() {
         .unwrap();
     let program = compile(
         "host-driven-native.slug",
-        "val channel = create_channel()\nselect { recv channel }\n",
+        "val channel = create_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile host-driven native source");
     let mut vm = Vm::new();
@@ -204,7 +204,7 @@ fn after_zero_yields_to_the_tasks_already_ready() {
     // once, the main task would send 2 first.
     let program = compile(
         "after-zero-yields.slug",
-        "val log = make_channel(4)\n\
+        "val log = make_channel(4) as chan<any|nil>\n\
          spawn { select { send log, 1 } }\n\
          select { after 0 }\n\
          select { send log, 2 }\n\
@@ -224,7 +224,7 @@ fn after_zero_yields_to_the_tasks_already_ready() {
 fn a_ready_case_or_default_wins_over_after_zero() {
     let program = compile(
         "after-zero-loses.slug",
-        "val inbox = make_channel(1)\n\
+        "val inbox = make_channel(1) as chan<num>\n\
          select { send inbox, 7 }\n\
          val received = select { after 0 /> fn(_) { 0 }; recv inbox /> fn(value) { value } }\n\
          val defaulted = select { after 0 /> fn(_) { 0 }; _ /> fn(_) { 1 } }\n\
@@ -244,7 +244,7 @@ fn a_ready_case_or_default_wins_over_after_zero() {
 fn select_checks_ready_cases_before_driving_an_awaited_task() {
     let program = compile(
         "select-ready-snapshot.slug",
-        "val inbox = make_channel(1)\n\
+        "val inbox = make_channel(1) as chan<any|nil>\n\
          select { send inbox, 7 }\n\
          val task = spawn { select { after 1 }; 9 }\n\
          val selected = select {\n\
@@ -268,7 +268,7 @@ fn select_checks_ready_cases_before_driving_an_awaited_task() {
 fn a_losing_select_await_does_not_observe_a_later_task_failure() {
     let program = compile(
         "select-losing-await.slug",
-        "val gate = make_channel(0)\n\
+        "val gate = make_channel(0) as chan<any|nil>\n\
          val task = spawn { select { recv gate }; throw \"lost failure\" }\n\
          select { await task; after 1 }\n\
          val sender = spawn { select { send gate, 1 } }\n\
@@ -310,7 +310,7 @@ fn a_failed_nursery_body_settles_its_owned_tasks() {
            }\n\
          }\n\
          attempt()\n\
-         select { await held }\n",
+         select { await held as task<num> }\n",
     )
     .expect("compile nursery error settlement source");
 
@@ -365,8 +365,8 @@ fn a_failed_root_body_does_not_wait_for_a_timer_task() {
 fn select_removes_losing_channel_waiters_before_the_next_send() {
     let program = compile(
         "select-winner.slug",
-        "val left = make_channel(0)\n\
-         val right = make_channel(0)\n\
+        "val left = make_channel(0) as chan<num>\n\
+         val right = make_channel(0) as chan<num>\n\
          val sender = spawn { select { send left, 11 }; select { send right, 12 } }\n\
          val first = select {\n\
            recv left\n\
@@ -374,7 +374,7 @@ fn select_removes_losing_channel_waiters_before_the_next_send() {
          }\n\
          val second = select { recv right }\n\
          select { await sender }\n\
-         first + second\n",
+         (first as num) + (second as num)\n",
     )
     .expect("compile select winner source");
 
@@ -390,7 +390,7 @@ fn select_removes_losing_channel_waiters_before_the_next_send() {
 fn cancellation_removes_select_channel_and_timer_waiters() {
     let program = compile(
         "select-cancellation.slug",
-        "val inbox = make_channel(0)\n\
+        "val inbox = make_channel(0) as chan<any|nil>\n\
          val attempt = fn() {\n\
            defer onerror(err) { nil }\n\
            nursery {\n\
@@ -454,7 +454,7 @@ fn native_channel_pair_delivers_owned_mailbox_values_on_the_vm_thread() {
         .unwrap();
     let program = compile(
         "native-producer.slug",
-        "val channel = channel_with_event()\nselect { recv channel }\n",
+        "val channel = channel_with_event() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile native producer source");
     let mut vm = Vm::new();
@@ -480,7 +480,7 @@ fn closing_a_native_producer_drains_events_then_closes_its_receiver() {
         .unwrap();
     let program = compile(
         "native-producer-close.slug",
-        "val channel = closed_channel()\nselect { recv channel } + if (select { recv channel }) { 1 } else { 0 }\n",
+        "val channel = closed_channel() as chan<num>\n(select { recv channel } as num) + if (select { recv channel } == nil) { 0 } else { 1 }\n",
     )
     .expect("compile native producer close source");
     let mut vm = Vm::new();
@@ -521,11 +521,11 @@ fn a_closed_native_channel_does_not_keep_tasks_from_running() {
     let program = compile(
         "native-producer-closed-progress.slug",
         "val main = fn() {\n\
-             val channel = closed_channel()\n\
+             val channel = closed_channel() as chan<num>\n\
              val first = select { recv channel }\n\
-             val second = later_channel()\n\
+             val second = later_channel() as chan<num>\n\
              val task = spawn { select { recv second } }\n\
-             first + select { await task }\n\
+             (first as num) + (select { await task } as num)\n\
          }\n",
     )
     .expect("compile closed native channel source");
@@ -579,9 +579,9 @@ fn native_and_slug_senders_share_a_channel_buffer_bound() {
         .unwrap();
     let program = compile(
         "native-producer-capacity.slug",
-        "val channel = create_channel()\n\
+        "val channel = create_channel() as chan<any|nil>\n\
          select { send channel, 1 }\n\
-         if (send_native()) { 99 } else { select { recv channel } }\n",
+         if (send_native() as bool) { 99 } else { select { recv channel } }\n",
     )
     .expect("compile native producer capacity source");
     let mut vm = Vm::new();
@@ -607,7 +607,7 @@ fn closing_a_native_producer_rejects_parked_slug_senders() {
         .unwrap();
     let program = compile(
         "native-producer-sender-close.slug",
-        "val channel = delayed_close()\n\
+        "val channel = delayed_close() as chan<any|nil>\n\
          select { send channel, 1 }\n\
          val sender = spawn { select { send channel, 2 } }\n\
          select { await sender }\n",
@@ -636,7 +636,7 @@ fn a_closed_native_producer_rejects_the_next_slug_send() {
         .unwrap();
     let program = compile(
         "native-producer-closed-send.slug",
-        "val channel = closed_channel()\nselect { send channel, 1 }\n",
+        "val channel = closed_channel() as chan<any|nil>\nselect { send channel, 1 }\n",
     )
     .expect("compile native producer closed-send source");
     let mut vm = Vm::new();
@@ -668,7 +668,7 @@ fn a_foreign_thread_wakes_a_root_parked_on_a_native_channel() {
         .unwrap();
     let program = compile(
         "native-producer-wake.slug",
-        "val channel = delayed_channel()\nselect { recv channel }\n",
+        "val channel = delayed_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile native producer wake source");
     let mut vm = Vm::new();
@@ -696,7 +696,7 @@ fn a_foreign_thread_wakes_an_explicit_nursery_body_parked_on_a_native_channel() 
         .unwrap();
     let program = compile(
         "nursery-native-producer-wake.slug",
-        "val channel = delayed_channel()\nnursery { select { recv channel } }\n",
+        "val channel = delayed_channel() as chan<any|nil>\nnursery { select { recv channel } }\n",
     )
     .expect("compile explicit nursery native producer source");
     let mut vm = Vm::new();
@@ -724,7 +724,7 @@ fn a_foreign_thread_wakes_a_root_settling_a_task_on_a_native_channel() {
         .unwrap();
     let program = compile(
         "root-settlement-native-producer-wake.slug",
-        "val channel = delayed_channel()\nspawn { select { recv channel } }\nnil\n",
+        "val channel = delayed_channel() as chan<any|nil>\nspawn { select { recv channel } }\nnil\n",
     )
     .expect("compile root settlement native producer source");
     let mut vm = Vm::new();
@@ -749,7 +749,7 @@ fn a_closed_foreign_producer_wakes_a_task_settling_at_the_root() {
         .unwrap();
     let program = compile(
         "root-settlement-native-producer-close.slug",
-        "val channel = delayed_channel()\nspawn { if (select { recv channel }) { 1 } else { 42 } }\nnil\n",
+        "val channel = delayed_channel() as chan<any|nil>\nspawn { if (select { recv channel }) { 1 } else { 42 } }\nnil\n",
     )
     .expect("compile root settlement native producer closure source");
     let mut vm = Vm::new();
@@ -777,7 +777,7 @@ fn a_late_native_event_wakes_without_a_fixed_polling_deadline() {
         .unwrap();
     let program = compile(
         "late-native-producer-wake.slug",
-        "val channel = delayed_channel()\nselect { recv channel }\n",
+        "val channel = delayed_channel() as chan<any|nil>\nselect { recv channel }\n",
     )
     .expect("compile late native producer wake source");
     let mut vm = Vm::new();
@@ -805,7 +805,7 @@ fn a_native_event_can_win_before_a_later_select_timer() {
         .unwrap();
     let program = compile(
         "native-select-wake.slug",
-        "val channel = delayed_channel()\n\
+        "val channel = delayed_channel() as chan<num>\n\
          select {\n\
            recv channel /> fn(value) { value }\n\
            after 1000 /> fn(unused) { 99 }\n\
@@ -917,7 +917,7 @@ mod minted_producers {
         });
         let program = compile(
             "minted-threaded.slug",
-            "val channel = make_channel(1)\n\
+            "val channel = make_channel(1) as chan<any|nil>\n\
              attach(channel)\n\
              val first = select { recv channel }\n\
              val second = select { recv channel }\n\
@@ -937,9 +937,9 @@ mod minted_producers {
         // deliver every value and the close rather than report a blocked task.
         let program = compile(
             "minted-closing-race.slug",
-            "val channel = make_channel(1)\n\
+            "val channel = make_channel(1) as chan<any|nil>\n\
              attach(channel)\n\
-             val count = fn(total) {\n\
+             val count = fn(total:num):num {\n\
                match select { recv channel } {\n\
                  nil => total\n\
                  _ => recur(total + 1)\n\
@@ -967,7 +967,7 @@ mod minted_producers {
         let state = Arc::new(Minted::default());
         let program = compile(
             "minted-capacity.slug",
-            "val channel = make_channel(2)\n\
+            "val channel = make_channel(2) as chan<any|nil>\n\
              select { send channel, 1 }\n\
              attach(channel)\n\
              val a = select { recv channel }\n\
@@ -1008,7 +1008,7 @@ mod minted_producers {
         });
         let program = compile(
             "minted-close.slug",
-            "val channel = make_channel(2)\n\
+            "val channel = make_channel(2) as chan<any|nil>\n\
              attach(channel)\n\
              val first = select { recv channel }\n\
              val second = select { recv channel }\n\
@@ -1026,8 +1026,11 @@ mod minted_producers {
 
     #[test]
     fn an_unbuffered_channel_cannot_mint_a_producer() {
-        let program = compile("minted-unbuffered.slug", "attach(make_channel(0))\n")
-            .expect("compile unbuffered source");
+        let program = compile(
+            "minted-unbuffered.slug",
+            "attach(make_channel(0) as chan<any|nil>)\nnil\n",
+        )
+        .expect("compile unbuffered source");
         let error = vm_with_attach(Arc::new(Minted::default()))
             .run_named(&program, "main")
             .expect_err("an unbuffered channel is rejected");
@@ -1068,7 +1071,7 @@ fn only_a_module_with_thread_safe_state_declares_functions_thread_safe() {
     vm.define_native(function).unwrap();
     let program = compile(
         "fork-thread-safe-native.slug",
-        "val main = fn() {\n    val t = fork { answer() }\n    select { await t }\n}\n",
+        "val main = fn() {\n    val t = fork { answer() as num }\n    select { await t }\n}\n",
     )
     .expect("compile thread-safe native source");
     assert_eq!(vm.run_program(&program).unwrap(), Value::Int(42));
@@ -1089,7 +1092,7 @@ fn a_fork_cannot_call_a_native_function_not_declared_thread_safe() {
     .unwrap();
     let program = compile(
         "fork-native.slug",
-        "val main = fn() {\n    val direct = answer()\n    val t = fork { answer() }\n    direct + select { await t }\n}\n",
+        "val main = fn() {\n    val direct = answer() as num\n    val t = fork { answer() as num }\n    direct + select { await t }\n}\n",
     )
     .expect("compile fork native source");
     let error = vm
@@ -1111,13 +1114,13 @@ fn a_fork_can_hold_its_spawners_resource_but_cannot_return_it() {
     native_resource_fixture::install(&mut vm, &module);
     let holds = compile(
         "fork-holds-resource.slug",
-        "val main = fn() {\n    val r = make_resource()\n    val t = fork { val kept = r; 1 }\n    select { await t }\n}\n",
+        "val main = fn() {\n    val r = make_resource() as any\n    val t = fork { val kept = r; 1 }\n    select { await t }\n}\n",
     )
     .expect("compile holding source");
     assert_eq!(vm.run_program(&holds).unwrap(), Value::Int(1));
     let returns = compile(
         "fork-returns-resource.slug",
-        "val main = fn() {\n    val r = make_resource()\n    val t = fork { r }\n    select { await t }\n}\n",
+        "val main = fn() {\n    val r = make_resource() as any\n    val t = fork { r }\n    select { await t }\n}\n",
     )
     .expect("compile returning source");
     let error = vm
@@ -1224,7 +1227,7 @@ fn a_busy_spawner_serves_its_forks_host_calls() {
     .unwrap();
     let program = compile(
         "busy-spawner.slug",
-        "val main = fn() {\n    val t = fork { import(\"served\").answer }\n    val spin = fn(i:num):num { if (served()) { i } else { if (i > 50000000) { i } else { recur(i + 1) } } }\n    val spun = spin(0)\n    if (spun > 50000000) { -1 } else { select { await t } }\n}\n",
+        "val main = fn() {\n    val t = fork { import(\"served\").answer as num }\n    val spin = fn(i:num):num { if (served() as bool) { i } else { if (i > 50000000) { i } else { recur(i + 1) } } }\n    val spun = spin(0)\n    if (spun > 50000000) { -1 } else { select { await t } }\n}\n",
     )
     .expect("compile busy spawner source");
     assert_eq!(vm.run_program(&program).unwrap(), Value::Int(1));
@@ -1307,9 +1310,9 @@ fn a_nursery_lets_go_of_tasks_that_have_settled() {
     .unwrap();
     let program = compile(
         "settled-tasks.slug",
-        "val run = fn(i:num) { if (i < 300) { val t = spawn { make_resource() }; select { await t }; recur(i + 1) } }\n\
+        "val run = fn(i:num) { if (i < 300) { val t = spawn { make_resource() as any }; select { await t }; recur(i + 1) } }\n\
          run(0)\n\
-         destroyed_so_far()\n",
+         destroyed_so_far() as num\n",
     )
     .expect("compile settled tasks source");
     let Value::Int(destroyed) = vm.run_program(&program).unwrap() else {
@@ -1389,7 +1392,7 @@ fn a_fork_holds_but_cannot_use_its_spawners_resource_whose_thread_destroys_it() 
     let mut vm = owned_resources::vm();
     let uses = compile(
         "fork-uses-resource.slug",
-        "val main = fn() {\n    val r = make_it()\n    val direct = use_it(r)\n    val own = select { await fork { use_it(make_it()) } }\n    val t = fork { use_it(r) }\n    [direct, own, select { await t }]\n}\n",
+        "val main = fn() {\n    val r = make_it() as any\n    val direct = use_it(r) as any|nil\n    val own = select { await fork { use_it(make_it() as any) as any|nil } }\n    val t = fork { use_it(r) as any|nil }\n    [direct, own, select { await t }]\n}\n",
     )
     .expect("compile resource owner source");
     let error = vm
@@ -1407,7 +1410,7 @@ fn a_fork_holds_but_cannot_use_its_spawners_resource_whose_thread_destroys_it() 
     // resource is the last; the spawner's thread still destroys it.
     let drops = compile(
         "fork-drops-resource.slug",
-        "val start = fn() {\n    val r = make_it()\n    fork { val kept = r; select { after 50 }; 1 }\n}\nval main = fn() {\n    val t = start()\n    select { await t }\n    select { after 50 }\n}\n",
+        "val start = fn() {\n    val r = make_it() as any\n    fork { val kept = r; select { after 50 }; 1 }\n}\nval main = fn() {\n    val t = start()\n    select { await t }\n    select { after 50 }\n}\n",
     )
     .expect("compile resource drop source");
     owned_resources::DESTROYED_ON.lock().unwrap().clear();
@@ -1420,7 +1423,7 @@ fn a_fork_holds_but_cannot_use_its_spawners_resource_whose_thread_destroys_it() 
     // here, not when no thread is left to run the destruction.
     let cancels = compile(
         "fork-cancelled-with-resource.slug",
-        "val start = fn() {\n    val r = make_it()\n    fork { val kept = r; select { after 5000 }; 1 }\n}\nval main = fn() {\n    val t = start()\n    select { after 20 }\n    throw \"stop\"\n}\n",
+        "val start = fn() {\n    val r = make_it() as any\n    fork { val kept = r; select { after 5000 }; 1 }\n}\nval main = fn() {\n    val t = start()\n    select { after 20 }\n    throw \"stop\"\n}\n",
     )
     .expect("compile cancelled resource source");
     owned_resources::DESTROYED_ON.lock().unwrap().clear();
@@ -1550,7 +1553,7 @@ fn a_fork_does_not_start_with_an_unsendable_host_argument_map() {
     let module = native_resource_fixture::module(closed, destroyed);
     native_resource_fixture::install(&mut vm, &module);
     // The host's argument map comes to hold a native resource.
-    let keeps = compile("keeps-resource.slug", "val kept = make_resource()\n")
+    let keeps = compile("keeps-resource.slug", "val kept = make_resource() as any\n")
         .expect("compile keeping source");
     vm.run_program(&keeps).unwrap();
     let kept = vm.global("kept").expect("the resource is kept");
@@ -1579,7 +1582,7 @@ fn a_deep_chain_of_closures_and_lists_drops_on_either_path() {
     // hosted build or with the work list a freestanding build uses.
     let program = compile(
         "closure-chain.slug",
-        "val chain = fn(i:num, acc):any { if (i == 0) { acc } else { recur(i - 1, fn() { [acc] }) } }\nval main = fn() { chain(200000, 0) }\n",
+        "val chain = fn(i:num, acc:any):any { if (i == 0) { acc } else { recur(i - 1, fn() { [acc] }) } }\nval main = fn() { chain(200000, 0) }\n",
     )
     .expect("compile closure chain source");
     let hosted = Vm::new().run_program(&program).unwrap();
@@ -1599,7 +1602,7 @@ fn a_nursery_lets_go_of_a_child_that_settles_with_a_value() {
     let module = native_resource_fixture::module(closed, destroyed.clone());
     let program = compile(
         "released-result.slug",
-        "val once = fn() {\n    val task = spawn { make_resource() }\n    select { await task }\n    nil\n}\nonce()\nonce()\nselect { after 50 }\n42\n",
+        "val once = fn() {\n    val task = spawn { make_resource() as any }\n    select { await task }\n    nil\n}\nonce()\nonce()\nselect { after 50 }\n42\n",
     )
     .expect("compile released result source");
     let mut vm = Vm::new();

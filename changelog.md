@@ -153,6 +153,21 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Every Rust test passes under strict typing (`SLUG_STRICT=1`) as under
+  gradual typing. Tests of gradual typing itself begin `gradual_only!()`;
+  tests of a runtime check reach it through a conversion, as a native
+  function converted to a looser type, which the host then checks; the
+  frontend's unit tests compile with the desktop builtin contract; and
+  loader tests compile their programs through the loader, so imports have
+  types.
+- The strict report surveys as deep as a source nests, growing its stack as
+  the checker does: a deeply nested expression overflowed it and aborted
+  the compiler under `SLUG_STRICT=1`.
+- Under strict typing the strict report no longer asks a type of a value a
+  conversion gives one, `host() as chan<num>`, nor of a call whose result
+  is discarded, as a statement; and a field read of a union of a map, a
+  record, or a struct, `m.x` of a `map<str, str>|struct<Point>`, is any of
+  their types for it, where a struct member had none.
 - A call of a function converted with `as`, as `(f as fn<num, num>)(1)`,
   checked its result against the function type, and so always failed: it
   is checked against the function's result type. `as struct<Error>`

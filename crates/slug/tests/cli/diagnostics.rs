@@ -1310,6 +1310,28 @@ fn a_module_used_as_a_value_is_a_map_of_its_exports_under_strict_typing() {
 }
 
 #[test]
+fn strict_typing_accepts_a_converted_or_discarded_value_of_no_type() {
+    // A value of no type, as an untyped function's, is what a conversion
+    // gives a type, and a call whose result is discarded need not have one.
+    assert_eq!(
+        run_strict(
+            "strict-converted",
+            "val loose = fn(x:any|nil):any|nil { x }\nval host = import(\"slug.\" + \"math\")\n\
+             val n:num = loose(2) as num\nprintln(n + 1)\n"
+        ),
+        (Some(0), String::new())
+    );
+    assert_eq!(
+        run_strict(
+            "strict-unconverted",
+            "val host = import(\"slug.\" + \"math\")\nval f = host.max\nval n:num = f(1, 2)\nprintln(n)\n"
+        )
+        .0,
+        Some(1)
+    );
+}
+
+#[test]
 fn untyped_code_runs_without_strict_typing() {
     gradual_only!();
     let path = fixture_path("gradual-parameter");
