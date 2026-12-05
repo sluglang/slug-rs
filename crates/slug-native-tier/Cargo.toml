@@ -19,4 +19,5 @@ cranelift-native = "0.113.1"
 slug-vm = { path = "../slug-vm", default-features = false, features = ["native-hooks"] }
 
 [dev-dependencies]
+slug-loader = { path = "../slug-loader" }
 slug-frontend = { path = "../slug-frontend", default-features = false, features = ["concurrency"] }

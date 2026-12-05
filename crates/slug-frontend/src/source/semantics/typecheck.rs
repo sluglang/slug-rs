@@ -10456,17 +10456,6 @@ mod tests {
         );
     }
 
-    /// Ends a test of gradual typing itself when the run previews strict
-    /// typing, `SLUG_STRICT=1`, under which it has nothing to test. The
-    /// switch to strict typing deletes every test that uses it.
-    macro_rules! gradual_only {
-        () => {
-            if super::super::semantic::strict_typing() {
-                return;
-            }
-        };
-    }
-
     /// A function's code past the checks of its annotated parameters, each
     /// `GetLocal, CheckKinds, Pop` for a kind, or `GetLocal, MatchCase,
     /// Jump, CheckFailed, Pop` for a type of parts, which a test of its body
@@ -10596,10 +10585,6 @@ mod tests {
         // A subjectless match takes the type of the value piped to it.
         compiles("val first = [1, 2] /> match { [h, ...] => h; [] => 0 }\n");
         refuses("val first = [1, 2] /> match { [h, ...] => h }\n", gap);
-        // A subject of unknown type is gradual code, checked once it has one.
-        if !super::super::semantic::strict_typing() {
-            compiles("val f = fn(xs) { match xs { [] => 0; [h, ...t] => h } }\n");
-        }
     }
 
     #[test]
@@ -11160,11 +11145,6 @@ mod tests {
         let compiles = |body: &str| compile_with_builtins(body);
         compiles("val xs:list<any|nil> = []\nval v:any|nil = 1\nval ys:list<any|nil> = xs :+ v\n")
             .unwrap_or_else(|error| panic!("{}", error.message));
-        // One they do not accept leaves a list checked where it is used,
-        // as a value of no type does only in gradual code.
-        gradual_only!();
-        compiles("val xs:list<num> = [1]\nval v:any|nil = 2\nval ys:list<num> = xs :+ v\n")
-            .unwrap_or_else(|error| panic!("{}", error.message));
     }
 
     #[test]
@@ -11232,76 +11212,6 @@ mod tests {
              }\n",
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
-    }
-
-    #[test]
-    fn a_literal_given_to_a_parametric_function_checks_no_parameters() {
-        use slug_vm::PackedOpcode::CheckFailed;
-        gradual_only!();
-        // `fold` passes `f` only its own `v` and elements and `f`'s results,
-        // so a literal given it, with a proven start, checks nothing on entry;
-        // from an unproven start it checks its accumulator.
-        let checks = |start: &str| {
-            let source = format!(
-                "val fold = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {{\n\
-                   [[], ...] => v\n\
-                   [[h, ...t], ...] => recur(t, f(v, h), f)\n\
-                 }}\n\
-                 type E = {{n: num, xs: list<str>}}\n\
-                 val bump = fn(e:E, x:num):E {{ e + {{n: e.n + x}} }}\n\
-                 val dyn = fn(x) {{ x }}\n\
-                 val run = fn(e:E):E {{ fold([1, 2], {start}, fn(acc, x) {{ bump(acc, x) }}) }}\n"
-            );
-            let program = compile_with_builtins(&source).expect("folds compile");
-            (0..program.chunk_count())
-                .map(|index| {
-                    program
-                        .chunk(index)
-                        .expect("existing chunk")
-                        .code
-                        .iter()
-                        .filter(|instruction| instruction.opcode == CheckFailed)
-                        .count()
-                })
-                .sum::<usize>()
-        };
-        assert!(
-            checks("e") < checks("dyn(e)"),
-            "{} {}",
-            checks("e"),
-            checks("dyn(e)")
-        );
-
-        // A generic that keeps `f` or binds it in a case is not parametric:
-        // the literal checks its parameter. (One cannot pass `f` a value not
-        // of `A`: the checker rejects that.)
-        let entry_checks = |callee: &str| {
-            let source = format!(
-                "{callee}\n\
-                 type E = {{n: num, xs: list<str>}}\n\
-                 val bump = fn(e:E):E {{ e + {{n: e.n + 1}} }}\n\
-                 val run = fn(e:E) {{ g(e, fn(acc) {{ bump(acc) }}) }}\n"
-            );
-            let program = compile_with_builtins(&source).expect("calls compile");
-            (0..program.chunk_count())
-                .map(|index| {
-                    program
-                        .chunk(index)
-                        .expect("existing chunk")
-                        .code
-                        .iter()
-                        .filter(|instruction| instruction.opcode == CheckFailed)
-                        .count()
-                })
-                .sum::<usize>()
-        };
-        let parametric = entry_checks("val g = fn<A>(v:A, f:fn<A, A>):A { f(v) }");
-        for unsound in [
-            "var kept = []\nval g = fn<A>(v:A, f:fn<A, A>):A { kept = [f]\n f(v) }",
-            "val g = fn<A>(v:A, f:fn<A, A>):A match {\n  [x, h] => h(x)\n}",
-        ] {
-            assert!(entry_checks(unsound) > parametric, "{unsound}");
-        }
     }
 
     #[test]
@@ -11544,22 +11454,6 @@ mod tests {
                 Type::union([Type::Nil, Type::Num])
             );
             assert_eq!(signature.result, Type::Num);
-        }
-    }
-
-    #[test]
-    fn cyclic_unannotated_calls_do_not_create_body_derived_constraints() {
-        gradual_only!();
-        let signatures = analyzed_signatures(
-            "export val self = fn(value) { self(value) }\n\
-             export val left = fn(value) { right(value) }\n\
-             export val right = fn(value) { left(value) }\n",
-        );
-
-        for name in ["self", "left", "right"] {
-            let signature = &signatures[name];
-            assert_eq!(signature.parameters[0].value_type, Type::universal());
-            assert_eq!(signature.result, Type::Unknown);
         }
     }
 

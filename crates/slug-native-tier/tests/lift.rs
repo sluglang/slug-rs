@@ -1,6 +1,9 @@
 //! Lifting compiled Slug into the native tier's IR.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use slug_loader::{ModuleKey, ModuleLoadError, ModuleRequest, ModuleResolver, ModuleSource};
 
 use slug_native_tier::{
     ir::{Function, Local, Terminator, ValueDef},
@@ -182,6 +185,88 @@ fn snapshots_hold_the_frame_before_each_instruction() {
     );
 }
 
+/// Resolves modules as the desktop host does for the repository's sources:
+/// its builtin contract, each clutch's modules by its manifest, `lib`, and
+/// a module beside the source that imports it.
+struct RepositoryResolver {
+    root: PathBuf,
+    clutch_modules: Vec<(String, PathBuf)>,
+}
+
+impl RepositoryResolver {
+    fn new(root: &Path) -> Self {
+        let mut clutch_modules = Vec::new();
+        for clutch in std::fs::read_dir(root.join("clutch"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let Ok(manifest) = std::fs::read_to_string(clutch.path().join("clutch.toml")) else {
+                continue;
+            };
+            let mut in_modules = false;
+            for line in manifest.lines() {
+                let line = line.trim();
+                if line.starts_with('[') {
+                    in_modules = line == "[modules]";
+                    continue;
+                }
+                // `"slug.std" = { source = "modules/std.slug" }`
+                if in_modules
+                    && let Some((name, rest)) = line.split_once(" = ")
+                    && let Some(source) = rest.split('"').nth(1)
+                {
+                    clutch_modules
+                        .push((name.trim_matches('"').into(), clutch.path().join(source)));
+                }
+            }
+        }
+        Self {
+            root: root.into(),
+            clutch_modules,
+        }
+    }
+
+    fn source(path: &Path) -> Option<ModuleSource> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let name = path.to_string_lossy().into_owned();
+        Some(ModuleSource {
+            key: ModuleKey::new(name.clone()),
+            diagnostic_name: name,
+            text,
+            activation: None,
+        })
+    }
+}
+
+impl ModuleResolver for RepositoryResolver {
+    fn resolve(&self, request: ModuleRequest<'_>) -> Result<ModuleSource, ModuleLoadError> {
+        let relative = format!("{}.slug", request.name.replace('.', "/"));
+        let beside = request
+            .importer
+            .and_then(|importer| Path::new(importer.as_str()).parent().map(Path::to_path_buf));
+        self.clutch_modules
+            .iter()
+            .find(|(name, _)| name == request.name)
+            .map(|(_, path)| path.clone())
+            .into_iter()
+            .chain([self.root.join("lib").join(&relative)])
+            .chain(beside.map(|directory| directory.join(&relative)))
+            .find_map(|path| Self::source(&path))
+            .ok_or_else(|| ModuleLoadError::NotFound {
+                name: request.name.into(),
+                searched: Vec::new(),
+                suggestions: Vec::new(),
+                elsewhere: Vec::new(),
+                hints: Vec::new(),
+            })
+    }
+
+    fn builtin_contract(&self) -> Option<ModuleSource> {
+        Self::source(&self.root.join("lib/slug/builtin.slug"))
+    }
+}
+
 fn slug_sources(directory: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
@@ -214,11 +299,15 @@ fn every_chunk_of_the_repository_sources_lifts_and_checks() {
     sources.sort();
     let (mut programs, mut chunks) = (0, 0);
     let mut failures = Vec::new();
+    let host = slug_frontend::ModuleHost::with_resolver(
+        Rc::new(RepositoryResolver::new(&root)),
+        Rc::new(slug_vm::EmptyVmConfiguration),
+    );
     for path in &sources {
         let source = std::fs::read_to_string(path).expect("read source");
-        // Sources that need their imports to compile are skipped; most do
-        // not.
-        let Ok(program) = slug_frontend::compile(&path.to_string_lossy(), &source) else {
+        // Sources meant not to compile, as conformance fixtures of errors,
+        // are skipped.
+        let Ok(program) = host.compile_source(&path.to_string_lossy(), &source) else {
             continue;
         };
         programs += 1;
@@ -230,13 +319,8 @@ fn every_chunk_of_the_repository_sources_lifts_and_checks() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    // Under the strict typing preview a source compiled without its
-    // imports and builtins has no types for them, so few compile here.
-    // The switch to strict typing compiles them with a resolver instead.
-    let strict =
-        std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0");
     assert!(
-        strict || programs >= 100,
+        programs >= 100,
         "only {programs} of {} sources compiled",
         sources.len()
     );

@@ -825,12 +825,11 @@ fn compile_expressions(
 ) -> Result<CompiledSource, SourceError> {
     stack::grow(|| {
         let analysis = typecheck::analyze_with_imports(&expressions, imports, module_name)?;
-        strict_report::write_if_asked(path, &expressions, &analysis);
         updates::check_lost_updates(&expressions)?;
         forks::check_forks(&expressions, false)?;
         // What strict typing rejects is reported once the program otherwise
         // compiles, so an unknown name is reported as one.
-        let strict_source = strict_report::asked().then(|| expressions.clone());
+        let strict = strict_report::enforce(path, &expressions, &analysis);
         let mut compiler = Compiler::new(path, expressions, &analysis).with_assets(assets);
         if let Some(name) = module_name {
             compiler = compiler.with_module_name(name);
@@ -839,9 +838,7 @@ fn compile_expressions(
             compiler = compiler.with_implicit_globals(names);
         }
         let program = compiler.compile()?.program;
-        if let Some(expressions) = strict_source {
-            strict_report::enforce_if_asked(path, &expressions, &analysis)?;
-        }
+        strict?;
         Ok(CompiledSource {
             program,
             snapshot: analysis.snapshot,

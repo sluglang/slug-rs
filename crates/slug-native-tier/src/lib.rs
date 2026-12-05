@@ -22,19 +22,6 @@ use std::{
 
 use slug_vm::{HotChunk, NativeCode, NativeTier, Program};
 
-/// Ends a test of gradual typing itself, as of a function with no entry
-/// checks, when the run previews strict typing, `SLUG_STRICT=1`, under which
-/// it has nothing to test. The switch to strict typing deletes every test
-/// that uses it.
-#[cfg(test)]
-macro_rules! gradual_only {
-    () => {
-        if std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0") {
-            return;
-        }
-    };
-}
-
 pub mod compile;
 pub mod ir;
 mod jit;

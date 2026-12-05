@@ -816,16 +816,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn a_function_without_entry_checks_is_not_a_kernel() {
-        gradual_only!();
-        let versions = versions_of(
-            "val count = fn(n, acc) { if (n == 0) { acc } else { recur(n - 1, acc + 1) } }\n\
-             val main = fn() { println(count(3, 0))\n nil }\n",
-            2,
-            "recur",
-        );
-        assert!(versions.is_empty());
-    }
 }

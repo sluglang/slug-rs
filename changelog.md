@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Breaking:** Slug is strictly typed, and only that
+  ([strict typing only](docs/decisions/2026-11-28-strict-typing-only.md),
+  step 4, the switch). What the strict typing preview, `SLUG_STRICT=1`,
+  rejected is now a compile error everywhere: a parameter neither annotated
+  nor inferred from its uses (`untyped_parameter`), a value of no type
+  (`untyped_value`), and an operation on `any` before it is narrowed
+  (`unnarrowed_any`). A bare collection annotation, `list` or `map`, holds
+  values of any type, `any|nil`. `SLUG_STRICT` and `SLUG_STRICT_REPORT` are
+  gone, and the tests of gradual typing itself with them; the gradual
+  machinery in the checker follows. The eval harness's `strict` arm keeps
+  its prompt but no longer sets anything.
+
 - Updated the TextMate bundle for expression interpolation (including nested
   strings and braces), `fork`, `as`, `task var`, `??`, `???`, and the `\b`
   and `\f` string escapes.

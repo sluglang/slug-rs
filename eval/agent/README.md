@@ -94,10 +94,11 @@ put the repository's `target/release` on `PATH` made Codex runs bypass the
 wrapper, its log, and the arm, and see the withheld modules, and passed the
 user's tokens to the agent (`results/codex-strict-pilot-1/INVALID.md`).
 
-The `strict` arm is `fixes` with strict typing previewed: the wrapper sets
-`SLUG_STRICT=1` for every `slug` the agent runs, grading runs with it too,
-and the prompt says what strict typing asks. Compare it with `fixes` runs of
-the same tasks and agent.
+The `strict` arm is `fixes` with a prompt that says what strict typing asks.
+Since the switch to strict typing (2026-12-05), Slug is only strictly typed,
+in every arm; before it, this arm previewed strict typing by setting
+`SLUG_STRICT=1` for every `slug` the agent ran and for grading. Compare it
+with `fixes` runs of the same tasks and agent.
 
 The `testing` arm is `fixes` plus `docs/language/testing.md`, a guide to
 testing a program's logic in one `slug` run, which its prompt points to.

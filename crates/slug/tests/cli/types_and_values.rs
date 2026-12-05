@@ -1814,19 +1814,7 @@ fn fused_local_constant_operations_match_their_standalone_forms() {
          [\"a!\", true] {\"b\": 2} 2000\n"
     );
 
-    // A fused operation fails exactly where its operator is, reached by a
-    // value whose type is known only as it runs.
-    if crate::strict_preview() {
-        return;
-    }
-    let (code, _, stderr) = run("val generic = fn(x) { x + \"!\" }\nprintln(generic(1))\n");
     fs::remove_file(&path).expect("remove fused operation source");
-    assert_eq!(code, Some(1));
-    assert!(
-        stderr.contains("runtime error: expected numbers, got num and str"),
-        "{stderr}"
-    );
-    assert!(stderr.contains(":1:25"), "{stderr}");
 }
 
 #[test]
@@ -2243,83 +2231,6 @@ fn keys_is_an_implicit_builtin_and_not_a_slug_std_export() {
 }
 
 #[test]
-fn keys_rejects_a_value_that_is_not_a_map() {
-    gradual_only!();
-    let path = fixture_path("keys-not-a-map");
-    fs::write(
-        &path,
-        "val dynamic = fn(value) { value }\nkeys(dynamic([1, 2]))\n",
-    )
-    .expect("write keys type-error source");
-    let output = slug()
-        .arg(&path)
-        .output()
-        .expect("run keys type-error source");
-    fs::remove_file(path).expect("remove keys type-error source");
-    assert_eq!(output.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("`keys` expects map, got List"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-fn strings_order_lexicographically_by_utf8_bytes() {
-    gradual_only!();
-    let path = fixture_path("string-ordering");
-    let run = |source: &str| {
-        fs::write(&path, source).expect("write string ordering source");
-        let output = slug()
-            .arg(&path)
-            .output()
-            .expect("run string ordering source");
-        (
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
-    };
-
-    let (code, stdout, stderr) = run(
-        "println(\"apple\" < \"banana\", \"b\" > \"a\", \"a\" <= \"a\", \"a\" >= \"b\", \"Z\" < \"a\", \"ab\" < \"abc\", \"é\" > \"z\")\n\
-         val before = fn(a, b) { a < b }\n\
-         println(before(1, 2), before(\"pear\", \"fig\"))\n\
-         val small = fn(n) { n < 10 }\n\
-         val early = fn(word) { word < \"m\" }\n\
-         println(small(3), early(\"kiwi\"))\n",
-    );
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(
-        stdout,
-        "true true true false true true true\ntrue false\ntrue true\n"
-    );
-
-    // A literal on the other side still decides an unannotated parameter's type.
-    let (code, _, stderr) = run("val small = fn(n) { n < 10 }\nprintln(small(\"a\"))\n");
-    assert_eq!(code, Some(1));
-    assert!(
-        stderr.contains("semantic error: expected num, got str"),
-        "{stderr}"
-    );
-
-    let (code, _, stderr) = run("println(1 < \"a\")\n");
-    assert_eq!(code, Some(1));
-    assert!(
-        stderr.contains("semantic error: operator `<` does not accept num and str"),
-        "{stderr}"
-    );
-
-    let (code, _, stderr) = run("val before = fn(a, b) { a < b }\nprintln(before(1, \"a\"))\n");
-    fs::remove_file(&path).expect("remove string ordering source");
-    assert_eq!(code, Some(1));
-    assert!(
-        stderr.contains("runtime error: expected two numbers or two strings, got num and str"),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn enum_cases_and_struct_fields_separate_with_commas_or_newlines() {
     let path = fixture_path("member-separators");
     let run = |source: &str| {
@@ -2410,92 +2321,6 @@ fn double_quoted_strings_escape_backspace_and_form_feed() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "true true 5 true\n"
-    );
-}
-
-#[test]
-fn unconstrained_parameters_are_dynamic_inside_their_body() {
-    gradual_only!();
-    let path = fixture_path("unconstrained-parameters");
-    let run = |source: &str| {
-        fs::write(&path, source).expect("write unconstrained parameter source");
-        let output = slug()
-            .arg(&path)
-            .output()
-            .expect("run unconstrained parameter source");
-        (
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
-    };
-
-    let (code, stdout, stderr) = run("val identity = fn(value) { value }\n\
-         val text:str = identity(\"ok\")\n\
-         val repeat = fn():str {\n\
-         \x20 val go = fn(i, out) { if (i == 0) { out } else { recur(i - 1, out + \"x\") } }\n\
-         \x20 go(3, \"\")\n\
-         }\n\
-         val collect = fn(i, out) { if (i == 0) { out } else { recur(i - 1, out :+ i) } }\n\
-         val items:list = collect(2, [])\n\
-         println(text, repeat(), items)\n");
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(stdout, "ok xxx [2, 1]\n");
-
-    // An explicit any|nil annotation keeps its static meaning.
-    let (code, _, stderr) =
-        run("val pass = fn(value:any|nil) { value }\nval text:str = pass(\"a\")\n");
-    fs::remove_file(&path).expect("remove unconstrained parameter source");
-    assert_eq!(code, Some(1));
-    assert!(
-        stderr.contains("semantic error: expected str, got any|nil"),
-        "{stderr}"
-    );
-}
-
-#[test]
-fn compatible_parameter_requirements_combine_to_the_narrower_type() {
-    gradual_only!();
-    let path = fixture_path("parameter-requirements");
-    let run = |source: &str| {
-        fs::write(&path, source).expect("write parameter requirement source");
-        let output = slug()
-            .arg(&path)
-            .output()
-            .expect("run parameter requirement source");
-        (
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
-    };
-
-    // `e` is a number from `e < 0` and is also passed on to an unconstrained
-    // parameter, in either order.
-    let (code, stdout, stderr) = run(
-        "val pass = fn(flag, value) { if (flag) { value } else { 0 } }\n\
-         val before = fn(e) { if (e < 0) { -e } else { pass(true, e) } }\n\
-         val after = fn(e) { pass(true, e) * (if (e < 0) { -1 } else { 1 }) }\n\
-         println(before(-3), before(2), after(-4))\n",
-    );
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(stdout, "3 2 4\n");
-
-    // The combined requirement is still checked at calls.
-    let (code, _, stderr) = run("val pass = fn(value) { value }\n\
-         val f = fn(e) { if (e < 0) { 1 } else { pass(e) } }\n\
-         f(\"x\")\n");
-    assert_eq!(code, Some(1));
-    assert!(stderr.contains("semantic error"), "{stderr}");
-
-    // Requirements with no common type still conflict.
-    let (code, _, stderr) = run("val g = fn(x) { if (x < 0) { 1 } else { -x } }\n\
-         val h = fn(x) { if (x < 0) { 1 } else { x < \"a\" } }\n");
-    fs::remove_file(&path).expect("remove parameter requirement source");
-    assert_eq!(code, Some(1));
-    assert!(
-        stderr.contains("parameter `x` has incompatible body requirements: num and str"),
-        "{stderr}"
     );
 }
 
@@ -2723,89 +2548,6 @@ fn a_nil_first_value_takes_its_var_type_from_the_first_assignment() {
          val take = fn() { if (held != nil) { n = held } }\nheld = 2\ntake()\nprintln(n)\n");
     assert_eq!(code, Some(0), "{stderr}");
     fs::remove_file(&path).expect("remove nil first value source");
-}
-
-#[test]
-fn a_binding_keeps_the_dynamic_type_of_its_value() {
-    gradual_only!();
-    let path = fixture_path("dynamic-binding");
-    fs::write(
-        &path,
-        "val helper = fn(out) { out }\n\
-         val block = fn() { val b = helper([1])\nb }\n\
-         var other = []\n\
-         other = if (len(other) > 0) { [2] } else { block() }\n\
-         val [first, second] = helper([3, 4])\n\
-         val nested = [helper(5)]\n\
-         val five:num = nested[0]\n\
-         println(other, first + second, five)\n",
-    )
-    .expect("write dynamic binding source");
-    let output = slug()
-        .arg(&path)
-        .output()
-        .expect("run dynamic binding source");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "[1] 7 5\n");
-
-    // An annotation still sets the binding's type.
-    fs::write(&path, "val b:any|nil = 1\nval n:num = b\n").expect("write annotated source");
-    let output = slug().arg(&path).output().expect("run annotated source");
-    fs::remove_file(&path).expect("remove dynamic binding source");
-    assert_eq!(output.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("expected num, got any|nil"),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-fn a_nested_function_narrows_what_the_body_requires_of_a_parameter() {
-    gradual_only!();
-    let path = fixture_path("nested-parameter-requirements");
-    let run = |source: &str| {
-        fs::write(&path, source).expect("write nested requirement source");
-        let output = slug()
-            .arg(&path)
-            .output()
-            .expect("run nested requirement source");
-        (
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
-    };
-
-    // The body requires `num|str` of `x`; a nested function narrows that to
-    // `num`, in either order.
-    let (code, stdout, stderr) = run("val show = fn(value:num|str):str { \"$value\" }\n\
-         val before = fn(x) { show(x); val negate = fn() { -x }; negate() }\n\
-         val after = fn(x) { val negate = fn() { -x }; show(x); negate() }\n\
-         println(before(4), after(5))\n");
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(stdout, "-4 -5\n");
-
-    // The narrowed requirement is checked at calls.
-    let (code, _, stderr) = run("val show = fn(value:num|str):str { \"$value\" }\n\
-         val f = fn(x) { show(x); val negate = fn() { -x }; negate() }\n\
-         f(\"a\")\n");
-    assert_eq!(code, Some(1));
-    assert!(stderr.contains("expected num, got str"), "{stderr}");
-
-    // A nested function adds no requirement of its own, and its own
-    // parameter of the same name is a different binding.
-    let (code, stdout, stderr) = run("val show = fn(value:num|str):str { \"$value\" }\n\
-         val lazy = fn(x) { val negate = fn() { -x }; x }\n\
-         val shadow = fn(x) { show(x); val negate = fn(x) { -x }; negate(3) }\n\
-         println(lazy(\"a\"), shadow(\"b\"))\n");
-    fs::remove_file(&path).expect("remove nested requirement source");
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(stdout, "a -3\n");
 }
 
 #[test]
@@ -3290,105 +3032,6 @@ fn a_type_parameter_reaches_a_parameter_of_any_value() {
 }
 
 #[test]
-fn a_value_the_checker_could_not_prove_is_checked_where_it_reaches_an_annotation() {
-    gradual_only!();
-    let prelude = "val dynamic = fn(x) { x }\n";
-    for (source, message) in [
-        (
-            "val port:num = dynamic(\"80\")",
-            "expected num, got str: the value of `port`",
-        ),
-        (
-            "var n:num = 0\nn = dynamic(\"s\")",
-            "expected num, got str: the value assigned to `n`",
-        ),
-        (
-            "val inc = fn(x:num):num { x + 1 }\ninc(dynamic(\"s\"))",
-            "expected num, got str: the argument `x`",
-        ),
-        (
-            "val tenth = fn(v) { v / 10 }\ntenth(dynamic(\"s\"))",
-            "expected num, got str: the argument `v`, whose type the function's body relies on",
-        ),
-        (
-            "val name = fn(x):str { dynamic(x) }\nname(3)",
-            "expected str, got num: the function's result",
-        ),
-        (
-            "val name = fn(x):str { if (x == 0) { return dynamic(x) }\n\"s\" }\nname(0)",
-            "expected str, got num: the function's result",
-        ),
-        (
-            "val Pet = struct { name: str }\nPet { name: dynamic(3) }",
-            "expected str, got num: the field `name`",
-        ),
-        (
-            "val total = fn(xs:list<num>):num { len(xs) }\ntotal(dynamic([1, \"a\"]))",
-            "expected list<num>, got list: the argument `xs`",
-        ),
-        (
-            "val launder = fn<T>(x:T):T { dynamic(x) }\nval n:num = launder(1)\nval s:str = launder(\"s\")\nprintln(s)",
-            "",
-        ),
-        // A recovering handler's value is the function's result.
-        (
-            "val safe = fn(x):num {\ndefer onerror(e) { dynamic(x) }\nthrow \"boom\"\n}\nsafe(\"s\")",
-            "expected num, got str: the function's result",
-        ),
-        // The schema checks its fields where it is not known.
-        (
-            "val Pet = struct { name: str }\nval make = fn(s, v) { s { name: v } }\nmake(Pet, 7)",
-            "expected str, got num: the field `name`",
-        ),
-        (
-            "val Pet = struct { name: str }\nval rename = fn(p, v) { p + { name: v } }\nrename(Pet { name: \"a\" }, 7)",
-            "expected str, got num: the field `name`",
-        ),
-        // An overload set called as a value takes the member that accepts.
-        (
-            "val f = fn(x:num) { \"num\" }\nval f = fn(x:str) { \"str\" }\nval apply = fn(h, v) { h(v) }\nif (apply(f, \"a\") != \"str\") { throw \"wrong member\" }\napply(f, true)",
-            "expected num, got bool: the argument `x`",
-        ),
-    ] {
-        let path = fixture_path("annotation-check");
-        fs::write(&path, format!("{prelude}{source}\n")).expect("write annotation check");
-        let output = slug().arg(&path).output().expect("run annotation check");
-        fs::remove_file(&path).expect("remove annotation check");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if message.is_empty() {
-            assert!(output.status.success(), "{source}: {stderr}");
-        } else {
-            assert_eq!(output.status.code(), Some(1), "{source}: {stderr}");
-            assert!(stderr.contains(message), "{source}: {stderr}");
-        }
-    }
-}
-
-#[test]
-fn a_proven_value_and_a_conforming_one_pass_their_checks() {
-    gradual_only!();
-    let path = fixture_path("passing-annotation-checks");
-    fs::write(
-        &path,
-        "val dynamic = fn(x) { x }\n\
-         val inc = fn(x:num):num { x + 1 }\n\
-         val {map} = import(\"slug.std\")\n\
-         val Pet = struct { name: str }\n\
-         val r:{name: str} = dynamic({name: \"a\", age: 2})\n\
-         println(inc(1), inc(dynamic(2)), map([\"a\", \"bb\"], fn(s) { len(s) }), Pet { name: dynamic(\"Rex\") }.name, r.name)\n",
-    )
-    .expect("write passing checks");
-    let output = slug().arg(&path).output().expect("run passing checks");
-    fs::remove_file(&path).expect("remove passing checks");
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "2 3 [1, 2] Rex a\n",
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
 fn a_converted_function_is_called_and_the_builtin_error_converts() {
     // A call of a converted function checks its result against the
     // function's result type, not the function type; the builtin `Error`,
@@ -3624,53 +3267,6 @@ fn a_struct_merge_sets_fields_as_a_copy_does() {
         stderr.contains("named by the map's keys, which are num, not str"),
         "{stderr}"
     );
-
-    // A value of another kind adds the literal as `+` does, when its kind is
-    // known only as it runs.
-    if crate::strict_preview() {
-        return;
-    }
-    let (stdout, stderr) = run(
-        "val dyn = fn(x) { x }\nprintln(dyn(\"s\") + {a: 1}, dyn({a: 1, b: 2}) + {a: 5, c: 3})\n",
-    );
-    assert_eq!(
-        stdout, "s{\"a\": 1} {\"a\": 5, \"b\": 2, \"c\": 3}\n",
-        "{stderr}"
-    );
-    let (_, stderr) = run("val dyn = fn(x) { x }\nprintln(dyn(1) + {a: 1})\n");
-    assert!(
-        stderr.contains("expected numbers, got num and map"),
-        "{stderr}"
-    );
-}
-
-#[test]
-fn a_call_checks_what_it_cannot_prove_and_enters_past_the_checks() {
-    gradual_only!();
-    // `add`'s calls in `go` are proven and enter past its entry check, a
-    // walk of `out`; the call in `bad` checks its unproven argument where it
-    // is, and fails as the entry check would.
-    let path = fixture_path("proven-calls");
-    fs::write(
-        &path,
-        "val add = fn(out:list<str>, s:str):list<str> { out :+ s }\n\
-         val go = fn(i:num, out:list<str>):list<str> {\n\
-           if (i == 0) { out } else { go(i - 1, add(out, \"x\")) }\n\
-         }\n\
-         println(len(go(2000, [])))\n\
-         val loose = fn(x) { x }\n\
-         val bad = fn() { add(loose([1]), \"y\") }\n\
-         bad()\n",
-    )
-    .expect("write proven calls");
-    let output = slug().arg(&path).output().expect("run proven calls");
-    fs::remove_file(&path).expect("remove proven calls");
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "2000\n");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("expected list<str>, got list: the argument `out`"),
-        "{stderr}"
-    );
 }
 
 #[test]
@@ -3836,38 +3432,6 @@ fn a_type_from_a_module_that_cannot_be_loaded_says_why() {
 }
 
 #[test]
-fn a_named_function_given_to_a_parametric_function_is_checked_only_when_unproven() {
-    gradual_only!();
-    let run = |start: &str| {
-        let path = fixture_path("named-fold");
-        fs::write(
-            &path,
-            format!(
-                "val {{reduce}} = import(\"slug.std\")\n\
-                 val step = fn(acc:list<num>, x:num):list<num> {{ acc :+ (x * 2) }}\n\
-                 val dyn = fn(x) {{ x }}\n\
-                 val start:list<num> = []\n\
-                 println(reduce([1, 2, 3], {start}, step))\n"
-            ),
-        )
-        .expect("write named fold");
-        let output = slug().arg(&path).output().expect("run named fold");
-        fs::remove_file(&path).expect("remove named fold");
-        (
-            String::from_utf8_lossy(&output.stdout).into_owned(),
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )
-    };
-    // A proven start: `step` is called past its checks, by name.
-    let (stdout, stderr) = run("start");
-    assert_eq!(stdout, "[2, 4, 6]\n", "{stderr}");
-    // An unproven one is checked when `step` takes it.
-    let (stdout, stderr) = run("dyn(\"no\")");
-    assert_eq!(stdout, "", "{stderr}");
-    assert!(stderr.contains("list<num>"), "{stderr}");
-}
-
-#[test]
 fn a_struct_type_names_a_schema_an_imported_module_exports() {
     let directory =
         std::env::temp_dir().join(format!("slug-cli-qualified-schema-{}", std::process::id()));
@@ -3901,48 +3465,6 @@ fn a_struct_type_names_a_schema_an_imported_module_exports() {
         stderr.contains("expected struct<data.Mon>, got struct"),
         "{stderr}"
     );
-}
-
-#[test]
-fn the_strict_report_lists_what_strict_typing_would_reject() {
-    gradual_only!();
-    let path = fixture_path("strict-report");
-    let report = fixture_path("strict-report-out");
-    fs::write(
-        &path,
-        "val f = fn(xs:list):num { len(xs) }\n\
-         val g = fn(x) { x }\n\
-         val h = fn(a:any):any { a.name }\n\
-         val early = fn():num { later + 1 }\n\
-         val later = 2\n\
-         println(f([1]), g(1), early())\n",
-    )
-    .expect("write strict report source");
-    let _ = fs::remove_file(&report);
-    let output = slug()
-        .arg("report")
-        .arg(&path)
-        .env("SLUG_STRICT_REPORT", &report)
-        .output()
-        .expect("run strict report");
-    let text = fs::read_to_string(&report).unwrap_or_default();
-    fs::remove_file(&path).expect("remove strict report source");
-    let _ = fs::remove_file(&report);
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    for expected in [
-        "\"kind\": \"bare\", \"detail\": \"list parameter `xs`\"",
-        "\"kind\": \"parameter\", \"detail\": \"x\"",
-        "\"kind\": \"any\", \"detail\": \"read\"",
-    ] {
-        assert!(text.contains(expected), "{expected} not in {text}");
-    }
-    // A function's body is checked after the module's values, so `later`,
-    // declared below `early`, is known in it.
-    assert!(!text.contains("later"), "{text}");
 }
 
 #[test]

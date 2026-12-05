@@ -567,38 +567,6 @@ fn function_match_bodies_observe_bound_defaults_and_variadics() {
 }
 
 #[test]
-fn rejects_non_list_source_spreads() {
-    gradual_only!();
-    for (kind, source, expected) in [
-        (
-            "non-list-call-spread",
-            "println(...1)\n",
-            "slug: runtime error: call spread expects a list",
-        ),
-        (
-            "non-list-literal-spread",
-            "[...1]\n",
-            "slug: runtime error: list spread expects a list",
-        ),
-    ] {
-        let path = fixture_path(kind);
-        fs::write(&path, source).expect("write invalid spread source");
-        let output = slug()
-            .arg(&path)
-            .output()
-            .expect("run invalid spread source");
-        fs::remove_file(path).expect("remove invalid spread source");
-        assert_eq!(output.status.code(), Some(1));
-        assert!(output.stdout.is_empty());
-        assert!(
-            String::from_utf8(output.stderr)
-                .expect("stderr is UTF-8")
-                .starts_with(expected)
-        );
-    }
-}
-
-#[test]
 fn rejects_spread_arguments_for_statically_known_overloads() {
     for (kind, source) in [
         (

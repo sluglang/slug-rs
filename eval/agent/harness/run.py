@@ -14,7 +14,6 @@ See eval/agent/README.md.
 
 import argparse
 import collections
-import contextlib
 import concurrent.futures
 import datetime
 import json
@@ -59,9 +58,10 @@ ARMS = {
     "testing": {"diagnostics": "json", "fixes": "on", "report": "off", "testing": "on"},
     "report": {"diagnostics": "text", "fixes": "off", "report": "on"},
     "python": {"diagnostics": "text", "fixes": "off", "report": "off", "language": "python"},
-    # `fixes` with strict typing, previewed by `SLUG_STRICT=1`, for the agent's
-    # runs and for grading alike.
-    "strict": {"diagnostics": "json", "fixes": "on", "report": "off", "strict": "on"},
+    # `fixes` with a prompt that says what strict typing asks. Slug is only
+    # strictly typed since the switch; before it, this arm previewed strict
+    # typing with `SLUG_STRICT=1`, for the agent's runs and grading alike.
+    "strict": {"diagnostics": "json", "fixes": "on", "report": "off"},
 }
 # The interpreter Python-arm agents and their grading use: the one running
 # the harness.
@@ -571,7 +571,6 @@ def execute(run, arguments, slug, install, results_dir, references, codex_home):
         "SLUG_EVAL_DIAGNOSTICS": arm["diagnostics"],
         "SLUG_EVAL_FIXES": arm["fixes"],
         "SLUG_EVAL_REPORT": arm["report"],
-        "SLUG_EVAL_STRICT": arm.get("strict", "off"),
     }
     command, agent_environment = agent_command(run, arguments, workspace, log_directory, codex_home)
     environment.update(agent_environment)
@@ -630,8 +629,7 @@ def execute(run, arguments, slug, install, results_dir, references, codex_home):
             record["slug_stopped"] = stopped(invocations)
         record["python_version"] = platform.python_version()
         record["program_runs"] = dict(collections.Counter(item.get("program") for item in invocations))
-    with strict_typing(run):
-        record.update(check(run, workspace, slug, references))
+    record.update(check(run, workspace, slug, references))
     shutil.copytree(workspace, run_dir / "workspace", ignore=shutil.ignore_patterns("slug-docs"))
     shutil.copy2(log, run_dir / "slug-invocations.jsonl")
     shutil.rmtree(run_temp, ignore_errors=True)
@@ -764,24 +762,6 @@ def codex_python_commands(stdout):
             found.append({"command": text.strip()[:200], "program": program, "exit": item.get("exit_code")})
             break
     return found
-
-
-@contextlib.contextmanager
-def strict_typing(run):
-    """Grades a strict-arm run under strict typing, as its agent wrote it:
-    every program grading runs inherits the environment."""
-    if ARMS[run["arm"]].get("strict") != "on":
-        yield
-        return
-    previous = os.environ.get("SLUG_STRICT")
-    os.environ["SLUG_STRICT"] = "1"
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop("SLUG_STRICT", None)
-        else:
-            os.environ["SLUG_STRICT"] = previous
 
 
 def check(run, workspace, slug, references):

@@ -1239,13 +1239,12 @@ fn a_module_above_the_search_is_named_without_an_edit() {
     assert_eq!(suggestion["edits"], serde_json::json!([]));
 }
 
-/// Runs `source` with strict typing previewed, `SLUG_STRICT=1`, giving its
+/// Runs `source`, giving its
 /// exit code and its diagnostic's `code`, from JSON diagnostics.
 fn run_strict(kind: &str, source: &str) -> (Option<i32>, String) {
     let path = fixture_path(kind);
     fs::write(&path, source).expect("write strict source");
     let output = slug()
-        .env("SLUG_STRICT", "1")
         .arg("--diagnostic-format=json")
         .arg(&path)
         .output()
@@ -1332,24 +1331,6 @@ fn strict_typing_accepts_a_converted_or_discarded_value_of_no_type() {
 }
 
 #[test]
-fn untyped_code_runs_without_strict_typing() {
-    gradual_only!();
-    let path = fixture_path("gradual-parameter");
-    fs::write(
-        &path,
-        "val total = fn(values) { values[0] + values[1] }\nprintln(total([1, 2]))\n",
-    )
-    .expect("write gradual source");
-    let output = slug().arg(&path).output().expect("run gradual source");
-    fs::remove_file(path).expect("remove gradual source");
-    assert!(output.status.success());
-    assert_eq!(
-        String::from_utf8(output.stdout).expect("stdout is UTF-8"),
-        "3\n"
-    );
-}
-
-#[test]
 fn strict_typing_reports_a_broken_import_where_it_is_imported() {
     let directory =
         std::env::temp_dir().join(format!("slug-cli-strict-import-{}", std::process::id()));
@@ -1365,7 +1346,6 @@ fn strict_typing_reports_a_broken_import_where_it_is_imported() {
     )
     .expect("write importer");
     let output = slug()
-        .env("SLUG_STRICT", "1")
         .current_dir(&directory)
         .arg("main.slug")
         .output()
@@ -1477,7 +1457,6 @@ fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
     )
     .expect("write handler match source");
     let output = slug()
-        .env("SLUG_STRICT", "1")
         .arg("--diagnostic-format=json")
         .arg(&path)
         .output()
@@ -1492,34 +1471,4 @@ fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
     assert!(stderr.contains("`_ => throw err` to rethrow"), "{stderr}");
     assert!(stderr.contains("\"text\":\"; _ => throw err\""), "{stderr}");
     assert!(!stderr.contains("_ => nil"), "{stderr}");
-}
-
-#[test]
-fn a_match_no_case_matches_throws_at_run_time() {
-    gradual_only!();
-    // The checker leaves a subject of unknown type to run time, where a
-    // match no case matches throws, as a destructuring does.
-    let path = fixture_path("unmatched-match");
-    fs::write(
-        &path,
-        "val f = fn(op) { match op { \"+\" => 1; \"-\" => 2 } }\nprintln(f(\"+\"))\nprintln(f(\"*\"))\n",
-    )
-    .expect("write unmatched match source");
-    let output = slug()
-        .arg("--diagnostic-format=json")
-        .arg(&path)
-        .output()
-        .expect("run unmatched match source");
-    fs::remove_file(path).expect("remove unmatched match source");
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(
-        String::from_utf8(output.stdout).expect("stdout is UTF-8"),
-        "1\n"
-    );
-    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
-    assert!(
-        stderr
-            .contains("\"code\":\"match\",\"message\":\"no case of this match matched the value\""),
-        "{stderr}"
-    );
 }

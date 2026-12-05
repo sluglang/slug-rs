@@ -1436,6 +1436,16 @@ preconditions above as the condition for switching; its path is:
   would declare them.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
+  Started (2026-12-05): step 1, strict typing is the only typing. The
+  checker's `strict_typing()` is always true, the strict report always
+  enforces (after the compiler, so its errors come first), the
+  `gradual_only!()` tests are deleted (45, and the gradual tails of 5
+  more), and `SLUG_STRICT`, `SLUG_STRICT_REPORT`, the fixture runner's
+  forwarding, and the eval harness's preview go. The native tier's lift of
+  the repository's sources resolves imports and the builtin contract (174
+  of 186 compile). Next: the gradual machinery (inferred parameter
+  requirements and alternatives, boundary checks of unproven values,
+  `unknown`), then the specification and agent guides.
 
 ## Risks
 

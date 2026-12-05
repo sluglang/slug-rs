@@ -1,8 +1,7 @@
-//! The strict report: what strict typing would reject in a checked module,
-//! for surveying a migration (see
-//! `docs/decisions/2026-11-28-strict-typing-only.md`). With
-//! `SLUG_STRICT_REPORT` naming a file, each module the checker accepts
-//! appends a JSON line there for each finding:
+//! What strict typing rejects in a module the checker otherwise accepts
+//! (see `docs/decisions/2026-11-28-strict-typing-only.md`): its first
+//! finding, by where it is, is a compile error, under one of four codes.
+//! Findings are of three kinds:
 //!
 //! - `unknown`: where an unknown type starts, an expression of wholly
 //!   unknown type whose parts are known, as a call of an untyped function, a read of a
@@ -11,18 +10,11 @@
 //! - `any`: an operation on a value of type `any`, which strict typing
 //!   requires narrowing before.
 //! - `bare`: an annotation naming `list`, `map`, `fn`, `struct`, `task`, or
-//!   `chan` without type arguments.
+//!   `chan` without type arguments, which is allowed, so not reported.
 //!
-//! It reads only what the checker recorded, after it has run, and does
-//! nothing unless asked.
-//!
-//! With `SLUG_STRICT` set, the first finding in a module is a compile error
-//! instead, under one of four codes: strict typing, previewed before it is
-//! the only typing.
+//! It reads only what the checker recorded, after it has run.
 
 use std::collections::HashSet;
-use std::fmt::Write as _;
-use std::io::Write as _;
 
 use slug_vm::Value;
 
@@ -45,34 +37,6 @@ struct Finding {
     caught: Option<String>,
 }
 
-/// Appends the report's findings for the module at `path` to the file
-/// `SLUG_STRICT_REPORT` names, if it names one.
-pub(super) fn write_if_asked(path: &str, expressions: &[Expr], analysis: &SemanticAnalysis) {
-    let Some(out) = std::env::var_os("SLUG_STRICT_REPORT") else {
-        return;
-    };
-    let findings = survey(expressions, analysis);
-    let mut text = String::new();
-    for finding in &findings {
-        let _ = writeln!(
-            text,
-            "{{\"path\": {}, \"line\": {}, \"column\": {}, \"kind\": \"{}\", \"detail\": {}}}",
-            quoted(path),
-            finding.line,
-            finding.column,
-            finding.kind,
-            quoted(&finding.detail)
-        );
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(out)
-    {
-        let _ = file.write_all(text.as_bytes());
-    }
-}
-
 /// What strict typing would reject in a module, in the order the survey
 /// meets it.
 fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
@@ -91,21 +55,13 @@ fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
     survey.findings
 }
 
-/// Whether this compilation previews strict typing, `SLUG_STRICT=1`.
-pub(super) fn asked() -> bool {
-    std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0")
-}
-
-/// With `SLUG_STRICT` set, the module's first finding, by where it is, as
-/// a compile error: strict typing, previewed.
-pub(super) fn enforce_if_asked(
+/// The module's first finding, by where it is, as a compile error: what
+/// strict typing rejects.
+pub(super) fn enforce(
     path: &str,
     expressions: &[Expr],
     analysis: &SemanticAnalysis,
 ) -> Result<(), SourceError> {
-    if std::env::var_os("SLUG_STRICT").is_none_or(|value| value.is_empty() || value == "0") {
-        return Ok(());
-    }
     // A module that imports one that does not compile has no types for what
     // it uses of it: that module's own error is the one to fix.
     if let Some((import, module, reason)) = first_unavailable_import(expressions, analysis) {
@@ -780,22 +736,4 @@ fn expression_kind(kind: &ExprKind) -> String {
         .next()
         .unwrap_or("expression")
         .to_string()
-}
-
-/// `text` as a JSON string.
-fn quoted(text: &str) -> String {
-    let mut out = String::from("\"");
-    for character in text.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            character if (character as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", character as u32);
-            }
-            character => out.push(character),
-        }
-    }
-    out.push('"');
-    out
 }

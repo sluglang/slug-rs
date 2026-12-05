@@ -230,12 +230,7 @@ fn compiled_division_and_mixed_numbers_match_the_interpreter() {
         ("divide-mixed-zero", "divide(1, -0.0)"),
         ("divide-overflow", "divide(-9223372036854775807 - 1, -1)"),
         ("divide-non-finite", "divide(1.0e300, 1.0e-300)"),
-        ("divide-string", "divide(\"a\", 2)"),
     ] {
-        // A string reaches `divide` only from untyped code.
-        if crate::strict_preview() && kind == "divide-string" {
-            continue;
-        }
         same_with_and_without_native_code(
             kind,
             &format!(
@@ -285,20 +280,8 @@ fn compiled_reads_of_globals_captures_and_collections_match_the_interpreter() {
     // Each failure stops the program, so each has its own.
     for (kind, body) in [
         ("index-out-of-range", "read([1, 2], 5)"),
-        ("index-not-a-collection", "read(7, 0)"),
-        ("index-bad-key", "read({\"a\": 1}, [1])"),
-        ("negate-string", "flip(\"a\")"),
         ("negate-smallest", "flip(-9223372036854775807 - 1)"),
     ] {
-        // A value of the wrong kind reaches these only from untyped code.
-        if crate::strict_preview()
-            && matches!(
-                kind,
-                "index-not-a-collection" | "index-bad-key" | "negate-string"
-            )
-        {
-            continue;
-        }
         same_with_and_without_native_code(
             kind,
             &format!(
@@ -358,22 +341,6 @@ fn compiled_closures_and_captured_locals_match_the_interpreter() {
     // is a fused update of a capture, compile.
     let compiled = trace.matches("native: compiled").count();
     assert!(compiled >= 8, "{trace}");
-    // A failure with a captured local in the frame leaves its cell to the
-    // interpreter, which reports it and its trace: a value of the wrong type,
-    // which reaches native code only from untyped code.
-    if crate::strict_preview() {
-        return;
-    }
-    same_with_and_without_native_code(
-        "closures-error",
-        "val fails = fn(x) {\n\
-             var v = x\n\
-             val f = fn() { v }\n\
-             v = v + \"s\"\n\
-             f()\n\
-         }\n\
-         val main = fn() { println(fails(5)) }\n",
-    );
 }
 
 #[test]
@@ -411,28 +378,6 @@ fn compiled_appends_slices_structs_and_copies_match_the_interpreter() {
     );
     let compiled = trace.matches("native: compiled").count();
     assert!(compiled >= 10, "{trace}");
-    // A value of the wrong type reaches native code only from untyped code.
-    if crate::strict_preview() {
-        return;
-    }
-    for (kind, body) in [
-        ("append-not-a-list", "build(3, \"x\")"),
-        ("slice-not-a-collection", "slices(5)"),
-        ("struct-bad-field", "point(\"a\") + { z: 1 }"),
-        ("copy-unknown-field", "moved(7, 1)"),
-    ] {
-        same_with_and_without_native_code(
-            kind,
-            &format!(
-                "val Point = struct {{ x, y }}\n\
-                 val build = fn(n, acc) {{ if (n == 0) {{ acc }} else {{ recur(n - 1, acc :+ n) }} }}\n\
-                 val slices = fn(items) {{ items[1:3] }}\n\
-                 val point = fn(n) {{ Point {{ x: n, y: n }} }}\n\
-                 val moved = fn(p, n) {{ p + {{ x: p.x + n }} }}\n\
-                 val main = fn() {{ println({body}) }}\n"
-            ),
-        );
-    }
 }
 
 #[test]
@@ -736,14 +681,9 @@ fn compiled_int_bit_not_variable_writes_and_map_updates_match_the_interpreter() 
     );
     assert!(trace.matches("native: compiled").count() >= 5, "{trace}");
     for (kind, body) in [
-        ("int-of-a-string", "int(\"7\")"),
         ("int-out-of-range", "int(1e300)"),
         ("bit-not-of-a-float", "~1.5"),
     ] {
-        // A string reaches `int` only from untyped code.
-        if crate::strict_preview() && kind == "int-of-a-string" {
-            continue;
-        }
         same_with_and_without_native_code(
             kind,
             &format!(
