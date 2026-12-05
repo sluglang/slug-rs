@@ -153,6 +153,11 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- `slug.test.runner`'s `run` takes its discovery callback as `fn<list, str>`,
+  checking each declaration it gives as a `Declaration`, where it took
+  `fn<list<Declaration>, str>`: the documented callback,
+  `fn(name:str):list { describe(name) }`, gives a `list<any|nil>` under
+  strict typing, which that type did not accept.
 - Every clutch test suite is typed, so all of them pass under strict typing
   (`SLUG_STRICT=1`) as under gradual typing. Tests read errors by their shape
   (`assertThrows(work, "random.range")`, or a match), annotate their

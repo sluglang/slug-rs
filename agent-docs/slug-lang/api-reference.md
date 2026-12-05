@@ -264,11 +264,12 @@ Installed source: `lib/slug/test/runner.slug` in the Slug home.
 ```text
 type Declaration = {name: str, value: any|nil, tags: list<Tag>}
 type Tag = {name: str, arguments: list<any|nil>}
-run = fn(modules:list<str>, discover:fn<list<Declaration>, str>, verbose:bool = false):num
+run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num
 ```
 
 Pass module names and an application-defined callback
-`fn(name:str):list<runner.Declaration> { describe(name) }`. Defining it in the test entry preserves
+`fn(name:str):list { describe(name) }`; the runner checks each declaration
+it gives as a `Declaration`. Defining it in the test entry preserves
 relative resolution of sibling test files. Only exported declarations are
 discovered by default. The runner executes `@test` and `@testWith` tags,
 continues after failures, and reports totals. Assertion failures and wrong

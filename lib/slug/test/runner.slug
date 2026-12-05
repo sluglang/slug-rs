@@ -49,7 +49,9 @@ val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool
 /**
  * Runs all tagged declarations in the named modules, continuing after failures.
  *
- * discover(name) returns describe(name)'s declarations. Only exported tests
+ * discover(name) returns describe(name)'s declarations, as a list of any
+ * values: each is checked to be a `Declaration` when it arrives, so a
+ * discovery declared `fn(name:str):list { describe(name) }` is one. Only exported tests
  * are visible by default. Names run once, in supplied order; declarations and
  * examples run in metadata order. verbose also prints passing tests.
  *
@@ -57,7 +59,7 @@ val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool
  * for a failed test, a discovery/tag error, or a suite with no tests. Return
  * this value from main to make it the process exit status.
  */
-export val run = fn(modules:list<str>, discover:fn<list<Declaration>, str>, verbose:bool = false):num {
+export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num {
     var passed = 0
     var failed = 0
     var errors = 0
