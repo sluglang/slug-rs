@@ -4,16 +4,17 @@ val time = import("slug.time")
 val {await, send} = import("slug.channel")
 val {fromBytes, toBytes} = import("slug.string")
 val {assertEqual} = import("slug.test")
+val {must} = import("slug.std")
 
-val request = fn(method:str, path:str):map {
+val request = fn(method:str, path:str):http.Request {
     {method: method, path: path, query: {}, headers: {}, body: 0x"", params: {}}
 }
 
 val routes = http.router([
-    ["GET", "/users/me", fn(request) { "me" }],
-    ["GET", "/users/:id", fn(request) { "user " + request.params.id }],
-    ["DELETE", "/users/:id", fn(request) { "deleted " + request.params.id }],
-    ["GET", "/files/*rest", fn(request) { "file " + request.params.rest }],
+    ["GET", "/users/me", fn(request:http.Request) { "me" }],
+    ["GET", "/users/:id", fn(request:http.Request) { "user " + request.params.id }],
+    ["DELETE", "/users/:id", fn(request:http.Request) { "deleted " + request.params.id }],
+    ["GET", "/files/*rest", fn(request:http.Request) { "file " + request.params.rest }],
 ])
 
 @test
@@ -35,7 +36,7 @@ val unmatchedRoutesAre404And405 = fn() {
 
 // Sends `text` to a server for `handler` and returns everything it answers
 // before it closes the connection.
-val exchange = fn(handler:fn, text:str):str {
+val exchange = fn(handler:http.Handler, text:str):str {
     val listener = tcp.listen("127.0.0.1", 0)
     val server = spawn { http.serve(listener, handler, {idleTimeout: 1000}) }
     val client = tcp.connect("127.0.0.1", tcp.localPort(listener))
@@ -67,13 +68,16 @@ val rejectsMalformedRequests = fn() {
 
 @test
 val answersAnInvalidResponseWith500 = fn() {
-    val answer = exchange(fn(request) { {status: "abc"} }, "GET / HTTP/1.0\r\n\r\n")
+    // A handler's result is checked, so an invalid one arrives through a
+    // conversion, which throws in the handler.
+    val invalid:any|nil = {status: "abc"}
+    val answer = exchange(fn(request:http.Request) { invalid as http.Response }, "GET / HTTP/1.0\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
 @test
 val readsFormBodies = fn() {
-    val post = fn(type:str, body:bytes):map {
+    val post = fn(type:str, body:bytes):http.Request {
         request("POST", "/") + {headers: {"content-type": type}, body: body}
     }
     assertEqual(http.form(post("application/x-www-form-urlencoded", toBytes("key=a+b&shift=true&&x"))), {key: "a b", shift: "true", x: ""})
@@ -84,7 +88,7 @@ val readsFormBodies = fn() {
 
 @test
 val answersABadFormWith400 = fn() {
-    val handler = fn(request) { http.form(request).key ?? "none" }
+    val handler = fn(request:http.Request) { http.form(request).key ?? "none" }
     val answer = exchange(handler, "POST / HTTP/1.0\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 6\r\n\r\nkey=%Z")
     assertEqual(answer, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
@@ -101,7 +105,7 @@ val mediaTypesComeFromExtensions = fn() {
 
 @test
 val streamsAChannelBodyUntilItCloses = fn() {
-    val handler = fn(request) {
+    val handler = fn(request:http.Request) {
         val body = chan(4)
         spawn {
             send(body, "data: one\n\n")
@@ -123,7 +127,7 @@ val closesAStreamWhoseClientLeaves = fn() {
     defer close(body)
     val listener = tcp.listen("127.0.0.1", 0)
     defer tcp.close(listener)
-    val server = spawn { http.serve(listener, fn(request) { {status: 200, body: body} }, {idleTimeout: 1000}) }
+    val server = spawn { http.serve(listener, fn(request:http.Request) { {status: 200, body: body} }, {idleTimeout: 1000}) }
     val client = tcp.connect("127.0.0.1", tcp.localPort(listener))
     tcp.write(client, "GET / HTTP/1.1\r\nHost: test\r\n\r\n")
     tcp.read(client, timeout = 5000)
@@ -148,17 +152,17 @@ val closesAStreamWhoseClientLeaves = fn() {
 
 @test
 val answersAHeaderThatWouldSplitTheResponseWith500 = fn() {
-    val injected = fn(request) { {status: 200, headers: {Location: "/a\r\nSet-Cookie: stolen=1"}, body: "x"} }
+    val injected = fn(request:http.Request) { {status: 200, headers: {Location: "/a\r\nSet-Cookie: stolen=1"}, body: "x"} }
     val answer = exchange(injected, "GET / HTTP/1.0\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-    val badName = fn(request) { {status: 200, headers: {"X-A: b\r\nX-C": "d"}, body: "x"} }
+    val badName = fn(request:http.Request) { {status: 200, headers: {"X-A: b\r\nX-C": "d"}, body: "x"} }
     assertEqual(exchange(badName, "GET / HTTP/1.0\r\n\r\n"), answer)
 }
 
 @test
 val servesAtMostMaxConnectionsAtOnce = fn() {
     val listener = tcp.listen("127.0.0.1", 0)
-    val server = spawn { http.serve(listener, fn(request) { "ok" }, {idleTimeout: 2000, maxConnections: 1}) }
+    val server = spawn { http.serve(listener, fn(request:http.Request) { "ok" }, {idleTimeout: 2000, maxConnections: 1}) }
     val request = "GET / HTTP/1.1\r\nHost: test\r\n\r\n"
     val first = tcp.connect("127.0.0.1", tcp.localPort(listener))
     tcp.write(first, request)
@@ -166,7 +170,7 @@ val servesAtMostMaxConnectionsAtOnce = fn() {
     // The first connection stays open, so the second waits to be accepted.
     val second = tcp.connect("127.0.0.1", tcp.localPort(listener))
     tcp.write(second, request)
-    val answeredWithin = fn(connection, ms:num):bool {
+    val answeredWithin = fn(connection:tcp.Connection, ms:num):bool {
         defer onerror(_) { return false }
         tcp.read(connection, timeout = ms) != nil
     }
@@ -180,7 +184,7 @@ val servesAtMostMaxConnectionsAtOnce = fn() {
 
 @test
 val framesABufferedResponseItself = fn() {
-    val handler = fn(request) { {status: 200, headers: {"Transfer-Encoding": "chunked", Connection: "keep-alive", "Content-Length": "99"}, body: "x"} }
+    val handler = fn(request:http.Request) { {status: 200, headers: {"Transfer-Encoding": "chunked", Connection: "keep-alive", "Content-Length": "99"}, body: "x"} }
     val answer = exchange(handler, "GET / HTTP/1.0\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nx")
 }
@@ -189,7 +193,7 @@ val framesABufferedResponseItself = fn() {
 
 @test
 val readsABodyOnlyWhenTheHandlerAsks = fn() {
-    val echo = fn(request) { "got " + fromBytes(http.body(request)) }
+    val echo = fn(request:http.Request) { "got " + fromBytes(http.body(request)) }
     val sized = exchange(echo, "POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
     assertEqual(sized, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\ngot hello")
     val chunked = exchange(echo, "POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nhel\r\n2;x=y\r\nlo\r\n0\r\nTrailer: z\r\n\r\n")
@@ -198,11 +202,11 @@ val readsABodyOnlyWhenTheHandlerAsks = fn() {
 
 @test
 val refusesADeclaredLengthOverTheLimitBeforeItIsSent = fn() {
-    val echo = fn(request) { fromBytes(http.body(request, 4)) }
+    val echo = fn(request:http.Request) { fromBytes(http.body(request, 4)) }
     // No `100 Continue`: the client never has to send the body.
     val answer = exchange(echo, "POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-    val streamed = fn(request) {
+    val streamed = fn(request:http.Request) {
         val drain = fn(total:num):num {
             match http.read(request, 4) {
                 nil => total
@@ -217,7 +221,7 @@ val refusesADeclaredLengthOverTheLimitBeforeItIsSent = fn() {
 
 @test
 val continuesOnlyWhenTheHandlerReads = fn() {
-    val echo = fn(request) { fromBytes(http.body(request)) }
+    val echo = fn(request:http.Request) { fromBytes(http.body(request)) }
     val listener = tcp.listen("127.0.0.1", 0)
     val server = spawn { http.serve(listener, echo, {idleTimeout: 1000}) }
     val client = tcp.connect("127.0.0.1", tcp.localPort(listener))
@@ -240,11 +244,11 @@ val continuesOnlyWhenTheHandlerReads = fn() {
 val anUnreadBodyClosesTheConnection = fn() {
     // Two pipelined requests: the first handler ignores its body, so the
     // second is never read and the connection closes after the first.
-    val ignore = fn(request) { "ignored" }
+    val ignore = fn(request:http.Request) { "ignored" }
     val answer = exchange(ignore, "POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 3\r\n\r\nabcGET / HTTP/1.1\r\nHost: t\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nignored")
     // Read to its end, it leaves the connection open for the next request.
-    val read = fn(request) { "read " + fromBytes(http.body(request)) }
+    val read = fn(request:http.Request) { "read " + fromBytes(http.body(request)) }
     val both = exchange(read, "POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 3\r\n\r\nabcGET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n")
     assertEqual(both, "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nread abcHTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nread ")
 }
@@ -259,7 +263,7 @@ val aHandMadeRequestGivesItsBodyField = fn() {
 
 // A request whose body arrives one byte at a time, so every delimiter is
 // split across pieces.
-val trickled = fn(type:str, text:str):map {
+val trickled = fn(type:str, text:str):http.Request {
     val data = toBytes(text)
     var at = 0
     val source = {
@@ -280,10 +284,10 @@ val FORM = "preamble\r\n--XyZ\r\nContent-Disposition: form-data; name=\"title\"\
 @test
 val readsMultipartFieldsAndFiles = fn() {
     val upload = http.multipart(trickled("multipart/form-data; boundary=XyZ", FORM), 10000)
-    val title = upload.next() ?? {}
+    val title = must(upload.next())
     assertEqual([title.name, title.filename, title.contentType], ["title", nil, "text/plain"])
     assertEqual(title.text(100), "My \"notes\"")
-    val file = upload.next() ?? {}
+    val file = must(upload.next())
     assertEqual([file.name, file.filename], ["file", "a;b.txt"])
     val collect = fn(out:bytes):bytes {
         match file.read() {
@@ -299,8 +303,8 @@ val readsMultipartFieldsAndFiles = fn() {
 @test
 val skipsWhatIsLeftOfAPart = fn() {
     val upload = http.multipart(request("POST", "/") + {headers: {"content-type": "multipart/form-data; boundary=\"XyZ\""}, body: toBytes(FORM)}, 10000)
-    val title = upload.next() ?? {}
-    val file = upload.next() ?? {}
+    val title = must(upload.next())
+    val file = must(upload.next())
     assertEqual(file.filename, "a;b.txt")
     // The first part's reader ends once the next part has begun.
     assertEqual(title.read(), nil)
@@ -309,8 +313,13 @@ val skipsWhatIsLeftOfAPart = fn() {
 
 @test
 val refusesWhatIsNotAMultipartForm = fn() {
-    val status = fn(work:fn) {
-        defer onerror(err) { return err.data.status }
+    val status = fn(work:fn<any|nil>):any|nil {
+        defer onerror(err) {
+            return match err {
+                {data: {status: status}} => status
+                _ => throw err
+            }
+        }
         work()
         nil
     }

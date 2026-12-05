@@ -2,9 +2,12 @@ val tcp = import("slug.net.tcp")
 val {await} = import("slug.channel")
 val {assertEqual, assertThrows} = import("slug.test")
 
-val failure = fn(work:fn):list {
-    val error = assertThrows(work)
-    [error.type, error.msg]
+// What `work` threw: its error type and message.
+val failure = fn(work:fn<any|nil>):list<any|nil> {
+    match assertThrows(work) {
+        {type: type, msg: msg} => [type, msg]
+        thrown => [thrown]
+    }
 }
 
 @test

@@ -1398,7 +1398,9 @@ preconditions above as the condition for switching; its path is:
   the module's docs describe it; a union of channel types would need a
   generic call checked once per member of a union argument. Crawl's
   streams are `chan<str|bytes>`, and its web module compiles under strict
-  typing.
+  typing. The six clutch test files that did not compile under strict
+  typing (core's string tests, fs, secure, tcp, http, mustache) are typed:
+  every clutch suite passes under it, 662 tests.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

@@ -22,9 +22,9 @@ val bytesCoverTheRange = fn() {
 
 @test
 val countsOutOfRangeThrow = fn() {
-    assertEqual(assertThrows(fn() { secure.bytes(0) }).type, "random.range")
-    assertEqual(assertThrows(fn() { secure.bytes(257) }).type, "random.range")
-    assertEqual(assertThrows(fn() { secure.bytes(1.5) }).type, "random.range")
+    assertThrows(fn() { secure.bytes(0) }, "random.range")
+    assertThrows(fn() { secure.bytes(257) }, "random.range")
+    assertThrows(fn() { secure.bytes(1.5) }, "random.range")
 }
 
 @test

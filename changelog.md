@@ -153,6 +153,12 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Every clutch test suite is typed, so all of them pass under strict typing
+  (`SLUG_STRICT=1`) as under gradual typing. Tests read errors by their shape
+  (`assertThrows(work, "random.range")`, or a match), annotate their
+  helpers' callbacks, as `fn<any|nil, str>`, and reach what strict typing
+  rejects at compile time, a mistyped argument or handler result, through a
+  computed import or a conversion, so the runtime checks they test still run.
 - **Breaking:** `slug.net.http`'s `Answer` body is
   `str|bytes|chan<str|bytes>|nil`, where it was a bare `chan`, which strict
   typing reads as `chan<any|nil>`. As channels are invariant, a streaming

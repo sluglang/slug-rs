@@ -2,10 +2,10 @@ val mustache = import("slug.text.mustache")
 val {assertEqual, assertTrue} = import("slug.test")
 
 // The `mustache.syntax` error's line when rendering `template` fails, or nil.
-val errorLine = fn(template:str, partials:map = {}) {
+val errorLine = fn(template:str, partials:map<str, str> = {}):num|nil {
     defer onerror(e) {
         return match e {
-            {type: "mustache.syntax", data: data} => data.line
+            {type: "mustache.syntax", data: {line: line:num}} => line
             _ => nil
         }
     }

@@ -3,10 +3,20 @@ val time = import("slug.time")
 val {assertEqual, assertTrue, assertThrows, attempt} = import("slug.test")
 
 // Runs `work` with a fresh temporary directory, removed afterwards.
-val inDirectory = fn(work:fn) {
+val inDirectory = fn(work:fn<any|nil, str>) {
     val root = fs.temporaryDirectory("slug-fs-test-")
     defer fs.removeAll(root)
     work(root)
+}
+
+// What a thrown error says: its type, its `data.code`, and its message,
+// each `nil` when it has none.
+val described = fn(thrown:any|nil):{type: any|nil, code: any|nil, msg: any|nil} {
+    match thrown {
+        {type: type, msg: msg, data: {code: code}} => {type: type, code: code, msg: msg}
+        {type: type, msg: msg} => {type: type, code: nil, msg: msg}
+        _ => {type: nil, code: nil, msg: nil}
+    }
 }
 
 @test
@@ -116,17 +126,17 @@ val renameReplacesAtomically = fn() {
 val failuresNameTheOperationAndCode = fn() {
     inDirectory(fn(root) {
         val missing = attempt(fn() { fs.openRead(root + "/missing.txt") })
-        assertEqual(missing.value.type, "native.io")
-        assertEqual(missing.value.data.code, "not_found")
-        assertEqual(missing.value.msg, "cannot open " + root + "/missing.txt: no such file or directory")
+        assertEqual(described(missing.value).type, "native.io")
+        assertEqual(described(missing.value).code, "not_found")
+        assertEqual(described(missing.value).msg, "cannot open " + root + "/missing.txt: no such file or directory")
         fs.makeDirectory(root + "/full")
         fs.close(fs.openWrite(root + "/full/file"))
-        assertEqual(attempt(fn() { fs.remove(root + "/full") }).value.data.code, "not_empty")
-        assertEqual(attempt(fn() { fs.makeDirectory(root + "/full") }).value.data.code, "exists")
-        assertEqual(attempt(fn() { fs.list(root + "/full/file") }).value.data.code, "not_directory")
+        assertEqual(described(attempt(fn() { fs.remove(root + "/full") }).value).code, "not_empty")
+        assertEqual(described(attempt(fn() { fs.makeDirectory(root + "/full") }).value).code, "exists")
+        assertEqual(described(attempt(fn() { fs.list(root + "/full/file") }).value).code, "not_directory")
         val input = fs.openRead(root + "/full/file")
         defer fs.close(input)
-        assertEqual(attempt(fn() { fs.write(input, "x") }).value.data.code, "wrong_mode")
+        assertEqual(described(attempt(fn() { fs.write(input, "x") }).value).code, "wrong_mode")
         assertThrows(fn() { fs.temporaryDirectory("no/slashes") }, "native.io")
     })
 }
@@ -135,7 +145,10 @@ val failuresNameTheOperationAndCode = fn() {
 val waitingOnTheDiskLetsOtherTasksRun = fn() {
     // Without Slug-managed concurrency there are no tasks to let run.
     defer onerror(err) {
-        if (err.type != "capability_unavailable") { throw err }
+        match err {
+            {type: "capability_unavailable"} => nil
+            _ => throw err
+        }
     }
     inDirectory(fn(root) {
         val path = root + "/big.bin"
@@ -222,10 +235,12 @@ val pathsLongerThanWindowsOldLimitWork = fn() {
 }
 
 // Only the checked unsupported result is skipped on hosts without a backend.
-val withWatch = fn(root:str, recursive:bool, exclude:list<str>, work:fn) {
+val withWatch = fn(root:str, recursive:bool, exclude:list<str>, work:fn<any|nil, fs.Watcher>) {
     defer onerror(err) {
-        if (err.type == "native.io" && err.data.code == "unsupported") { return nil }
-        throw err
+        match err {
+            {type: "native.io", data: {code: "unsupported"}} => return nil
+            _ => throw err
+        }
     }
     val watcher = fs.watch(root, recursive, exclude)
     defer fs.close(watcher)
@@ -308,8 +323,8 @@ val watchValidatesExclusionsBeforeOpening = fn() {
     val check = fn(i:num) {
         if (i == len(bad)) { return nil }
         val result = attempt(fn() { fs.watch(".", exclude = [bad[i]]) })
-        assertEqual(result.value.type, "native.io")
-        assertEqual(result.value.data.code, "invalid")
+        assertEqual(described(result.value).type, "native.io")
+        assertEqual(described(result.value).code, "invalid")
         recur(i + 1)
     }
     check(0)
@@ -333,14 +348,14 @@ val watchRetainsRootReplacementErrorsAfterClose = fn() {
                 assertTrue(notified, "watch timed out after root removal")
                 val result = attempt(fn() { fs.drain(watcher) })
                 if (!result.threw) { return recur() }
-                assertEqual(result.value.type, "native.io")
-                assertEqual(result.value.data.code, "watch_lost")
+                assertEqual(described(result.value).type, "native.io")
+                assertEqual(described(result.value).code, "watch_lost")
             }
             receive()
             fs.close(watcher)
             val again = attempt(fn() { fs.drain(watcher) })
             assertTrue(again.threw)
-            assertEqual(again.value.data.code, "watch_lost")
+            assertEqual(described(again.value).code, "watch_lost")
         })
     })
 }
