@@ -467,6 +467,27 @@ pub(crate) fn compile_with_resolver(
     Ok(compilation)
 }
 
+/// The interface of the module `source`, for an importer in an import cycle
+/// with it: its types and its exports' declared types, without checking
+/// any body (`typecheck::interface_with_imports`). `resolve` is asked only
+/// for its top-level imports.
+pub(crate) fn interface_with_resolver(
+    path: &str,
+    source: &str,
+    module_name: Option<&str>,
+    resolve: impl FnMut(&str) -> Result<ModuleSnapshot, String>,
+) -> Result<ModuleSnapshot, SourceError> {
+    let include_implicit_builtins = module_name != Some("slug.builtin");
+    let tokens = Lexer::new(path, source).tokens()?;
+    let expressions = Parser::new(tokens).parse()?;
+    let imports = ImportSnapshots::resolve(
+        typecheck::top_level_import_names(&expressions),
+        include_implicit_builtins,
+        resolve,
+    );
+    stack::grow(|| typecheck::interface_with_imports(&expressions, imports, module_name))
+}
+
 /// The asset reader of a compilation with no host to read assets from.
 pub(crate) fn no_assets(name: &str) -> Result<Vec<u8>, String> {
     Err(format!(

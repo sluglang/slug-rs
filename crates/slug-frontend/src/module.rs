@@ -9,7 +9,7 @@ use crate::{
     SourceError,
     source::{
         InteractiveCompilation, InteractiveCompilerState, compile_with_resolver,
-        environment::ModuleSnapshot, foreign_declarations,
+        environment::ModuleSnapshot, foreign_declarations, interface_with_resolver,
     },
 };
 use slug_loader::{
@@ -84,6 +84,9 @@ struct ModuleGraphState {
     /// found an import already being resolved, an import cycle, and so
     /// compiled without that import's snapshot.
     cycle_cut: Cell<bool>,
+    /// The modules whose interfaces are being made, for an import cycle
+    /// back to each: a cycle through these too has no snapshot.
+    interfacing: RefCell<HashSet<ModuleKey>>,
     instances: RefCell<HashMap<ModuleKey, ModuleInstance>>,
 }
 
@@ -155,6 +158,7 @@ impl ModuleGraph {
                 compiled: RefCell::new(HashMap::new()),
                 semantic_snapshots: RefCell::new(HashMap::new()),
                 resolving_snapshots: RefCell::new(HashSet::new()),
+                interfacing: RefCell::new(HashSet::new()),
                 cycle_cut: Cell::new(false),
                 instances: RefCell::new(HashMap::new()),
             }),
@@ -416,8 +420,31 @@ impl ModuleGraph {
             .borrow_mut()
             .insert(source.key.clone())
         {
+            // An import cycle: the module is being compiled, so the importer
+            // gets its interface, its types and its exports' declared types,
+            // and is compiled again once the module's own snapshot exists.
             self.state.cycle_cut.set(true);
-            return Err("it imports this module".into());
+            if !self
+                .state
+                .interfacing
+                .borrow_mut()
+                .insert(source.key.clone())
+            {
+                return Err("it imports this module".into());
+            }
+            let interface = interface_with_resolver(
+                &source.diagnostic_name,
+                &source.text,
+                Some(request.name),
+                |name| {
+                    self.semantic_snapshot(resolver, ModuleRequest::new(Some(&source.key), name))
+                },
+            );
+            self.state.interfacing.borrow_mut().remove(&source.key);
+            self.state.cycle_cut.set(true);
+            return interface.map_err(|error| {
+                format!("it imports this module, and its declarations do not compile: {error}")
+            });
         }
         let outer_cut = self.state.cycle_cut.replace(false);
         let compilation = self

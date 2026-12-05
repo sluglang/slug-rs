@@ -783,6 +783,13 @@ fn<list<num>, list<num>, fn<num, num>>`. A conversion to a function type
 checks only that the value is a function; the function checks its own
 parameters when called, and the call checks its result.
 
+Modules may import one another in a cycle, as `slug.db.sqlite` and
+`slug.db.sqlite.statement` do. A module checked while another in its cycle
+is being checked sees that one's interface: its types, schemas, and foreign
+functions, and its other exports as their annotations give them, a function
+by its signature. An export without an annotation is of unknown type there,
+so the exports a cycle shares are annotated.
+
 ```slug
 val math = import("mod.simple")
 val answer = math["forty"]

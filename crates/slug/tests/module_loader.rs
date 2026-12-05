@@ -1654,6 +1654,67 @@ fn imported_module_failures_retain_the_imported_source_location() {
 }
 
 #[test]
+fn a_module_in_an_import_cycle_sees_the_others_declared_types() {
+    // `b` is compiled while `a` is, so it sees `a`'s interface: its types,
+    // and its functions by their signatures.
+    let modules = |b_extra: &str| -> std::collections::HashMap<String, String> {
+        [
+            (
+                "a".into(),
+                "val b = import(\"b\")\nexport type Point = {x: num}\n\
+                 export val origin = fn():Point { b.make(0) }\n"
+                    .into(),
+            ),
+            (
+                "b".into(),
+                format!(
+                    "val a = import(\"a\")\nexport val make = fn(x:num):a.Point {{ {{x: x}} }}\n{b_extra}"
+                ),
+            ),
+        ]
+        .into_iter()
+        .collect()
+    };
+    let host = |modules| {
+        FrontendModuleHost::with_resolver(
+            Rc::new(MemoryResolver {
+                modules,
+                requests: Rc::new(RefCell::new(Vec::new())),
+            }),
+            Rc::new(slug_vm::EmptyVmConfiguration),
+        )
+    };
+    let loader = host(modules(""));
+    let program = loader
+        .compile_source(
+            "memory:main",
+            "val a = import(\"a\")\nexport val output = a.origin().x\n",
+        )
+        .expect("compile a typed cycle");
+    let mut vm = Vm::with_host(slug_vm::Shared::new(loader.clone()));
+    vm.run_named(&program, "main").expect("run a typed cycle");
+    assert_eq!(vm.exported_values(&program).to_string(), "{\"output\": 0}");
+
+    // An import that does not compile leaves its importer without its
+    // types; loading it reports why.
+    let loader = host(modules("export val wrong = fn():str { a.origin().x }\n"));
+    let program = loader
+        .compile_source(
+            "memory:main",
+            "val a = import(\"a\")\nexport val output = a.origin().x\n",
+        )
+        .expect("compile an importer of a cycle that does not compile");
+    let mut vm = Vm::with_host(slug_vm::Shared::new(loader.clone()));
+    let error = vm
+        .run_named(&program, "main")
+        .expect_err("b's use of a's type is checked");
+    assert!(
+        format!("{error:?}").contains("expected str, got num"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn cyclic_imports_resolve_predeclared_function_bindings() {
     let root = root("cyclic-functions");
     fs::create_dir_all(&root).expect("create module directory");

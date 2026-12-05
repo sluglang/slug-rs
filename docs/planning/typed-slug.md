@@ -1383,7 +1383,18 @@ preconditions above as the condition for switching; its path is:
   import each other, and a module in a cycle has no types where the other
   is checked. Typing an import cycle, by declaring each module's exported
   signatures before checking the bodies, is left for later; the switch
-  needs it.
+  needs it. Done (2026-12-05): an import that cycles back to a module being
+  checked gets its interface (`interface_with_imports`: its type, schema,
+  and foreign declarations checked, every other export as predeclared from
+  its annotations, no body checked, only its top-level imports resolved),
+  and a second cycle through a module whose interface is being made still
+  gets none. It uncovered two things the cycle hid: a spread after fixed
+  arguments into a variadic left a generic result unknown (fixed), and a
+  module's `close` was predeclared as the builtin. Under strict typing every
+  library module now compiles, Crawl's store too; Crawl's web module stops
+  next at `slug.net.http`'s `Answer` body, a bare `chan`, which is
+  `chan<any|nil>` and so rejects the `chan<str>` Crawl streams, as channels
+  are invariant.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

@@ -44,7 +44,58 @@ pub(super) fn analyze_with_imports(
         imports,
         &SessionSnapshot::default(),
         module_name,
+        false,
     )
+}
+
+/// A module's interface, for a module in an import cycle with the one being
+/// checked: its types, schemas, and foreign functions, and its other
+/// exports as their annotations give them, its functions by their
+/// signatures, without checking any body. An export with no annotation is
+/// of unknown type. `imports` need hold only its top-level imports.
+pub(super) fn interface_with_imports(
+    expressions: &[Expr],
+    imports: ImportSnapshots,
+    module_name: Option<&str>,
+) -> Result<ModuleSnapshot, SourceError> {
+    super::semantic::clear_type_caches();
+    for expression in expressions {
+        validate_expression(expression, &[])?;
+    }
+    analyze_expressions(
+        expressions,
+        imports,
+        &SessionSnapshot::default(),
+        module_name,
+        true,
+    )
+    .map(|analysis| analysis.snapshot)
+}
+
+/// The modules a module's top-level declarations import, as
+/// `val sqlite = import("slug.db.sqlite")`: what its interface can name.
+pub(super) fn top_level_import_names(expressions: &[Expr]) -> Vec<String> {
+    expressions
+        .iter()
+        .filter_map(|expression| match &expression.kind {
+            ExprKind::Declare { value, .. } => match &value.kind {
+                ExprKind::Call { callee, arguments }
+                    if matches!(&callee.kind, ExprKind::Name(name) if name == "import") =>
+                {
+                    Some(arguments.iter().filter_map(|argument| match argument {
+                        CallArgument::Positional(Expr {
+                            kind: ExprKind::Value(Value::Str(name)),
+                            ..
+                        }) => Some(name.to_string()),
+                        _ => None,
+                    }))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .flatten()
+        .collect()
 }
 
 pub(super) fn analyze_with_imports_and_session(
@@ -56,7 +107,7 @@ pub(super) fn analyze_with_imports_and_session(
     for expression in expressions {
         validate_expression(expression, &[])?;
     }
-    analyze_expressions(expressions, imports, session, None)
+    analyze_expressions(expressions, imports, session, None, false)
 }
 
 pub(super) fn static_import_names(expressions: &[Expr]) -> Vec<String> {
@@ -1922,6 +1973,7 @@ fn analyze_expressions(
     imports: ImportSnapshots,
     session: &SessionSnapshot,
     module_name: Option<&str>,
+    interface: bool,
 ) -> Result<SemanticAnalysis, SourceError> {
     // A module's own resource and enum types carry the name it is imported
     // by, as its native resources and enum values do at runtime, so its
@@ -2000,11 +2052,16 @@ fn analyze_expressions(
             .with_extent(expression));
         }
     }
-    infer_nil_starts(expressions, &environment, &[], false);
+    if !interface {
+        infer_nil_starts(expressions, &environment, &[], false);
+    }
     // A module's functions may call one another whatever their order, and
     // read its annotated values and `var`s declared after them.
     predeclare_functions(expressions, &mut environment);
     predeclare_annotated(expressions, &mut environment);
+    if interface {
+        return interface_snapshot(expressions, environment);
+    }
     // Function bodies are checked on demand: after every value, so a body
     // sees the module's values whatever their order, and before anything
     // that names them, so a call before a declaration has its result.
@@ -2015,6 +2072,44 @@ fn analyze_expressions(
             record_exports(expression, &environment, &mut exports, &mut types);
             Ok(())
         })?;
+    }
+    let schemas = exported_schemas(&exports, &types, &environment);
+    Ok(environment.analysis(ModuleSnapshot {
+        exports,
+        types,
+        schemas,
+    }))
+}
+
+/// The interface of a module whose types and signatures `environment`
+/// declares: its declarations of types, schemas, and foreign functions are
+/// checked, as they run no code, and every other export is as it was
+/// predeclared, by its annotations.
+fn interface_snapshot(
+    expressions: &[Expr],
+    mut environment: Environment,
+) -> Result<SemanticAnalysis, SourceError> {
+    let mut exports = HashMap::new();
+    let mut types = HashMap::new();
+    for expression in expressions {
+        let declares_type = match &expression.kind {
+            ExprKind::Declare { value, .. } => matches!(value.kind, ExprKind::StructSchema(..)),
+            ExprKind::Foreign { .. }
+            | ExprKind::Enum { .. }
+            | ExprKind::Resource { .. }
+            | ExprKind::TypeAlias { .. } => true,
+            _ => false,
+        };
+        if declares_type {
+            check_expression(expression, &mut environment, &[])?;
+        }
+        record_exports(expression, &environment, &mut exports, &mut types);
+    }
+    for binding in exports.values_mut() {
+        binding.implicit = false;
+        if binding.function_kind == super::environment::FunctionKind::Predeclared {
+            binding.function_kind = super::environment::FunctionKind::Ordinary;
+        }
     }
     let schemas = exported_schemas(&exports, &types, &environment);
     Ok(environment.analysis(ModuleSnapshot {
@@ -4535,7 +4630,10 @@ fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
                 return_annotation,
                 ..
             } = &declared.kind
-            && environment.lookup_in_scope(name).is_none()
+            // An implicit builtin, as `close`, gives way to the module's own.
+            && environment
+                .lookup_in_scope(name)
+                .is_none_or(|binding| binding.implicit)
         {
             // A function with a declared result is called, before its
             // declaration, as its annotations say: its declaration replaces
@@ -8798,13 +8896,27 @@ fn bind_arguments<'a>(
         .iter()
         .any(|argument| matches!(argument, ArgumentShape::Spread))
     {
-        if parameters.len() == 1
-            && parameters[0].variadic
-            && matches!(arguments, [ArgumentShape::Spread])
-            && let Type::List(Some(element)) = &actuals[0]
+        // Positional arguments for exactly the fixed parameters, then one
+        // spread of a typed list, which the variadic parameter takes whole,
+        // as `statement.query(prepared, ...parameters)`.
+        if let Some((ArgumentShape::Spread, leading)) = arguments.split_last()
+            && leading
+                .iter()
+                .all(|argument| matches!(argument, ArgumentShape::Positional))
+            && parameters.len() == leading.len() + 1
+            && parameters[leading.len()].variadic
+            && let Type::List(Some(element)) = &actuals[leading.len()]
         {
+            let mut values = parameters
+                .iter()
+                .zip(actuals)
+                .enumerate()
+                .take(leading.len())
+                .map(|(index, (parameter, actual))| (index, parameter, actual))
+                .collect::<Vec<_>>();
+            values.push((leading.len(), &parameters[leading.len()], element.as_ref()));
             return Some(BoundArguments {
-                values: vec![(0, &parameters[0], element.as_ref())],
+                values,
                 uses_empty_variadic: false,
             });
         }
@@ -10326,6 +10438,21 @@ mod tests {
                 .iter()
                 .any(|edit| edit.text == "; _ => nil")),
             "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_spread_into_a_variadic_parameter_binds_its_elements() {
+        // The spread's element type fills the variadic parameter's, so the
+        // generic result is known.
+        refuses(
+            "val g = fn<T>(x:num, ...p:T):list<T> { p }\n\
+             val xs:list<str> = [\"a\"]\nval r:list<num> = g(1, ...xs)\n",
+            "generic T was inferred as num",
+        );
+        compiles(
+            "val g = fn<T>(x:num, ...p:T):list<T> { p }\n\
+             val xs:list<str> = [\"a\"]\nval r:list<str> = g(1, ...xs)\n",
         );
     }
 

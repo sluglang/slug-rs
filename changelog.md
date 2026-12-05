@@ -153,6 +153,18 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Modules in an import cycle have types: a module checked while another in
+  its cycle is being checked sees that one's interface, its types, schemas,
+  and foreign functions, and its other exports by their annotations, where
+  it saw no types at all. `slug.db.sqlite` and `slug.db.sqlite.statement`
+  import each other, so their importers, as Crawl's store, now compile under
+  strict typing. A module function now replaces an implicit builtin of the
+  same name, as `close`, for calls before its declaration too.
+- A spread into a variadic parameter after the fixed arguments, as
+  `statement.query(prepared, ...parameters)`, binds the list's element type
+  to the parameter, so a generic result is inferred from it; it was unknown.
+- Markdown's `fail` and `limit`, the sort test's failing comparator, and the
+  jobs reference's `invalid` declare their result `never`.
 - `never` is a type annotation: the result of a function that does not
   return, as one that always throws, `fn(msg:str):never { throw ... }`. Its
   body must not complete or `return`, and a call to it ends its block as
