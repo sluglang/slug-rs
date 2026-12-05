@@ -1356,7 +1356,12 @@ preconditions above as the condition for switching; its path is:
   now joins such branches at the known kind, which uncovered literals
   widened where nothing expected their type in Crawl's menus and wares and
   in the mustache graders; they are annotated or converted. Two agents
-  wrote `:never` for functions that always throw; held for now. Every
+  wrote `:never` for functions that always throw; held for now.
+  Proposed (2026-12-04): every match exhaustive, whatever its subject's
+  type, with `_ => nil` for an intended fallthrough, list and tuple
+  coverage, and the runtime `match` error for an unmatched match
+  (docs/decisions/2026-12-04-exhaustive-matches.md). The user agreed it is
+  the language's behaviour, not an option. Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other
