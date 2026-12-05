@@ -1079,7 +1079,7 @@ val askWith = fn(spec:struct<ItemCommand>, c:str) {
  * fit in 80 columns joined by two spaces, or else the most that fit with
  * " --More--" after them (at least one).
  */
-val paginate = fn(messages:list<str>):list<list<str>> {
+val paginate = fn(messages:list<str>):[list<str>, list<str>] {
     val width = fn(n:num):num { len(string.join(messages[:n], "  ")) }
     if (width(len(messages)) <= 80) {
         [messages, []]

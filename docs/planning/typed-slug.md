@@ -1366,7 +1366,10 @@ preconditions above as the condition for switching; its path is:
   no case in the repository as unreachable, adds no compile time, and
   leaves 33 open matches that may fall through, 27 of unknown subject type
   and 3 distinct typed ones (Crawl's `choose` and `paginate` results, lists
-  that are pairs). Every
+  that are pairs). Step 2, the compile error for every subject type, is
+  done: those three are typed as pairs; subjects of unknown type are exempt
+  until typed, which the switch ends; and seven test programs that relied
+  on the fallthrough say what they mean. Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other

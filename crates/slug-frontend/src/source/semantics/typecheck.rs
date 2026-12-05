@@ -3511,6 +3511,11 @@ fn check_expression_inner(
                                 Some(left_type),
                             )
                         }
+                        // A subjectless `match` matches the value piped to it.
+                        ExprKind::Match { subject: None, .. } => {
+                            environment.record_implicit_subject(right.span.clone(), left_type);
+                            check_expression(right, environment, type_parameters)
+                        }
                         _ => check_expression(right, environment, type_parameters),
                     };
                 }
@@ -4196,16 +4201,39 @@ fn check_expression_inner(
                     }
                     results.push(checked.value_type);
                 }
-                if coverage_enabled
-                    && let Some(remaining) = remaining
-                    && !coverage::exhaustive(&subject_type, &covering, environment)
-                {
-                    return Err(SourceError::semantic(
-                        SourceErrorCode::NonExhaustiveMatch,
-                        format!("non-exhaustive match; missing {remaining}"),
-                        expression.span.clone(),
+                // Every match covers every value of its subject
+                // (docs/decisions/2026-12-04-exhaustive-matches.md): by the
+                // types its cases take whole, or by their structure.
+                let covered_by_type = if coverage_enabled {
+                    remaining.is_none()
+                } else {
+                    unmatched
+                        .as_ref()
+                        .is_none_or(|rest| matches!(rest, Type::Never))
+                };
+                // A subject of unknown type, or with unknown parts, as the
+                // arguments of a function whose parameters have no types, is
+                // gradual code, checked once it has types; under strict
+                // typing every subject has them.
+                let unchecked = subject_type.contains_part(&|part| matches!(part, Type::Unknown));
+                if !covered_by_type
+                    && !unchecked
+                    && !coverage::exhaustive(
+                        &literal_subject(subject.as_deref(), environment)
+                            .unwrap_or_else(|| subject_type.clone()),
+                        &covering,
+                        environment,
                     )
-                    .with_extent(expression));
+                {
+                    let message = match remaining.filter(|_| coverage_enabled) {
+                        Some(remaining) => format!("non-exhaustive match; missing {remaining}"),
+                        None => format!(
+                            "non-exhaustive match: no case matches some values of {}; add cases \
+                             for them, or `_ => nil` to give `nil` for the rest",
+                            subject_type.widen_literals()
+                        ),
+                    };
+                    return Err(non_exhaustive(message, expression, cases));
                 }
                 if let Some(remaining) = enum_remaining
                     && !remaining.is_empty()
@@ -6927,6 +6955,55 @@ fn join_branches(mut results: Vec<Type>) -> Type {
         results.retain(|_| !flags.next().unwrap_or(false));
     }
     Type::union(results)
+}
+
+/// A list literal subject's type as the tuple it is, of its items' types, as
+/// for a function's `match` body, which matches the list of its arguments:
+/// its length is known, though a list literal's type does not say so.
+fn literal_subject(subject: Option<&Expr>, environment: &Environment) -> Option<Type> {
+    let ExprKind::List(elements) = &subject?.kind else {
+        return None;
+    };
+    elements
+        .iter()
+        .map(|element| match element {
+            ListElement::Value(Expr {
+                kind: ExprKind::Name(name),
+                ..
+            }) => environment
+                .lookup(name)
+                .map(|binding| binding.value_type.clone()),
+            ListElement::Value(item) => environment.recorded_expression_type(&item.span),
+            ListElement::Spread(_) => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .map(Type::Tuple)
+}
+
+/// A non-exhaustive match's error, suggesting a last case that gives `nil`
+/// for the rest: what the match gave before every match had to be
+/// exhaustive. It is a suggestion, not a fix, as the rest may want a case of
+/// its own, or, in an `onerror` handler, `_ => throw err`.
+fn non_exhaustive(message: String, expression: &Expr, cases: &[MatchCase]) -> SourceError {
+    let error = SourceError::semantic(
+        SourceErrorCode::NonExhaustiveMatch,
+        message,
+        expression.span.clone(),
+    )
+    .with_extent(expression);
+    match cases.last() {
+        Some(last) => error.with_suggestion(
+            "add `_ => nil` as the last case to give `nil` for the rest",
+            SourceEdit {
+                range: SourceRange {
+                    start: last.end,
+                    end: last.end,
+                },
+                text: "; _ => nil".into(),
+            },
+        ),
+        None => error,
+    }
 }
 
 /// Under strict typing, a kind with nothing said of its contents, as a
@@ -10157,6 +10234,55 @@ mod tests {
         refuses(
             "val f = fn<T>(xs:list<T>):num { match xs { [] => 0; [h, ...t] => 1; _ => 2 } }\n",
             unreachable,
+        );
+    }
+
+    #[test]
+    fn every_match_must_be_exhaustive() {
+        let gap = "non-exhaustive match: no case matches some values of";
+        // Of a list, a map, a record, or a value of any type, as of a `str`.
+        refuses(
+            "val f = fn(xs:list<num>):num { match xs { [a, b] => a } }\n",
+            gap,
+        );
+        refuses(
+            "val f = fn(m:map<str, num>):num { match m { {a: a} => a } }\n",
+            gap,
+        );
+        refuses(
+            "val f = fn(p:{x: num}):num { match p { {x: 0} => 0 } }\n",
+            gap,
+        );
+        refuses(
+            "val f = fn(v:any|nil):num { match v { {type: t:str} => 1 } }\n",
+            gap,
+        );
+        // `_ => nil` says the rest gives `nil`.
+        compiles("val f = fn(v:any|nil) { match v { {type: t:str} => t; _ => nil } }\n");
+        compiles("val f = fn(xs:list<num>):num { match xs { [] => 0; [h, ...t] => h } }\n");
+        // A list literal subject is as long as it is written.
+        compiles("val n = match [1, 3] { [h, 2] => h; [l, r] => l + r }\n");
+        compiles("val e = fn() match { [] => \"empty\" }\n");
+        // A subjectless match takes the type of the value piped to it.
+        compiles("val first = [1, 2] /> match { [h, ...] => h; [] => 0 }\n");
+        refuses("val first = [1, 2] /> match { [h, ...] => h }\n", gap);
+        // A subject of unknown type is gradual code, checked once it has one.
+        compiles("val f = fn(xs) { match xs { [] => 0; [h, ...t] => h } }\n");
+    }
+
+    #[test]
+    fn a_non_exhaustive_match_suggests_a_last_case_giving_nil() {
+        let error = super::super::compile(
+            "test.slug",
+            "val f = fn(xs:list<num>) { match xs { [a] => a } }\n",
+        )
+        .expect_err("not exhaustive");
+        assert!(
+            error.suggestions().iter().any(|suggestion| suggestion
+                .edits
+                .iter()
+                .any(|edit| edit.text == "; _ => nil")),
+            "{error:?}"
         );
     }
 

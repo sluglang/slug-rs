@@ -153,6 +153,17 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- **Breaking:** every match must be exhaustive, whatever its subject's type
+  ([exhaustive matches](docs/decisions/2026-12-04-exhaustive-matches.md),
+  step 2). A match over a list, map, record, or `any|nil` that leaves
+  values uncovered is `non_exhaustive_match` ("no case matches some values
+  of ..."), with a suggestion to end it with `_ => nil`, which gives `nil`
+  for the rest as such a match did. A subject of unknown type, in gradual
+  code, is exempt until it has a type. A list literal subject, including a
+  function's `match` body over its arguments, is covered as the tuple it
+  is, and a subjectless match a value is piped to takes that value's type.
+  Crawl's `choose` and the Crawl reference's `paginate` give pairs, typed
+  as such, where they gave lists.
 - Match coverage understands list, tuple, record, and literal patterns
   ([exhaustive matches](docs/decisions/2026-12-04-exhaustive-matches.md),
   step 1): `[]` and `[h, ...t]` cover a list, bindings of each element a

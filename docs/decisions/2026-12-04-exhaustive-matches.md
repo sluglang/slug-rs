@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted on 2026-12-04; step 1 of its path, list and tuple coverage, is
-implemented. Part of the path of [strict typing
+Accepted on 2026-12-04; steps 1 and 2 of its path, list and tuple
+coverage and the compile error for every subject type, are implemented. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md). It replaces the rule of
 [static match coverage](2026-08-29-static-match-coverage.md) that coverage
 is checked only for closed subject types, and that a match no case matches
@@ -79,7 +79,14 @@ behaviour, under every subject type, not an option or a mode.
   the same list and tuple knowledge.
 
 A subjectless match, a function body of cases over its arguments, follows
-the same rule over the tuple of its arguments.
+the same rule over the tuple of its arguments, and one a value is piped to,
+over that value's type. A list literal subject, as `match [a, b]`, is the
+tuple of its items' types, as long as it is written.
+
+A subject of unknown type, or with unknown parts, as the arguments of a
+function whose parameters have no types, is gradual code: its match is
+checked once the subject has a type. Under strict typing every subject has
+one, so the exemption ends with the switch.
 
 ## Consequences
 

@@ -527,8 +527,11 @@ fn rejects_trailing_match_alternatives() {
 #[test]
 fn rejects_duplicate_and_malformed_at_patterns() {
     let duplicate = fixture_path("duplicate-at-pattern");
-    fs::write(&duplicate, "match [1] { value @ [value] => value }\n")
-        .expect("write duplicate at pattern source");
+    fs::write(
+        &duplicate,
+        "match [1] { value @ [value] => value; _ => nil }\n",
+    )
+    .expect("write duplicate at pattern source");
     let output = slug()
         .arg(&duplicate)
         .output()
@@ -758,7 +761,7 @@ fn computed_map_pattern_keys_support_expressions_and_lexical_bindings() {
          }\n\
          var evaluations = 0\n\
          val key = fn() { evaluations = evaluations + 1; \"status\" }\n\
-         val evaluated = match ({status: \"ready\"}) { {[key()]: \"ready\"} => \"once\" }\n\
+         val evaluated = match ({status: \"ready\"}) { {[key()]: \"ready\"} => \"once\"; _ => \"missing\" }\n\
          println(destructure(globalKey, {status: \"Slug\"}), read(\"sta\")({status: \"ok\", extra: \"!\"}), exact, alternative, evaluated, evaluations)\n",
     )
     .expect("write computed map pattern source");
@@ -783,8 +786,11 @@ fn computed_map_pattern_keys_support_expressions_and_lexical_bindings() {
 #[test]
 fn rejects_unhashable_computed_map_pattern_keys_from_source() {
     let path = fixture_path("invalid-computed-map-pattern-key");
-    fs::write(&path, "match ({status: \"ok\"}) { {[[{}]]: _} => true }\n")
-        .expect("write invalid computed map pattern source");
+    fs::write(
+        &path,
+        "match ({status: \"ok\"}) { {[[{}]]: _} => true; _ => false }\n",
+    )
+    .expect("write invalid computed map pattern source");
     let output = slug()
         .arg(&path)
         .output()
@@ -912,8 +918,11 @@ fn captures_remaining_map_entries_in_match_and_destructuring() {
 #[test]
 fn rejects_map_all_selection_in_match_cases_without_panicking() {
     let path = fixture_path("map-all-match-case");
-    fs::write(&path, "val map = {value: 1}\nmatch map { {*} => value }\n")
-        .expect("write invalid map-all match source");
+    fs::write(
+        &path,
+        "val map = {value: 1}\nmatch map { {*} => value; _ => nil }\n",
+    )
+    .expect("write invalid map-all match source");
 
     let output = slug()
         .arg(&path)

@@ -862,7 +862,7 @@ fn pipes_values_into_calls_and_subjectless_matches() {
     let path = fixture_path("pipeline");
     fs::write(
         &path,
-        "val add = fn(first, second) { first + second }\nval double = fn(value) { value * 2 }\nval total = 2 /> add(3) /> double\nval first = [1, 2, 3] /> match {\n  [head, ...] => head\n}\nprintln(total, first)\n",
+        "val add = fn(first, second) { first + second }\nval double = fn(value) { value * 2 }\nval total = 2 /> add(3) /> double\nval first = [1, 2, 3] /> match {\n  [head, ...] => head\n  [] => 0\n}\nprintln(total, first)\n",
     )
     .expect("write pipeline source");
     let output = slug().arg(&path).output().expect("run pipeline source");
@@ -966,7 +966,7 @@ fn matches_reifiable_type_constraints_and_narrows_case_bindings() {
            b: bool => takesBool(b)\n\
            _ => false\n\
          }\n\
-         val piped = true /> match { b: bool => b; _ => false }\n\
+         val piped = true /> match { b: bool => b }\n\
          println(classify(true), classify({first: \"a\", second: \"b\"}), classify({first: \"a\", second: 2}), classify([7, 8]), classify([true]), classify(\"Slug\"), classify(Marker {}), classify(1), classify(nil), narrowed(true), piped)\n",
     )
     .expect("write match type constraint source");
@@ -1431,7 +1431,7 @@ fn type_check_reports_closed_match_coverage_without_changing_dynamic_matches() {
          val classify = fn(value:str|nil) { match value { _:str => \"str\"; _:nil => \"nil\" } }\n\
          val guarded = fn(value:str|nil) { match value { _:str if true => \"guarded\"; _:str => \"str\"; _:nil => \"nil\" } }\n\
          val schema = fn(value:struct<S>|struct<T>) { match value { _:struct<S> => \"s\"; _:struct<T> => \"t\" } }\n\
-         val structural = fn(values:list<num>) { match values { [head, ...] => head } }\n\
+         val structural = fn(values:list<num>) { match values { [head, ...] => head; [] => nil } }\n\
          println(classify(\"Slug\"), classify(nil), guarded(\"Slug\"), schema(S {}), schema(T {}), structural([]))\n",
     )
     .expect("write covered match source");
