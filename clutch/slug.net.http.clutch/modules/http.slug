@@ -720,7 +720,7 @@ val streamed = fn(connection:tcp.Connection, result:Answer, channel:chan<any|nil
 val invoke = fn(handler:Handler, request:Request):Response {
     defer onerror(error) {
         return match error {
-            {type: "http.reject", data: data} => {status: data.status}
+            {type: "http.reject", data: {status: status:num}} => {status: status}
             // The client went away while the handler read its body: there
             // is no one to answer.
             {type: "http.closed"} => throw error
@@ -748,7 +748,7 @@ val serveConnection = fn(connection:tcp.Connection, handler:Handler, options:Opt
 val handleNext = fn(connection:tcp.Connection, input:Input, handler:Handler, options:Options):str {
     defer onerror(error) {
         match error {
-            {type: "http.reject", data: data} => respond(connection, {status: data.status}, false, true)
+            {type: "http.reject", data: {status: status:num}} => respond(connection, {status: status}, false, true)
             _ => nil
         }
         return "closed"

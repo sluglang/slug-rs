@@ -11,7 +11,7 @@ val Settlement = struct { name:str, x:num }
 println(shift(Settlement {name: "Elmby", x: 4}).x)
 val loose:any|nil = {y: 3}
 val unproven = fn() {
-    defer onerror(e) { return e.type }
+    defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
     shift(loose)
 }
 println(unproven())

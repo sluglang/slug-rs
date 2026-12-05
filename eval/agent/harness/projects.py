@@ -45,7 +45,7 @@ val json = import("{module}")
 val check = fn() {{
   defer onerror(err) {{
     match err {{
-      e if e.type == "json.parse"{offset} => println("PASS")
+      {{type: "json.parse"{offset}}} => println("PASS")
       e => println("FAIL wrong error", e)
     }}
   }}
@@ -70,7 +70,7 @@ val json = import("{module}")
 val check = fn() {{
   defer onerror(err) {{
     match err {{
-      e if e.type == "json.type" => println("PASS")
+      {{type: "json.type"}} => println("PASS")
       e => println("FAIL wrong error", e)
     }}
   }}
@@ -111,7 +111,7 @@ val json = import("slug.fmt.json")
 val check = fn() {{
   defer onerror(err) {{
     match err {{
-      e if e.type == "mustache.syntax" && e.data.line == {line} => println("PASS")
+      {{type: "mustache.syntax", data: {{line: {line}}}}} => println("PASS")
       e => println("FAIL wrong error", e)
     }}
   }}
@@ -193,7 +193,7 @@ def case_program(case, module, prelude=""):
         expect=case.get("expect", "nil"),
         value=case.get("value", "nil"),
         setup=case.get("setup", ""),
-        offset="" if offset is None else f" && e.data.offset == {offset}",
+        offset="" if offset is None else f", data: {{offset: {offset}}}",
         line=case.get("line"),
     )
 

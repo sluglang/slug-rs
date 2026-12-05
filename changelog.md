@@ -142,6 +142,25 @@
   `map`.
   A record literal checked against a record type refines its fields, so an
   empty `{}` or a list literal in one is of the field's type.
+- Under strict typing (`SLUG_STRICT=1`), what a `defer onerror(name)`
+  handler binds is of type `any|nil`, as anything can be thrown, and is
+  narrowed by matching its shape; it was unknown, so reading `name.type`
+  passed unchecked. Under gradual typing it stays unknown, and no longer
+  resolves to an outer binding of the same name. An annotated binding, as
+  `onerror(e:str)`, is a parse error saying to match instead. A bare kind
+  case binds the strict meaning of the kind, as `xs:list` a
+  `list<any|nil>`, so a block arm reading it no longer leaves the `match`
+  untyped. What a list or map pattern binds of an `any|nil` value, as
+  `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
+  unchecked.
+- `struct<m.S>` for a module `m` that does not compile says why, as other
+  types of such a module do, rather than that `m.S` must resolve to a
+  schema binding.
+- Strict typing errors land where they arise: an import of a module that
+  does not compile is reported where it is imported, with that module's
+  error, rather than at what the importer uses of it; a module member and
+  an operator are named as written; and a mismatch whose value is of any
+  type says how to narrow it.
 - A computed import, as `import(prefix + "std")`, is a `map<str, any|nil>`,
   whose members are converted with `as` where they are used, rather than
   of unknown type. The evaluation's dynamic import review fixture converts

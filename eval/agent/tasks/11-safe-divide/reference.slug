@@ -4,7 +4,7 @@ val divide = fn(a:num, b:num):num {
   int(a / b)
 }
 val attempt = fn(a:num, b:num) {
-  defer onerror(err) { println("error:", err.msg) }
+  defer onerror(err) { match err { {msg: msg} => println("error:", msg); _ => throw err } }
   println(divide(a, b))
 }
 val each = fn(i:num) {

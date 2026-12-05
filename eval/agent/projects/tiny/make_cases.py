@@ -24,8 +24,8 @@ val runs = fn(label:str, source:str, wanted:list<str>) {
 }
 val fails = fn(label:str, source:str, kind:str, line:num, column:num) {
     defer onerror(err) {
-        val matched = err.type == "tiny.error" && match err.data {
-            {kind: k, line: l, column: c} => k == kind && l == line && c == column
+        val matched = match err {
+            {type: "tiny.error", data: {kind: k, line: l, column: c}} => k == kind && l == line && c == column
             _ => false
         }
         if (!matched) { problems = problems :+ [label, "wrong error", err, "wanted", [kind, line, column]] }

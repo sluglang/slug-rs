@@ -50,7 +50,10 @@ val outcome = fn(results:any|nil, name:str, status:Status, result:any|nil, attem
 }
 val invalidData = fn(body:fn<any|nil>):map<str, any|nil> {
     defer onerror(err) {
-        return if (err.type == "jobs.invalid") { err.data as map<str, any|nil> } else { {reason: "wrong error", error: err} }
+        return match err {
+            {type: "jobs.invalid", data: data} => data as map<str, any|nil>
+            _ => {reason: "wrong error", error: err}
+        }
     }
     body()
     return {reason: "no error"}

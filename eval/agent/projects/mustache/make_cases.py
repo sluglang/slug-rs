@@ -186,7 +186,9 @@ if (out == "Pack: a)mace b)mail*") { println("PASS") } else { println("FAIL", ou
         program("partial-errors-surface-at-render", """\
 val template = mustache.parse("{{>p}}")
 val failed = fn() {
-  defer onerror(e) { return e.type == "mustache.syntax" && e.data.line == 1 }
+  defer onerror(e) {
+    return match e { {type: "mustache.syntax", data: {line: 1}} => true; _ => false }
+  }
   mustache.render(template, {}, {p: "{{#x}}"})
   false
 }

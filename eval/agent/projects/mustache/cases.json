@@ -1723,7 +1723,7 @@
   {
    "id": "partial-errors-surface-at-render",
    "kind": "program",
-   "source": "val template = mustache.parse(\"{{>p}}\")\nval failed = fn() {\n  defer onerror(e) { return e.type == \"mustache.syntax\" && e.data.line == 1 }\n  mustache.render(template, {}, {p: \"{{#x}}\"})\n  false\n}\nif (failed()) { println(\"PASS\") } else { println(\"FAIL no error\") }\n"
+   "source": "val template = mustache.parse(\"{{>p}}\")\nval failed = fn() {\n  defer onerror(e) {\n    return match e { {type: \"mustache.syntax\", data: {line: 1}} => true; _ => false }\n  }\n  mustache.render(template, {}, {p: \"{{#x}}\"})\n  false\n}\nif (failed()) { println(\"PASS\") } else { println(\"FAIL no error\") }\n"
   },
   {
    "id": "size-twenty-thousand-items",

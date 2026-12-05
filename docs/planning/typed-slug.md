@@ -1338,7 +1338,18 @@ preconditions above as the condition for switching; its path is:
   no type, at the call, rather than the module's own error. Fixed: such an
   import is now reported where it is imported, with the module's error; a
   module member of unknown type, and an operator, are named as written; and
-  a mismatch whose value is of any type says how to narrow it. Every
+  a mismatch whose value is of any type says how to narrow it.
+  A third pilot (`codex-strict-pilot-3`) roughly halved failed runs. It
+  showed that what a `defer onerror` handler bound had no type, so
+  `err.type` passed strict typing unchecked, and agents converted it with
+  `as struct<Error>`, which throws for the runtime's errors, which are maps.
+  Decided (2026-12-04): the binding is `any|nil`, honestly, and is narrowed
+  by matching its shape; it takes no annotation, as a type there could only
+  be a filter, and the handlers in the repository filter by value, not by
+  type. What a list or map pattern binds of an `any|nil` is `any|nil` too,
+  where it was unknown; the handlers that read the caught value directly
+  (graders, references, conformance tests, `slug.test`, `slug.net.http`)
+  now match it. Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other

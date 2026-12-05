@@ -40,6 +40,9 @@ struct Finding {
     detail: String,
     /// The type found, where one says what is wrong, as an operand's `any`.
     actual: Option<String>,
+    /// For an operand of type `any` that an `onerror` handler caught, its
+    /// name.
+    caught: Option<String>,
 }
 
 /// Appends the report's findings for the module at `path` to the file
@@ -77,6 +80,7 @@ fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
         analysis,
         modules: imported_modules(expressions),
         module_values: module_values(expressions),
+        caught: Vec::new(),
         callees: HashSet::new(),
         namespaces: HashSet::new(),
         parameters: Vec::new(),
@@ -201,6 +205,17 @@ fn strict_message(finding: &Finding) -> (SourceErrorCode, String) {
                 ),
             )
         }
+        "any" if finding.caught.is_some() => {
+            let name = finding.caught.as_deref().unwrap_or("error");
+            (
+                SourceErrorCode::UnnarrowedAny,
+                format!(
+                    "this {detail} uses `{name}`, which `onerror` binds to whatever was thrown, \
+                     of type any|nil: match it by its shape first, as \
+                     `match {name} {{ {{type: t:str, msg: m:str}} => ...; _ => throw {name} }}`"
+                ),
+            )
+        }
         "any" => (
             SourceErrorCode::UnnarrowedAny,
             format!(
@@ -276,6 +291,8 @@ struct Survey<'a> {
     namespaces: HashSet<*const Expr>,
     /// The module's own top-level names, with where each is declared.
     module_values: std::collections::HashMap<String, (u32, u32)>,
+    /// The names `onerror` handlers bind around where the survey is.
+    caught: Vec<String>,
     /// The unannotated parameters of each enclosing function literal, with
     /// the literal, where one inference left open is reported.
     parameters: Vec<(Expr, Vec<String>)>,
@@ -293,6 +310,7 @@ impl Survey<'_> {
                 kind,
                 detail,
                 actual: None,
+                caught: None,
             });
         }
     }
@@ -313,6 +331,7 @@ impl Survey<'_> {
                 kind,
                 detail,
                 actual: None,
+                caught: None,
             });
         }
     }
@@ -349,6 +368,15 @@ impl Survey<'_> {
 
     fn visit(&mut self, expression: &Expr) {
         match &expression.kind {
+            ExprKind::Defer {
+                error_name: Some(name),
+                ..
+            } => {
+                self.caught.push(name.clone());
+                expression.for_each_child(|child| self.visit(child));
+                self.caught.pop();
+                return;
+            }
             ExprKind::Function {
                 parameters,
                 return_annotation,
@@ -527,12 +555,31 @@ impl Survey<'_> {
             _ => return,
         };
         let actual = operand.map(ToString::to_string);
+        let operand = match &expression.kind {
+            ExprKind::Index { collection, .. } => Some(&**collection),
+            ExprKind::Call { callee, .. } => Some(&**callee),
+            ExprKind::Binary { left, right, .. } => {
+                Some(if self.type_of(left).is_some_and(is_any) {
+                    &**left
+                } else {
+                    &**right
+                })
+            }
+            _ => None,
+        };
+        // A name an enclosing handler binds, unless a nearer scope rebinds
+        // it, which the survey does not track: it is then still of `any`.
+        let caught = operand.and_then(|operand| match &operand.kind {
+            ExprKind::Name(name) if self.caught.contains(name) => Some(name.clone()),
+            _ => None,
+        });
         self.note(expression, "any", detail.to_string());
         if let Some(finding) = self.findings.last_mut()
             && finding.kind == "any"
             && finding.actual.is_none()
         {
             finding.actual = actual;
+            finding.caught = caught;
         }
     }
 }

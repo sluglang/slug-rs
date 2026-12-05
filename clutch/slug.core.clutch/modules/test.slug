@@ -174,7 +174,7 @@ export val runTest = fn(function:fn<any|nil>):Failure|nil {
 // or the error as it was thrown.
 val describeThrown = fn(thrown:any|nil):Failure {
     match thrown {
-        {type: "test.failure", msg: msg, data: data} => {msg: "$msg", expected: data.expected, actual: data.actual}
+        {type: "test.failure", msg: msg, data: data:map} => {msg: "$msg", expected: data.expected, actual: data.actual}
         {type: kind, msg: msg} => {msg: "threw $kind: $msg", error: thrown}
         _ => {msg: "threw a value", error: thrown}
     }

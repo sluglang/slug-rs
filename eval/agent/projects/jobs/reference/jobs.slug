@@ -73,7 +73,7 @@ type Attempt = ["ok", any|nil]|["error", str]|["timeout", nil]
 
 val attempt = fn(job:struct<Job>, inputs:map<str, any|nil>):Attempt {
     val call = fn():Attempt {
-        defer onerror(err) { return ["error", err.msg] }
+        defer onerror(err) { return match err { {msg: msg:str} => ["error", msg]; _ => throw err } }
         ["ok", job.action(inputs)]
     }
     if (job.timeout > 0) {
@@ -91,16 +91,12 @@ val attempt = fn(job:struct<Job>, inputs:map<str, any|nil>):Attempt {
 
 val execute = fn(job:struct<Job>, inputs:map<str, any|nil>):struct<Outcome> {
     val go = fn(made:num):struct<Outcome> {
-        val [kind, value] = attempt(job, inputs)
         val attempts = made + 1
-        if (kind == "ok") {
-            Outcome { status: Status.Ok, value: value, attempts: attempts }
-        } else if (attempts <= job.retries) {
-            recur(attempts)
-        } else if (kind == "timeout") {
-            Outcome { status: Status.TimedOut, attempts: attempts, error: "timeout" }
-        } else {
-            Outcome { status: Status.Failed, attempts: attempts, error: value }
+        match attempt(job, inputs) {
+            ["ok", value] => Outcome { status: Status.Ok, value: value, attempts: attempts }
+            _ if attempts <= job.retries => recur(attempts)
+            ["timeout", _] => Outcome { status: Status.TimedOut, attempts: attempts, error: "timeout" }
+            ["error", msg] => Outcome { status: Status.Failed, attempts: attempts, error: msg }
         }
     }
     go(0)

@@ -24,7 +24,7 @@ val float:any|nil = [1.0]
 val one = float as [1]
 println(one)
 val wrong = fn() {
-    defer onerror(error) { return error.type }
+    defer onerror(error) { return match error { {type: t:str} => t; _ => throw error } }
     val reply:list<any|nil> = [3]
     val r = reply as [0]|[1]
     r

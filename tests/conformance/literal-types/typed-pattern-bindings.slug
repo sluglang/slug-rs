@@ -19,7 +19,7 @@ val [width: num, label] = [5, "x"]
 println(width + 1, label)
 val loose:list<any|nil> = ["x"]
 val failed = fn() {
-    defer onerror(error) { return error.msg }
+    defer onerror(error) { return match error { {msg: m:str} => m; _ => throw error } }
     val [n: num] = loose
     n
 }

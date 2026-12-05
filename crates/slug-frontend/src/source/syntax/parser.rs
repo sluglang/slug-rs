@@ -444,6 +444,19 @@ impl Parser {
                     let TokenKind::Name(name) = token.kind else {
                         return Err(Self::expected_name(&token, "expected error binding name"));
                     };
+                    // What a handler catches may be anything thrown: it is
+                    // matched where it is used, not annotated.
+                    if matches!(self.kind(), TokenKind::Colon) {
+                        return Err(SourceError::at(
+                            SourceErrorCode::ExpectedSyntax,
+                            format!(
+                                "an `onerror` binding takes no type: it is whatever was thrown, \
+                                 so match it by its shape, as `match {name} {{ {{type: t:str}} => \
+                                 ...; _ => throw {name} }}`"
+                            ),
+                            self.peek().span.clone(),
+                        ));
+                    }
                     self.consume(&TokenKind::RParen, "expected ) after error binding")?;
                     (DeferMode::Error, Some(name))
                 } else {

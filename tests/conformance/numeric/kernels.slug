@@ -17,7 +17,7 @@ val less = fn(a:num, b:num) { a < b }
 val same = fn(a:num, b:num) { a == b }
 val neither = fn(a:num, b:num) { !(a < b) && !(b < a) }
 val safe = fn(work) {
-    defer onerror(e) { return e.msg }
+    defer onerror(e) { return match e { {msg: m:str} => m; _ => throw e } }
     work()
 }
 println(advance(10, 0, 0.5), advance(10, 0.0, 0.5), advance(3, 1, 2), advance(3.0, 1, 2))

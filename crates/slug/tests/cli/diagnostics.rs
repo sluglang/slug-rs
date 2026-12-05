@@ -1344,3 +1344,76 @@ fn strict_typing_reports_a_broken_import_where_it_is_imported() {
         "{stderr}"
     );
 }
+
+#[test]
+fn strict_typing_types_what_onerror_catches_as_any_value() {
+    // A read of the caught value is narrowed first, with a hint to match it.
+    let (code, error) = run_strict(
+        "onerror-read",
+        "val f = fn():str {\n    defer onerror(e) { return e.type }\n    throw Error {type: \"x\", msg: \"m\"}\n}\nprintln(f())\n",
+    );
+    assert_eq!((code, error.as_str()), (Some(1), "unnarrowed_any"));
+    // A match by its shape narrows it, for a thrown error and a runtime one.
+    for body in [
+        "throw Error {type: \"x\", msg: \"m\"}",
+        "val n = 1 / 0\n    \"none\"",
+    ] {
+        let (code, error) = run_strict(
+            "onerror-match",
+            &format!(
+                "val f = fn():str {{\n    defer onerror(e) {{\n        return match e {{ {{type: t:str}} => t; _ => throw e }}\n    }}\n    {body}\n}}\nprintln(f())\n"
+            ),
+        );
+        assert_eq!((code, error.as_str()), (Some(0), ""), "{body}");
+    }
+}
+
+#[test]
+fn an_onerror_binding_takes_no_type() {
+    let (code, error) = run_strict(
+        "onerror-typed",
+        "val f = fn():str {\n    defer onerror(e:str) { return e }\n    \"x\"\n}\n",
+    );
+    assert_eq!((code, error.as_str()), (Some(1), "expected_syntax"));
+}
+
+#[test]
+fn a_bare_list_case_binds_a_list_of_any_value_under_strict_typing() {
+    let (code, error) = run_strict(
+        "bare-list-case",
+        "val f = fn(target:any|nil):any|nil {\n    match target {\n        xs:list => { xs[0] }\n        _ => nil\n    }\n}\nprintln(f([1]))\n",
+    );
+    assert_eq!((code, error.as_str()), (Some(0), ""));
+}
+
+#[test]
+fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
+    let directory =
+        std::env::temp_dir().join(format!("slug-cli-broken-struct-{}", std::process::id()));
+    fs::create_dir_all(&directory).expect("create broken struct directory");
+    fs::write(
+        directory.join("bad.slug"),
+        "export val S = struct { n:num }\nexport val run = fn(source:str):num { source }\n",
+    )
+    .expect("write broken module");
+    fs::write(
+        directory.join("main.slug"),
+        "val b = import(\"bad\")\nval f = fn(x:struct<b.S>):num { x.n }\n",
+    )
+    .expect("write importer");
+    let output = slug()
+        .current_dir(&directory)
+        .arg("main.slug")
+        .output()
+        .expect("run importer");
+    fs::remove_dir_all(&directory).expect("remove broken struct directory");
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr.contains(
+            "`b.S` cannot be resolved: module `bad`, imported as `b`, has no types here, \
+             because it does not compile: expected num, got str"
+        ),
+        "{stderr}"
+    );
+}

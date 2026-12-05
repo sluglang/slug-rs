@@ -697,7 +697,12 @@ sumTo(10) // 55
 runs only after successful completion. `defer onerror(name)` runs only during
 error propagation and binds the error to `name`.
 
-A thrown value may be any Slug value. Slug has no `try` or `catch` construct;
+A thrown value may be any Slug value, so the name a handler binds is of type
+`any|nil` and is narrowed before it is used, as by matching its shape:
+`match err { {type: "io", msg: m} => ...; _ => throw err }`. The binding takes
+no annotation. A thrown `Error` and an error the runtime raises both match a
+`{type: ..., msg: ...}` pattern. Under gradual typing the binding's type is
+unknown. Slug has no `try` or `catch` construct;
 `defer onerror` is the recovery mechanism. An error handler that completes
 without throwing, whether by `return value` or by reaching the end of its
 block, handles the active error: its value becomes its enclosing function's

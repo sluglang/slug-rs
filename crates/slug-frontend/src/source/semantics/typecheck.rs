@@ -3681,8 +3681,29 @@ fn check_expression_inner(
                 check_expression(value, environment, type_parameters)?;
                 Ok(Type::Never)
             }
-            ExprKind::Defer { value, mode, .. } => {
-                let handled = check_expression(value, environment, type_parameters)?;
+            ExprKind::Defer {
+                value,
+                mode,
+                error_name,
+            } => {
+                // What an `onerror` handler catches may be anything thrown,
+                // so its binding is of any type, narrowed where it is used.
+                let handled = if let Some(name) = error_name {
+                    let mut scoped = environment.clone();
+                    scoped.enter_scope();
+                    // Until strict typing is the only typing, it is unknown.
+                    let caught = if super::semantic::strict_typing() {
+                        Type::universal()
+                    } else {
+                        Type::Unknown
+                    };
+                    scoped.declare(name.clone(), SemanticBinding::value(caught));
+                    let handled = check_expression(value, &mut scoped, type_parameters)?;
+                    environment.merge_compatible_types(&scoped, &scoped);
+                    handled
+                } else {
+                    check_expression(value, environment, type_parameters)?
+                };
                 // An error handler that completes normally recovers, and its
                 // value becomes the enclosing function's result.
                 if matches!(mode, DeferMode::Error) {
@@ -3877,8 +3898,10 @@ fn check_expression_inner(
                                 | Type::Function(None)
                                 | Type::Task(None)
                                 | Type::Channel(None)),
-                            ) => type_intersection(&reaching_type, kind)
-                                .unwrap_or_else(|| kind.clone()),
+                            ) => strict_kind(
+                                type_intersection(&reaching_type, kind)
+                                    .unwrap_or_else(|| kind.clone()),
+                            ),
                             Some(constraint) => constraint.clone(),
                             None => reaching_type.clone(),
                         };
@@ -6845,6 +6868,30 @@ fn check_case_pattern(
 /// collection: under strict typing `list` resolves to `list<any|nil>` as an
 /// annotation, but as a constraint it tests that the value is a list, and
 /// the case binds what of the subject is one.
+/// Whether, under strict typing, what a list or map pattern matches of a
+/// value of `value_type` holds values of any type: as it does of an
+/// `any|nil`, such as what an `onerror` handler catches.
+fn matched_from_any(value_type: &Type) -> bool {
+    super::semantic::strict_typing() && value_type.contains_part(&|part| matches!(part, Type::Any))
+}
+
+/// Under strict typing, a kind with nothing said of its contents, as a
+/// bare `list` a case binds, holds values of any type, as the annotation
+/// `list` does.
+fn strict_kind(kind: Type) -> Type {
+    if !super::semantic::strict_typing() {
+        return kind;
+    }
+    let universal = || Box::new(Type::universal());
+    match kind {
+        Type::List(None) => Type::List(Some(universal())),
+        Type::Map(None) => Type::Map(Some((Box::new(Type::Any), universal()))),
+        Type::Task(None) => Type::Task(Some(universal())),
+        Type::Channel(None) => Type::Channel(Some(universal())),
+        other => other,
+    }
+}
+
 fn kind_test(constraint: Type) -> Type {
     if !super::semantic::strict_typing() {
         return constraint;
@@ -7029,9 +7076,11 @@ fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Env
                     return;
                 }
                 let widened = value_type.as_list();
+                let universal = Type::universal();
                 let element = match &widened {
                     Type::List(Some(element)) => element.as_ref(),
                     Type::Bytes => &Type::Num,
+                    _ if matched_from_any(value_type) => &universal,
                     _ => &Type::Unknown,
                 };
                 for item in items {
@@ -7048,8 +7097,10 @@ fn bind_case_pattern(pattern: &Pattern, value_type: &Type, environment: &mut Env
             }
             Pattern::Map { entries, rest, .. } => {
                 let as_map = value_type.as_map();
+                let universal = Type::universal();
                 let (key, map_value) = match &as_map {
                     Type::Map(Some((key, value))) => (key.as_ref(), value.as_ref()),
+                    _ if matched_from_any(value_type) => (&Type::Any, &universal),
                     _ => (&Type::Unknown, &Type::Unknown),
                 };
                 let schema = known_struct_schema(value_type, environment);

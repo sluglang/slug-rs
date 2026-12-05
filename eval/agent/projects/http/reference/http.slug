@@ -502,7 +502,7 @@ val serveConnection = fn(connection:tcp.Connection, handler:Handler, options:Opt
 val handleNext = fn(connection:tcp.Connection, input:Input, handler:Handler, options:Options):str {
     defer onerror(error) {
         match error {
-            {type: "http.reject", data: data} => respond(connection, {status: data.status}, false, true)
+            {type: "http.reject", data: {status: status:num}} => respond(connection, {status: status}, false, true)
             _ => nil
         }
         return "closed"

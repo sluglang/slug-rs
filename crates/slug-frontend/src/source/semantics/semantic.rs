@@ -2009,6 +2009,24 @@ fn resolve_struct_reference(
                 .get(member)
         })
         .ok_or_else(|| {
+            // A module that has no types here has no schemas: say why.
+            if let Some((module, _)) = name.split_once('.')
+                && let Some(unavailable) = environment
+                    .lookup(module)
+                    .and_then(|binding| binding.unavailable_module.as_ref())
+            {
+                let reason = environment.unavailable_import(unavailable).unwrap_or(
+                    "it cannot be loaded, it does not compile, or it imports this module",
+                );
+                return SourceError::semantic(
+                    SourceErrorCode::UnknownType,
+                    format!(
+                        "`{name}` cannot be resolved: module `{unavailable}`, imported as \
+                         `{module}`, has no types here, because {reason}"
+                    ),
+                    span.clone(),
+                );
+            }
             SourceError::semantic(
                 SourceErrorCode::InvalidTypeArguments,
                 format!("struct type argument `{name}` must resolve to a schema binding"),
