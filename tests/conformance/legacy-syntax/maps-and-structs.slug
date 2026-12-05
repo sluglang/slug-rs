@@ -3,11 +3,13 @@ val key = "nickname"
 val user = {name: "Slug", age: 42, [key]: "Slug"}
 
 val User = struct {
-    name,
+    name:str,
     age:num,
     active = true,
 }
-val first = User {name: user.name, age: user.age}
+// A computed key makes the literal a map, whose values are read as the
+// types the schema asks for.
+val first = User {name: user.name as str, age: user.age as num}
 val second = first + {active: false}
 
 println(second.name)

@@ -292,8 +292,16 @@ impl SemanticBinding {
         type_members: HashMap<String, TypeMember>,
         schemas: Vec<SemanticBinding>,
     ) -> Self {
+        // A module used as a value is the map of its exports, which a
+        // computed import also gives: under strict typing, of values of
+        // any type, read by key and narrowed.
+        let value_type = if super::semantic::strict_typing() {
+            Type::Map(Some((Box::new(Type::Str), Box::new(Type::universal()))))
+        } else {
+            Type::Map(None)
+        };
         Self {
-            value_type: Type::Map(None),
+            value_type,
             callables: Vec::new(),
             members,
             required_fields: HashSet::new(),

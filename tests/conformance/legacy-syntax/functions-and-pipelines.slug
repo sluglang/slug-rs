@@ -1,6 +1,6 @@
 // Derived from the legacy functions.slug sample.
-val increment = fn(value, amount = 1) { value + amount }
-val collect = fn(first, ...rest) { first +: rest }
+val increment = fn(value:num, amount:num = 1):num { value + amount }
+val collect = fn(first:num, ...rest:num):list<num> { first +: rest }
 
 val result = 10
     /> increment()

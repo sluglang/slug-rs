@@ -153,6 +153,16 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Under strict typing a module used as a value, an import binding or a
+  static `import(...)` call, as a fork's result or a `var`'s, is the map
+  of its exports, `map<str, any|nil>`, read by key, as a computed import
+  is. It had no type.
+- The conformance corpus is typed, and the fixture runner passes
+  `SLUG_STRICT` to the programs it runs, which it cleared with the rest of
+  its environment, so the corpus can be run under strict typing: every
+  fixture conforms under it. A fixture that tested a bound's entry check
+  through an unproven argument now calls through a function converted to
+  a looser type.
 - Struct types may be recursive: a schema declared by name is known
   throughout its module or block, so a field may name its own schema, as
   `next:struct<Node>|nil`, or one declared after it through an alias, as

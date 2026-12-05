@@ -1296,6 +1296,20 @@ fn strict_typing_reports_each_kind_of_untyped_code() {
 }
 
 #[test]
+fn a_module_used_as_a_value_is_a_map_of_its_exports_under_strict_typing() {
+    // An import binding or an import call used as a value, as a fork's
+    // result or a `var`'s, is a `map<str, any|nil>`, read by key.
+    assert_eq!(
+        run_strict(
+            "strict-module-value",
+            "val math = import(\"slug.math\")\nvar held:any|nil = nil\nheld = import(\"slug.math\")\n\
+             val m:map<str, any|nil> = math\nprintln(m[\"max\"] != nil, held != nil)\n"
+        ),
+        (Some(0), String::new())
+    );
+}
+
+#[test]
 fn untyped_code_runs_without_strict_typing() {
     let path = fixture_path("gradual-parameter");
     fs::write(

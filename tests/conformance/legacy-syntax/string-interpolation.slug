@@ -1,6 +1,6 @@
 // `$name` and `${expression}` interpolation: any expression, nested braces
 // and strings, left-to-right evaluation, and the literal `$` forms.
-val total = fn(values:list):num { if (len(values) == 0) { 0 } else { values[0] + total(values[1:]) } }
+val total = fn(values:list<num>):num { if (len(values) == 0) { 0 } else { values[0] + total(values[1:]) } }
 val main = fn() {
     val m = {key: "v", n: 2}
     val xs = [1, 2, 3]

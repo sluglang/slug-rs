@@ -3,14 +3,14 @@ val main = fn() {
     val ch:chan<str> = chan(1)
     val waiting = fork {
         select {
-            recv ch /> fn(v) { v }
-            after 1000 /> fn(_) { "timed out" }
+            recv ch /> fn(v:str|nil):str|nil { v }
+            after 1000 /> fn(_):str { "timed out" }
         }
     }
     val idle = fork {
         select {
-            recv chan(1) /> fn(v) { v }
-            after 10 /> fn(_) { "timed out" }
+            recv chan(1) /> fn(v:any|nil):any|nil { v }
+            after 10 /> fn(_):str { "timed out" }
         }
     }
     select { send ch, "hi" /> fn(_) { nil } }

@@ -3,7 +3,7 @@ val sum = fn(from:num, to:num, acc:num):num {
     if (from > to) { acc } else { recur(from + 1, to, acc + from) }
 }
 val main = fn() {
-    val start = fn(i:num, acc:list):list {
+    val start = fn(i:num, acc:list<task<num>>):list<task<num>> {
         if (i == 8) { acc } else { recur(i + 1, acc :+ fork { sum(i * 1000, i * 1000 + 999, 0) }) }
     }
     val forks = start(0, [])

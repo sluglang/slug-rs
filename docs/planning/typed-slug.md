@@ -1410,7 +1410,10 @@ preconditions above as the condition for switching; its path is:
   `slug.std`'s `flatMap` gives `list<any|nil>`, as it accepts a function
   giving one value, and indexing a union of list types loses its
   elements' common fields. The untyped `n-body` and `spectral-norm` are
-  now identical to their `typed-` twins, which could go.
+  now identical to their `typed-` twins, which could go. The conformance corpus
+  is typed too; its runner cleared `SLUG_STRICT` with the rest of the
+  environment, so it now passes it on. It found a module used as a value
+  untyped under strict typing, now `map<str, any|nil>`.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

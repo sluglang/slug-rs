@@ -94,9 +94,9 @@ impl FixtureRunner {
             .env("SLUG_FIXTURE_MODULE_ROOT", module_root)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if let Some(library_root) = library_root {
-            command.env("SLUG_FIXTURE_LIBRARY_ROOT", library_root);
-        }
+        command.envs(library_root.map(|root| ("SLUG_FIXTURE_LIBRARY_ROOT", root)));
+        // The strict typing preview reaches the fixture, to run the corpus under it.
+        command.envs(std::env::var_os("SLUG_STRICT").map(|strict| ("SLUG_STRICT", strict)));
         let mut child = command
             .spawn()
             .map_err(|error| format!("cannot start fixture: {error}"))?;

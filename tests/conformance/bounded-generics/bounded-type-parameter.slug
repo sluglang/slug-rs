@@ -1,7 +1,7 @@
 // A bounded type parameter keeps its caller's record type: `shift` reads and
 // sets the field its bound lists and gives back a `Place`, its `name` still
-// there. A caller that is not proven has its argument checked against the
-// bound on entry.
+// there. A caller that is not proven, as through `shift` converted to a
+// looser function type, has its argument checked against the bound on entry.
 val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }
 type Place = {name: str, x: num}
 val home:Place = {name: "home", x: 1}
@@ -10,8 +10,10 @@ println(moved.name, moved.x)
 val Settlement = struct { name:str, x:num }
 println(shift(Settlement {name: "Elmby", x: 4}).x)
 val loose:any|nil = {y: 3}
-val unproven = fn() {
+// A conversion to a function type checks only that the value is a function.
+val looseShift = shift as fn<any|nil, any|nil>
+val unproven = fn():any|nil {
     defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
-    shift(loose)
+    looseShift(loose)
 }
 println(unproven())

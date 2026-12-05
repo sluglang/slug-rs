@@ -7486,6 +7486,17 @@ fn check_call(
                 Box::new(Type::universal()),
             ))));
         }
+        // A static import used as a value, as `me = import("selfref")`, is
+        // the map of the module's exports, as its binding is.
+        if super::semantic::strict_typing()
+            && matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+            && environment
+                .lookup("import")
+                .is_none_or(|binding| binding.implicit)
+            && let Some(module) = imported_modules(arguments, environment)
+        {
+            return Ok(module.value_type);
+        }
         let callee_type = check_expression(callee, environment, type_parameters)?;
         // A function literal argument of a callee with one signature takes
         // its parameters' types from what the signature expects there, with
