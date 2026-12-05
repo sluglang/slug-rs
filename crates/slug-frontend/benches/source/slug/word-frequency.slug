@@ -1,6 +1,6 @@
 // Counts string keys in a map, then reads every count back.
-val word = fn(index) { "w" + (index * 7_919) % 509 }
-val count = fn(remaining, counts) {
+val word = fn(index:num):str { "w" + (index * 7_919) % 509 }
+val count = fn(remaining:num, counts:map<str, num>):map<str, num> {
     if (remaining == 0) {
         counts
     } else {
@@ -9,11 +9,11 @@ val count = fn(remaining, counts) {
         recur(remaining - 1, counts + {[key]: if (seen == nil) { 1 } else { seen + 1 }})
     }
 }
-val sum = fn(remaining, counts, total, largest) {
+val sum = fn(remaining:list<str>, counts:map<str, num>, total:num, largest:num):[num, num] {
     match remaining {
         [] => [total, largest]
         [key, ...rest] => {
-            val value = counts[key]
+            val value = counts[key] ?? 0
             recur(rest, counts, total + value, if (value > largest) { value } else { largest })
         }
     }

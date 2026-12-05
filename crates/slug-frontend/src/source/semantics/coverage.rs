@@ -226,6 +226,26 @@ fn constructors(subject: &Type, column: &[&Pat], environment: &Environment) -> V
                     .collect();
                 constructors.push(one(Ctor::Record(names), parts));
             }
+            // A struct has every field its schema declares, so field
+            // patterns split it as they do a record type.
+            Type::Struct(Some(identity), arguments)
+                if let Some(fields) =
+                    super::super::semantic::schema_fields(identity, arguments) =>
+            {
+                let mut names = column
+                    .iter()
+                    .filter_map(|pat| map_keys(pat, environment))
+                    .flatten()
+                    .filter(|name| fields.contains_key(name))
+                    .collect::<Vec<_>>();
+                names.sort();
+                names.dedup();
+                let parts = names
+                    .iter()
+                    .map(|name| fields.get(name).cloned().unwrap_or(Type::Nil))
+                    .collect();
+                constructors.push(one(Ctor::Record(names), parts));
+            }
             _ => constructors.push(one(Ctor::Opaque, Vec::new())),
         }
     }

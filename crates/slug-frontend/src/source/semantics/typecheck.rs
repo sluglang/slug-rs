@@ -2030,6 +2030,7 @@ fn analyze_expressions(
         }
     }
     bind_imports(expressions, &mut environment);
+    predeclare_schemas(expressions, &mut environment);
     resolve_type_aliases(expressions, &mut environment, &resource_names, &enum_names)?;
     declare_enum_payloads(expressions, &mut environment)?;
     for expression in expressions {
@@ -3709,6 +3710,19 @@ fn check_expression_inner(
                 .map_or(Type::Unknown, |binding| binding.value_type.clone())),
             ExprKind::Assign { name, value } => {
                 let actual = check_expression(value, environment, type_parameters)?;
+                // A list literal is the tuple the variable's type asks for,
+                // as in its declaration: `target = [x, y]` for a
+                // `target:[num, num]|nil`.
+                let actual = match environment.lookup(name).map(|binding| {
+                    binding
+                        .declared
+                        .as_ref()
+                        .unwrap_or(&binding.value_type)
+                        .clone()
+                }) {
+                    Some(expected) => as_expected_tuple(&expected, value, actual, environment),
+                    None => actual,
+                };
                 if environment.in_trial() {
                     environment.log_assignment(name, &value.span, &actual);
                 }
@@ -4617,6 +4631,7 @@ fn check_expression_inner(
 /// checked against an outer binding of that name. Each declaration then
 /// replaces its entry with the function's signature.
 fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
+    predeclare_schemas(values, environment);
     for value in values {
         if let ExprKind::Declare {
             pattern: Pattern::Binding(name),
@@ -4671,6 +4686,34 @@ fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
                 name.clone(),
                 annotated.unwrap_or_else(|| SemanticBinding::value(Type::Unknown)),
             );
+        }
+    }
+}
+
+/// Declares each schema a block or module declares by name, by the identity
+/// its declaration gives it, before any field annotation or type alias is
+/// resolved, so a schema's fields may name it, or a schema declared after
+/// it, as `val Pair = struct { left:Tree, right:Tree }` with `type Tree =
+/// struct<Leaf>|struct<Pair>`. Its declaration replaces this.
+fn predeclare_schemas(values: &[Expr], environment: &mut Environment) {
+    for value in values {
+        if let ExprKind::Declare {
+            pattern: Pattern::Binding(name),
+            value: declared,
+            ..
+        } = &value.kind
+            && let ExprKind::StructSchema(_, own) = &declared.kind
+            && environment.lookup_in_scope(name).is_none()
+        {
+            let span = &declared.span;
+            let mut binding = SemanticBinding::value(Type::Schema);
+            binding.schema_arity = own.len();
+            binding.schema_identity = Some(SchemaIdentity::declared(
+                format!("{}:{}:{}", span.path, span.line, span.column),
+                "<schema>",
+            ));
+            binding.implicit = true;
+            environment.declare(name.clone(), binding);
         }
     }
 }
@@ -10438,6 +10481,52 @@ mod tests {
                 .iter()
                 .any(|edit| edit.text == "; _ => nil")),
             "{error:?}"
+        );
+    }
+
+    #[test]
+    fn struct_types_may_be_recursive() {
+        // A schema's fields may name it, directly or through an alias.
+        compiles(
+            "val Node = struct { value:num, next:struct<Node>|nil }\n\
+             val n = Node { value: 1, next: Node { value: 2, next: nil } }\n",
+        );
+        compiles(
+            "val Leaf = struct { value:num }\nval Pair = struct { left:Tree, right:Tree }\n\
+             type Tree = struct<Leaf>|struct<Pair>\n\
+             val t:Tree = Pair { left: Leaf { value: 1 }, right: Leaf { value: 2 } }\n",
+        );
+        refuses(
+            "val Node = struct { value:num, next:struct<Node>|nil }\n\
+             val n = Node { value: 1, next: 5 }\n",
+            "expected struct<Node>|nil, got num",
+        );
+    }
+
+    #[test]
+    fn field_patterns_cover_a_struct() {
+        // A struct has every field its schema declares, so a pattern of its
+        // fields under its type covers it.
+        compiles(
+            "val Num = struct { value:num }\nval Var = struct { name:str }\n\
+             type Node = struct<Num>|struct<Var>\n\
+             val f = fn(n:Node):num { match n { {value}: struct<Num> => value; {name}: struct<Var> => len(name) } }\n",
+        );
+        refuses(
+            "val Num = struct { value:num }\nval Var = struct { name:str }\n\
+             type Node = struct<Num>|struct<Var>\n\
+             val f = fn(n:Node):num { match n { {value: 0}: struct<Num> => 0; {name}: struct<Var> => len(name) } }\n",
+            "non-exhaustive match",
+        );
+    }
+
+    #[test]
+    fn an_assigned_list_literal_is_the_tuple_its_variable_takes() {
+        compiles("var t:[num, num]|nil = nil\nt = [1, 2]\n");
+        compiles("var t:[num, str] = [0, \"\"]\nval f = fn() { t = [1, \"a\"] }\n");
+        refuses(
+            "var t:[num, num] = [0, 0]\nt = [1, 2, 3]\n",
+            "expected [num, num]",
         );
     }
 

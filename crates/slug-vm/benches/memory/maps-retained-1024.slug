@@ -1,4 +1,4 @@
-val build = fn(remaining, snapshots, value) {
+val build = fn(remaining:num, snapshots:list<map<str, num>>, value:map<str, num>):list<map<str, num>> {
     if (remaining == 0) {
         snapshots
     } else {

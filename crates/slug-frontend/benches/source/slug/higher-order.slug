@@ -1,15 +1,15 @@
 val {map, filter, reduce} = import("slug.std")
 
-val range = fn(remaining, acc) {
+val range = fn(remaining:num, acc:list<num>):list<num> {
     if (remaining == 0) { acc } else { recur(remaining - 1, remaining +: acc) }
 }
-val score = fn(values, scale, offset) {
+val score = fn(values:list<num>, scale:num, offset:num):num {
     values
-        /> map(fn(value) { value * scale + offset })
-        /> filter(fn(value) { value % 3 != 0 })
-        /> reduce(0, fn(total, value) { total + value % 1_000 })
+        /> map(fn(value:num):num { value * scale + offset })
+        /> filter(fn(value:num):bool { value % 3 != 0 })
+        /> reduce(0, fn(total:num, value:num):num { total + value % 1_000 })
 }
-val rounds = fn(remaining, values, total) {
+val rounds = fn(remaining:num, values:list<num>, total:num):num {
     if (remaining == 0) { total } else { recur(remaining - 1, values, total + score(values, remaining, 7)) }
 }
 val main = fn() { println(rounds(20, range(2_000, []), 0)) }

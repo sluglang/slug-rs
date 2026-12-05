@@ -2,8 +2,8 @@
 // eight queens, found by placing a queen per row and undoing a placement
 // that a later row cannot extend, then a 0/1 knapsack whose table is a list
 // rebuilt one item at a time.
-val safe = fn(placed, column) {
-    val go = fn(rest, distance) {
+val safe = fn(placed:list<num>, column:num):bool {
+    val go = fn(rest:list<num>, distance:num):bool {
         match rest {
             [] => true
             [other, ...more] => {
@@ -20,11 +20,11 @@ val safe = fn(placed, column) {
 
 // The number of ways to finish `placed` (most recent row first) to `size`
 // rows, and the sum of the first column of each, as a checksum.
-val queens = fn(size, placed, row) {
+val queens = fn(size:num, placed:list<num>, row:num):[num, num] {
     if (row == size) {
         [1, placed[size - 1]]
     } else {
-        val tryColumn = fn(column, found, checksum) {
+        val tryColumn = fn(column:num, found:num, checksum:num):[num, num] {
             if (column == size) {
                 [found, checksum]
             } else if (safe(placed, column)) {
@@ -38,10 +38,10 @@ val queens = fn(size, placed, row) {
     }
 }
 
-val Item = struct { weight, value }
+val Item = struct { weight:num, value:num }
 
 // The items, from a small linear congruential generator.
-val items = fn(count, seed, built) {
+val items = fn(count:num, seed:num, built:list<struct<Item>>):list<struct<Item>> {
     if (count == 0) {
         built
     } else {
@@ -54,8 +54,8 @@ val items = fn(count, seed, built) {
 
 // Row `best` of the table after one more item: the best value for each
 // capacity.
-val step = fn(best, item) {
-    val go = fn(capacity, row) {
+val step = fn(best:list<num>, item:struct<Item>):list<num> {
+    val go = fn(capacity:num, row:list<num>):list<num> {
         if (capacity == len(best)) {
             row
         } else {
@@ -67,9 +67,9 @@ val step = fn(best, item) {
     go(0, [])
 }
 
-val knapsack = fn(stock, capacity) {
-    val zeros = fn(left, row) { if (left == 0) { row } else { recur(left - 1, row :+ 0) } }
-    val fill = fn(rest, best) {
+val knapsack = fn(stock:list<struct<Item>>, capacity:num):num {
+    val zeros = fn(left:num, row:list<num>):list<num> { if (left == 0) { row } else { recur(left - 1, row :+ 0) } }
+    val fill = fn(rest:list<struct<Item>>, best:list<num>):list<num> {
         match rest {
             [] => best
             [item, ...more] => recur(more, step(best, item))

@@ -1,8 +1,8 @@
-val build = fn(remaining, values) {
+val build = fn(remaining:num, values:list<fn<num, num>>):list<fn<num, num>> {
     if (remaining == 0) {
         values
     } else {
-        recur(remaining - 1, [...values, fn(value) { value + remaining }])
+        recur(remaining - 1, [...values, fn(value:num):num { value + remaining }])
     }
 }
 

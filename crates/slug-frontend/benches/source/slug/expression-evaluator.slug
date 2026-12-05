@@ -1,22 +1,25 @@
 // Tokenizes, parses, simplifies, and repeatedly evaluates arithmetic
 // expressions: a small mixed program rather than a single hot loop.
-val Num = struct { value }
-val Var = struct { name }
-val Binary = struct { op, left, right }
+val Num = struct { value:num }
+val Var = struct { name:str }
+val Binary = struct { op:str, left:Node, right:Node }
+type Node = struct<Num>|struct<Var>|struct<Binary>
+
+type Token = {kind: "num", value: num}|{kind: "var", value: str}|{kind: "op", value: str}|{kind: "end", value: nil}
 
 val digits = {"0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9}
 val letters = {a: true, b: true, c: true, x: true, y: true}
 val operators = {"+": true, "-": true, "*": true, "/": true, "(": true, ")": true}
 
-val readNumber = fn(source, index, value) {
+val readNumber = fn(source:str, index:num, value:num):[num, num] {
     if (index < len(source) && digits[source[index]] != nil) {
-        recur(source, index + 1, value * 10 + digits[source[index]])
+        recur(source, index + 1, value * 10 + (digits[source[index]] ?? 0))
     } else {
         [value, index]
     }
 }
 
-val tokenize = fn(source, index, tokens) {
+val tokenize = fn(source:str, index:num, tokens:list<Token>):list<Token> {
     if (index >= len(source)) {
         tokens
     } else {
@@ -36,68 +39,69 @@ val tokenize = fn(source, index, tokens) {
     }
 }
 
-val peek = fn(tokens, position) {
+val peek = fn(tokens:list<Token>, position:num):Token {
     if (position < len(tokens)) { tokens[position] } else { {kind: "end", value: nil} }
 }
 
-val parsePrimary = fn(tokens, position) {
-    val token = peek(tokens, position)
-    match token.kind {
-        "num" => [Num {value: token.value}, position + 1]
-        "var" => [Var {name: token.value}, position + 1]
-        "op" => {
-            if (token.value != "(") { throw {code: "unexpected operator", data: token.value} }
+val parsePrimary = fn(tokens:list<Token>, position:num):[Node, num] {
+    match peek(tokens, position) {
+        {kind: "num", value: value:num} => [Num {value: value}, position + 1]
+        {kind: "var", value: name:str} => [Var {name: name}, position + 1]
+        {kind: "op", value: op:str} => {
+            if (op != "(") { throw {code: "unexpected operator", data: op} }
             val [inner, next] = parseSum(tokens, position + 1)
             [inner, next + 1]
         }
+        _ => throw {code: "unexpected end", data: nil}
     }
 }
 
-val parseProductRest = fn(tokens, left, position) {
-    val token = peek(tokens, position)
-    if (token.kind == "op" && (token.value == "*" || token.value == "/")) {
-        val [right, next] = parsePrimary(tokens, position + 1)
-        recur(tokens, Binary {op: token.value, left: left, right: right}, next)
-    } else {
-        [left, position]
+val parseProductRest = fn(tokens:list<Token>, left:Node, position:num):[Node, num] {
+    match peek(tokens, position) {
+        {kind: "op", value: op:str} if op == "*" || op == "/" => {
+            val [right, next] = parsePrimary(tokens, position + 1)
+            recur(tokens, Binary {op: op, left: left, right: right}, next)
+        }
+        _ => [left, position]
     }
 }
 
-val parseProduct = fn(tokens, position) {
+val parseProduct = fn(tokens:list<Token>, position:num):[Node, num] {
     val [first, next] = parsePrimary(tokens, position)
     parseProductRest(tokens, first, next)
 }
 
-val parseSumRest = fn(tokens, left, position) {
-    val token = peek(tokens, position)
-    if (token.kind == "op" && (token.value == "+" || token.value == "-")) {
-        val [right, next] = parseProduct(tokens, position + 1)
-        recur(tokens, Binary {op: token.value, left: left, right: right}, next)
-    } else {
-        [left, position]
+val parseSumRest = fn(tokens:list<Token>, left:Node, position:num):[Node, num] {
+    match peek(tokens, position) {
+        {kind: "op", value: op:str} if op == "+" || op == "-" => {
+            val [right, next] = parseProduct(tokens, position + 1)
+            recur(tokens, Binary {op: op, left: left, right: right}, next)
+        }
+        _ => [left, position]
     }
 }
 
-val parseSum = fn(tokens, position) {
+val parseSum = fn(tokens:list<Token>, position:num):[Node, num] {
     val [first, next] = parseProduct(tokens, position)
     parseSumRest(tokens, first, next)
 }
 
-val parse = fn(source) {
+val parse = fn(source:str):Node {
     val [tree, _] = parseSum(tokenize(source, 0, []), 0)
     simplify(tree)
 }
 
-val apply = fn(op, left, right) {
+val apply = fn(op:str, left:num, right:num):num {
     match op {
         "+" => left + right
         "-" => left - right
         "*" => left * right
         "/" => left / right
+        _ => throw {code: "unknown operator", data: op}
     }
 }
 
-val simplify = fn(node) {
+val simplify = fn(node:Node):Node {
     match node {
         {op, left, right}: struct<Binary> => {
             val l = simplify(left)
@@ -114,10 +118,10 @@ val simplify = fn(node) {
     }
 }
 
-val evaluate = fn(node, env) {
+val evaluate = fn(node:Node, env:map<str, num>):num {
     match node {
         {value}: struct<Num> => value
-        {name}: struct<Var> => env[name]
+        {name}: struct<Var> => env[name] ?? 0
         {op, left, right}: struct<Binary> => apply(op, evaluate(left, env), evaluate(right, env))
     }
 }
@@ -128,21 +132,21 @@ val sources = [
     "((a + 1) * (b + 2) * (c + 3)) / (1 + 2 * 3) + x - y",
 ]
 
-val compile = fn(remaining, programs) {
+val compile = fn(remaining:list<str>, programs:list<Node>):list<Node> {
     match remaining {
         [] => programs
         [source, ...rest] => recur(rest, programs :+ parse(source))
     }
 }
 
-val evaluateAll = fn(programs, env, total) {
+val evaluateAll = fn(programs:list<Node>, env:map<str, num>, total:num):num {
     match programs {
         [] => total
         [program, ...rest] => recur(rest, env, total + evaluate(program, env))
     }
 }
 
-val run = fn(remaining, programs, total) {
+val run = fn(remaining:num, programs:list<Node>, total:num):num {
     if (remaining == 0) {
         total
     } else {
@@ -151,7 +155,7 @@ val run = fn(remaining, programs, total) {
     }
 }
 
-val parseRounds = fn(remaining, count) {
+val parseRounds = fn(remaining:num, count:num):num {
     if (remaining == 0) { count } else { recur(remaining - 1, count + len(compile(sources, []))) }
 }
 

@@ -1,4 +1,4 @@
-val advance = fn(remaining, position, velocity) {
+val advance = fn(remaining: num, position: num, velocity: num) {
     if (remaining == 0) {
         position
     } else {

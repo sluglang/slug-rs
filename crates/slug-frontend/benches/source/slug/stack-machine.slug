@@ -2,23 +2,27 @@
 // then run by a dispatch on each instruction, with the stack and the
 // variables in lists. Many small calls and a `match` per step, as an
 // interpreter written in Slug does.
-val Num = struct { value }
-val Var = struct { name }
-val Bin = struct { op, left, right }
-val Assign = struct { name, value }
-val Seq = struct { items }
-val While = struct { cond, body }
-val If = struct { cond, then, otherwise }
+val Num = struct { value:num }
+val Var = struct { name:str }
+val Bin = struct { op:str, left:Node, right:Node }
+val Assign = struct { name:str, value:Node }
+val Seq = struct { items:list<Node> }
+val While = struct { cond:Node, body:Node }
+val If = struct { cond:Node, then:Node, otherwise:Node }
+type Node = struct<Num>|struct<Var>|struct<Bin>|struct<Assign>|struct<Seq>|struct<While>|struct<If>
+
+// An instruction: its name, and its argument, a number or a slot.
+type Instruction = [str, num]
 
 // Each variable's slot, in the order the program first names it.
-val names = fn(node, slots) {
+val names = fn(node:Node, slots:map<str, num>):map<str, num> {
     match node {
         n: struct<Num> => slots
         v: struct<Var> => if (slots[v.name] == nil) { slots + {[v.name]: len(slots)} } else { slots }
         b: struct<Bin> => names(b.right, names(b.left, slots))
         a: struct<Assign> => names(a.value, names(Var { name: a.name }, slots))
         s: struct<Seq> => {
-            val go = fn(items, slots) {
+            val go = fn(items:list<Node>, slots:map<str, num>):map<str, num> {
                 match items {
                     [] => slots
                     [first, ...rest] => recur(rest, names(first, slots))
@@ -32,16 +36,16 @@ val names = fn(node, slots) {
 }
 
 // `code` with instruction `at` replaced: a jump whose target is now known.
-val patch = fn(code, at, instruction) { code[:at] + [instruction] + code[at + 1:] }
+val patch = fn(code:list<Instruction>, at:num, instruction:Instruction):list<Instruction> { code[:at] + [instruction] + code[at + 1:] }
 
-val compile = fn(node, slots, code) {
+val compile = fn(node:Node, slots:map<str, num>, code:list<Instruction>):list<Instruction> {
     match node {
         n: struct<Num> => code :+ ["push", n.value]
-        v: struct<Var> => code :+ ["load", slots[v.name]]
+        v: struct<Var> => code :+ ["load", slots[v.name] ?? 0]
         b: struct<Bin> => compile(b.right, slots, compile(b.left, slots, code)) :+ [b.op, 0]
-        a: struct<Assign> => compile(a.value, slots, code) :+ ["store", slots[a.name]]
+        a: struct<Assign> => compile(a.value, slots, code) :+ ["store", slots[a.name] ?? 0]
         s: struct<Seq> => {
-            val go = fn(items, code) {
+            val go = fn(items:list<Node>, code:list<Instruction>):list<Instruction> {
                 match items {
                     [] => code
                     [first, ...rest] => recur(rest, compile(first, slots, code))
@@ -67,7 +71,7 @@ val compile = fn(node, slots, code) {
     }
 }
 
-val arithmetic = fn(op, a, b) {
+val arithmetic = fn(op:str, a:num, b:num):num {
     match op {
         "add" => a + b
         "sub" => a - b
@@ -77,14 +81,15 @@ val arithmetic = fn(op, a, b) {
         "lt" => if (a < b) { 1 } else { 0 }
         "eq" => if (a == b) { 1 } else { 0 }
         "ne" => if (a == b) { 0 } else { 1 }
+        _ => throw Error { type: "machine", msg: "unknown operation $op" }
     }
 }
 
-val set = fn(values, at, value) { values[:at] + [value] + values[at + 1:] }
+val set = fn(values:list<num>, at:num, value:num):list<num> { values[:at] + [value] + values[at + 1:] }
 
 // Runs `code` from `pc` until it falls off its end: the variables, and the
 // number of instructions run.
-val run = fn(code, variables, stack, pc, steps) {
+val run = fn(code:list<Instruction>, variables:list<num>, stack:list<num>, pc:num, steps:num):[list<num>, num] {
     if (pc == len(code)) {
         [variables, steps]
     } else {
@@ -108,10 +113,10 @@ val run = fn(code, variables, stack, pc, steps) {
     }
 }
 
-val v = fn(name) { Var { name: name } }
-val n = fn(value) { Num { value: value } }
-val op = fn(name, left, right) { Bin { op: name, left: left, right: right } }
-val assign = fn(name, value) { Assign { name: name, value: value } }
+val v = fn(name:str):Node { Var { name: name } }
+val n = fn(value:num):Node { Num { value: value } }
+val op = fn(name:str, left:Node, right:Node):Node { Bin { op: name, left: left, right: right } }
+val assign = fn(name:str, value:Node):Node { Assign { name: name, value: value } }
 
 // The sum of i * i % 7 for i below 4000.
 val squares = Seq { items: [
@@ -157,13 +162,13 @@ val primes = Seq { items: [
     ] } },
 ] }
 
-val zeros = fn(count, values) { if (count == 0) { values } else { recur(count - 1, values :+ 0) } }
+val zeros = fn(count:num, values:list<num>):list<num> { if (count == 0) { values } else { recur(count - 1, values :+ 0) } }
 
-val execute = fn(program, result) {
+val execute = fn(program:Node, result:str):[num, num] {
     val slots = names(program, {})
     val code = compile(program, slots, [])
     val variables = run(code, zeros(len(slots), []), [], 0, 0)
-    [variables[0][slots[result]], variables[1]]
+    [variables[0][slots[result] ?? 0], variables[1]]
 }
 
 val main = fn() {

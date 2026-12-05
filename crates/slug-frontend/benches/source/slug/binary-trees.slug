@@ -1,8 +1,10 @@
-val build = fn(depth) {
+type Tree = num|[Tree, Tree]
+
+val build = fn(depth:num):Tree {
     if (depth == 0) { 1 } else { [build(depth - 1), build(depth - 1)] }
 }
-val check = fn(tree) match {
-    1 => 1
+val check = fn(tree:Tree):num match {
+    _:num => 1
     [left, right] => 1 + check(left) + check(right)
 }
 val main = fn() { println(check(build(15))) }

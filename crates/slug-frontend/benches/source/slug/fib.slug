@@ -1,2 +1,2 @@
-val fib = fn(n) { if (n < 2) { n } else { fib(n - 1) + fib(n - 2) } }
+val fib = fn(n:num):num { if (n < 2) { n } else { fib(n - 1) + fib(n - 2) } }
 val main = fn() { println(fib(27)) }

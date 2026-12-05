@@ -40,6 +40,16 @@ annotation records that schema's stable identity, so an alias has the original
 schema's nominal type and later shadowing cannot change field checking for an
 existing struct value.
 
+A schema declared by name in a module or block is known throughout it, so a
+field annotation may name its own schema or one declared after it, directly or
+through a type alias: a list or a tree of structs is typed.
+
+    val Node = struct { value:num, next:struct<Node>|nil }
+
+    val Leaf = struct { value:num }
+    val Pair = struct { left:Tree, right:Tree }
+    type Tree = struct<Leaf>|struct<Pair>
+
 ## Generic schemas
 
 A schema may take type parameters, written after `struct` as a generic

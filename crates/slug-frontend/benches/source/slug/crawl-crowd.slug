@@ -9,6 +9,7 @@ val web = import("slug.games.crawl.web")
 val game = import("slug.games.crawl")
 val { map, range, reduce } = import("slug.std")
 val { toBytes } = import("slug.string")
+val http = import("slug.net.http")
 
 val PLAYERS = cfg("players", 30)
 val TICKS = cfg("ticks", 6)
@@ -18,7 +19,7 @@ val KEYS = ["h", "j", "k", "l", "y", "u", "b", "n"]
 
 val id = fn(i:num):str { "p" + i }
 
-val request = fn(method:str, path:str, query:map, who:str, body:str):map {
+val request = fn(method:str, path:str, query:map<str, str>, who:str, body:str):http.Request {
     {
         method: method, path: path, query: query, params: {},
         headers: {cookie: "crawl=" + who, "content-type": "application/x-www-form-urlencoded"},

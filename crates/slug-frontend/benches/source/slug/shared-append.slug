@@ -1,6 +1,6 @@
 // Each step keeps the previous list alive, so `:+` must copy rather than
 // append in place.
-val build = fn(remaining, acc, previous, total) {
+val build = fn(remaining:num, acc:list<num>, previous:list<num>, total:num):num {
     if (remaining == 0) {
         total + len(acc) + len(previous)
     } else {

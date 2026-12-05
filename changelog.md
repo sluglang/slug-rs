@@ -153,6 +153,23 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Struct types may be recursive: a schema declared by name is known
+  throughout its module or block, so a field may name its own schema, as
+  `next:struct<Node>|nil`, or one declared after it through an alias, as
+  `type Tree = struct<Leaf>|struct<Pair>` with `Pair`'s fields of `Tree`.
+  Both were `struct type argument ... must resolve to a schema binding`.
+- A struct's field patterns count towards a match's coverage, as a record
+  type's do: `{value}: struct<Num>` covers `struct<Num>`, as a struct has
+  every field its schema declares.
+- A list literal assigned to a variable is the tuple its type asks for, as
+  in its declaration: `target = [x, y]` for a `target:[num, num]|nil`. It
+  was a `list<num>`, which the tuple type rejected.
+- The source benchmarks are typed, so every workload runs under strict
+  typing with its expected output. The Invaders, Tiny, and HTTP workloads'
+  modules are refreshed from the eval references they copy, which have
+  since been typed, and Crawl-game's engine, an agent's map-based solution,
+  keeps its state in record types. `n-body` and `spectral-norm` are now the
+  same programs as `typed-n-body` and `typed-spectral-norm`.
 - `slug.test.runner`'s `run` takes its discovery callback as `fn<list, str>`,
   checking each declaration it gives as a `Declaration`, where it took
   `fn<list<Declaration>, str>`: the documented callback,

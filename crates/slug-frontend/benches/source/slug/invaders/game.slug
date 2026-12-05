@@ -33,7 +33,7 @@ val peek = fn(a:num):num {
 
 // Applies writes, a list of [offset, byte] in ascending offset order.
 // Offsets outside the video RAM are ignored.
-val write = fn(writes:list) {
+val write = fn(writes:list<[num, num]>) {
     val go = fn(i:num, pos:num, acc:bytes):bytes {
         if (i == len(writes)) {
             acc + vram[pos:]
@@ -51,8 +51,8 @@ val write = fn(writes:list) {
 }
 
 // Writes one byte per row from `a`, computed by `f(i, old)`.
-val rows = fn(a:num, n:num, f:fn) {
-    val go = fn(i:num, ws:list):list {
+val rows = fn(a:num, n:num, f:fn<num, num, num>) {
+    val go = fn(i:num, ws:list<[num, num]>):list<[num, num]> {
         if (i == n) { ws } else {
             val at = a + 32 * i
             recur(i + 1, ws :+ [at, f(i, peek(at)) & 255])
@@ -63,17 +63,17 @@ val rows = fn(a:num, n:num, f:fn) {
 
 // DrawSimpSprite: copies `pic` byte-aligned at `a`.
 val drawSimple = fn(a:num, pic:bytes) {
-    rows(a, len(pic), fn(i, old) { pic[i] })
+    rows(a, len(pic), fn(i:num, old:num):num { pic[i] })
 }
 
 // ClearSmallSprite: clears one byte in each of `n` rows.
 val clearSmall = fn(a:num, n:num) {
-    rows(a, n, fn(i, old) { 0 })
+    rows(a, n, fn(i:num, old:num):num { 0 })
 }
 
 // EraseSimpleSprite: clears two bytes in each of `n` rows.
 val eraseSimple = fn(a:num, n:num) {
-    val go = fn(i:num, ws:list):list {
+    val go = fn(i:num, ws:list<[num, num]>):list<[num, num]> {
         if (i == n) { ws } else {
             val at = a + 32 * i
             recur(i + 1, ws :+ [at, 0] :+ [at + 1, 0])
@@ -83,10 +83,10 @@ val eraseSimple = fn(a:num, n:num) {
 }
 
 // The shifted sprite routines: `op(old, new)` combines each byte.
-val shifted = fn(yr:num, xr:num, pic:bytes, op:fn) {
+val shifted = fn(yr:num, xr:num, pic:bytes, op:fn<num, num, num>) {
     val a = offsetOf(yr, xr)
     val s = yr & 7
-    val go = fn(i:num, ws:list):list {
+    val go = fn(i:num, ws:list<[num, num]>):list<[num, num]> {
         if (i == len(pic)) { ws } else {
             val p = pic[i] << s
             val at = a + 32 * i
@@ -98,23 +98,23 @@ val shifted = fn(yr:num, xr:num, pic:bytes, op:fn) {
 
 // DrawSprite: overwrites.
 val drawSprite = fn(yr:num, xr:num, pic:bytes) {
-    shifted(yr, xr, pic, fn(old, new) { new })
+    shifted(yr, xr, pic, fn(old:num, new:num):num { new })
 }
 
 // DrawShiftedSprite: ORs onto the screen.
 val drawShifted = fn(yr:num, xr:num, pic:bytes) {
-    shifted(yr, xr, pic, fn(old, new) { old | new })
+    shifted(yr, xr, pic, fn(old:num, new:num):num { old | new })
 }
 
 // EraseShifted: clears the sprite's bits.
 val eraseShifted = fn(yr:num, xr:num, pic:bytes) {
-    shifted(yr, xr, pic, fn(old, new) { old & ~new })
+    shifted(yr, xr, pic, fn(old:num, new:num):num { old & ~new })
 }
 
 // DrawSprCollision: ORs, setting `collision` when any bit was already lit.
 val drawCollide = fn(yr:num, xr:num, pic:bytes) {
     collision = 0
-    shifted(yr, xr, pic, fn(old, new) {
+    shifted(yr, xr, pic, fn(old:num, new:num):num {
         if ((old & new) != 0) { collision = 1 }
         old | new
     })
@@ -390,26 +390,26 @@ val soundOff = fn(mask:num) {
 // --------------------------------------------------------------- the rack
 
 // Cnt16s: counts the 16s that bring `a` up to `h`, with the ROM's wrap quirk.
-val cnt16s = fn(a0:num, h:num):list {
-    val wrap = fn(a:num, c:num):list {
+val cnt16s = fn(a0:num, h:num):[num, num] {
+    val wrap = fn(a:num, c:num):[num, num] {
         val a2 = (a + 16) & 255
         if ((a2 & 0x80) != 0) { recur(a2, c + 1) } else { [a2, c + 1] }
     }
     val start = if (a0 >= h) { wrap(a0, 0) } else { [a0, 0] }
-    val count = fn(a:num, c:num, guard:num):list {
+    val count = fn(a:num, c:num, guard:num):[num, num] {
         if (a >= h || guard == 64) { [a, c] } else { recur((a + 16) & 255, (c + 1) & 255, guard + 1) }
     }
     count(start[0], start[1], 0)
 }
 
 // FindRow: [row, row Yr] for a target Yr.
-val findRow = fn(target:num):list {
+val findRow = fn(target:num):[num, num] {
     val r = cnt16s(refAlienYr, target)
     [(r[1] - 1) & 255, (r[0] - 16) & 255]
 }
 
 // FindColumn: [column (from 1), column Xr] for a target Xr.
-val findColumn = fn(target:num):list {
+val findColumn = fn(target:num):[num, num] {
     val r = cnt16s(refAlienXr, target)
     [r[1], (r[0] - 16) & 255]
 }
@@ -422,8 +422,8 @@ val alienIndex = fn(row:num, column:num):num {
 }
 
 // GetAlienCoords: [Yr, Xr, row] of an alien index.
-val alienCoords = fn(index:num):list {
-    val byRow = fn(a:num, yr:num, row:num):list {
+val alienCoords = fn(index:num):[num, num, num] {
+    val byRow = fn(a:num, yr:num, row:num):[num, num, num] {
         if ((((a - 11) & 255) & 0x80) != 0) { [a, yr, row] } else { recur((a - 11) & 255, (yr + 16) & 255, row + 1) }
     }
     val r = byRow(index, refAlienYr, 0)
@@ -441,6 +441,18 @@ val startInvaded = fn() {
 // CursorNextAlien (mid-screen interrupt).
 val cursorNextAlien = fn() {
     if (playerOK != 0 && waitOnDraw == 0) {
+        val found = fn(a:num) {
+            alienCurIndex = a
+            val c = alienCoords(a)
+            alienPosYr = c[0]
+            alienPosXr = c[1]
+            if (c[0] < 0x28) {
+                startInvaded()
+            } else {
+                alienRow = c[2]
+                waitOnDraw = 1
+            }
+        }
         val search = fn(a0:num, d:num) {
             val a = (a0 + 1) & 255
             if (a == 55) {
@@ -459,18 +471,6 @@ val cursorNextAlien = fn() {
                 found(a)
             } else {
                 recur(a, d)
-            }
-        }
-        val found = fn(a:num) {
-            alienCurIndex = a
-            val c = alienCoords(a)
-            alienPosYr = c[0]
-            alienPosXr = c[1]
-            if (c[0] < 0x28) {
-                startInvaded()
-            } else {
-                alienRow = c[2]
-                waitOnDraw = 1
             }
         }
         search(alienCurIndex, 2)
@@ -1030,7 +1030,7 @@ val restoreShields = fn() {
         if (k < 4) {
             val a = scr(0x2806) + k * (0x2C0 + 0x2E0)
             val buffer = pdata[0x42 + k * 44:0x42 + k * 44 + 44]
-            val go = fn(i:num, ws:list):list {
+            val go = fn(i:num, ws:list<[num, num]>):list<[num, num]> {
                 if (i == 22) { ws } else {
                     val at = a + 32 * i
                     recur(i + 1, ws :+ [at, peek(at) | buffer[2 * i]] :+ [at + 1, peek(at + 1) | buffer[2 * i + 1]])
@@ -1325,14 +1325,21 @@ export val tick = fn(left:bool, right:bool, fire:bool, start:bool):bytes {
 /**
  * The sound ports' current values, [port 3, port 5].
  */
-export val ports = fn():list {
+export val ports = fn():[num, num] {
     [port3, port5]
 }
 
 /**
  * State for tools such as the test bot.
  */
-export val state = fn():map {
+export type State = {
+    fg: str, playerXr: num, playerAlive: num, obj0Timer: num, shotStatus: num, shotXr: num, shotYr: num,
+    aliens: bytes, refAlienXr: num, refAlienYr: num, shots: list<{status: num, xr: num, yr: num}>,
+    saucerActive: num, saucerXr: num, saucerHit: num, saucerDelta: num, hiScore: num,
+    score: num, ships: num, rack: num, numAliens: num,
+}
+
+export val state = fn():State {
     {
         fg: fg, playerXr: playerXr, playerAlive: playerAlive, obj0Timer: obj0Timer,
         shotStatus: shotStatus, shotXr: shotXr, shotYr: shotYr,

@@ -1400,7 +1400,17 @@ preconditions above as the condition for switching; its path is:
   streams are `chan<str|bytes>`, and its web module compiles under strict
   typing. The six clutch test files that did not compile under strict
   typing (core's string tests, fs, secure, tcp, http, mustache) are typed:
-  every clutch suite passes under it, 662 tests.
+  every clutch suite passes under it, 662 tests. What else fails under strict typing
+  (2026-12-05): 50 of 265 Slug files and 283 of 1089 Rust tests, nearly
+  all untyped programs; the test runner's discovery type was the one API
+  gap (fixed). The source benchmarks are typed, which found three checker
+  gaps, fixed: struct schemas could not be recursive, struct field
+  patterns did not count towards coverage, and an assigned list literal
+  was not read as its variable's tuple type. Two more are noted:
+  `slug.std`'s `flatMap` gives `list<any|nil>`, as it accepts a function
+  giving one value, and indexing a union of list types loses its
+  elements' common fields. The untyped `n-body` and `spectral-norm` are
+  now identical to their `typed-` twins, which could go.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

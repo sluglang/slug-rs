@@ -4,7 +4,7 @@ val vocabulary = ["slug", "virtual", "machine", "bytecode", "a", "map", "of", "c
 val vowels = {a: true, e: true, i: true, o: true, u: true}
 val width = 60
 
-val countVowels = fn(word, index, total) {
+val countVowels = fn(word:str, index:num, total:num):num {
     if (index == len(word)) {
         total
     } else {
@@ -12,7 +12,7 @@ val countVowels = fn(word, index, total) {
     }
 }
 
-val wrap = fn(remaining, line, text, lines, vowelCount) {
+val wrap = fn(remaining:num, line:str, text:str, lines:num, vowelCount:num):[str, num, num] {
     if (remaining == 0) {
         [text + line + "\n", lines + 1, vowelCount]
     } else {

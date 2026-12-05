@@ -2,15 +2,15 @@
 // nodes and distances in maps that grow as the frontier expands.
 val nodes = 3_000
 
-val neighbours = fn(node) {
+val neighbours = fn(node:num):list<num> {
     [(node * 7 + 1) % nodes, (node * 13 + 5) % nodes, (node + 1) % nodes]
 }
 
-val build = fn(node, graph) {
+val build = fn(node:num, graph:map<num, list<num>>):map<num, list<num>> {
     if (node == nodes) { graph } else { recur(node + 1, graph + {[node]: neighbours(node)}) }
 }
 
-val visit = fn(edges, distance, frontier, seen) {
+val visit = fn(edges:list<num>, distance:num, frontier:list<num>, seen:map<num, num>):[list<num>, map<num, num>] {
     match edges {
         [] => [frontier, seen]
         [next, ...rest] => {
@@ -23,21 +23,21 @@ val visit = fn(edges, distance, frontier, seen) {
     }
 }
 
-val search = fn(graph, queue, seen) {
+val search = fn(graph:map<num, list<num>>, queue:list<num>, seen:map<num, num>):map<num, num> {
     match queue {
         [] => seen
         [node, ...rest] => {
-            val [queue, seen] = visit(graph[node], seen[node] + 1, rest, seen)
+            val [queue, seen] = visit(graph[node] ?? [], (seen[node] ?? 0) + 1, rest, seen)
             recur(graph, queue, seen)
         }
     }
 }
 
-val total = fn(node, seen, sum, farthest) {
+val total = fn(node:num, seen:map<num, num>, sum:num, farthest:num):[num, num] {
     if (node == nodes) {
         [sum, farthest]
     } else {
-        val distance = seen[node]
+        val distance = seen[node] ?? 0
         recur(node + 1, seen, sum + distance, if (distance > farthest) { distance } else { farthest })
     }
 }

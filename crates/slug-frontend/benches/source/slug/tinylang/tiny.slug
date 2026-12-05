@@ -1,26 +1,59 @@
 val s = import("slug.string")
 val math = import("slug.math")
+val {must} = import("slug.std")
 
 val KEYWORDS = {let: true, fn: true, return: true, if: true, else: true, while: true, "true": true, "false": true, nil: true, and: true, or: true, not: true, print: true}
 // The largest integer is 922337203685477580 * 10 + 7.
 val MAX_TENTH = 922337203685477580
 
-val fail = fn(kind, line, column) {
+// A token: its kind, where it starts, and the value of an integer, string,
+// or name.
+type Token = {kind: str, line: num, column: num, value: num|str|nil}
+
+// The expressions and statements a program parses to, each with the
+// position its errors are reported at.
+type Expr = {node: "literal", line: num, column: num, value: num|str|bool|nil}
+    |{node: "name", line: num, column: num, name: str}
+    |{node: "list", line: num, column: num, items: list<Expr>}
+    |{node: "function", line: num, column: num, name: nil, params: list<str>, body: Block}
+    |{node: "call", line: num, column: num, callee: Expr, args: list<Expr>}
+    |{node: "index", line: num, column: num, target: Expr, index: Expr}
+    |{node: "unary", line: num, column: num, op: str, operand: Expr}
+    |{node: "binary", line: num, column: num, op: str, left: Expr, right: Expr}
+type Block = {node: "block", line: num, column: num, body: list<Stmt>}
+type If = {node: "if", line: num, column: num, condition: Expr, then: Block, otherwise: If|Block|nil}
+type Stmt = Block|If
+    |{node: "let", line: num, column: num, name: str, value: Expr}
+    |{node: "assign", line: num, column: num, name: str, value: Expr}
+    |{node: "print", line: num, column: num, value: Expr}
+    |{node: "expression", line: num, column: num, value: Expr}
+    |{node: "while", line: num, column: num, condition: Expr, body: Block}
+    |{node: "return", line: num, column: num, value: Expr|nil}
+    |{node: "declare", line: num, column: num, name: str, params: list<str>, body: Block}
+
+// A Tiny value: a function is a closure or a builtin.
+type Value = nil|bool|num|str|list<Value>|Closure|Builtin
+type Closure = {kind: "closure", id: num, name: str|nil, params: list<str>, body: Block, scope: Scope}
+type Builtin = {kind: "builtin", id: num, name: str}
+// A scope's names, each boxed, `[value]`, and the scope it is inside.
+type Scope = {parent: Scope|nil, find: fn<[Value]|nil, str>, define: fn<nil, str, Value>}
+
+val fail = fn(kind:str, line:num, column:num) {
     throw Error { type: "tiny.error", msg: "$kind error at $line:$column", data: {kind: kind, line: line, column: column} }
 }
 
-val isDigit = fn(c) { c >= "0" && c <= "9" }
-val isLetter = fn(c) { (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_" }
+val isDigit = fn(c:str):bool { c >= "0" && c <= "9" }
+val isLetter = fn(c:str):bool { (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_" }
 
 // Lexing: a list of tokens, each a map with `kind`, its `line` and `column`,
 // and a `value` for integers, strings, and names.
-val lex = fn(source) {
+val lex = fn(source:str):list<Token> {
     val cs = s.chars(source)
     val size = len(cs)
-    val at = fn(i) { if (i < size) { cs[i] } else { "" } }
-    val token = fn(kind, line, column, value) { {kind: kind, line: line, column: column, value: value} }
-    val integer = fn(i, line, column) {
-        val go = fn(k, n) {
+    val at = fn(i:num):str { if (i < size) { cs[i] } else { "" } }
+    val token = fn(kind:str, line:num, column:num, value:num|str|nil):Token { {kind: kind, line: line, column: column, value: value} }
+    val integer = fn(i:num, line:num, column:num):[num, num] {
+        val go = fn(k:num, n:num):[num, num] {
             if (isDigit(at(k))) {
                 val d = s.ord(at(k)) - 48
                 if (n > MAX_TENTH || (n == MAX_TENTH && d > 7)) { fail("syntax", line, column) }
@@ -31,8 +64,8 @@ val lex = fn(source) {
         }
         go(i, 0)
     }
-    val text = fn(i, line, column) {
-        val go = fn(k, out) {
+    val text = fn(i:num, line:num, column:num):[num, str] {
+        val go = fn(k:num, out:list<str>):[num, str] {
             val c = at(k)
             if (c == "" || c == "\n") { fail("syntax", line, column) }
             if (c == "\"") { return [k + 1, s.join(out)] }
@@ -48,19 +81,19 @@ val lex = fn(source) {
         }
         go(i + 1, [])
     }
-    val word = fn(i) {
-        val go = fn(k) { if (isLetter(at(k)) || isDigit(at(k))) { recur(k + 1) } else { k } }
+    val word = fn(i:num):num {
+        val go = fn(k:num):num { if (isLetter(at(k)) || isDigit(at(k))) { recur(k + 1) } else { k } }
         go(i)
     }
     val two = {"==": true, "!=": true, "<=": true, ">=": true}
     val one = {"+": true, "-": true, "*": true, "/": true, "%": true, "<": true, ">": true, "=": true, "(": true, ")": true, "{": true, "}": true, "[": true, "]": true, ",": true, ";": true}
-    val scan = fn(i, line, column, out) {
+    val scan = fn(i:num, line:num, column:num, out:list<Token>):list<Token> {
         val c = at(i)
         if (c == "") { return out :+ token("end", line, column, nil) }
         if (c == "\n") { return recur(i + 1, line + 1, 1, out) }
         if (c == " " || c == "\t" || c == "\r") { return recur(i + 1, line, column + 1, out) }
         if (c == "#") {
-            val skip = fn(k) { if (at(k) == "" || at(k) == "\n") { k } else { recur(k + 1) } }
+            val skip = fn(k:num):num { if (at(k) == "" || at(k) == "\n") { k } else { recur(k + 1) } }
             val k = skip(i)
             return recur(k, line, column + (k - i), out)
         }
@@ -88,15 +121,15 @@ val lex = fn(source) {
 
 // Parsing: statements and expressions are maps with a `node` kind and the
 // position their errors are reported at.
-val parse = fn(tokens) {
+val parse = fn(tokens:list<Token>):list<Stmt> {
     var pos = 0
     var depth = 0
     // Built by `binary` below rather than declared with `fn`, so it is
     // declared first for the functions above it to call.
-    var expression = nil
-    val peek = fn() { tokens[pos] }
-    val ahead = fn() { tokens[pos + 1] ?? tokens[pos] }
-    val next = fn() {
+    var expression:fn<Expr> = fn():Expr { {line: 0, column: 0, node: "literal", value: nil} }
+    val peek = fn():Token { tokens[pos] }
+    val ahead = fn():Token { tokens[pos + 1] ?? tokens[pos] }
+    val next = fn():Token {
         val t = tokens[pos]
         pos = pos + 1
         t
@@ -105,17 +138,16 @@ val parse = fn(tokens) {
         val t = peek()
         fail("syntax", t.line, t.column)
     }
-    val expect = fn(kind) { if (peek().kind != kind) { unexpected() } else { next() } }
-    val at = fn(t, fields) { {line: t.line, column: t.column} + fields }
+    val expect = fn(kind:str):Token { if (peek().kind != kind) { unexpected() } else { next() } }
 
-    val params = fn() {
+    val params = fn():list<str> {
         expect("(")
         if (peek().kind == ")") {
             next()
             return []
         }
-        val go = fn(out) {
-            val name = expect("name").value
+        val go = fn(out:list<str>):list<str> {
+            val name = "${expect("name").value}"
             if (peek().kind == ",") {
                 next()
                 recur(out :+ name)
@@ -126,12 +158,12 @@ val parse = fn(tokens) {
         }
         go([])
     }
-    val arguments = fn(close) {
+    val arguments = fn(close:str):list<Expr> {
         if (peek().kind == close) {
             next()
             return []
         }
-        val go = fn(out) {
+        val go = fn(out:list<Expr>):list<Expr> {
             val value = expression()
             if (peek().kind == ",") {
                 next()
@@ -143,30 +175,30 @@ val parse = fn(tokens) {
         }
         go([])
     }
-    val functionBody = fn() {
+    val functionBody = fn():Block {
         depth = depth + 1
         val body = block()
         depth = depth - 1
         body
     }
-    val primary = fn() {
+    val primary = fn():Expr {
         val t = next()
         match t.kind {
-            "int" => at(t, {node: "literal", value: t.value})
-            "string" => at(t, {node: "literal", value: t.value})
-            "true" => at(t, {node: "literal", value: true})
-            "false" => at(t, {node: "literal", value: false})
-            "nil" => at(t, {node: "literal", value: nil})
-            "name" => at(t, {node: "name", name: t.value})
+            "int" => {line: t.line, column: t.column, node: "literal", value: t.value}
+            "string" => {line: t.line, column: t.column, node: "literal", value: t.value}
+            "true" => {line: t.line, column: t.column, node: "literal", value: true}
+            "false" => {line: t.line, column: t.column, node: "literal", value: false}
+            "nil" => {line: t.line, column: t.column, node: "literal", value: nil}
+            "name" => {line: t.line, column: t.column, node: "name", name: "${t.value}"}
             "(" => {
                 val inner = expression()
                 expect(")")
                 inner
             }
-            "[" => at(t, {node: "list", items: arguments("]")})
+            "[" => {line: t.line, column: t.column, node: "list", items: arguments("]")}
             "fn" => {
                 val ps = params()
-                at(t, {node: "function", name: nil, params: ps, body: functionBody()})
+                {line: t.line, column: t.column, node: "function", name: nil, params: ps, body: functionBody()}
             }
             _ => {
                 pos = pos - 1
@@ -174,40 +206,40 @@ val parse = fn(tokens) {
             }
         }
     }
-    val postfix = fn() {
-        val go = fn(value) {
+    val postfix = fn():Expr {
+        val go = fn(value:Expr):Expr {
             val t = peek()
             if (t.kind == "(") {
                 next()
-                recur(at(t, {node: "call", callee: value, args: arguments(")")}))
+                recur({line: t.line, column: t.column, node: "call", callee: value, args: arguments(")")})
             } else if (t.kind == "[") {
                 next()
                 val index = expression()
                 expect("]")
-                recur(at(t, {node: "index", target: value, index: index}))
+                recur({line: t.line, column: t.column, node: "index", target: value, index: index})
             } else {
                 value
             }
         }
         go(primary())
     }
-    val unary = fn() {
+    val unary = fn():Expr {
         val t = peek()
         if (t.kind == "-" || t.kind == "not") {
             next()
-            at(t, {node: "unary", op: t.kind, operand: unary()})
+            {line: t.line, column: t.column, node: "unary", op: t.kind, operand: unary()}
         } else {
             postfix()
         }
     }
     // Each level is a left-grouping loop over its operators.
-    val binary = fn(operators, operand) {
-        fn() {
-            val go = fn(left) {
+    val binary = fn(operators:map<str, bool>, operand:fn<Expr>):fn<Expr> {
+        fn():Expr {
+            val go = fn(left:Expr):Expr {
                 val t = peek()
                 if (operators[t.kind] != nil) {
                     next()
-                    recur(at(t, {node: "binary", op: t.kind, left: left, right: operand()}))
+                    recur({line: t.line, column: t.column, node: "binary", op: t.kind, left: left, right: operand()})
                 } else {
                     left
                 }
@@ -222,9 +254,9 @@ val parse = fn(tokens) {
     val conjunction = binary({and: true}, equality)
     expression = binary({or: true}, conjunction)
 
-    val block = fn() {
+    val block = fn():Block {
         val open = expect("{")
-        val go = fn(out) {
+        val go = fn(out:list<Stmt>):list<Stmt> {
             if (peek().kind == "}") {
                 next()
                 out
@@ -234,9 +266,9 @@ val parse = fn(tokens) {
                 recur(out :+ statement())
             }
         }
-        at(open, {node: "block", body: go([])})
+        {line: open.line, column: open.column, node: "block", body: go([])}
     }
-    val ifStatement = fn(t) {
+    val ifStatement = fn(t:Token):If {
         expect("(")
         val condition = expression()
         expect(")")
@@ -247,24 +279,24 @@ val parse = fn(tokens) {
         } else {
             nil
         }
-        at(t, {node: "if", condition: condition, then: then, otherwise: otherwise})
+        {line: t.line, column: t.column, node: "if", condition: condition, then: then, otherwise: otherwise}
     }
-    val statement = fn() {
+    val statement = fn():Stmt {
         val t = peek()
         match t.kind {
             "let" => {
                 next()
-                val name = expect("name").value
+                val name = "${expect("name").value}"
                 expect("=")
                 val value = expression()
                 expect(";")
-                at(t, {node: "let", name: name, value: value})
+                {line: t.line, column: t.column, node: "let", name: name, value: value}
             }
             "print" => {
                 next()
                 val value = expression()
                 expect(";")
-                at(t, {node: "print", value: value})
+                {line: t.line, column: t.column, node: "print", value: value}
             }
             "if" => ifStatement(next())
             "while" => {
@@ -272,42 +304,42 @@ val parse = fn(tokens) {
                 expect("(")
                 val condition = expression()
                 expect(")")
-                at(t, {node: "while", condition: condition, body: block()})
+                {line: t.line, column: t.column, node: "while", condition: condition, body: block()}
             }
             "return" => {
                 if (depth == 0) { fail("syntax", t.line, t.column) }
                 next()
                 if (peek().kind == ";") {
                     next()
-                    at(t, {node: "return", value: nil})
+                    {line: t.line, column: t.column, node: "return", value: nil}
                 } else {
                     val value = expression()
                     expect(";")
-                    at(t, {node: "return", value: value})
+                    {line: t.line, column: t.column, node: "return", value: value}
                 }
             }
             "{" => block()
             "fn" if ahead().kind == "name" => {
                 next()
-                val name = next().value
+                val name = "${next().value}"
                 val ps = params()
-                at(t, {node: "declare", name: name, params: ps, body: functionBody()})
+                {line: t.line, column: t.column, node: "declare", name: name, params: ps, body: functionBody()}
             }
             "name" if ahead().kind == "=" => {
                 next()
                 next()
                 val value = expression()
                 expect(";")
-                at(t, {node: "assign", name: t.value, value: value})
+                {line: t.line, column: t.column, node: "assign", name: "${t.value}", value: value}
             }
             _ => {
                 val value = expression()
                 expect(";")
-                at(t, {node: "expression", value: value})
+                {line: t.line, column: t.column, node: "expression", value: value}
             }
         }
     }
-    val program = fn(out) {
+    val program = fn(out:list<Stmt>):list<Stmt> {
         if (peek().kind == "end") { out } else { recur(out :+ statement()) }
     }
     program([])
@@ -315,20 +347,23 @@ val parse = fn(tokens) {
 
 // Scopes hold boxed values, `[value]`, so a name bound to `nil` is still
 // distinguishable from an unbound one.
-val newScope = fn(parent) {
-    var vars = {}
+val newScope = fn(parent:Scope|nil):Scope {
+    var vars:map<str, [Value]> = {}
     {
         parent: parent,
-        find: fn(name) { vars[name] },
-        define: fn(name, value) { vars = vars + {[name]: [value]} },
+        find: fn(name:str):[Value]|nil { vars[name] },
+        define: fn(name:str, value:Value):nil { vars = vars + {[name]: [value]}; nil },
     }
 }
 
-val lookupScope = fn(scope, name) {
-    if (scope == nil) { nil } else if (scope.find(name) != nil) { scope } else { recur(scope.parent, name) }
+val lookupScope = fn(scope:Scope|nil, name:str):Scope|nil {
+    match scope {
+        nil => nil
+        found => if (found.find(name) != nil) { found } else { recur(found.parent, name) }
+    }
 }
 
-val typeOf = fn(v) {
+val typeOf = fn(v:Value):str {
     match v {
         n: num => "int"
         t: str => "string"
@@ -339,112 +374,138 @@ val typeOf = fn(v) {
     }
 }
 
-val show = fn(v, nested) {
-    match typeOf(v) {
-        "int" => "$v"
-        "string" => if (nested) { "\"" + v + "\"" } else { v }
-        "bool" => if (v) { "true" } else { "false" }
-        "nil" => "nil"
-        "list" => {
-            val parts = fn(i, out) { if (i == len(v)) { out } else { recur(i + 1, out :+ show(v[i], true)) } }
+val show = fn(v:Value, nested:bool):str {
+    match v {
+        nil => "nil"
+        b:bool => if (b) { "true" } else { "false" }
+        n:num => "$n"
+        t:str => if (nested) { "\"" + t + "\"" } else { t }
+        l:list => {
+            val parts = fn(i:num, out:list<str>):list<str> { if (i == len(l)) { out } else { recur(i + 1, out :+ show(l[i], true)) } }
             "[" + s.join(parts(0, []), ", ") + "]"
         }
-        _ => if (v.name == nil) { "<fn>" } else {
-            val name = v.name
-            "<fn $name>"
+        f => match f.name {
+            nil => "<fn>"
+            name => "<fn $name>"
         }
     }
 }
 
-export val run = fn(source:str) {
+// Where an error is reported: any node, by its position.
+type Pos = {line: num, column: num}
+
+export val run = fn(source:str):list<str> {
     val program = parse(lex(source))
-    var output = []
+    var output:list<str> = []
     var functions = 0
-    val makeFunction = fn(name, params, body, scope) {
+    val makeFunction = fn(name:str|nil, params:list<str>, body:Block, scope:Scope):Closure {
         functions = functions + 1
         {kind: "closure", id: functions, name: name, params: params, body: body, scope: scope}
     }
     val globals = newScope(nil)
-    globals.define("len", {kind: "builtin", id: -1, name: "len"})
-    globals.define("str", {kind: "builtin", id: -2, name: "str"})
+    val builtins:list<Builtin> = [{kind: "builtin", id: -1, name: "len"}, {kind: "builtin", id: -2, name: "str"}]
+    globals.define("len", builtins[0])
+    globals.define("str", builtins[1])
 
-    val number = fn(v) { typeOf(v) == "int" }
-    val boolean = fn(node, v) { if (typeOf(v) != "bool") { fail("type", node.line, node.column) } else { v } }
-
-    val call = fn(node, callee, args) {
-        if (typeOf(callee) != "function") { fail("type", node.line, node.column) }
-        if (callee.kind == "builtin") {
-            if (len(args) != 1) { fail("arity", node.line, node.column) }
-            val x = args[0]
-            return if (callee.name == "len") {
-                if (typeOf(x) != "string" && typeOf(x) != "list") { fail("type", node.line, node.column) }
-                len(x)
-            } else {
-                show(x, false)
-            }
+    // `v` as an int or a bool, or a type error at `node`.
+    val number = fn(node:Pos, v:Value):num {
+        match v {
+            n:num => n
+            _ => fail("type", node.line, node.column)
         }
-        if (len(args) != len(callee.params)) { fail("arity", node.line, node.column) }
-        val scope = newScope(callee.scope)
-        val bind = fn(i) {
-            if (i < len(args)) {
-                scope.define(callee.params[i], args[i])
-                recur(i + 1)
-            }
+    }
+    val boolean = fn(node:Pos, v:Value):bool {
+        match v {
+            b:bool => b
+            _ => fail("type", node.line, node.column)
         }
-        bind(0)
-        val signal = execute(callee.body.body, scope)
-        if (signal == nil) { nil } else { signal[0] }
     }
 
-    // Annotated: inferring `num` from the `-`, `/`, and `%` below would
-    // ignore the string and list cases handled first.
-    val arithmetic = fn(node, a:any|nil, b:any|nil) {
-        val op = node.op
-        if (op == "+" && typeOf(a) == typeOf(b) && (typeOf(a) == "string" || typeOf(a) == "list")) {
-            return a + b
+    val call = fn(node:Pos, callee:Value, args:list<Value>):Value {
+        match callee {
+            {kind: "builtin", name: name} => {
+                if (len(args) != 1) { fail("arity", node.line, node.column) }
+                val x = args[0]
+                if (name == "len") {
+                    match x {
+                        t:str => len(t)
+                        l:list => len(l)
+                        _ => fail("type", node.line, node.column)
+                    }
+                } else {
+                    show(x, false)
+                }
+            }
+            {kind: "closure", params: params, body: body, scope: outer} => {
+                if (len(args) != len(params)) { fail("arity", node.line, node.column) }
+                val scope = newScope(outer)
+                val bind = fn(i:num) {
+                    if (i < len(args)) {
+                        scope.define(params[i], args[i])
+                        recur(i + 1)
+                    }
+                }
+                bind(0)
+                match execute(body.body, scope) {
+                    nil => nil
+                    [value] => value
+                }
+            }
+            _ => fail("type", node.line, node.column)
         }
-        if (!number(a) || !number(b)) { fail("type", node.line, node.column) }
+    }
+
+    val arithmetic = fn(node:Pos, op:str, a:Value, b:Value):Value {
+        if (op == "+") {
+            match [a, b] {
+                [x:str, y:str] => return x + y
+                [x:list, y:list] => return x + y
+                _ => nil
+            }
+        }
+        val x = number(node, a)
+        val y = number(node, b)
         match op {
-            "+" => a + b
-            "-" => a - b
-            "*" => a * b
-            "/" => if (b == 0) { fail("division", node.line, node.column) } else { math.div(a, b) }
-            "%" => if (b == 0) { fail("division", node.line, node.column) } else { a % b }
+            "+" => x + y
+            "-" => x - y
+            "*" => x * y
+            "/" => if (y == 0) { fail("division", node.line, node.column) } else { math.div(x, y) }
+            "%" => if (y == 0) { fail("division", node.line, node.column) } else { x % y }
+            _ => fail("type", node.line, node.column)
         }
     }
 
-    val compare = fn(node, a, b) {
-        val kind = typeOf(a)
-        if (kind != typeOf(b) || (kind != "int" && kind != "string")) { fail("type", node.line, node.column) }
-        match node.op {
-            "<" => a < b
-            "<=" => a <= b
-            ">" => a > b
-            ">=" => a >= b
+    val compare = fn(node:Pos, op:str, a:Value, b:Value):bool {
+        val ordered = fn(less:bool, equal:bool):bool {
+            match op {
+                "<" => less
+                "<=" => less || equal
+                ">" => !less && !equal
+                _ => !less
+            }
+        }
+        match [a, b] {
+            [x:num, y:num] => ordered(x < y, x == y)
+            [x:str, y:str] => ordered(x < y, x == y)
+            _ => fail("type", node.line, node.column)
         }
     }
 
-    val evaluate = fn(node, scope) {
+    val evaluate = fn(node:Expr, scope:Scope):Value {
         match node.node {
             "literal" => node.value
-            "name" => {
-                val owner = lookupScope(scope, node.name)
-                if (owner == nil) { fail("name", node.line, node.column) }
-                owner.find(node.name)[0]
+            "name" => match lookupScope(scope, node.name) {
+                nil => fail("name", node.line, node.column)
+                owner => must(owner.find(node.name))[0]
             }
             "list" => {
-                val items = fn(i, out) { if (i == len(node.items)) { out } else { recur(i + 1, out :+ evaluate(node.items[i], scope)) } }
+                val items = fn(i:num, out:list<Value>):list<Value> { if (i == len(node.items)) { out } else { recur(i + 1, out :+ evaluate(node.items[i], scope)) } }
                 items(0, [])
             }
             "function" => makeFunction(nil, node.params, node.body, scope)
             "unary" => {
                 val v = evaluate(node.operand, scope)
-                if (node.op == "-") {
-                    if (!number(v)) { fail("type", node.line, node.column) }
-                    0 - v
-                } else {
-                    !boolean(node, v)
-                }
+                if (node.op == "-") { 0 - number(node, v) } else { !boolean(node, v) }
             }
             "binary" => {
                 val op = node.op
@@ -459,33 +520,42 @@ export val run = fn(source:str) {
                 match op {
                     "==" => left == right
                     "!=" => left != right
-                    "<" => compare(node, left, right)
-                    "<=" => compare(node, left, right)
-                    ">" => compare(node, left, right)
-                    ">=" => compare(node, left, right)
-                    _ => arithmetic(node, left, right)
+                    "<" => compare(node, op, left, right)
+                    "<=" => compare(node, op, left, right)
+                    ">" => compare(node, op, left, right)
+                    ">=" => compare(node, op, left, right)
+                    _ => arithmetic(node, op, left, right)
                 }
             }
             "call" => {
                 val callee = evaluate(node.callee, scope)
-                val args = fn(i, out) { if (i == len(node.args)) { out } else { recur(i + 1, out :+ evaluate(node.args[i], scope)) } }
+                val args = fn(i:num, out:list<Value>):list<Value> { if (i == len(node.args)) { out } else { recur(i + 1, out :+ evaluate(node.args[i], scope)) } }
                 call(node, callee, args(0, []))
             }
             "index" => {
                 val target = evaluate(node.target, scope)
-                val index = evaluate(node.index, scope)
-                val kind = typeOf(target)
-                if ((kind != "list" && kind != "string") || !number(index)) { fail("type", node.line, node.column) }
-                if (index < 0 || index >= len(target)) { fail("index", node.line, node.column) }
-                target[index]
+                val at = evaluate(node.index, scope)
+                val check = fn(size:num):num {
+                    val index = number(node, at)
+                    if (index < 0 || index >= size) { fail("index", node.line, node.column) }
+                    index
+                }
+                match target {
+                    l:list => l[check(len(l))]
+                    t:str => t[check(len(t))]
+                    _ => {
+                        number(node, at)
+                        fail("type", node.line, node.column)
+                    }
+                }
             }
         }
     }
 
     // Runs statements in `scope`; returns `nil`, or `[value]` when a `return`
     // ran.
-    val execute = fn(statements, scope) {
-        val go = fn(i) {
+    val execute = fn(statements:list<Stmt>, scope:Scope):[Value]|nil {
+        val go = fn(i:num):[Value]|nil {
             if (i == len(statements)) { return nil }
             val signal = step(statements[i], scope)
             if (signal != nil) { signal } else { recur(i + 1) }
@@ -493,7 +563,7 @@ export val run = fn(source:str) {
         go(0)
     }
 
-    val step = fn(node, scope) {
+    val step = fn(node:Stmt, scope:Scope):[Value]|nil {
         match node.node {
             "let" => {
                 scope.define(node.name, evaluate(node.value, scope))
@@ -501,9 +571,10 @@ export val run = fn(source:str) {
             }
             "assign" => {
                 val value = evaluate(node.value, scope)
-                val owner = lookupScope(scope, node.name)
-                if (owner == nil) { fail("name", node.line, node.column) }
-                owner.define(node.name, value)
+                match lookupScope(scope, node.name) {
+                    nil => fail("name", node.line, node.column)
+                    owner => owner.define(node.name, value)
+                }
                 nil
             }
             "print" => {
@@ -521,23 +592,23 @@ export val run = fn(source:str) {
                 scope.define(node.name, makeFunction(node.name, node.params, node.body, scope))
                 nil
             }
-            "return" => [if (node.value == nil) { nil } else { evaluate(node.value, scope) }]
+            "return" => match node.value {
+                nil => [nil]
+                value => [evaluate(value, scope)]
+            }
             "if" => {
-                val condition = evaluate(node.condition, scope)
-                if (typeOf(condition) != "bool") { fail("type", node.line, node.column) }
-                if (condition) {
+                if (boolean(node, evaluate(node.condition, scope))) {
                     step(node.then, scope)
-                } else if (node.otherwise != nil) {
-                    step(node.otherwise, scope)
                 } else {
-                    nil
+                    match node.otherwise {
+                        nil => nil
+                        otherwise => step(otherwise, scope)
+                    }
                 }
             }
             "while" => {
-                val loop = fn() {
-                    val condition = evaluate(node.condition, scope)
-                    if (typeOf(condition) != "bool") { fail("type", node.line, node.column) }
-                    if (!condition) { return nil }
+                val loop = fn():[Value]|nil {
+                    if (!boolean(node, evaluate(node.condition, scope))) { return nil }
                     val signal = step(node.body, scope)
                     if (signal != nil) { signal } else { recur() }
                 }

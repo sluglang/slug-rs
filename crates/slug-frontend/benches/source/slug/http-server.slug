@@ -7,6 +7,11 @@ val http = import("httpserver.http")
 val {fromBytes, toBytes, sort, join, split, lower, trim, toInt} = import("slug.string")
 val {await} = import("slug.channel")
 
+// A request and a handler as the module takes them; its types are not
+// exported, and record types compare by their fields.
+type Request = {method: str, path: str, query: map<str, str>, headers: map<str, str>, body: bytes, params: map<str, str>}
+type Handler = fn<any|nil, Request>
+
 val CLIENTS = 4
 val ROUNDS = 150
 
@@ -17,8 +22,8 @@ val text = fn(data:bytes):str {
 }
 
 // The request as sorted `key=value` lines.
-val echo = fn(request) {
-    val section = fn(prefix:str, values:map):list<str> {
+val echo = fn(request:Request):str {
+    val section = fn(prefix:str, values:map<str, str>):list<str> {
         val names = keys(values)
         val go = fn(i:num, out:list<str>):list<str> {
             if (i == len(names)) { return out }
@@ -38,7 +43,7 @@ val echo = fn(request) {
     join(lines :+ ("body=" + body), "\n")
 }
 
-val routes = [
+val routes:list<[str, str, Handler]> = [
     ["GET", "/hello", fn(request) { "hello" }],
     ["GET", "/users/me", fn(request) { "me" }],
     ["GET", "/users/:id", echo],
@@ -80,7 +85,7 @@ val next = fn(connection:tcp.Connection):bytes {
 }
 
 // Reads until `buffer` holds a whole header section; returns [header, buffer].
-val readHead = fn(connection:tcp.Connection, buffer:bytes):list {
+val readHead = fn(connection:tcp.Connection, buffer:bytes):[str, bytes] {
     val parts = split(fromBytes(buffer), "\r\n\r\n")
     if (len(parts) > 1) { return [parts[0], buffer] }
     recur(connection, buffer + next(connection))
@@ -130,7 +135,7 @@ val main = fn() {
     val listener = tcp.listen("127.0.0.1", 0)
     val port = tcp.localPort(listener)
     val server = spawn { http.serve(listener, http.router(routes), {}) }
-    val start = fn(i:num, tasks:list):list {
+    val start = fn(i:num, tasks:list<task<num>>):list<task<num>> {
         if (i == CLIENTS) { tasks } else { recur(i + 1, tasks :+ spawn { client(port) }) }
     }
     val tasks = start(0, [])

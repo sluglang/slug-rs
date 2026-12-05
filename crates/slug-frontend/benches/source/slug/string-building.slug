@@ -1,9 +1,9 @@
 // Builds a report line by line with interpolation and concatenation.
-val line = fn(index) {
+val line = fn(index:num):str {
     val label = if (index % 2 == 0) { "even" } else { "odd" }
     "item $index is $label; "
 }
-val build = fn(remaining, text, lines) {
+val build = fn(remaining:num, text:str, lines:num):[str, num] {
     if (remaining == 0) {
         [text, lines]
     } else {

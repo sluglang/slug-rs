@@ -1,11 +1,11 @@
-val column_sum = fn(row, column, remaining, total) {
+val column_sum = fn(row: num, column: num, remaining: num, total: num) {
     if (remaining == 0) {
         total
     } else {
         recur(row, column + 1, remaining - 1, total + 1.0 / (row + column + 1.0))
     }
 }
-val rows = fn(row, remaining, total) {
+val rows = fn(row: num, remaining: num, total: num) {
     if (remaining == 0) {
         total
     } else {

@@ -1,12 +1,13 @@
-val flip = fn(values, count) {
-    val take = fn(remaining, needed, prefix) {
+val flip = fn(values:list<num>, count:num):list<num> {
+    val take = fn(remaining:list<num>, needed:num, prefix:list<num>):[list<num>, list<num>] {
         if (needed == 0) { [prefix, remaining] } else {
             match remaining {
                 [head, ...tail] => recur(tail, needed - 1, prefix :+ head)
+                [] => [prefix, []]
             }
         }
     }
-    val reverse = fn(remaining, result) {
+    val reverse = fn(remaining:list<num>, result:list<num>):list<num> {
         match remaining {
             [] => result
             [head, ...tail] => recur(tail, head +: result)
@@ -16,22 +17,23 @@ val flip = fn(values, count) {
     reverse(parts[0], []) + parts[1]
 }
 
-val flipCount = fn(values, total) {
+val flipCount = fn(values:list<num>, total:num):num {
     if (values[0] == 1) { total } else { recur(flip(values, values[0]), total + 1) }
 }
 
-val generate = fn(choices, prefix, checksum, maximum, sign) {
+val generate = fn(choices:list<num>, prefix:list<num>, checksum:num, maximum:num, sign:num):[num, num, num] {
     if (len(choices) == 0) {
         val flips = flipCount(prefix, 0)
         [checksum + sign * flips, if (flips > maximum) { flips } else { maximum }, -sign]
     } else {
-        val visit = fn(remaining, rotations, state) {
+        val visit = fn(remaining:list<num>, rotations:num, state:[num, num, num]):[num, num, num] {
             if (rotations == 0) { state } else {
                 match remaining {
                     [head, ...tail] => {
                         val next = generate(tail, prefix :+ head, state[0], state[1], state[2])
                         recur(tail :+ head, rotations - 1, next)
                     }
+                    [] => state
                 }
             }
         }

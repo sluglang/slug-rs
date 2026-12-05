@@ -36,6 +36,28 @@ val tcp = import("slug.net.tcp")
 val {split, trim, lower, join, chars, ord, toInt, toBytes, fromBytes} = import("slug.string")
 val {send} = import("slug.channel")
 
+// What `serve` may be told, each optional, as `serve` describes.
+type Options = {idleTimeout: num|nil, headerTimeout: num|nil, maxHeaderBytes: num|nil, maxBodyBytes: num|nil}
+
+// What a connection's requests are read from, as `reader` gives it.
+type Input = {
+    line: fn<str, num, num>, take: fn<bytes, num>, taken: fn<num>, restart: fn<nil>,
+    awaitRequest: fn<nil>, startHead: fn<nil>, endHead: fn<nil>,
+}
+
+// A request's head: its method, target, version, and headers.
+type Head = {method: str, target: str, version: str, headers: map<str, str>}
+
+// A request as a handler is given it.
+type Request = {method: str, path: str, query: map<str, str>, headers: map<str, str>, body: bytes, params: map<str, str>}
+
+// What a handler answers with, which `normalize` checks: anything, so that
+// one that is not a response is answered with `500`.
+type Handler = fn<any|nil, Request>
+
+// A handler's answer as `normalize` makes it.
+type Answer = {status: num, headers: map<str, any|nil>|nil, body: str|bytes|nil}
+
 // --- Protocol errors ---------------------------------------------------------
 
 // Ends the request with a `status` response, after which the connection
@@ -64,7 +86,7 @@ val isToken = fn(text:str):bool {
     len(text) > 0 && go(0)
 }
 
-val contains = fn(values:list, value):bool {
+val contains = fn(values:list<str>, value:str):bool {
     val go = fn(i:num):bool { if (i == len(values)) { false } else if (values[i] == value) { true } else { recur(i + 1) } }
     go(0)
 }
@@ -110,7 +132,7 @@ val utf8 = fn(data:bytes):str {
 // section is being read, its deadline applies: `startHead` starts it and
 // `endHead` cancels it. Reading the next request waits at most `idleTimeout`
 // for its first bytes, and a body waits as long for each piece.
-val reader = fn(connection:tcp.Connection, options:map):map {
+val reader = fn(connection:tcp.Connection, options:Options):Input {
     val idleTimeout = options.idleTimeout ?? 5000
     val headerTimeout = options.headerTimeout ?? 5000
     var buffer = 0x""
@@ -164,7 +186,7 @@ val reader = fn(connection:tcp.Connection, options:map):map {
 
     // The bytes taken as lines since the request began, or since `restart`.
     val taken = fn():num { lineBytes }
-    val restart = fn() { lineBytes = 0 }
+    val restart = fn():nil { lineBytes = 0; nil }
 
     // Takes the next `count` bytes.
     val take = fn(count:num):bytes {
@@ -179,11 +201,12 @@ val reader = fn(connection:tcp.Connection, options:map):map {
 
     // Waits for the first bytes of the next request, which a pipelining
     // client may already have sent.
-    val awaitRequest = fn() {
+    val awaitRequest = fn():nil {
         if (len(buffer) == 0) { fill() }
+        nil
     }
 
-    val startHead = fn() {
+    val startHead = fn():nil {
         lineBytes = 0
         val fired:chan<num> = chan(1)
         val cancel:chan<num> = chan(1)
@@ -195,9 +218,10 @@ val reader = fn(connection:tcp.Connection, options:map):map {
                 after headerTimeout /> fn(_) { send(fired, 1) }
             }
         }
+        nil
     }
 
-    val endHead = fn() {
+    val endHead = fn():nil {
         val cancel = cancelled
         if (cancel != nil) { close(cancel) }
         expired = nil
@@ -225,7 +249,7 @@ val headerField = fn(line:str):[str, str] {
 
 // Reads the request line and header section, which together may take at
 // most `maxHeaderBytes`: the request's method, target, version, and headers.
-val readHead = fn(input:map, maxHeaderBytes:num):map {
+val readHead = fn(input:Input, maxHeaderBytes:num):Head {
     // Empty lines before the request line are ignored, and not counted.
     val requestLine = fn():str {
         val text = input.line(maxHeaderBytes, 414)
@@ -247,7 +271,7 @@ val readHead = fn(input:map, maxHeaderBytes:num):map {
             && version[6] == "." && isDigits(version[7])
         reject(if (shaped) { 505 } else { 400 })
     }
-    val readFields = fn(headers:map):map {
+    val readFields = fn(headers:map<str, str>):map<str, str> {
         val text = input.line(maxHeaderBytes - input.taken(), 431)
         if (text == "") { return headers }
         // A line continuing the one before is obsolete folding.
@@ -284,7 +308,7 @@ val contentLength = fn(value:str|nil, maxBodyBytes:num):num {
 }
 
 // Reads a chunked body, discarding any trailer fields.
-val readChunked = fn(input:map, maxHeaderBytes:num, maxBodyBytes:num):bytes {
+val readChunked = fn(input:Input, maxHeaderBytes:num, maxBodyBytes:num):bytes {
     val readChunks = fn(body:bytes):bytes {
         val sizeText = trim(split(input.line(maxHeaderBytes, 400), ";")[0])
         if (sizeText == "" || len(sizeText) > 15) { reject(400) }
@@ -316,11 +340,11 @@ val readChunked = fn(input:map, maxHeaderBytes:num, maxBodyBytes:num):bytes {
 }
 
 // The target's decoded path and its query parameters.
-val parseTarget = fn(target:str):[str, map] {
+val parseTarget = fn(target:str):[str, map<str, str>] {
     val parts = split(target, "?")
     val query = if (len(parts) > 1) { join(parts[1:], "?") } else { "" }
     val parameters = split(query, "&")
-    val readParameters = fn(i:num, out:map):map {
+    val readParameters = fn(i:num, out:map<str, str>):map<str, str> {
         if (i == len(parameters)) { return out }
         if (parameters[i] == "") { return recur(i + 1, out) }
         val pair = split(parameters[i], "=")
@@ -332,7 +356,7 @@ val parseTarget = fn(target:str):[str, map] {
 
 // Reads one request: the request map and whether the connection closes after
 // its response.
-val readRequest = fn(connection:tcp.Connection, input:map, options:map):[map, bool] {
+val readRequest = fn(connection:tcp.Connection, input:Input, options:Options):[Request, bool] {
     val maxHeaderBytes = options.maxHeaderBytes ?? 8192
     val maxBodyBytes = options.maxBodyBytes ?? 1048576
     input.startHead()
@@ -355,12 +379,12 @@ val readRequest = fn(connection:tcp.Connection, input:map, options:map):[map, bo
     val [path, query] = parseTarget(head.target)
     val tokens = split(lower(headers.connection ?? ""), ",")
     val closing = head.version == "HTTP/1.0" || contains(mapList(tokens, trim), "close")
-    val request = {method: head.method, path: path, query: query, headers: headers, body: body, params: {}}
+    val request:Request = {method: head.method, path: path, query: query, headers: headers, body: body, params: {}}
     [request, closing]
 }
 
-val mapList = fn(values:list, f:fn):list {
-    val go = fn(i:num, out:list):list { if (i == len(values)) { out } else { recur(i + 1, out :+ f(values[i])) } }
+val mapList = fn<T, U>(values:list<T>, f:fn<U, T>):list<U> {
+    val go = fn(i:num, out:list<U>):list<U> { if (i == len(values)) { out } else { recur(i + 1, out :+ f(values[i])) } }
     go(0, [])
 }
 
@@ -390,7 +414,7 @@ val reason = fn(status:num):str {
 
 // A handler's result as a response map, or a `500` when it is not a valid
 // response.
-val normalize = fn(response):map {
+val normalize = fn(response:any|nil):Answer {
     val valid = match response {
         _:str => true
         {status: status} => match status {
@@ -400,33 +424,32 @@ val normalize = fn(response):map {
         _ => false
     }
     if (!valid) { return {status: 500} }
-    val result = match response {
+    match response {
         text:str => {status: 200, body: text}
-        given:map => given
-        _ => {status: 500}
-    }
-    match result.body {
-        nil => result
-        _:str => result
-        _:bytes => result
+        // A body of anything but text or bytes is not a response.
+        given:map => match given.body {
+            nil => given as Answer
+            _:str => given as Answer
+            _:bytes => given as Answer
+            _ => {status: 500}
+        }
         _ => {status: 500}
     }
 }
 
 // Writes `response`; `head` sends no body, as for `HEAD`.
-val respond = fn(connection:tcp.Connection, response, head:bool, closing:bool) {
+val respond = fn(connection:tcp.Connection, response:any|nil, head:bool, closing:bool) {
     val result = normalize(response)
     val status = result.status
     val body = result.body ?? ""
     val data = match body {
         text:str => toBytes(text)
         bytes:bytes => bytes
-        _ => 0x""
     }
     val bodiless = status == 204 || status == 304
     val headers = result.headers ?? {}
     val keysGiven = keys(headers)
-    val writeHeaders = fn(i:num, out:str, seen:list):[str, list] {
+    val writeHeaders = fn(i:num, out:str, seen:list<str>):[str, list<str>] {
         if (i == len(keysGiven)) { return [out, seen] }
         val given = keysGiven[i]
         val name = "$given"
@@ -456,7 +479,7 @@ val respond = fn(connection:tcp.Connection, response, head:bool, closing:bool) {
 }
 
 // Calls `handler`; a throw is answered with `500`.
-val invoke = fn(handler:fn, request:map) {
+val invoke = fn(handler:Handler, request:Request):any|nil {
     defer onerror(_) { return {status: 500} }
     handler(request)
 }
@@ -464,7 +487,7 @@ val invoke = fn(handler:fn, request:map) {
 // --- Serving -----------------------------------------------------------------
 
 // Serves one connection's requests, in order, until it closes.
-val serveConnection = fn(connection:tcp.Connection, handler:fn, options:map) {
+val serveConnection = fn(connection:tcp.Connection, handler:Handler, options:Options) {
     defer tcp.close(connection)
     defer onerror(_) { return nil }
     val input = reader(connection, options)
@@ -476,10 +499,10 @@ val serveConnection = fn(connection:tcp.Connection, handler:fn, options:map) {
 }
 
 // Reads and answers the next request: "open" to read another, or "closed".
-val handleNext = fn(connection:tcp.Connection, input:map, handler:fn, options:map):str {
+val handleNext = fn(connection:tcp.Connection, input:Input, handler:Handler, options:Options):str {
     defer onerror(error) {
         match error {
-            {type: "http.reject", data: data} => respond(connection, {status: data.status}, false, true)
+            {type: "http.reject", data: {status: status:num}} => respond(connection, {status: status}, false, true)
             _ => nil
         }
         return "closed"
@@ -502,7 +525,7 @@ val handleNext = fn(connection:tcp.Connection, input:map, handler:fn, options:ma
  * - `maxHeaderBytes`, 8192: the largest request line and header section;
  * - `maxBodyBytes`, 1048576: the largest body, after chunked decoding.
  */
-export val serve = fn(listener:tcp.Listener, handler:fn, options:map = {}) {
+export val serve = fn(listener:tcp.Listener, handler:Handler, options:Options = {}) {
     val accept = fn() {
         match tcp.accept(listener) {
             nil => nil
@@ -520,8 +543,8 @@ export val serve = fn(listener:tcp.Listener, handler:fn, options:map = {}) {
 // The params `pattern` matches `path` with, or nil. Segments are what lies
 // between `/`s: `:name` matches one non-empty segment, and a final `*name`
 // the remaining segments, one or more, joined with `/`.
-val matchPath = fn(pattern:list<str>, path:list<str>):map|nil {
-    val go = fn(i:num, params:map):map|nil {
+val matchPath = fn(pattern:list<str>, path:list<str>):map<str, str>|nil {
+    val go = fn(i:num, params:map<str, str>):map<str, str>|nil {
         if (i == len(pattern)) {
             return if (i == len(path)) { params } else { nil }
         }
@@ -549,11 +572,11 @@ val matchPath = fn(pattern:list<str>, path:list<str>):map|nil {
  * the response is `405` with an `Allow` header; when no pattern matches, it
  * is `404`.
  */
-export val router = fn(routes:list):fn {
-    val compiled = mapList(routes, fn(route) { [route[0], split(route[1], "/"), route[2]] })
-    fn(request:map) {
+export val router = fn(routes:list<[str, str, Handler]>):Handler {
+    val compiled = mapList(routes, fn(route:[str, str, Handler]):[str, list<str>, Handler] { [route[0], split(route[1], "/"), route[2]] })
+    fn(request:Request):any|nil {
         val path = split(request.path, "/")
-        val find = fn(i:num, allowed:list<str>) {
+        val find = fn(i:num, allowed:list<str>):any|nil {
             if (i == len(compiled)) {
                 if (len(allowed) == 0) { return {status: 404} }
                 return {status: 405, headers: {Allow: join(allowed, ", ")}}

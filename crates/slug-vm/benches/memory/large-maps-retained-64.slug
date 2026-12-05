@@ -1,8 +1,8 @@
-val fill = fn(key, map) {
+val fill = fn(key:num, map:map<num, num>):map<num, num> {
     if (key == 1024) { map } else { recur(key + 1, map + {[key]: key}) }
 }
 
-val build = fn(remaining, snapshots, value) {
+val build = fn(remaining:num, snapshots:list<map<num, num>>, value:map<num, num>):list<map<num, num>> {
     if (remaining == 0) {
         snapshots
     } else {

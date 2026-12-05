@@ -10,7 +10,7 @@ val TICKS = 300
 val KEYS = ["h", "j", "k", "l", "y", "u", "b", "n"]
 
 // FNV-1a over the rows, 32-bit.
-val checksum = fn(rows:list):num {
+val checksum = fn(rows:list<str>):num {
     val frame = toBytes(join(rows, "\n"))
     val go = fn(i:num, hash:num):num {
         if (i == len(frame)) { hash } else { recur(i + 1, ((hash ^ frame[i]) * 16777619) & 0xFFFFFFFF) }

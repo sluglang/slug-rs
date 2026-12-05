@@ -1,16 +1,16 @@
 // Runs scoped cleanup on every call and recovers one in every eight calls
 // from a thrown error.
-val step = fn(value) {
+val step = fn(value:num):num {
     defer onerror(err) { match err { {code: code:num} => code; _ => throw err } }
     if (value % 8 == 0) { throw {code: 1} }
     value % 5
 }
-val tracked = fn(value, cleanups) {
+val tracked = fn(value:num, cleanups:num):num {
     var done = cleanups
     defer { done = done + 1 }
     step(value)
 }
-val run = fn(remaining, total) {
+val run = fn(remaining:num, total:num):num {
     if (remaining == 0) { total } else { recur(remaining - 1, total + tracked(remaining, 0)) }
 }
 val main = fn() { println(run(100_000, 0)) }
