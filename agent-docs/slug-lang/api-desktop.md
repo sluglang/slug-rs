@@ -106,7 +106,7 @@ type Request = {
     method: str, path: str, query: map<str, str>,
     headers: map<str, str>, params: map<str, str>, body: bytes|nil
 }
-type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|chan|nil}
+type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|chan<str|bytes>|nil}
 type Response = str|Answer
 type Handler = fn<Response, Request>
 type Route = [str, str, Handler]
@@ -131,7 +131,8 @@ Paths and query parameters are decoded; header names are lowercased.
 
 Return a string for a 200 text response, or a map with `status` and optional
 `headers` and `body`. A body can be a string, bytes, or a channel of strings
-or bytes for streaming; close the channel to end the response. Client
+or bytes for streaming, declared `chan<str|bytes>` (channels are invariant,
+so a `chan<str>` is not one); close the channel to end the response. Client
 disconnect closes that channel, so further sends fail. Invalid responses or
 handler errors produce a 500 response unless an `http.reject` specifies another
 status.

@@ -33,7 +33,7 @@
  * `Content-Length`, a default `Content-Type`, and `Connection: close` when it
  * closes the connection.
  *
- * A body can also be a channel of strings or bytes, for a response that
+ * A body can also be a channel of strings or bytes, `chan<str|bytes>`, for a response that
  * arrives over time, such as server-sent events: the server writes each
  * value as it is received, and ends the response and closes the connection
  * when the channel is closed. When the client goes away, the server closes
@@ -104,7 +104,7 @@ export type Response = str|Answer
 /**
  * A response as a status, with optional headers and a body.
  */
-export type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|chan|nil}
+export type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|chan<str|bytes>|nil}
 
 /**
  * What `serve` calls with each request, and `router` builds.
@@ -625,7 +625,7 @@ val normalize = fn(response:Response):Answer {
 // Writes each value received from `channel` until it is closed, then
 // returns; when a write fails because the client went away, closes the
 // channel first.
-val stream = fn(connection:tcp.Connection, channel:chan<any|nil>) {
+val stream = fn(connection:tcp.Connection, channel:chan<str|bytes>) {
     defer onerror(_) {
         close(channel)
         return nil
@@ -635,7 +635,6 @@ val stream = fn(connection:tcp.Connection, channel:chan<any|nil>) {
             nil => nil
             text:str => { tcp.write(connection, text); recur() }
             data:bytes => { tcp.write(connection, data); recur() }
-            _ => recur()
         }
     }
     next()
@@ -697,7 +696,7 @@ val respond = fn(connection:tcp.Connection, response:Response, head:bool, closin
 
 // Writes a response whose body is `channel`: its head, with no length, so
 // the body runs until the connection closes, then the stream.
-val streamed = fn(connection:tcp.Connection, result:Answer, channel:chan<any|nil>, head:bool) {
+val streamed = fn(connection:tcp.Connection, result:Answer, channel:chan<str|bytes>, head:bool) {
     val headers = result.headers ?? {}
     val keysGiven = keys(headers)
     val writeHeaders = fn(i:num, out:str):str {

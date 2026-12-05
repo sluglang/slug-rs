@@ -153,6 +153,11 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- **Breaking:** `slug.net.http`'s `Answer` body is
+  `str|bytes|chan<str|bytes>|nil`, where it was a bare `chan`, which strict
+  typing reads as `chan<any|nil>`. As channels are invariant, a streaming
+  handler's channel is declared `chan<str|bytes>`; Crawl's event streams
+  are, so its web module compiles under strict typing.
 - Modules in an import cycle have types: a module checked while another in
   its cycle is being checked sees that one's interface, its types, schemas,
   and foreign functions, and its other exports by their annotations, where
