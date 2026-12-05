@@ -1413,7 +1413,12 @@ preconditions above as the condition for switching; its path is:
   now identical to their `typed-` twins, which could go. The conformance corpus
   is typed too; its runner cleared `SLUG_STRICT` with the rest of the
   environment, so it now passes it on. It found a module used as a value
-  untyped under strict typing, now `map<str, any|nil>`.
+  untyped under strict typing, now `map<str, any|nil>`. The Rust tests' Slug
+  programs are being typed: of 284 failing under strict typing, the tests
+  of gradual typing itself are marked `gradual_only!()` (user decision,
+  2026-12-05), ending under `SLUG_STRICT=1`, so the switch deletes exactly
+  those; the rest are annotated, or reach a runtime check through `as`.
+  Six more checker gaps found on the way are fixed (changelog).
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

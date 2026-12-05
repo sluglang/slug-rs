@@ -5,7 +5,7 @@ fn returns_early_from_nested_function_control_flow() {
     let path = fixture_path("explicit-return");
     fs::write(
         &path,
-        "val firstPositive = fn(a, b) {\n\
+        "val firstPositive = fn(a:num, b:num):num {\n\
            if (a > 0) { return a }\n\
            if (b > 0) { return b }\n\
            0 - 1\n\
@@ -34,12 +34,12 @@ fn defers_run_when_their_innermost_block_exits() {
     let path = fixture_path("defer-block-scopes");
     fs::write(
         &path,
-        "val run = fn(flag) {\n\
+        "val run = fn(flag:bool) {\n\
            defer { println(\"function\") }\n\
            if (flag) { println(\"no defer here\") }\n\
            val inner = {\n\
              if (flag) { defer { println(\"if block\") }; println(\"in if\") }\n\
-             match flag { true => { defer { println(\"arm block\") }; println(\"in arm\") } }\n\
+             match flag { true => { defer { println(\"arm block\") }; println(\"in arm\") }; false => nil }\n\
              println(\"end of inner\")\n\
              1\n\
            }\n\
@@ -67,7 +67,7 @@ fn reuses_function_frames_for_tail_recursion() {
     let path = fixture_path("recur");
     fs::write(
         &path,
-        "val countTo = fn(n, total) {\n\
+        "val countTo = fn(n:num, total:num):num {\n\
            if (n == 0) { total } else { recur(n - 1, total + 1) }\n\
          }\n\
          println(countTo(100_000, 0))\n",
@@ -89,7 +89,7 @@ fn recur_preserves_values_captured_by_earlier_iterations() {
     let path = fixture_path("recur-capture");
     fs::write(
         &path,
-        "val retain = fn(n, saved) {\n\
+        "val retain = fn(n:num, saved:fn<any|nil>):any|nil {\n\
            val current = n\n\
            if (n == 0) { saved() } else { recur(n - 1, fn() { current }) }\n\
          }\n\
@@ -115,27 +115,27 @@ fn matches_literals_and_lists_with_case_local_bindings() {
     let path = fixture_path("match");
     fs::write(
         &path,
-        "val describe = fn(value) {\n\
+        "val describe = fn(value:num|bool|list<num>) {\n\
            match value {\n\
              0 => \"zero\"\n\
              [head, ...tail] => head + tail[0]\n\
              _ => \"other\"\n\
            }\n\
          }\n\
-         val sum = fn(xs, total) {\n\
+         val sum = fn(xs:list<num>, total:num) {\n\
            match xs {\n\
              [] => total\n\
              [head, ...tail] => recur(tail, total + head)\n\
            }\n\
          }\n\
-         val bytes = fn(value) {\n\
+         val bytes = fn(value:bytes|num) {\n\
            match value {\n\
              [] => \"empty\"\n\
              [head, ...tail] => head + tail[0]\n\
              _ => \"other\"\n\
            }\n\
          }\n\
-         val has_bytes = fn(value) {\n\
+         val has_bytes = fn(value:bytes|nil) {\n\
            match value {\n\
              [] => false\n\
              [...] => true\n\
@@ -192,7 +192,7 @@ fn separates_match_cases_in_a_callback_passed_to_a_call() {
     fs::write(
         &path,
         "@testWith(1,)\n\
-         val apply = fn(callback) { callback(1) }\n\
+         val apply = fn(callback:fn<str, num>):str { callback(1) }\n\
          println(apply(fn(value) {\n\
            match value {\n\
              1 => \"one\"\n\
@@ -224,7 +224,7 @@ fn binds_whole_values_with_nested_at_patterns() {
     let path = fixture_path("at-patterns");
     fs::write(
         &path,
-        "val describe = fn(value) match {\n\
+        "val describe = fn(value:list<num>) match {\n\
            whole @ [head, ...tail] => whole[0] + head + tail[0]\n\
            _ => nil\n\
          }\n\
@@ -248,7 +248,7 @@ fn failed_nested_at_patterns_continue_to_later_cases() {
     let path = fixture_path("failed-at-pattern");
     fs::write(
         &path,
-        "val inspect = fn(value) match {\n\
+        "val inspect = fn(value:list<num>) match {\n\
            whole @ [1, 3] => whole[0]\n\
            [left, right] => left + right\n\
            _ => nil\n\
@@ -304,17 +304,17 @@ fn function_match_bodies_test_each_parameter() {
     fs::write(
         &path,
         "var limit = 2\n\
-         val step = fn(values, total, label) match {\n\
+         val step = fn(values:list<num>, total:num, label:str) match {\n\
            [[], ...] => \"$label $total\"\n\
            [[head, ...tail], _, _] if head > 9 => recur(tail, total, label)\n\
            [[^limit, ...tail], ...] => recur(tail, total * 100, label)\n\
            [[head, ...tail], ...] => recur(tail, total + head, label)\n\
          }\n\
-         val count = fn(n, seen) match {\n\
+         val count = fn(n:num, seen:list<num>):list<num> match {\n\
            [0, _] => seen\n\
            [_, _] => { val read = fn() { n }; recur(n - 1, seen :+ read()) }\n\
          }\n\
-         val pair = fn(left, right) match {\n\
+         val pair = fn(left:num, right:num) match {\n\
            [1, other] => other\n\
            [first, ...rest] => first + len(rest)\n\
          }\n\
@@ -345,10 +345,10 @@ fn pinned_patterns_observe_global_local_and_captured_bindings() {
     fs::write(
         &path,
         "var expected = 1\n\
-         val global_match = fn(value) match { ^expected => true; _ => false }\n\
-         val make_matcher = fn(expected) { fn(value) match { ^expected => true; _ => false } }\n\
+         val global_match = fn(value:num) match { ^expected => true; _ => false }\n\
+         val make_matcher = fn(expected:num) { fn(value:num) match { ^expected => true; _ => false } }\n\
          val captured_match = make_matcher(2)\n\
-         val local_match = fn(expected, value) { match value { ^expected => true; _ => false } }\n\
+         val local_match = fn(expected:num, value:num) { match value { ^expected => true; _ => false } }\n\
          println(global_match(1), captured_match(2), local_match(3, 3))\n\
          expected = 2\n\
          println(global_match(1), global_match(2))\n",
@@ -380,7 +380,7 @@ fn matches_literal_and_pinned_case_alternatives() {
         "var pinned = \"slug\"\n\
          var p1 = 1\n\
          var p2 = 2\n\
-         var f = fn(x) {\n\
+         var f = fn(x:any|nil) {\n\
            match x {\n\
              \"hello\", \"hi\" => \"greeting\"\n\
              \"bye\" => \"farewell\"\n\
@@ -569,14 +569,14 @@ fn match_guards_use_case_bindings_and_continue_after_false() {
     let path = fixture_path("match-guards");
     fs::write(
         &path,
-        "val classify = fn(value) {\n\
+        "val classify = fn(value:num) {\n\
            match value {\n\
              n if n > 0 => \"positive\"\n\
              0 => \"zero\"\n\
              _ => \"negative\"\n\
            }\n\
          }\n\
-         val firstLong = fn(value) {\n\
+         val firstLong = fn(value:list<num>) {\n\
            match value {\n\
              [head, ...tail] if tail[0] > 10 => head\n\
              [head, ...tail] => tail[0]\n\
@@ -632,10 +632,10 @@ fn matches_string_keyed_maps_with_nested_patterns_and_extra_entries() {
     let path = fixture_path("map-patterns");
     fs::write(
         &path,
-        "val describe = fn(user) {\n\
+        "val describe = fn(user:map<str, any|nil>|list<num>) {\n\
            match user {\n\
              {name: \"Slug\"} => \"known\"\n\
-             {name, age: years} if years > 17 => name\n\
+             {name, age: years:num} if years > 17 => name\n\
              _ => \"other\"\n\
            }\n\
          }\n\
@@ -713,7 +713,7 @@ fn empty_map_patterns_do_not_match_non_empty_maps() {
     let path = fixture_path("empty-map-pattern");
     fs::write(
         &path,
-        "var f = fn(x) {\n\
+        "var f = fn(x:map<str, str>) {\n\
            match x {\n\
              {} => \"empty map\"\n\
              {\"k\": k} => \"map with \" + k\n\
@@ -746,14 +746,14 @@ fn computed_map_pattern_keys_support_expressions_and_lexical_bindings() {
     fs::write(
         &path,
         "val globalKey = \"status\"\n\
-         val read = fn(prefix) {\n\
+         val read = fn(prefix:str) {\n\
            val suffix = \"tus\"\n\
-           fn(value) match {\n\
-             {[prefix + suffix]: result, ...rest} => result + rest.extra\n\
+           fn(value:map<str, str>) match {\n\
+             {[prefix + suffix]: result, ...rest} => result + (rest.extra ?? \"\")\n\
              _ => \"missing\"\n\
            }\n\
          }\n\
-         val destructure = fn(key, value) { val {[key]: found} = value; found }\n\
+         val destructure = fn(key:str, value:map<str, str>):str|nil { val {[key]: found} = value; found }\n\
          val exact = match ({[1]: \"one\"}) { {|[1]: result|} => result; _ => \"missing\" }\n\
          val alternative = match ({status: \"ready\"}) {\n\
            {[globalKey]: \"ok\"}, {[globalKey]: \"ready\"} => \"alternative\"\n\
@@ -834,17 +834,17 @@ fn function_match_bodies_follow_parameter_subject_rules() {
     let path = fixture_path("function-match");
     fs::write(
         &path,
-        "val classify = fn(value) match {\n\
+        "val classify = fn(value:num) match {\n\
            0 => \"zero\"\n\
            n if n > 0 => \"positive\"\n\
            _ => \"negative\"\n\
          }\n\
-         val pair = fn(left, right) match {\n\
+         val pair = fn(left:num, right:num) match {\n\
            [1, 2] => \"one-two\"\n\
            _ => \"other\"\n\
          }\n\
          val empty = fn() match { [] => \"empty\" }\n\
-         val sum = fn(xs, total) match {\n\
+         val sum = fn(xs:list<num>, total:num) match {\n\
            [[], total] => total\n\
            [[head, ...tail], total] => recur(tail, total + head)\n\
          }\n\
@@ -897,9 +897,8 @@ fn captures_remaining_map_entries_in_match_and_destructuring() {
     fs::write(
         &path,
         "val {name, ...rest} = {name: \"Slug\", status: \"ok\", active: true}\n\
-         val describe = fn(user) match {\n\
+         val describe = fn(user:{name: str, status: str, age: num}) match {\n\
            {name, ...remaining} => name + \":\" + remaining.status\n\
-           _ => \"missing\"\n\
          }\n\
          println(name, rest.status, rest.active, describe({name: \"Eve\", status: \"ready\", age: 3}))\n",
     )
@@ -946,11 +945,11 @@ fn discards_anonymous_list_and_map_pattern_remainders() {
     fs::write(
         &path,
         "val [first, ...] = [1, 2, 3]\n\
-         val list_head = fn(values) match {\n\
+         val list_head = fn(values:list<num>) match {\n\
            [head, ...] => head\n\
            _ => nil\n\
          }\n\
-         val map_name = fn(value) match {\n\
+         val map_name = fn(value:map<str, any|nil>) match {\n\
            {name, ...} => name\n\
            _ => nil\n\
          }\n\
@@ -1016,7 +1015,7 @@ fn exact_map_patterns_reject_extra_entries() {
     let path = fixture_path("exact-map-patterns");
     fs::write(
         &path,
-        "val describe = fn(user) match {\n\
+        "val describe = fn(user:map<str, any|nil>) match {\n\
            {|name: \"Slug\", active: true|} => \"exact\"\n\
            {name} => name\n\
            _ => \"other\"\n\
@@ -1079,7 +1078,7 @@ fn rejects_recur_outside_a_function_or_tail_position() {
     );
 
     let non_tail = fixture_path("non-tail-recur");
-    fs::write(&non_tail, "val invalid = fn(n) { recur(n) + 1 }\n")
+    fs::write(&non_tail, "val invalid = fn(n:num) { recur(n) + 1 }\n")
         .expect("write non-tail recur source");
     let output = slug()
         .arg(&non_tail)
@@ -1098,7 +1097,7 @@ fn rejects_recur_outside_a_function_or_tail_position() {
     let missing_parameter = fixture_path("missing-parameter-recur");
     fs::write(
         &missing_parameter,
-        "val invalid = fn(n) { recur() }\ninvalid(1)\n",
+        "val invalid = fn(n:num) { recur() }\ninvalid(1)\n",
     )
     .expect("write missing-parameter recur source");
     let output = slug()
@@ -1121,11 +1120,11 @@ fn recur_uses_the_ordinary_call_binding_rules() {
     let path = fixture_path("recur-call-binding");
     fs::write(
         &path,
-        "val defaulted = fn(value = 7) { if (value == 7) { value } else { recur() } }\n\
-         val variadic = fn(first = 1, ...rest) {\n\
+        "val defaulted = fn(value:num = 7):num { if (value == 7) { value } else { recur() } }\n\
+         val variadic = fn(first:num = 1, ...rest:num):list<num> {\n\
            if (first == 0) { rest } else { recur(first = 0, rest = rest) }\n\
          }\n\
-         val matched = fn(value = 2, ...rest) match {\n\
+         val matched = fn(value:num = 2, ...rest:num):list<num> match {\n\
            [0, rest] => rest\n\
            [value, rest] => recur(value - 1, ...rest)\n\
          }\n\
@@ -1245,7 +1244,7 @@ fn runs_deferred_actions_in_lifo_order_on_normal_return() {
     let path = fixture_path("defer");
     fs::write(
         &path,
-        "val finish = fn(shouldThrow) {\n\
+        "val finish = fn(shouldThrow:bool) {\n\
            defer println(\"outer\")\n\
            {\n\
              defer println(\"inner\")\n\
@@ -1274,7 +1273,7 @@ fn runs_top_level_deferred_block_after_rebinding_a_called_global() {
         &path,
         "defer { println(\"closing file\") }\n\
          val original_println = println\n\
-         val println = fn(...args) { original_println(\"PL:\", ...args) }\n",
+         val println = fn(...args:any|nil):nil { original_println(\"PL:\", ...args) }\n",
     )
     .expect("write deferred source");
     let output = slug().arg(&path).output().expect("run deferred source");
@@ -1374,7 +1373,7 @@ fn recovers_errors_with_defer_onerror_and_resumes_the_caller() {
     let path = fixture_path("defer-onerror");
     fs::write(
         &path,
-        "val fail = fn(pass) {\n\
+        "val fail = fn(pass:bool) {\n\
            defer println(\"always\")\n\
            defer onerror(err) { println(\"caught\", err)\n 10 }\n\
            defer onsuccess println(\"success\")\n\
@@ -1403,12 +1402,12 @@ fn exposes_checked_faults_to_defer_onerror_as_structured_values() {
     fs::write(
         &path,
         "val fail = fn() {\n\
-           defer onerror(err) { println(err.type, err.msg, err.data)\n 42 }\n\
+           defer onerror(err) { val e = err as {type: str, msg: str, data: any|nil}\n println(e.type, e.msg, e.data)\n 42 }\n\
            1 / 0\n\
          }\n\
          println(\"after\", fail())\n\
-         val pick = fn(xs, i) {\n\
-           defer onerror(err) { println(err.type, err.msg)\n 0 }\n\
+         val pick = fn(xs:list<num>, i:num):num {\n\
+           defer onerror(err) { val e = err as {type: str, msg: str}\n println(e.type, e.msg)\n 0 }\n\
            xs[i]\n\
          }\n\
          println(\"picked\", pick([1], 3))\n",
@@ -1492,7 +1491,7 @@ fn recur_exits_nested_scopes_before_starting_the_next_iteration() {
     let path = fixture_path("recur-nested-defer");
     fs::write(
         &path,
-        "val count = fn(n) {\n\
+        "val count = fn(n:num):num {\n\
            {\n\
              defer println(n)\n\
              if (n == 0) { 0 } else { recur(n - 1) }\n\
@@ -1647,7 +1646,7 @@ fn deferred_work_completes_calls_nested_more_than_one_level() {
 fn deferred_work_completes_callees_that_leave_block_scopes() {
     let output = run_cleanup_source(
         "defer-callee-scopes",
-        "val shape = fn(flag) {\n\
+        "val shape = fn(flag:bool) {\n\
            defer { println(\"shape defer\") }\n\
            if (flag) {\n\
              val changed = 5\n\

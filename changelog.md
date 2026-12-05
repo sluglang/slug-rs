@@ -153,6 +153,21 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Typing the Rust tests' programs for strict typing found six checker
+  gaps, now fixed: a `map<any, V>` read by a key of type `any` gives
+  `V|nil` (it had no type); `{...}` covers every map and `{}` only the
+  empty one, in match coverage; positional arguments past the fixed
+  parameters, before a spread, fill the variadic parameter, as
+  `log("tag:", ...values)`; a list given by name to a variadic parameter,
+  `collect(rest = [2, 3])`, is checked by its elements; a module function
+  that shadows an implicit builtin, as `println`, is not what code before
+  its declaration names, as it is not when it runs; and `???` is of type
+  `never`, as it always throws.
+- The CLI tests' programs are being typed for strict typing. A test of
+  gradual typing itself, as of an untyped parameter's inferred type, begins
+  `gradual_only!()`, which ends it under `SLUG_STRICT=1`; the switch to
+  strict typing deletes them. `types_and_values`, `patterns_and_cleanup`,
+  and `language_core` pass under strict typing.
 - The ESP32-S3 firmware programs, `blink.slug` and `tasks.slug`, are typed,
   so every Slug file in the repository but the fixtures meant to fail now
   compiles under strict typing.

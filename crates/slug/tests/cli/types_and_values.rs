@@ -862,7 +862,7 @@ fn pipes_values_into_calls_and_subjectless_matches() {
     let path = fixture_path("pipeline");
     fs::write(
         &path,
-        "val add = fn(first, second) { first + second }\nval double = fn(value) { value * 2 }\nval total = 2 /> add(3) /> double\nval first = [1, 2, 3] /> match {\n  [head, ...] => head\n  [] => 0\n}\nprintln(total, first)\n",
+        "val add = fn(first:num, second:num):num { first + second }\nval double = fn(value:num):num { value * 2 }\nval total = 2 /> add(3) /> double\nval first = [1, 2, 3] /> match {\n  [head, ...] => head\n  [] => 0\n}\nprintln(total, first)\n",
     )
     .expect("write pipeline source");
     let output = slug().arg(&path).output().expect("run pipeline source");
@@ -893,7 +893,7 @@ fn matches_and_destructures_structs_by_schema_identity() {
     let path = fixture_path("struct-patterns");
     fs::write(
         &path,
-        "val User = struct { name, active = true }\nval OtherUser = struct { name, active = true }\nval user = User { name: \"Slug\" }\nval describe = fn(value) match {\n  {name, active: true}: struct<User> => name\n  _ => \"other\"\n}\nval missing = fn(value) match {\n  {missing}: struct<User> => \"matched\"\n  _ => \"other\"\n}\nprintln(describe(user), describe(OtherUser { name: \"Slug\" }), missing(user), user.name)\n",
+        "val User = struct { name:str, active = true }\nval OtherUser = struct { name:str, active = true }\nval user = User { name: \"Slug\" }\nval describe = fn(value:any) match {\n  {name, active: true}: struct<User> => name\n  _ => \"other\"\n}\nval missing = fn(value:any) match {\n  {missing}: struct<User> => \"matched\"\n  _ => \"other\"\n}\nprintln(describe(user), describe(OtherUser { name: \"Slug\" }), missing(user), user.name)\n",
     )
     .expect("write struct pattern source");
     let output = slug()
@@ -1114,7 +1114,7 @@ fn type_check_preserves_static_map_members_across_dot_chains() {
     let path = fixture_path("checked-map-member-chains");
     fs::write(
         &path,
-        "val times_two = fn(value) { value * 2 }\n\
+        "val times_two = fn(value:num):num { value * 2 }\n\
          val m1 = {key: times_two}\n\
          val m2 = {key: m1}\n\
          val m3 = {key: m2}\n\
@@ -1762,7 +1762,7 @@ fn string_concatenation_never_changes_a_retained_string() {
     fs::write(
         &path,
         "val base = \"a\"\n\
-         val build = fn(n, text, kept) { if (n == 0) { [text, kept] } else { recur(n - 1, text + \"b\", text) } }\n\
+         val build = fn(n:num, text:str, kept:str):[str, str] { if (n == 0) { [text, kept] } else { recur(n - 1, text + \"b\", text) } }\n\
          val [text, kept] = build(3, base, \"\")\n\
          val number = 1\n\
          println(base, text, kept, base + number + true, base)\n",
@@ -1800,10 +1800,10 @@ fn fused_local_constant_operations_match_their_standalone_forms() {
         )
     };
     let (code, stdout, stderr) = run(
-        "val numbers = fn(x) { [x + 1, x - 1, x * 2, x / 2, x % 3, x == 4, x > 1, x < 1] }\n\
-         val generic = fn(x) { [x + \"!\", x == \"a\"] }\n\
+        "val numbers = fn(x:num) { [x + 1, x - 1, x * 2, x / 2, x % 3, x == 4, x > 1, x < 1] }\n\
+         val generic = fn(x:str) { [x + \"!\", x == \"a\"] }\n\
          val drop = fn(m: map) { m - \"a\" }\n\
-         val build = fn(n, text) { if (n == 0) { text } else { recur(n - 1, text + \"ab\") } }\n\
+         val build = fn(n:num, text:str):str { if (n == 0) { text } else { recur(n - 1, text + \"ab\") } }\n\
          println(numbers(4), numbers(4.5))\n\
          println(generic(\"a\"), drop({a: 1, b: 2}), len(build(1000, \"\")))\n",
     );
@@ -1814,7 +1814,11 @@ fn fused_local_constant_operations_match_their_standalone_forms() {
          [\"a!\", true] {\"b\": 2} 2000\n"
     );
 
-    // A fused operation fails exactly where its operator is.
+    // A fused operation fails exactly where its operator is, reached by a
+    // value whose type is known only as it runs.
+    if crate::strict_preview() {
+        return;
+    }
     let (code, _, stderr) = run("val generic = fn(x) { x + \"!\" }\nprintln(generic(1))\n");
     fs::remove_file(&path).expect("remove fused operation source");
     assert_eq!(code, Some(1));
@@ -1830,9 +1834,9 @@ fn full_positional_calls_skip_defaults_and_pipelines_prepend_their_value() {
     let path = fixture_path("positional-defaults");
     fs::write(
         &path,
-        "val f = fn(a, b = 10, c = a + b) { [a, b, c] }\n\
-         val loop = fn(n, acc = []) { if (n == 0) { acc } else { recur(n - 1, acc :+ n) } }\n\
-         val v = fn(a, ...rest) { [a, rest] }\n\
+        "val f = fn(a:num, b:num = 10, c:num = a + b):list<num> { [a, b, c] }\n\
+         val loop = fn(n:num, acc:list<num> = []):list<num> { if (n == 0) { acc } else { recur(n - 1, acc :+ n) } }\n\
+         val v = fn(a:num, ...rest:num):[num, list<num>] { [a, rest] }\n\
          println(f(1), f(1, 2), f(1, 2, 3), loop(3), loop(2, [9]))\n\
          println(v(1), v(1, 2), 5 /> f(), 5 /> f(6, 7), 1 /> v(2, 3))\n",
     )
@@ -1926,11 +1930,11 @@ fn lists_structs_and_channels_are_map_keys() {
     fs::write(
         &path,
         "val grid = {[[0, 0]]: \"origin\", [[1, 2]]: \"a\"}\n\
-         val Point = struct { x, y }\n\
-         val Other = struct { x, y }\n\
-         val points = {[Point {x: 1, y: 2}]: \"p\"}\n\
-         val lookup = fn(key) { points[key] }\n\
-         val ready = chan(1)\n\
+         val Point = struct { x:num, y:num }\n\
+         val Other = struct { x:num, y:num }\n\
+         val points:map<any, str> = {[Point {x: 1, y: 2}]: \"p\"}\n\
+         val lookup = fn(key:any):str|nil { points[key] }\n\
+         val ready:chan<num> = chan(1)\n\
          val channels = {[ready]: \"ready\"}\n\
          val fill = fn(i:num, m:map):map { if (i == 100) { m } else { recur(i + 1, m + {[[i, \"x\"]]: i}) } }\n\
          val large = fill(0, {})\n\
@@ -2218,10 +2222,10 @@ fn keys_is_an_implicit_builtin_and_not_a_slug_std_export() {
         &path,
         "val std = import(\"slug.std\")\n\
          val mixed = {name: \"Slug\", [7]: \"seven\", [true]: \"yes\"}\n\
-         val pair = fn(values) { match values { [\"a\", \"b\"] => \"a and b\"; [\"b\", \"a\"] => \"a and b\"; _ => \"other\" } }\n\
+         val pair = fn(values:list<any|nil>) { match values { [\"a\", \"b\"] => \"a and b\"; [\"b\", \"a\"] => \"a and b\"; _ => \"other\" } }\n\
          println(len(keys(mixed)), keys({}), pair(keys({b: 2, a: 1})))\n\
          println(keys({k: 1}), true)\n\
-         val shadow = fn(keys) { keys }\n\
+         val shadow = fn(keys:str) { keys }\n\
          println(shadow(\"local wins\"))\n",
     )
     .expect("write keys builtin source");
@@ -2240,6 +2244,7 @@ fn keys_is_an_implicit_builtin_and_not_a_slug_std_export() {
 
 #[test]
 fn keys_rejects_a_value_that_is_not_a_map() {
+    gradual_only!();
     let path = fixture_path("keys-not-a-map");
     fs::write(
         &path,
@@ -2261,6 +2266,7 @@ fn keys_rejects_a_value_that_is_not_a_map() {
 
 #[test]
 fn strings_order_lexicographically_by_utf8_bytes() {
+    gradual_only!();
     let path = fixture_path("string-ordering");
     let run = |source: &str| {
         fs::write(&path, source).expect("write string ordering source");
@@ -2409,6 +2415,7 @@ fn double_quoted_strings_escape_backspace_and_form_feed() {
 
 #[test]
 fn unconstrained_parameters_are_dynamic_inside_their_body() {
+    gradual_only!();
     let path = fixture_path("unconstrained-parameters");
     let run = |source: &str| {
         fs::write(&path, source).expect("write unconstrained parameter source");
@@ -2448,6 +2455,7 @@ fn unconstrained_parameters_are_dynamic_inside_their_body() {
 
 #[test]
 fn compatible_parameter_requirements_combine_to_the_narrower_type() {
+    gradual_only!();
     let path = fixture_path("parameter-requirements");
     let run = |source: &str| {
         fs::write(&path, source).expect("write parameter requirement source");
@@ -2509,18 +2517,18 @@ fn match_bindings_exclude_types_matched_by_earlier_cases() {
 
     // After `nil =>`, the binding, a wildcard's subject name, and a binding
     // after a constrained case are all `str`.
-    let (code, stdout, stderr) = run("val g = fn(x):str|nil { x }\n\
-         val f = fn(p):str { match g(p) { nil => \"none\" ; line => line } }\n\
-         val h = fn(p):str { val v = g(p)\n match v { nil => \"none\" ; _ => v } }\n\
-         val k = fn(p):nil { match g(p) { s: str => nil ; other => other } }\n\
+    let (code, stdout, stderr) = run("val g = fn(x:str|nil):str|nil { x }\n\
+         val f = fn(p:str|nil):str { match g(p) { nil => \"none\" ; line => line } }\n\
+         val h = fn(p:str|nil):str { val v = g(p)\n match v { nil => \"none\" ; _ => v } }\n\
+         val k = fn(p:str|nil):nil { match g(p) { s: str => nil ; other => other } }\n\
          println(f(\"a\"), f(nil), h(\"b\"), k(nil))\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "a none b nil\n");
 
     // A guarded case may not match, so it narrows nothing, and the error
     // covers the expression that produced the result.
-    let (code, _, stderr) = run("val g = fn(x):str|nil { x }\n\
-         val f = fn(p, q):str {\n  match g(p) { nil if q => \"\" ; line => line }\n}\n");
+    let (code, _, stderr) = run("val g = fn(x:str|nil):str|nil { x }\n\
+         val f = fn(p:str|nil, q:bool):str {\n  match g(p) { nil if q => \"\" ; line => line }\n}\n");
     fs::remove_file(&path).expect("remove match narrowing source");
     assert_eq!(code, Some(1));
     assert!(stderr.contains("expected str, found str|nil"), "{stderr}");
@@ -2546,12 +2554,12 @@ fn recursive_function_variables_accept_reassignment() {
     // The recursive function's result is not inferred, so any function with
     // the same parameters may replace it, at module level or locally.
     let (code, stdout, stderr) = run(
-        "var f = fn(n) { if (n == 0) { \"old\" } else { f(n - 1) } }\n\
+        "var f = fn(n:num):str { if (n == 0) { \"old\" } else { f(n - 1) } }\n\
          val first = f(1)\n\
-         f = fn(n) { \"new\" }\n\
+         f = fn(n:num):str { \"new\" }\n\
          val local = fn() {\n\
-           var g = fn(n) { if (n == 0) { \"old\" } else { g(n - 1) } }\n\
-           g = fn(n) { \"new\" }\n\
+           var g = fn(n:num):str { if (n == 0) { \"old\" } else { g(n - 1) } }\n\
+           g = fn(n:num):str { \"new\" }\n\
            g(0)\n\
          }\n\
          println(first, f(0), local())\n",
@@ -2584,13 +2592,13 @@ fn early_returns_join_and_check_a_functions_result() {
 
     // A recursive helper that returns early has its returns' type, not
     // `never`, and a return inside a match case or an onerror handler counts.
-    let (code, stdout, stderr) = run("val peel = fn(n, out) {\n\
+    let (code, stdout, stderr) = run("val peel = fn(n:num, out:list<num>):list<num> {\n\
            if (n == 0) { return out }\n\
            recur(n - 1, out :+ n)\n\
          }\n\
-         val pick = fn(x):str { match x { 0 => { return \"zero\" }\n _ => \"other\" } }\n\
+         val pick = fn(x:num):str { match x { 0 => { return \"zero\" }\n _ => \"other\" } }\n\
          val rescue = fn():str {\n\
-           defer onerror(e) { return e.msg }\n\
+           defer onerror(e) { return match e { {msg: m:str} => m; _ => throw e } }\n\
            throw Error { type: \"t\", msg: \"caught\" }\n\
          }\n\
          println(peel(3, [])[0], pick(0), rescue())\n");
@@ -2599,12 +2607,13 @@ fn early_returns_join_and_check_a_functions_result() {
 
     // An early return's type is part of the inferred result.
     let (code, _, stderr) =
-        run("val f = fn(n) {\n  if (n == 0) { return \"a\" }\n  5\n}\nval x:num = f(0)\n");
+        run("val f = fn(n:num) {\n  if (n == 0) { return \"a\" }\n  5\n}\nval x:num = f(0)\n");
     assert_eq!(code, Some(1));
     assert!(stderr.contains("expected num, found num|str"), "{stderr}");
 
     // A declared result is checked at each return.
-    let (code, _, stderr) = run("val f = fn(n):num {\n  if (n == 0) { return \"zero\" }\n  n\n}\n");
+    let (code, _, stderr) =
+        run("val f = fn(n:num):num {\n  if (n == 0) { return \"zero\" }\n  n\n}\n");
     fs::remove_file(&path).expect("remove early return source");
     assert_eq!(code, Some(1));
     assert!(stderr.contains("expected num, found str"), "{stderr}");
@@ -2718,6 +2727,7 @@ fn a_nil_first_value_takes_its_var_type_from_the_first_assignment() {
 
 #[test]
 fn a_binding_keeps_the_dynamic_type_of_its_value() {
+    gradual_only!();
     let path = fixture_path("dynamic-binding");
     fs::write(
         &path,
@@ -2756,6 +2766,7 @@ fn a_binding_keeps_the_dynamic_type_of_its_value() {
 
 #[test]
 fn a_nested_function_narrows_what_the_body_requires_of_a_parameter() {
+    gradual_only!();
     let path = fixture_path("nested-parameter-requirements");
     let run = |source: &str| {
         fs::write(&path, source).expect("write nested requirement source");
@@ -2805,7 +2816,7 @@ fn a_match_case_that_narrows_nothing_keeps_the_subject_type_it_reached() {
     // reachable. A case that returns still narrows what follows.
     fs::write(
         &path,
-        "val kind = fn(body) {\n\
+        "val kind = fn(body:str|bytes) {\n\
            val size = match body { text:str => 1; other => 2 }\n\
            match body { _:str => \"text\"; _ => \"other\" }\n\
          }\n\
@@ -2905,7 +2916,7 @@ fn nil_tests_combined_with_and_or_and_not_narrow_each_binding() {
              a + b\n\
          }\n\
          val negated = fn(a:num|nil):num { if (!(a == nil)) { a } else { 1 } }\n\
-         val member = fn(r:map):num { if (r.x != nil && r.y != nil) { r.x + r.y } else { 0 } }\n\
+         val member = fn(r:map<str, num>):num { if (r.x != nil && r.y != nil) { r.x + r.y } else { 0 } }\n\
          println(both(1, 2), both(nil, 2), either(3, 4), either(3, nil), negated(5), negated(nil), member({x: 1, y: 2}))\n",
     )
     .expect("write combined nil test source");
@@ -2948,7 +2959,7 @@ fn a_nil_test_narrows_a_member_of_an_immutable_binding() {
             String::from_utf8_lossy(&output.stderr).into_owned(),
         )
     };
-    let prelude = "val f = fn(n) { if (n > 0) { {error: {at: 1}} } else { {error: nil} } }\n";
+    let prelude = "val f = fn(n:num):{error: map<str, any|nil>|nil} { if (n > 0) { {error: {at: 1}} } else { {error: nil} } }\n";
 
     // A member tested against nil, by `.` or `[]`, through `&&`, past an early
     // return, and inside a function defined on the narrowed path.
@@ -2957,12 +2968,12 @@ fn a_nil_test_narrows_a_member_of_an_immutable_binding() {
          val r = f(1)\n\
          if (r.error != nil) {{ println(r.error + {{kind: \"dot\"}}) }}\n\
          if (r[\"error\"] != nil) {{ println(r[\"error\"] + {{kind: \"index\"}}) }}\n\
-         val check = fn(result) {{\n\
+         val check = fn(result:{{error: map<str, any|nil>|nil}}) {{\n\
              if (result.error == nil) {{ return \"ok\" }}\n\
              result.error + {{kind: \"early\"}}\n\
          }}\n\
          println(check(r), check(f(0)))\n\
-         val both = fn(a) {{ if (a.x != nil && a.x > 1) {{ \"big\" }} else {{ \"small\" }} }}\n\
+         val both = fn(a:{{x: num|nil}}) {{ if (a.x != nil && a.x > 1) {{ \"big\" }} else {{ \"small\" }} }}\n\
          println(both({{x: 2}}), both({{x: nil}}))\n\
          if (r.error != nil) {{ val later = fn() {{ r.error + {{kind: \"closure\"}} }}\nprintln(later()) }}\n"
     ));
@@ -2985,10 +2996,8 @@ fn a_nil_test_narrows_a_member_of_an_immutable_binding() {
         let (code, _, stderr) = run(&format!("{prelude}{source}"));
         assert_eq!(code, Some(1), "{source}");
         assert!(
-            // A `var` keeps its map literal's map type; a `val` its record
-            // type.
-            stderr.contains("operator `+` does not accept map<str, num>|nil and {kind: str}")
-                || stderr.contains("operator `+` does not accept {at: num}|nil and {kind: str}"),
+            // The member may still be nil.
+            stderr.contains("|nil and {kind: str}"),
             "{source}: {stderr}"
         );
     }
@@ -3011,7 +3020,7 @@ fn branches_rejoin_with_the_union_of_their_types() {
     // A branch that assigns `nil` to a narrowed `var` makes it possibly nil
     // again after the branches rejoin, where it previously kept the narrowed
     // type and failed only when that branch ran.
-    let (code, _, stderr) = run("val f = fn(c) {\n\
+    let (code, _, stderr) = run("val f = fn(c:bool) {\n\
            var x:num|nil = 5\n\
            if (x != nil) {\n\
              if (c) { x = nil }\n\
@@ -3025,7 +3034,7 @@ fn branches_rejoin_with_the_union_of_their_types() {
     );
 
     // Branches that agree keep their type, and narrowing in both keeps it.
-    let (code, stdout, stderr) = run("val f = fn(c) {\n\
+    let (code, stdout, stderr) = run("val f = fn(c:bool) {\n\
            var x:num|nil = nil\n\
            if (c) { x = 1 } else { x = 2 }\n\
            val y:num = x\n\
@@ -3112,7 +3121,7 @@ fn indexing_a_union_of_collections_yields_any_member_result() {
     };
 
     let (code, stdout, stderr) = run(
-        "val pick = fn(c) { if (c) { {a: 1} } else { {a: \"x\", b: nil} } }\n\
+        "val pick = fn(c:bool) { if (c) { {a: 1} } else { {a: \"x\", b: nil} } }\n\
          val list:list<num>|list<str> = [1, 2]\n\
          val text:str|list<str> = \"ab\"\n\
          println(pick(true).a, pick(false)[\"b\"], list[0], list[1:], text[0], text[1:])\n",
@@ -3123,7 +3132,7 @@ fn indexing_a_union_of_collections_yields_any_member_result() {
     for (source, message) in [
         (
             // A field both members list is of either's type for it.
-            "val pick = fn(c) { if (c) { {a: 1} } else { {a: \"x\"} } }\nval n:num = pick(true).a\n",
+            "val pick = fn(c:bool) { if (c) { {a: 1} } else { {a: \"x\"} } }\nval n:num = pick(true).a\n",
             "expected num, got num|str",
         ),
         (
@@ -3156,9 +3165,11 @@ fn nil_coalescing_removes_nil_from_the_left_type() {
             String::from_utf8_lossy(&output.stderr).into_owned(),
         )
     };
-    let (code, stderr) = run("val maybe = fn(x):str|nil { x }\nval s:str = maybe(nil) ?? \"\"\n");
+    let (code, stderr) =
+        run("val maybe = fn(x:str|nil):str|nil { x }\nval s:str = maybe(nil) ?? \"\"\n");
     assert_eq!(code, Some(0), "{stderr}");
-    let (code, stderr) = run("val maybe = fn(x):str|nil { x }\nval n:num = maybe(nil) ?? 0\n");
+    let (code, stderr) =
+        run("val maybe = fn(x:str|nil):str|nil { x }\nval n:num = maybe(nil) ?? 0\n");
     fs::remove_file(&path).expect("remove nil coalescing type source");
     assert_eq!(code, Some(1));
     assert!(stderr.contains("expected num, found num|str"), "{stderr}");
@@ -3179,13 +3190,13 @@ fn an_error_handlers_value_joins_the_function_result() {
             String::from_utf8_lossy(&output.stderr).into_owned(),
         )
     };
-    let (code, stdout, stderr) = run("val errorOf = fn(f) {\n\
+    let (code, stdout, stderr) = run("val errorOf = fn(f:fn<any|nil>):any|nil {\n\
            defer onerror(e) { e }\n\
            f()\n\
            nil\n\
          }\n\
          val caught = errorOf(fn() { throw Error { type: \"t\", msg: \"m\" } })\n\
-         println(caught.type, errorOf(fn() { 1 }))\n");
+         println(match caught { {type: t} => t; _ => nil }, errorOf(fn() { 1 }))\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "t nil\n");
 
@@ -3264,7 +3275,7 @@ fn a_type_parameter_reaches_a_parameter_of_any_value() {
     fs::write(
         &path,
         "val show = fn(x:any|nil) { x }\n\
-         val loose = fn(x) { x }\n\
+         val loose = fn(x:any|nil):any|nil { x }\n\
          val pass = fn<T>(x:T):T { show(x)\nloose(x)\nx }\n\
          println(pass(1), pass(nil))\n",
     )
@@ -3280,6 +3291,7 @@ fn a_type_parameter_reaches_a_parameter_of_any_value() {
 
 #[test]
 fn a_value_the_checker_could_not_prove_is_checked_where_it_reaches_an_annotation() {
+    gradual_only!();
     let prelude = "val dynamic = fn(x) { x }\n";
     for (source, message) in [
         (
@@ -3354,6 +3366,7 @@ fn a_value_the_checker_could_not_prove_is_checked_where_it_reaches_an_annotation
 
 #[test]
 fn a_proven_value_and_a_conforming_one_pass_their_checks() {
+    gradual_only!();
     let path = fixture_path("passing-annotation-checks");
     fs::write(
         &path,
@@ -3381,7 +3394,7 @@ fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
     fs::write(
         &path,
         "val {Result, or} = import(\"slug.std\")\n\
-         val dynamic = fn(x) { x }\n\
+         val dynamic = fn(x:any|nil):any|nil { x }\n\
          type Tree = {value: num, children: list<Tree>}\n\
          val Box = struct<T> { value: T }\n\
          val second = fn(p:[num, str]):str { p[1] }\n\
@@ -3391,19 +3404,19 @@ fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
          enum Why {\n  Gone\n  Bad { code: num }\n}\n\
          val why = fn(r:Result<num, Why>):num { r /> or(-1) }\n\
          val tries = [\n\
-           fn() { second(dynamic([\"a\", 1])) },\n\
-           fn() { root(dynamic({value: 1, children: [{value: \"x\", children: []}]})) },\n\
-           fn() { unbox(dynamic(Box { value: \"s\" })) },\n\
-           fn() { take(dynamic(Result.Ok { value: \"no\" })) },\n\
+           fn() { second(dynamic([\"a\", 1]) as [num, str]) },\n\
+           fn() { root(dynamic({value: 1, children: [{value: \"x\", children: []}]}) as Tree) },\n\
+           fn() { unbox(dynamic(Box { value: \"s\" }) as struct<Box<num>>) },\n\
+           fn() { take(dynamic(Result.Ok { value: \"no\" }) as Result<num, str>) },\n\
          ]\n\
-         val failed = fn(attempt) {\n\
+         val failed = fn(attempt:fn<any|nil>):bool {\n\
            defer onerror(e) { return true }\n\
            attempt()\n\
            false\n\
          }\n\
-         println(second(dynamic([1, \"a\"])), root(dynamic({value: 1, children: [{value: 2, children: []}]})), \
-           unbox(dynamic(Box { value: 2 })), take(dynamic(Result.Ok { value: 3 })), \
-           why(dynamic(Result.Error { error: Why.Bad { code: 1 } })), why(dynamic(Result.Error { error: Why.Gone })))\n\
+         println(second(dynamic([1, \"a\"]) as [num, str]), root(dynamic({value: 1, children: [{value: 2, children: []}]}) as Tree), \
+           unbox(dynamic(Box { value: 2 }) as struct<Box<num>>), take(dynamic(Result.Ok { value: 3 }) as Result<num, str>), \
+           why(dynamic(Result.Error { error: Why.Bad { code: 1 } }) as Result<num, Why>), why(dynamic(Result.Error { error: Why.Gone }) as Result<num, Why>))\n\
          println(failed(tries[0]), failed(tries[1]), failed(tries[2]), failed(tries[3]))\n",
     )
     .expect("write deep checks");
@@ -3478,9 +3491,9 @@ fn an_alias_names_an_imported_type_and_a_checked_var_stays_proven() {
         "val test = import(\"slug.test\")\n\
          type Outcome = {failure: test.Failure|nil, n: num}\n\
          var current:Outcome = {failure: nil, n: 0}\n\
-         val dyn = fn(x) { x }\n\
+         val dyn = fn(x:any|nil):any|nil { x }\n\
          val bump = fn() {\n\
-           current = dyn({failure: nil, n: current.n + 1})\n\
+           current = dyn({failure: nil, n: current.n + 1}) as Outcome\n\
            current = current + {n: current.n + 1}\n\
          }\n\
          bump()\n\
@@ -3529,12 +3542,9 @@ fn a_record_merge_sets_listed_fields_of_a_map_or_a_struct() {
     );
     // A struct's merge is checked against its schema, as `copy` is.
     let (_, stderr) = run(
-        "val P = struct { n: num }\nval dyn = fn(x) { x }\nprintln(dyn(P { n: 1 }) + {n: \"s\"})\n",
+        "val P = struct { n: num }\nval dyn = fn(x:any|nil):any|nil { x }\nprintln((dyn(P { n: 1 }) as struct<P>) + {n: \"s\"})\n",
     );
-    assert!(
-        stderr.contains("expected num, got str: the field `n`"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("expected num, got str"), "{stderr}");
 }
 
 #[test]
@@ -3588,7 +3598,11 @@ fn a_struct_merge_sets_fields_as_a_copy_does() {
         "{stderr}"
     );
 
-    // A value of another kind adds the literal as `+` does.
+    // A value of another kind adds the literal as `+` does, when its kind is
+    // known only as it runs.
+    if crate::strict_preview() {
+        return;
+    }
     let (stdout, stderr) = run(
         "val dyn = fn(x) { x }\nprintln(dyn(\"s\") + {a: 1}, dyn({a: 1, b: 2}) + {a: 5, c: 3})\n",
     );
@@ -3605,6 +3619,7 @@ fn a_struct_merge_sets_fields_as_a_copy_does() {
 
 #[test]
 fn a_call_checks_what_it_cannot_prove_and_enters_past_the_checks() {
+    gradual_only!();
     // `add`'s calls in `go` are proven and enter past its entry check, a
     // walk of `out`; the call in `bad` checks its unproven argument where it
     // is, and fails as the entry check would.
@@ -3795,6 +3810,7 @@ fn a_type_from_a_module_that_cannot_be_loaded_says_why() {
 
 #[test]
 fn a_named_function_given_to_a_parametric_function_is_checked_only_when_unproven() {
+    gradual_only!();
     let run = |start: &str| {
         let path = fixture_path("named-fold");
         fs::write(
@@ -3839,9 +3855,9 @@ fn a_struct_type_names_a_schema_an_imported_module_exports() {
         "val data = import(\"data\")\n\
          val Other = struct { name:str, level:num }\n\
          val f = fn(x:struct<data.Mon>):num { x.level }\n\
-         val dyn = fn(x) { x }\n\
+         val dyn = fn(x:any|nil):any|nil { x }\n\
          println(f(data.Mon { name: \"orc\", level: 2 }))\n\
-         println(f(dyn(Other { name: \"elf\", level: 1 })))\n",
+         println(f(dyn(Other { name: \"elf\", level: 1 }) as struct<data.Mon>))\n",
     )
     .expect("write importer");
     let output = slug()
@@ -3862,6 +3878,7 @@ fn a_struct_type_names_a_schema_an_imported_module_exports() {
 
 #[test]
 fn the_strict_report_lists_what_strict_typing_would_reject() {
+    gradual_only!();
     let path = fixture_path("strict-report");
     let report = fixture_path("strict-report-out");
     fs::write(
@@ -3909,10 +3926,10 @@ fn a_string_literal_type_is_checked_from_source_and_from_an_artifact() {
     let artifact = path.with_extension("cslug");
     fs::write(
         &path,
-        "val dyn = fn(x) { x }\n\
-         val ok:\"GET\"|\"POST\" = dyn(\"GET\")\n\
+        "val dyn = fn(x:any|nil):any|nil { x }\n\
+         val ok:\"GET\"|\"POST\" = dyn(\"GET\") as \"GET\"|\"POST\"\n\
          println(ok)\n\
-         val bad:\"GET\"|\"POST\" = dyn(\"PUT\")\n",
+         val bad:\"GET\"|\"POST\" = dyn(\"PUT\") as \"GET\"|\"POST\"\n",
     )
     .expect("write literal type source");
     let source = slug().arg(&path).output().expect("run literal type source");

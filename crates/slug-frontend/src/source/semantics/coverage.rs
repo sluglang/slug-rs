@@ -338,6 +338,38 @@ fn specialize<'a>(
                     parts
                 })
             }
+            // `{}` matches only an empty map, so it covers no map or
+            // record type, though it may match one of their values.
+            (
+                Pattern::Map {
+                    entries,
+                    rest: None,
+                    ..
+                },
+                _,
+            ) if entries.is_empty() => {
+                if may {
+                    wild()
+                } else {
+                    None
+                }
+            }
+            // `{...}` matches every map, of any keys.
+            (
+                Pattern::Map {
+                    entries,
+                    rest: Some(_),
+                    exact: false,
+                },
+                Ctor::Opaque | Ctor::Record(_),
+            ) if entries.is_empty()
+                && matches!(
+                    constructor.member,
+                    Type::Map(_) | Type::Record { .. } | Type::Struct(..)
+                ) =>
+            {
+                wild()
+            }
             (Pattern::Map { entries, exact, .. }, Ctor::Record(names)) => {
                 // An exact pattern rejects other keys, which a record type
                 // allows, so it covers none of its values.

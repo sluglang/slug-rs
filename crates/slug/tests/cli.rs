@@ -21,6 +21,23 @@ fn channel_source(source: &str) -> String {
     )
 }
 
+/// Whether this run previews strict typing, `SLUG_STRICT=1`.
+fn strict_preview() -> bool {
+    std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0")
+}
+
+/// Ends a test of gradual typing itself, as of an untyped parameter's
+/// inferred type, when the run previews strict typing, under which it has
+/// nothing to test. The switch to strict typing deletes every test that
+/// uses it.
+macro_rules! gradual_only {
+    () => {
+        if crate::strict_preview() {
+            return;
+        }
+    };
+}
+
 fn fixture_path(kind: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("slug-cli-{kind}-{}.slug", std::process::id()))
 }

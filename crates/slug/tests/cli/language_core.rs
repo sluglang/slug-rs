@@ -66,9 +66,9 @@ fn assignments_evaluate_to_the_assigned_value() {
     let path = fixture_path("assignment-value");
     fs::write(
         &path,
-        "var makeCounter = fn(start = 0) {\n\
+        "var makeCounter = fn(start:num = 0) {\n\
            var count = start\n\
-           fn() { count = count + 1 }\n\
+           fn():num { count = count + 1 }\n\
          }\n\
          val c1 = makeCounter()\n\
          println(c1())\n",
@@ -186,8 +186,8 @@ fn executes_core_functions_blocks_conditionals_and_collections() {
     let path = fixture_path("core-language");
     fs::write(
         &path,
-        "val choose = fn(a, b) { if (a > b) { a } else { b } }\n\
-         val make = fn(x) { fn(y) { x + y } }\n\
+        "val choose = fn(a:num, b:num):num { if (a > b) { a } else { b } }\n\
+         val make = fn(x:num) { fn(y:num):num { x + y } }\n\
          val total = { val first = 40\n first + 2 }\n\
          val values = [10, 20, 30]\n\
          val key = \"label\"\n\
@@ -266,9 +266,9 @@ fn expands_list_and_call_spreads_in_source_order() {
     fs::write(
         &path,
         "var order = \"\"\n\
-         val mark = fn(value) { order = order + value; value }\n\
+         val mark = fn(value:str):str { order = order + value; value }\n\
          val values = [mark(\"a\"), ...[mark(\"b\")], ...[mark(\"c\")], mark(\"d\")]\n\
-         val collect = fn(first, second, third, fourth) { first + second + third + fourth }\n\
+         val collect = fn(first:str, second:str, third:str, fourth:str):str { first + second + third + fourth }\n\
          println(values, collect(...[mark(\"e\")], ...[mark(\"f\")], mark(\"g\"), mark(\"h\")), order)\n",
     )
     .expect("write spread source");
@@ -291,7 +291,7 @@ fn binds_named_source_arguments_and_reports_binding_errors() {
     let path = fixture_path("named-arguments");
     fs::write(
         &path,
-        "val format = fn(first, second, third) { first + second + third }\n\
+        "val format = fn(first:str, second:str, third:str):str { first + second + third }\n\
          println(format(first = \"a\", second = \"b\", third = \"c\"), format(\"a\", third = \"c\", second = \"b\"))\n",
     )
     .expect("write named argument source");
@@ -310,19 +310,19 @@ fn binds_named_source_arguments_and_reports_binding_errors() {
     for (kind, source) in [
         (
             "unknown-named-argument",
-            "val f = fn(value) { value }\nf(other = 1)\n",
+            "val f = fn(value:num):num { value }\nf(other = 1)\n",
         ),
         (
             "duplicate-named-argument",
-            "val f = fn(value) { value }\nf(value = 1, value = 2)\n",
+            "val f = fn(value:num):num { value }\nf(value = 1, value = 2)\n",
         ),
         (
             "missing-required-argument",
-            "val f = fn(value) { value }\nf()\n",
+            "val f = fn(value:num):num { value }\nf()\n",
         ),
         (
             "excess-positional-arguments",
-            "val f = fn(value) { value }\nf(1, 2)\n",
+            "val f = fn(value:num):num { value }\nf(1, 2)\n",
         ),
     ] {
         let path = fixture_path(kind);
@@ -426,8 +426,11 @@ fn rejects_duplicate_local_callable_signatures() {
 #[test]
 fn rejects_duplicate_function_parameter_names() {
     let path = fixture_path("duplicate-parameter");
-    fs::write(&path, "val duplicate = fn(value, value) { value }\n")
-        .expect("write duplicate parameter source");
+    fs::write(
+        &path,
+        "val duplicate = fn(value:num, value:num) { value }\n",
+    )
+    .expect("write duplicate parameter source");
     let output = slug()
         .arg(&path)
         .output()
@@ -448,7 +451,7 @@ fn binds_final_variadic_parameters() {
     let path = fixture_path("variadic-parameters");
     fs::write(
         &path,
-        "val collect = fn(first, ...rest) { [first, rest] }\n\
+        "val collect = fn(first:num, ...rest:num):[num, list<num>] { [first, rest] }\n\
          println(collect(1, 2, 3), collect(1), collect(first = 1, rest = [2, 3]))\n",
     )
     .expect("write variadic source");
@@ -467,7 +470,7 @@ fn binds_final_variadic_parameters() {
     let path = fixture_path("non-list-named-variadic");
     fs::write(
         &path,
-        "val collect = fn(...rest) { rest }\ncollect(rest = 1)\n",
+        "val collect = fn(...rest:num):list<num> { rest }\ncollect(rest = 1)\n",
     )
     .expect("write invalid variadic source");
     let output = slug()
@@ -488,7 +491,7 @@ fn evaluates_omitted_parameter_defaults_in_the_callee() {
     let path = fixture_path("default-parameters");
     fs::write(
         &path,
-        "val suffix = \"!\"\nval greet = fn(name = \"Slug\", ending = suffix) { name + ending }\nprintln(greet(), greet(name = \"Ada\"), greet(\"Rust\", \"?\"))\n",
+        "val suffix = \"!\"\nval greet = fn(name:str = \"Slug\", ending:str = suffix):str { name + ending }\nprintln(greet(), greet(name = \"Ada\"), greet(\"Rust\", \"?\"))\n",
     )
     .expect("write default parameter source");
     let output = slug()
@@ -512,9 +515,9 @@ fn default_expressions_capture_the_function_defining_environment() {
     let path = fixture_path("default-closure-environment");
     fs::write(
         &path,
-        "val make = fn(prefix) { fn(suffix = prefix) { suffix } }\n\
-         val fromMaker = make(\"captured\")\n\
-         val caller = fn(prefix) { fromMaker() }\n\
+        "val prefix = \"captured\"\n\
+         val fromMaker = fn(suffix:str = prefix):str { suffix }\n\
+         val caller = fn(prefix:str):str { fromMaker() }\n\
          println(caller(\"caller\"), fromMaker(suffix = \"explicit\"))\n",
     )
     .expect("write default closure source");
@@ -565,6 +568,7 @@ fn function_match_bodies_observe_bound_defaults_and_variadics() {
 
 #[test]
 fn rejects_non_list_source_spreads() {
+    gradual_only!();
     for (kind, source, expected) in [
         (
             "non-list-call-spread",
@@ -635,12 +639,12 @@ fn constructs_and_compares_struct_values_with_stored_defaults() {
         &path,
         "var evaluations = 0\n\
          val User = struct {\n\
-           name,\n\
+           name:str,\n\
            sequence = { evaluations = evaluations + 1; evaluations },\n\
          }\n\
          val first = User {name: \"Slug\"}\n\
          val second = User {name: \"Slug\"}\n\
-         val Other = struct {name, sequence = 1}\n\
+         val Other = struct {name:str, sequence = 1}\n\
          val other = Other {name: \"Slug\"}\n\
          println(first.name, first[\"sequence\"], evaluations, User == User, first == second, first == other, match first { _ => \"matched\" })\n",
     )
@@ -668,7 +672,7 @@ fn copies_structs_with_checked_replacement_fields() {
     let path = fixture_path("struct-copy");
     fs::write(
         &path,
-        "val User = struct { name, active = true }\n\
+        "val User = struct { name:str, active = true }\n\
          val first = User { name: \"Slug\" }\n\
          val second = first + { active: false }\n\
          println(first.name, first.active, second.name, second.active, first == second)\n",
@@ -830,12 +834,12 @@ fn nested_closures_capture_the_binding_they_name() {
          }\n\
          val clash = fn() {\n\
            val g = \"g\"\n\
-           val parent = fn(x) { val child = fn() { x + g }\n child() }\n\
+           val parent = fn(x:str) { val child = fn() { x + g }\n child() }\n\
            parent(\"x\")\n\
          }\n\
          val deep = fn() {\n\
            val v = \"deep\"\n\
-           val b = fn(q) { val c = fn(r) { val d = fn() { v }\n d() }\n c(1) }\n\
+           val b = fn(q:num) { val c = fn(r:num) { val d = fn() { v }\n d() }\n c(1) }\n\
            b(2)\n\
          }\n\
          val shared = fn() {\n\
@@ -868,18 +872,18 @@ fn local_functions_call_themselves_by_name() {
         // enclosing function by name; and a later overload calls the set.
         "val go = 99\n\
          val shadow = fn() {\n\
-           val go = fn(n) { if (n == 0) { \"inner\" } else { go(n - 1) } }\n\
+           val go = fn(n:num):str { if (n == 0) { \"inner\" } else { go(n - 1) } }\n\
            go(2)\n\
          }\n\
          val nested = fn() {\n\
-           val walk = fn(xs) {\n\
+           val walk = fn(xs:list<num>):num {\n\
              match xs { [] => 0 ; [head, ...rest] => { val add = fn() { head + walk(rest) }\n add() } }\n\
            }\n\
            walk([1, 2, 3])\n\
          }\n\
          val overloads = fn() {\n\
-           val f = fn(a) { \"one \" + a }\n\
-           val f = fn(a, b) { f(a) + b }\n\
+           val f = fn(a:str):str { \"one \" + a }\n\
+           val f = fn(a:str, b:str):str { f(a) + b }\n\
            f(\"x\", \"y\")\n\
          }\n\
          println(go, shadow(), nested(), overloads())\n",
@@ -944,8 +948,8 @@ fn bracketed_expressions_continue_across_lines_inside_blocks() {
         // Inside a function body, a list and a call continue across lines,
         // while a callback block inside the call still separates its own
         // statements. An exact map pattern closes like any brace.
-        "val add = fn(a, b) { a + b }\n\
-         val apply = fn(f) { f() }\n\
+        "val add = fn(a:num, b:num):num { a + b }\n\
+         val apply = fn(f:fn<num>):num { f() }\n\
          val body = fn() {\n\
            val xs = [\n\
              1,\n\
@@ -989,13 +993,13 @@ fn nil_coalescing_defaults_only_nil_and_short_circuits() {
     let path = fixture_path("nil-coalescing");
     fs::write(
         &path,
-        "val maybe = fn(x):str|nil { x }\n\
-         val number = fn(x):num|nil { x }\n\
+        "val maybe = fn(x:str|nil):str|nil { x }\n\
+         val number = fn(x:num|nil):num|nil { x }\n\
          val needStr = fn(s:str) { s }\n\
          var calls = 0\n\
          val side = fn() { calls = calls + 1\n \"side\" }\n\
          val counts = {a: 2}\n\
-         val User = struct { nickname = nil, name }\n\
+         val User = struct { nickname = nil, name:str }\n\
          val ada = User { name: \"Ada\" }\n\
          println(needStr(maybe(\"x\") ?? \"\"), needStr(maybe(nil) ?? \"empty\"))\n\
          println(maybe(\"kept\") ?? side(), calls, maybe(nil) ?? side(), calls)\n\
@@ -1038,7 +1042,7 @@ fn reserved_words_are_keys_properties_and_field_names() {
            }\n\
            inner.default\n\
          }\n\
-         val Config = struct { copy = false, return }\n\
+         val Config = struct { copy = false, return:str }\n\
          val c = Config { return: \"r\", copy: true }\n\
          val picked = match m {\n\
            {nil: one, if: three} => one + three\n\
@@ -1070,11 +1074,11 @@ fn less_than_is_not_a_type_application_however_far_the_next_greater_is() {
         &path,
         // The `> (` six lines below once made `i < size` parse as `i<...>(`.
         "val size = 3\n\
-         val at = fn(i) { if (i < size) { \"in\" } else { \"out\" } }\n\
+         val at = fn(i:num) { if (i < size) { \"in\" } else { \"out\" } }\n\
          val id = fn<T>(x:T):T { x }\n\
          val nested:list<list<str>> = [[\"a\"]]\n\
          val table:map<str, list<num>> = {a: [1]}\n\
-         val check = fn(n) {\n\
+         val check = fn(n:num) {\n\
            if (n > (size - 1)) { \"big\" } else { \"small\" }\n\
          }\n\
          println(at(1), at(5), check(9), id<list<str>>([\"b\"]), nested, table, 16 >> 2)\n",
@@ -1107,8 +1111,8 @@ fn local_functions_may_call_functions_declared_later_in_their_block() {
     };
     let (code, stdout, stderr) = run("val g = fn() { \"outer g\" }\n\
          val outer = fn() {\n\
-           val isEven = fn(n) { if (n == 0) { true } else { isOdd(n - 1) } }\n\
-           val isOdd = fn(n) { if (n == 0) { false } else { isEven(n - 1) } }\n\
+           val isEven = fn(n:num):bool { if (n == 0) { true } else { isOdd(n - 1) } }\n\
+           val isOdd = fn(n:num):bool { if (n == 0) { false } else { isEven(n - 1) } }\n\
            val f = fn() { g() }\n\
            val g = fn() { \"inner g\" }\n\
            [isEven(10), isOdd(7), f()]\n\
@@ -1127,7 +1131,7 @@ fn local_functions_may_call_functions_declared_later_in_their_block() {
         "{stderr}"
     );
     let (code, _, stderr) =
-        run("val f = fn() {\n  val use = fn() { value + 1 }\n  val value = 1\n  use()\n}\n");
+        run("val f = fn() {\n  val use = fn():num { value + 1 }\n  val value = 1\n  use()\n}\n");
     fs::remove_file(&path).expect("remove hoisting source");
     assert_eq!(code, Some(1));
     assert!(

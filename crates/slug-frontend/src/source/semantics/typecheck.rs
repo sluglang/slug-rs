@@ -2058,7 +2058,7 @@ fn analyze_expressions(
     }
     // A module's functions may call one another whatever their order, and
     // read its annotated values and `var`s declared after them.
-    predeclare_functions(expressions, &mut environment);
+    predeclare_functions_over(expressions, &mut environment, interface);
     predeclare_annotated(expressions, &mut environment);
     if interface {
         return interface_snapshot(expressions, environment);
@@ -2066,7 +2066,7 @@ fn analyze_expressions(
     // Function bodies are checked on demand: after every value, so a body
     // sees the module's values whatever their order, and before anything
     // that names them, so a call before a declaration has its result.
-    let mut order = ModuleOrder::new(expressions);
+    let mut order = ModuleOrder::new(expressions, &|name| names_builtin(&environment, name));
     for index in order.values_then_functions() {
         order.check(index, expressions, &mut |expression| {
             let _ = check_expression_with_flow(expression, &mut environment, &[])?;
@@ -2120,6 +2120,14 @@ fn interface_snapshot(
     }))
 }
 
+/// Whether `name` names an implicit builtin in `environment`, rather than a
+/// function the module predeclared.
+fn names_builtin(environment: &Environment, name: &str) -> bool {
+    environment.lookup_in_scope(name).is_some_and(|binding| {
+        binding.implicit && binding.function_kind != super::environment::FunctionKind::Predeclared
+    })
+}
+
 /// The order a module's top-level expressions are checked in: its values in
 /// source order, then its functions, each function first when something
 /// checked names it, and the functions it names before it. A function whose
@@ -2133,6 +2141,9 @@ struct ModuleOrder {
     names: Vec<Vec<String>>,
     is_function: Vec<bool>,
     state: Vec<CheckState>,
+    /// The indexes of functions that shadow an implicit builtin, which an
+    /// expression before them names: it names the builtin, as it runs.
+    shadowing: HashSet<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2143,7 +2154,10 @@ enum CheckState {
 }
 
 impl ModuleOrder {
-    fn new(expressions: &[Expr]) -> Self {
+    /// `builtin` says whether a name is an implicit builtin's before its
+    /// declaration: naming one there names the builtin, as it runs, so it
+    /// does not check the module's function of that name first.
+    fn new(expressions: &[Expr], builtin: &dyn Fn(&str) -> bool) -> Self {
         let mut functions: HashMap<String, Vec<usize>> = HashMap::new();
         let is_function = expressions
             .iter()
@@ -2169,11 +2183,17 @@ impl ModuleOrder {
                 found
             })
             .collect();
+        let shadowing = functions
+            .iter()
+            .filter(|(name, _)| builtin(name))
+            .flat_map(|(_, indexes)| indexes.iter().copied())
+            .collect();
         Self {
             functions,
             names,
             is_function,
             state: vec![CheckState::Waiting; expressions.len()],
+            shadowing,
         }
     }
 
@@ -2200,6 +2220,7 @@ impl ModuleOrder {
             .iter()
             .flat_map(|name| self.functions.get(name).cloned().unwrap_or_default())
             .filter(|other| *other != index)
+            .filter(|other| !(self.shadowing.contains(other) && *other > index))
             .collect::<Vec<_>>();
         for other in named {
             self.check(other, expressions, check)?;
@@ -4616,7 +4637,9 @@ fn check_expression_inner(
             | ExprKind::Enum { .. }
             | ExprKind::TypeAlias { .. }
             | ExprKind::Documentation(_) => Ok(Type::Nil),
-            ExprKind::NotImplemented => Ok(Type::Unknown),
+            // `???` throws when it runs, as `throw` does, so it gives no
+            // value: it stands for code of any type.
+            ExprKind::NotImplemented => Ok(Type::Never),
         }
     })
 }
@@ -4631,6 +4654,14 @@ fn check_expression_inner(
 /// checked against an outer binding of that name. Each declaration then
 /// replaces its entry with the function's signature.
 fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
+    predeclare_functions_over(values, environment, false);
+}
+
+/// [`predeclare_functions`], and with `over_builtins`, over an implicit
+/// builtin of the same name, as a module's interface declares its own
+/// `close`. Elsewhere code before the declaration still names the builtin,
+/// as `val original = println` before `val println = ...` does.
+fn predeclare_functions_over(values: &[Expr], environment: &mut Environment, over_builtins: bool) {
     predeclare_schemas(values, environment);
     for value in values {
         if let ExprKind::Declare {
@@ -4645,10 +4676,9 @@ fn predeclare_functions(values: &[Expr], environment: &mut Environment) {
                 return_annotation,
                 ..
             } = &declared.kind
-            // An implicit builtin, as `close`, gives way to the module's own.
             && environment
                 .lookup_in_scope(name)
-                .is_none_or(|binding| binding.implicit)
+                .is_none_or(|binding| over_builtins && binding.implicit)
         {
             // A function with a declared result is called, before its
             // declaration, as its annotations say: its declaration replaces
@@ -5858,6 +5888,14 @@ fn constant_index(index: &Expr, length: usize) -> Option<usize> {
 
 fn index_result(collection: &Type, index: &Type, span: &SourceSpan) -> Result<Type, SourceError> {
     let (collection, index) = (&collection.widen_text(), &index.widen_text());
+    // A map whose keys may be of any type, read by such a key, gives one of
+    // its values or `nil`, as `m[k]` of a `map<any, str>` by a `k:any`.
+    if let Type::Map(Some((key, value))) = collection
+        && !matches!(index, Type::Unknown)
+        && index.is_assignable_to(key)
+    {
+        return Ok(Type::union([value.as_ref().clone(), Type::Nil]));
+    }
     if is_dynamic_operation_type(collection) || is_dynamic_operation_type(index) {
         return Ok(Type::Unknown);
     }
@@ -8950,25 +8988,29 @@ fn bind_arguments<'a>(
         .iter()
         .any(|argument| matches!(argument, ArgumentShape::Spread))
     {
-        // Positional arguments for exactly the fixed parameters, then one
-        // spread of a typed list, which the variadic parameter takes whole,
-        // as `statement.query(prepared, ...parameters)`.
+        // Positional arguments for at least the fixed parameters, the rest
+        // of them the variadic parameter's, then one spread of a typed list,
+        // whose elements it takes too: `statement.query(prepared,
+        // ...parameters)`, or `log("tag:", ...values)`.
+        let variadic = parameters.len().checked_sub(1)?;
         if let Some((ArgumentShape::Spread, leading)) = arguments.split_last()
             && leading
                 .iter()
                 .all(|argument| matches!(argument, ArgumentShape::Positional))
-            && parameters.len() == leading.len() + 1
-            && parameters[leading.len()].variadic
+            && parameters[variadic].variadic
+            && leading.len() >= variadic
             && let Type::List(Some(element)) = &actuals[leading.len()]
         {
-            let mut values = parameters
+            let mut values = actuals
                 .iter()
-                .zip(actuals)
-                .enumerate()
                 .take(leading.len())
-                .map(|(index, (parameter, actual))| (index, parameter, actual))
+                .enumerate()
+                .map(|(index, actual)| {
+                    let at = index.min(variadic);
+                    (at, &parameters[at], actual)
+                })
                 .collect::<Vec<_>>();
-            values.push((leading.len(), &parameters[leading.len()], element.as_ref()));
+            values.push((variadic, &parameters[variadic], element.as_ref()));
             return Some(BoundArguments {
                 values,
                 uses_empty_variadic: false,
@@ -9016,6 +9058,14 @@ fn bind_arguments<'a>(
                 index
             }
             ArgumentShape::Spread => unreachable!("spread calls were handled above"),
+        };
+        // A variadic parameter given by name takes a list of its values, as
+        // `collect(rest = [2, 3])`, so the list's elements are its arguments.
+        let actual = match (argument, actual) {
+            (ArgumentShape::Named(_), Type::List(Some(element))) if parameters[index].variadic => {
+                element.as_ref()
+            }
+            _ => actual,
         };
         bound.push((index, &parameters[index], actual));
     }
@@ -10493,6 +10543,64 @@ mod tests {
                 .any(|edit| edit.text == "; _ => nil")),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn a_map_of_any_keys_read_by_any_key_gives_its_values() {
+        compiles("val m:map<any, str> = {[1]: \"a\"}\nval k:any = 1\nval v:str|nil = m[k]\n");
+        refuses(
+            "val m:map<any, str> = {[1]: \"a\"}\nval k:any = 1\nval v:num = m[k]\n",
+            "expected num, got str|nil",
+        );
+    }
+
+    #[test]
+    fn empty_and_rest_only_map_patterns_cover_as_they_match() {
+        // `{...}` matches every map; `{}` only an empty one.
+        compiles(
+            "val f = fn(m:map<str, num>):str { match m { {} => \"empty\"; {...} => \"some\" } }\n",
+        );
+        refuses(
+            "val f = fn(m:map<str, num>):str { match m { {} => \"empty\" } }\n",
+            "non-exhaustive match",
+        );
+        compiles("val f = fn(r:{a: num}):str { match r { {} => \"empty\"; {a} => \"a\" } }\n");
+    }
+
+    #[test]
+    fn arguments_before_a_spread_may_fill_the_variadic_parameter() {
+        compiles(
+            "val log = fn<T>(...values:T):list<T> { values }\n\
+             val xs:list<str> = [\"b\"]\nval r:list<str> = log(\"a\", ...xs)\n",
+        );
+    }
+
+    #[test]
+    fn a_list_given_by_name_fills_a_variadic_parameter() {
+        compiles(
+            "val collect = fn(first:num, ...rest:num):list<num> { rest }\n\
+             val r = collect(first = 1, rest = [2, 3])\n",
+        );
+        refuses(
+            "val collect = fn(first:num, ...rest:num):list<num> { rest }\n\
+             val r = collect(first = 1, rest = [\"a\"])\n",
+            "expected num, got str",
+        );
+    }
+
+    #[test]
+    fn a_function_shadowing_a_builtin_is_not_what_code_before_it_names() {
+        // Before the module's `println` is declared, `println` is the
+        // builtin, so `original` calls it, as it does when it runs.
+        compiles(
+            "val original = println\n\
+             val println = fn(x:any|nil):nil { original(\"PL:\", x) }\n",
+        );
+    }
+
+    #[test]
+    fn a_placeholder_gives_no_value() {
+        compiles("val f = fn():num { ??? }\nval g = fn(x:num):str { if (x > 0) { ??? }\n\"s\" }\n");
     }
 
     #[test]
