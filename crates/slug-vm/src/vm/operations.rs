@@ -919,6 +919,7 @@ fn match_type_text(constraint: &MatchType) -> String {
         MatchType::Schema => "schema".into(),
         MatchType::Struct(_) | MatchType::DeclaredStruct { .. } => "struct".into(),
         MatchType::Fields(base, _) => match_type_text(base),
+        MatchType::Union(members) if members.is_empty() => "never".into(),
         MatchType::Union(members) => join(&mut members.iter(), "|"),
         MatchType::Tuple(elements) => format!("[{}]", join(&mut elements.iter(), ", ")),
         MatchType::Record(fields) => format!(

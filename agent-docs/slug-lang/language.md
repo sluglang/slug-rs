@@ -30,7 +30,9 @@ use `/** ... */`, with `*` at the start of each non-empty content line.
 
 Common annotations are `num`, `str`, `bool`, `bytes`, `nil`, `list<T>`,
 `map<K, V>`, and unions such as `str|nil`. `any` excludes `nil`; `any|nil`
-includes every value. `fn<R, P1, ...>` puts the result type first.
+includes every value. `fn<R, P1, ...>` puts the result type first. A
+function that always throws returns `never`, `fn(msg:str):never`, and a call
+to it ends its block as `throw` does.
 Annotations check values; they do not coerce them. A `var`'s inferred type
 constrains later assignments, so annotate a binding that intentionally holds
 several kinds of value.

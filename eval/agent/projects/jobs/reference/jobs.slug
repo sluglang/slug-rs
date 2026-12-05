@@ -9,7 +9,7 @@ export val Job = struct { name:str, action:fn<any|nil, map<str, any|nil>>, deps:
 
 export val Outcome = struct { status:Status, value:any|nil = nil, attempts:num = 0, error:str|nil = nil }
 
-val invalid = fn(data:{reason: str}) {
+val invalid = fn(data:{reason: str}):never {
     throw Error { type: "jobs.invalid", msg: "invalid jobs: " + data.reason, data: data }
 }
 

@@ -1356,7 +1356,12 @@ preconditions above as the condition for switching; its path is:
   now joins such branches at the known kind, which uncovered literals
   widened where nothing expected their type in Crawl's menus and wares and
   in the mustache graders; they are annotated or converted. Two agents
-  wrote `:never` for functions that always throw; held for now.
+  wrote `:never` for functions that always throw; held for now, then added
+  (2026-12-05): `never` resolves to the checker's existing type of no value,
+  so a `:never` function's body must not complete, a call to one already
+  ended its block, and its runtime check rejects every value. In an
+  `onerror` handler, a non-exhaustive match over the caught value now
+  suggests `_ => throw err` rather than `_ => nil`.
   Proposed (2026-12-04): every match exhaustive, whatever its subject's
   type, with `_ => nil` for an intended fallthrough, list and tuple
   coverage, and the runtime `match` error for an unmatched match

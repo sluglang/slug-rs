@@ -2720,7 +2720,9 @@ fn lower_check_type_in(
         lower_check_type_in(value_type, operands, reachable, recursion)
     };
     match value_type {
-        Type::Unknown | Type::Generic(_) | Type::Never | Type::AliasApplication(..) => None,
+        Type::Unknown | Type::Generic(_) | Type::AliasApplication(..) => None,
+        // No value is of type `never`, so its check rejects every value.
+        Type::Never => Some(MatchType::Union(Vec::new())),
         Type::Recursive { name, body } => {
             recursion.push(name.clone());
             let body = part(body, operands, reachable, recursion);

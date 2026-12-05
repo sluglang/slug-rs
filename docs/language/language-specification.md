@@ -1222,6 +1222,13 @@ The checker recognizes the built-in value categories `nil`, `any`, `bool`,
 and generic parameters. Its diagnostic precision is an implementation feature
 and does not add runtime coercions or change the language's dynamic value model.
 
+`never` is the type of no value: the result of a function that does not
+return, as one that always throws, `fn(msg:str):never { throw ... }`. Its body
+must not complete or `return`, and a call to it ends its block as `throw`
+does, so `if (v == nil) { fail("missing") }` narrows `v` after it. Its check
+rejects every value, so untyped code that returns through a `never` result
+throws `annotation_mismatch`.
+
 ### Checked conversions
 
 `value as Type` converts a value to a type, checking it when it runs: it

@@ -36,6 +36,7 @@ Generated from `docs/language-support.tsv`; do not edit directly.
 | Function match bodies | implemented | `crates/slug/tests/cli.rs` |
 | Exhaustive matches: list, tuple, record, and literal coverage, `non_exhaustive_match` for every subject type, and the runtime `match` error | implemented | `crates/slug-frontend/src/source/semantics/typecheck.rs` and `crates/slug/tests/cli.rs` |
 | Explicit function return | implemented | `crates/slug/tests/cli.rs` |
+| The `never` result type for functions that do not return | implemented | `crates/slug-frontend/src/source/semantics/typecheck.rs` and `crates/slug-frontend/src/source/lowering/compiler.rs` |
 | Language-level `throw` with checked payloads | implemented | `crates/slug/tests/cli.rs` and `crates/slug-vm/tests/vm.rs` |
 | Plain `defer` cleanup on returns and errors | implemented | `crates/slug/tests/cli.rs` |
 | `defer onsuccess` cleanup | implemented | `crates/slug/tests/cli.rs` |

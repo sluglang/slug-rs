@@ -1431,6 +1431,34 @@ fn a_match_of_an_empty_list_a_typed_list_and_a_throw_is_typed() {
 }
 
 #[test]
+fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
+    // A handler that completes recovers, so a match over what it caught
+    // ends by rethrowing the rest, not by giving `nil` for it.
+    let path = fixture_path("handler-match");
+    fs::write(
+        &path,
+        "val f = fn():num {\n    defer onerror(err) { return match err { {type: \"io\"} => 0 } }\n    1\n}\nprintln(f())\n",
+    )
+    .expect("write handler match source");
+    let output = slug()
+        .env("SLUG_STRICT", "1")
+        .arg("--diagnostic-format=json")
+        .arg(&path)
+        .output()
+        .expect("run handler match source");
+    fs::remove_file(path).expect("remove handler match source");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    assert!(
+        stderr.contains("\"code\":\"non_exhaustive_match\""),
+        "{stderr}"
+    );
+    assert!(stderr.contains("`_ => throw err` to rethrow"), "{stderr}");
+    assert!(stderr.contains("\"text\":\"; _ => throw err\""), "{stderr}");
+    assert!(!stderr.contains("_ => nil"), "{stderr}");
+}
+
+#[test]
 fn a_match_no_case_matches_throws_at_run_time() {
     // The checker leaves a subject of unknown type to run time, where a
     // match no case matches throws, as a destructuring does.

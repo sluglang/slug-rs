@@ -2217,6 +2217,9 @@ fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
     match name {
         "any" => Type::Any,
         "nil" => Type::Nil,
+        // What has no value: the result of a function that never returns,
+        // as one that always throws.
+        "never" => Type::Never,
         "bool" => Type::Bool,
         "num" => Type::Num,
         "str" => Type::Str,
@@ -2282,7 +2285,7 @@ fn resolve_application(
             ("list" | "task" | "chan", _) => Err(wrong_type_arity(name, "1", span)),
             ("map", _) => Err(wrong_type_arity(name, "2", span)),
             ("fn", _) => Err(wrong_type_arity(name, "at least 1", span)),
-            ("schema", _) => Err(wrong_type_arity(name, "0", span)),
+            ("schema" | "never", _) => Err(wrong_type_arity(name, "0", span)),
             // A generic alias, looked up when the annotation is resolved.
             _ => Ok(Type::AliasApplication(name.into(), resolved)),
         }

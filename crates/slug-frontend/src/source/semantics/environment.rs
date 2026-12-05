@@ -581,6 +581,9 @@ pub(super) struct Environment {
     /// function. `None` outside any function.
     function: Option<Rc<RefCell<FunctionReturns>>>,
     nil_starts: Rc<RefCell<NilStarts>>,
+    /// The name the innermost enclosing `onerror` handler binds to what it
+    /// caught, for a non-exhaustive match over it to suggest rethrowing.
+    caught: Option<Rc<str>>,
 }
 
 /// One lexical scope's bindings, each shared until changed.
@@ -629,6 +632,7 @@ impl Environment {
             records: Rc::new(RefCell::new(SemanticRecords::default())),
             function: None,
             nil_starts: Rc::new(RefCell::new(NilStarts::default())),
+            caught: None,
         }
     }
 
@@ -681,6 +685,21 @@ impl Environment {
                 .or_default()
                 .push((span.clone(), value_type.clone()));
         }
+    }
+
+    /// Notes that this scope is an `onerror` handler binding `name` to what
+    /// it caught.
+    pub(super) fn enter_handler(&mut self, name: &str) {
+        self.caught = Some(name.into());
+    }
+
+    /// The name the innermost enclosing `onerror` handler binds to what it
+    /// caught, while that name still refers to it.
+    pub(super) fn caught(&self) -> Option<&str> {
+        let name = self.caught.as_deref()?;
+        let binding = self.lookup(name)?;
+        (binding.value_type == Type::universal() || binding.value_type == Type::Unknown)
+            .then_some(name)
     }
 
     /// Begins checking a function body whose result must conform to

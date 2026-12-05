@@ -517,7 +517,7 @@ export enum Node {
 
 export val Document = struct {children:list<Node>, span:Span|nil = nil}
 
-val fail = fn(message:str) { throw Error {type: "markdown.document", msg: message} }
+val fail = fn(message:str):never { throw Error {type: "markdown.document", msg: message} }
 val limit = fn(kind:str, max:num) {
     throw Error {type: "markdown.limit", msg: "document exceeds $kind limit $max", data: {limit: kind, max: max}}
 }

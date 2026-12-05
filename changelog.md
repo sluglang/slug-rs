@@ -153,6 +153,15 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- `never` is a type annotation: the result of a function that does not
+  return, as one that always throws, `fn(msg:str):never { throw ... }`. Its
+  body must not complete or `return`, and a call to it ends its block as
+  `throw` does, narrowing what follows. Its runtime check rejects every
+  value, so untyped code returning through it throws `annotation_mismatch`.
+- In an `onerror` handler, a non-exhaustive match over what it caught, as
+  `match err { ... }` or `match err.type { ... }`, suggests ending with
+  `_ => throw err`, rethrowing the errors the handler does not handle,
+  rather than `_ => nil`, which would recover from them.
 - The specification, `match-and-destructuring.md`'s new Coverage section,
   and the agent guide's language and troubleshooting pages say that every
   match is exhaustive, what covers a list, tuple, or record, and to end an

@@ -3704,6 +3704,7 @@ fn check_expression_inner(
                         Type::Unknown
                     };
                     scoped.declare(name.clone(), SemanticBinding::value(caught));
+                    scoped.enter_handler(name);
                     let handled = check_expression(value, &mut scoped, type_parameters)?;
                     environment.merge_compatible_types(&scoped, &scoped);
                     handled
@@ -4225,15 +4226,28 @@ fn check_expression_inner(
                         environment,
                     )
                 {
+                    // In an `onerror` handler, a match over what it caught
+                    // rethrows what it does not handle, rather than
+                    // recovering from it with `nil`.
+                    let rethrown = environment
+                        .caught()
+                        .filter(|caught| subject_root(subject.as_deref()) == Some(*caught));
+                    let rest = match rethrown {
+                        Some(caught) => format!(
+                            "`_ => throw {caught}` to rethrow the errors this handler does not \
+                             handle"
+                        ),
+                        None => "`_ => nil` to give `nil` for the rest".into(),
+                    };
                     let message = match remaining.filter(|_| coverage_enabled) {
                         Some(remaining) => format!("non-exhaustive match; missing {remaining}"),
                         None => format!(
                             "non-exhaustive match: no case matches some values of {}; add cases \
-                             for them, or `_ => nil` to give `nil` for the rest",
+                             for them, or {rest}",
                             subject_type.widen_literals()
                         ),
                     };
-                    return Err(non_exhaustive(message, expression, cases));
+                    return Err(non_exhaustive(message, expression, cases, rethrown));
                 }
                 if let Some(remaining) = enum_remaining
                     && !remaining.is_empty()
@@ -6980,29 +6994,58 @@ fn literal_subject(subject: Option<&Expr>, environment: &Environment) -> Option<
         .map(Type::Tuple)
 }
 
-/// A non-exhaustive match's error, suggesting a last case that gives `nil`
-/// for the rest: what the match gave before every match had to be
-/// exhaustive. It is a suggestion, not a fix, as the rest may want a case of
-/// its own, or, in an `onerror` handler, `_ => throw err`.
-fn non_exhaustive(message: String, expression: &Expr, cases: &[MatchCase]) -> SourceError {
+/// A non-exhaustive match's error, suggesting a last case for the rest: in
+/// an `onerror` handler matching what it caught, `rethrown`, one that
+/// rethrows it, and elsewhere one that gives `nil`, what the match gave
+/// before every match had to be exhaustive. It is a suggestion, not a fix,
+/// as the rest may want a case of its own.
+fn non_exhaustive(
+    message: String,
+    expression: &Expr,
+    cases: &[MatchCase],
+    rethrown: Option<&str>,
+) -> SourceError {
     let error = SourceError::semantic(
         SourceErrorCode::NonExhaustiveMatch,
         message,
         expression.span.clone(),
     )
     .with_extent(expression);
-    match cases.last() {
-        Some(last) => error.with_suggestion(
-            "add `_ => nil` as the last case to give `nil` for the rest",
-            SourceEdit {
-                range: SourceRange {
-                    start: last.end,
-                    end: last.end,
-                },
-                text: "; _ => nil".into(),
-            },
+    let Some(last) = cases.last() else {
+        return error;
+    };
+    let (advice, text) = match rethrown {
+        Some(caught) => (
+            format!(
+                "add `_ => throw {caught}` as the last case to rethrow the errors this handler \
+                 does not handle"
+            ),
+            format!("; _ => throw {caught}"),
         ),
-        None => error,
+        None => (
+            "add `_ => nil` as the last case to give `nil` for the rest".into(),
+            "; _ => nil".into(),
+        ),
+    };
+    error.with_suggestion(
+        advice,
+        SourceEdit {
+            range: SourceRange {
+                start: last.end,
+                end: last.end,
+            },
+            text,
+        },
+    )
+}
+
+/// The name a match subject reads from: `err` for `err`, `err.type`, or
+/// `err[0]`.
+fn subject_root(subject: Option<&Expr>) -> Option<&str> {
+    match &subject?.kind {
+        ExprKind::Name(name) => Some(name),
+        ExprKind::Index { collection, .. } => subject_root(Some(collection)),
+        _ => None,
     }
 }
 
@@ -10284,6 +10327,21 @@ mod tests {
                 .any(|edit| edit.text == "; _ => nil")),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn never_is_the_result_of_a_function_that_does_not_return() {
+        compiles(
+            "val fail = fn(m:str):never { throw Error { type: \"t\", msg: m } }\n\
+             val f = fn(v:num|nil):num {\n    if (v == nil) { fail(\"nil\") }\n    v + 1\n}\n",
+        );
+        compiles("val l:list<never> = []\n");
+        refuses("val f = fn():never { 1 }\n", "expected never, got num");
+        refuses(
+            "val f = fn(v:num):never { if (v > 0) { throw Error { type: \"t\", msg: \"\" } } }\n",
+            "expected never",
+        );
+        refuses("val f = fn():never<num> { 1 }\n", "never");
     }
 
     #[test]

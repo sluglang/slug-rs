@@ -150,7 +150,7 @@ constraints cannot yet go.
 - **First-order types:** `nil`, `bool`, `num`, `str`, `bytes`, `schema`, a
   resource type, an enum, a payload case, and `struct<S>` test the value's
   tag or nominal identity. `any` tests that the value is not `nil`. A union
-  tests that the value satisfies a member.
+  tests that the value satisfies a member. `never` rejects every value.
 - **Immutable values:** `list<T>`, `map<K, V>`, a tuple type, a record type,
   and a struct or enum value with type arguments, as `Box<num>` or
   `Result<num, str>`, are checked deeply: each element, entry, or field
