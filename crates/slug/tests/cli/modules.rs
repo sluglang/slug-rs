@@ -146,7 +146,7 @@ fn passes_parsed_program_arguments_to_a_map_main() {
     let path = fixture_path("program-entrypoint-map");
     fs::write(
         &path,
-        "val main = fn(args:map) { println(args.options[\"feature.enabled\"], args.positional[0]) }\n",
+        "val main = fn(args:map) { println((args.options as map<str, any|nil>)[\"feature.enabled\"], (args.positional as list<str>)[0]) }\n",
     )
     .expect("write map entrypoint source");
 
@@ -876,7 +876,7 @@ fn describes_a_modules_declarations_and_gates_unexported_ones() {
         "/**\n * Adds two numbers.\n */\n\
          @testWith([1, 2], 3)\n\
          @testWith([0, 0], 0)\n\
-         export val add = fn(a, b) { a + b }\n\
+         export val add = fn(a:num, b:num):num { a + b }\n\
          \n\
          @test\n\
          val helper = fn() { add(2, 2) == 4 }\n\
@@ -903,7 +903,7 @@ fn describes_a_modules_declarations_and_gates_unexported_ones() {
     // evaluated tags, and values.
     let exported = "val all = describe(\"lib\")\n\
          println(len(all), all[0].name, all[0].exported, all[0].mutable, all[0].documentation)\n\
-         println(all[0].tags, all[0].value(20, 22))\n\
+         println(all[0].tags, (all[0].value as fn<num, num, num>)(20, 22))\n\
          println(all[1].name, all[1].mutable, all[1].documentation, all[1].value)\n";
     for allow in [false, true] {
         let (code, stdout, stderr) = run(exported, allow);
@@ -918,7 +918,7 @@ fn describes_a_modules_declarations_and_gates_unexported_ones() {
 
     // Unexported declarations need the user's permission.
     let unexported = "val all = describe(\"lib\", unexported = true)\n\
-         println(len(all), all[1].name, all[1].exported, all[1].tags, all[1].value())\n";
+         println(len(all), all[1].name, all[1].exported, all[1].tags, (all[1].value as fn<bool>)())\n";
     let (code, stdout, stderr) = run(unexported, true);
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(
@@ -1058,7 +1058,7 @@ fn a_compiled_program_throws_and_catches_error() {
     fs::write(
         &path,
         "val recover = fn() {\n    \
-             defer onerror(err) { return err.msg }\n    \
+             defer onerror(err) { return match err { {msg: m} => m; _ => throw err } }\n    \
              throw Error {type: \"probe\", msg: \"caught\"}\n\
          }\n\
          val main = fn() {\n    \
@@ -1089,7 +1089,7 @@ fn error_is_defined_by_the_runtime_without_a_library() {
     fs::create_dir_all(&home).expect("create empty home");
     fs::write(
         root.join("maker.slug"),
-        "export val make = fn(m) { Error {msg: m} }\nexport val schema = Error\n",
+        "export val make = fn(m:str):struct<Error> { Error {msg: m} }\nexport val schema = Error\n",
     )
     .expect("write maker");
     let path = root.join("main.slug");
@@ -1101,7 +1101,7 @@ fn error_is_defined_by_the_runtime_without_a_library() {
              throw Error {msg: \"caught\"}\n\
          }\n\
          val main = fn() {\n    \
-             val e = recover()\n    \
+             val e = recover() as struct<Error>\n    \
              println(e.type, e.msg, e.code, e.data, e.cause)\n    \
              println(e == maker.make(\"caught\"), maker.schema == Error)\n\
          }\n",
@@ -1142,12 +1142,12 @@ fn a_case_constrains_its_subject_to_the_builtin_error() {
     fs::create_dir_all(&root).expect("create fixture");
     fs::write(
         root.join("maker.slug"),
-        "export val make = fn(m) { Error {msg: m} }\n",
+        "export val make = fn(m:str):struct<Error> { Error {msg: m} }\n",
     )
     .expect("write maker");
     fs::write(
         root.join("mine.slug"),
-        "val Error = struct { msg }\nexport val own = fn(m) { Error {msg: m} }\n",
+        "val Error = struct { msg:str }\nexport val own = fn(m:str):struct<Error> { Error {msg: m} }\n",
     )
     .expect("write mine");
     let path = root.join("main.slug");
@@ -1155,7 +1155,7 @@ fn a_case_constrains_its_subject_to_the_builtin_error() {
         &path,
         "val maker = import(\"maker\")\n\
          val mine = import(\"mine\")\n\
-         val kind = fn(v) {\n    \
+         val kind = fn(v:any|nil):str {\n    \
              match v {\n        \
                  x: struct<Error> => \"error ${x.msg}\"\n        \
                  _: struct => \"struct\"\n        \
@@ -1168,8 +1168,8 @@ fn a_case_constrains_its_subject_to_the_builtin_error() {
          }\n\
          println(kind(Error {msg: \"here\"}), kind(maker.make(\"there\")), caught())\n\
          println(kind(mine.own(\"mine\")), kind(1))\n\
-         val Shadow = fn(v) {\n    \
-             val Error = struct { msg }\n    \
+         val Shadow = fn(v:any|nil):str {\n    \
+             val Error = struct { msg:str }\n    \
              match v { _: struct<Error> => \"local\"; _ => \"builtin\" }\n\
          }\n\
          println(Shadow(Error {msg: \"m\"}))\n",
@@ -1282,6 +1282,7 @@ fn a_dynamic_import_of_slug_builtin_explains_the_builtins() {
 
 #[test]
 fn bytes_variables_updated_in_place_keep_value_semantics() {
+    gradual_only!();
     let root = std::env::temp_dir().join(format!(
         "slug-cli-bytes-variable-updates-{}",
         std::process::id()
@@ -1339,6 +1340,7 @@ fn bytes_variables_updated_in_place_keep_value_semantics() {
 
 #[test]
 fn a_captured_variable_updated_in_place_keeps_value_semantics() {
+    gradual_only!();
     let root = std::env::temp_dir().join(format!(
         "slug-cli-captured-variable-updates-{}",
         std::process::id()
@@ -1400,6 +1402,7 @@ fn a_captured_variable_updated_in_place_keeps_value_semantics() {
 
 #[test]
 fn a_module_variable_updated_in_place_keeps_value_semantics() {
+    gradual_only!();
     let root = std::env::temp_dir().join(format!(
         "slug-cli-module-variable-updates-{}",
         std::process::id()
@@ -1472,6 +1475,7 @@ fn a_module_variable_updated_in_place_keeps_value_semantics() {
 
 #[test]
 fn a_module_variable_field_updated_in_place_keeps_value_semantics() {
+    gradual_only!();
     let root = std::env::temp_dir().join(format!(
         "slug-cli-module-field-updates-{}",
         std::process::id()
@@ -1654,11 +1658,11 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
     fs::write(
         &path,
         "val pets = import(\"pets\")\n\
-         val dynamic = fn(x) { x }\n\
+         val dynamic = fn(x:any|nil):any|nil { x }\n\
          val Other = struct { name: str }\n\
          val named = fn(p:pets.Pet):str { p.name }\n\
-         println(named(dynamic(pets.make(\"Rex\"))))\n\
-         named(dynamic(Other { name: \"fake\" }))\n",
+         println(named(dynamic(pets.make(\"Rex\")) as pets.Pet))\n\
+         named(dynamic(Other { name: \"fake\" }) as pets.Pet)\n",
     )
     .expect("write program");
     let artifact = path.with_extension("cslug");
@@ -1684,7 +1688,7 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
         assert_eq!(String::from_utf8_lossy(&output.stdout), "Rex\n");
         assert!(
             String::from_utf8_lossy(&output.stderr)
-                .contains("expected struct<PetSchema>, got struct: the argument `p`"),
+                .contains("expected struct<PetSchema>, got struct"),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );

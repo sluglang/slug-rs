@@ -122,14 +122,14 @@ fn a_line_beginning_with_a_prefix_operator_starts_a_statement() {
     // space after the `-`, and `!=`, continue the line before.
     fs::write(
         &path,
-        "val f = fn(x) { x * 2 }\n\
+        "val f = fn(x:num):num { x * 2 }\n\
          val k = f(3)\n\
          -k + 1\n\
-         val negate = fn(v) {\n\
+         val negate = fn(v:num):num {\n\
            println(\"negating\")\n\
            -v\n\
          }\n\
-         val invert = fn(v) {\n\
+         val invert = fn(v:bool):bool {\n\
            println(\"inverting\")\n\
            !v\n\
          }\n\
@@ -209,7 +209,7 @@ fn an_unknown_name_is_a_compile_error_with_suggestions() {
             "semantic error: unknown name `cuont`; did you mean `count`?",
         ),
         (
-            "val f = fn(total) { val step = 1\ntotl + step }\n",
+            "val f = fn(total:num) { val step = 1\ntotl + step }\n",
             "semantic error: unknown name `totl`; did you mean `total`?",
         ),
         ("missing\n", "semantic error: unknown name `missing`\n"),
@@ -240,7 +240,7 @@ fn an_unknown_name_is_a_compile_error_with_suggestions() {
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "2 1 0 x 1 42\n");
     let (code, stdout, stderr) = run(
-        "val pick = fn(entries) { entries }\nval {*} = pick({late: 7})\nprintln(late)\n",
+        "val pick = fn(entries:{late: num}):{late: num} { entries }\nval {*} = pick({late: 7})\nprintln(late)\n",
         false,
     );
     assert_eq!(code, Some(0), "{stderr}");
@@ -266,9 +266,9 @@ fn an_assignment_that_discards_a_calls_change_is_a_compile_error() {
     for (source, message, location) in [
         (
             "val run = fn() {\n\
-             var output = []\n\
-             val execute = fn(n) { output = output :+ \"inner\" }\n\
-             val evaluate = fn(n) { execute(n); n }\n\
+             var output:list<str|num> = []\n\
+             val execute = fn(n:num) { output = output :+ \"inner\" }\n\
+             val evaluate = fn(n:num):num { execute(n); n }\n\
              output = output :+ evaluate(1)\n\
              output\n\
              }\n",
@@ -276,7 +276,7 @@ fn an_assignment_that_discards_a_calls_change_is_a_compile_error() {
             ":5:10\n",
         ),
         (
-            "var log = []\nval note = fn(m) { log = log :+ m; m }\nlog = log :+ note(\"a\")\n",
+            "var log:list<str> = []\nval note = fn(m:str):str { log = log :+ m; m }\nlog = log :+ note(\"a\")\n",
             "this assignment to `log` discards what the call to `note` at 3:14 assigns to it",
             ":3:7\n",
         ),
@@ -291,20 +291,20 @@ fn an_assignment_that_discards_a_calls_change_is_a_compile_error() {
     // Reading after the call keeps its change, and a call that reaches the
     // `var` only by calling its declaring function again changes a new one.
     let (code, stdout, stderr) = run("val run = fn() {\n\
-         var output = []\n\
-         val execute = fn(n) { output = output :+ \"inner\" }\n\
-         val evaluate = fn(n) { execute(n); n }\n\
+         var output:list<str|num> = []\n\
+         val execute = fn(n:num) { output = output :+ \"inner\" }\n\
+         val evaluate = fn(n:num):num { execute(n); n }\n\
          val value = evaluate(1)\n\
          output = output :+ value\n\
          output\n\
          }\n\
-         val block = fn(depth) {\n\
-         var xs = []\n\
+         val block = fn(depth:num):list<any|nil> {\n\
+         var xs:list<any|nil> = []\n\
          val more = fn() { if (len(xs) < 2) { xs = xs :+ statement(depth); recur() } }\n\
          more()\n\
          xs\n\
          }\n\
-         val statement = fn(depth) { if (depth > 0) { block(depth - 1) } else { depth } }\n\
+         val statement = fn(depth:num):any|nil { if (depth > 0) { block(depth - 1) } else { depth } }\n\
          println(run(), block(1))\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "[\"inner\", 1] [[0, 0], [0, 0]]\n");
@@ -510,17 +510,17 @@ fn handles_deeply_nested_values_without_aborting() {
     };
     let source = format!(
         "\
-val build = fn(x, n:num) {{
+val build = fn(x:any, n:num):any {{
     if (n == 0) {{ return x }}
     recur([x], n - 1)
 }}
 val depth = 200000
-val indexed = fn(m, i:num) {{
+val indexed = fn(m:map<any, any>, i:num):map<any, any> {{
     if (i == 40) {{ return m }}
     recur(m + {{[[i]]: i}}, i + 1)
 }}
 val badKey = fn() {{
-    defer onerror(err) {{ err.type }}
+    defer onerror(err) {{ match err {{ {{type: t}} => t; _ => throw err }} }}
     {{[build({{}}, depth)]: 1}}
 }}
 val thrown = fn() {{
@@ -1311,6 +1311,7 @@ fn a_module_used_as_a_value_is_a_map_of_its_exports_under_strict_typing() {
 
 #[test]
 fn untyped_code_runs_without_strict_typing() {
+    gradual_only!();
     let path = fixture_path("gradual-parameter");
     fs::write(
         &path,
@@ -1350,11 +1351,10 @@ fn strict_typing_reports_a_broken_import_where_it_is_imported() {
     fs::remove_dir_all(&directory).expect("remove strict import directory");
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert_eq!(output.status.code(), Some(1));
-    // The module's own error, not an untyped call of what it exports.
+    // The module's own error, where it is imported, not an untyped call of
+    // what it exports.
     assert!(
-        stderr.contains(
-            "module `bad` has no types here, because it does not compile: expected num, got str"
-        ),
+        stderr.contains("bad.slug: expected num, got str") && stderr.contains("main.slug:1:9"),
         "{stderr}"
     );
 }
@@ -1474,6 +1474,7 @@ fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
 
 #[test]
 fn a_match_no_case_matches_throws_at_run_time() {
+    gradual_only!();
     // The checker leaves a subject of unknown type to run time, where a
     // match no case matches throws, as a destructuring does.
     let path = fixture_path("unmatched-match");

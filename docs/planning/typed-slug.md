@@ -1418,7 +1418,14 @@ preconditions above as the condition for switching; its path is:
   of gradual typing itself are marked `gradual_only!()` (user decision,
   2026-12-05), ending under `SLUG_STRICT=1`, so the switch deletes exactly
   those; the rest are annotated, or reach a runtime check through `as`.
-  Six more checker gaps found on the way are fixed (changelog).
+  Six more checker gaps found on the way are fixed (changelog). The CLI suite passes
+  under strict typing (438 tests). Notes for the switch: four tests of
+  in-place updates' value semantics (`modules.rs`) mix typed updates with
+  failures only an untyped value reaches, and are gradual-only; their
+  typed halves need tests of their own. When a generic call's type
+  parameter cannot be inferred, as `channel.recv(chan(1))`, the strict
+  report says the callee has no type, where the argument's type is what
+  is missing.
 - [ ] Switch: what the report lists is a source error, and the gradual
   machinery goes.
 

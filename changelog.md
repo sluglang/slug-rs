@@ -153,6 +153,18 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- A call of a function converted with `as`, as `(f as fn<num, num>)(1)`,
+  checked its result against the function type, and so always failed: it
+  is checked against the function's result type. `as struct<Error>`
+  rejected the builtin `Error`, whose schema the runtime defines rather
+  than the builtin contract's declaration: a check finds the builtin
+  contract's schemas by name.
+- Under strict typing, what the strict report rejects is reported once the
+  program otherwise compiles, so an unknown name is reported as one rather
+  than as a value of no type; and an import that cannot be loaded, or does
+  not compile, fails when it is loaded with its own error as the cause, as
+  without strict typing, rather than as a module with no types.
+- Every CLI test passes under strict typing, as under gradual typing.
 - Typing the Rust tests' programs for strict typing found six checker
   gaps, now fixed: a `map<any, V>` read by a key of type `any` gives
   `V|nil` (it had no type); `{...}` covers every map and `{}` only the

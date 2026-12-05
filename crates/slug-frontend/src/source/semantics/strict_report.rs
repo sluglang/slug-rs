@@ -95,6 +95,11 @@ fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
 
 /// With `SLUG_STRICT` set, the module's first finding, by where it is, as
 /// a compile error: strict typing, previewed.
+/// Whether this compilation previews strict typing, `SLUG_STRICT=1`.
+pub(super) fn asked() -> bool {
+    std::env::var_os("SLUG_STRICT").is_some_and(|value| !value.is_empty() && value != "0")
+}
+
 pub(super) fn enforce_if_asked(
     path: &str,
     expressions: &[Expr],
@@ -106,6 +111,11 @@ pub(super) fn enforce_if_asked(
     // A module that imports one that does not compile has no types for what
     // it uses of it: that module's own error is the one to fix.
     if let Some((import, module, reason)) = first_unavailable_import(expressions, analysis) {
+        // One that cannot be loaded, or does not compile, fails when it is
+        // loaded, with its own error as the cause, as without strict typing.
+        if reason.starts_with("it cannot be loaded") || reason.starts_with("it does not compile") {
+            return Ok(());
+        }
         return Err(SourceError::semantic(
             SourceErrorCode::UntypedValue,
             format!("module `{module}` has no types here, because {reason}"),

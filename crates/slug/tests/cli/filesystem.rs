@@ -302,8 +302,8 @@ type Setup = fn(&std::path::Path);
 
 #[test]
 fn filesystem_failures_throw_error_values_with_native_types() {
-    let report = "val report = fn(action) {\n\
-                  defer onerror(err) { println(err.type + \": \" + err.msg) }\n\
+    let report = "val report = fn(action:fn<any|nil>) {\n\
+                  defer onerror(err) { val e = err as {type: str, msg: str}\n println(e.type + \": \" + e.msg) }\n\
                   action()\n\
                   }\n";
     let cases: [(&str, Setup, &str, &str); 5] = [
@@ -445,7 +445,7 @@ fn filesystem_watch_reports_checked_startup_errors() {
         },
         r#"
 val report = fn(path:str) {
-    defer onerror(err) { println(err.type, err.data.code) }
+    defer onerror(err) { val e = err as {type: str, data: {code: str}}; println(e.type, e.data.code) }
     fs.close(fs.watch(path))
 }
 
@@ -474,7 +474,7 @@ fn filesystem_watch_reports_unsupported_without_disabling_file_io() {
         |_| {},
         r#"
 val subscribe = fn() {
-    defer onerror(err) { println(err.type, err.data.code) }
+    defer onerror(err) { val e = err as {type: str, data: {code: str}}; println(e.type, e.data.code) }
     fs.close(fs.watch("ROOT"))
 }
 subscribe()

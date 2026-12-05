@@ -3389,6 +3389,33 @@ fn a_proven_value_and_a_conforming_one_pass_their_checks() {
 }
 
 #[test]
+fn a_converted_function_is_called_and_the_builtin_error_converts() {
+    // A call of a converted function checks its result against the
+    // function's result type, not the function type; the builtin `Error`,
+    // which the runtime defines, converts to `struct<Error>`, and another
+    // schema of the same fields does not.
+    let path = fixture_path("conversion-calls");
+    fs::write(
+        &path,
+        "val f = fn(a:num, b:num):num { a + b }\n\
+         val v:any|nil = f\n\
+         val e:any|nil = Error {msg: \"m\"}\n\
+         val Mine = struct { msg:str }\n\
+         println((v as fn<num, num, num>)(1, 2), (e as struct<Error>).msg)\n\
+         e as struct<Mine>\n",
+    )
+    .expect("write conversion calls");
+    let output = slug().arg(&path).output().expect("run conversion calls");
+    fs::remove_file(&path).expect("remove conversion calls");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3 m\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("expected struct<Mine>, got struct"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
     let path = fixture_path("deep-annotation-checks");
     fs::write(

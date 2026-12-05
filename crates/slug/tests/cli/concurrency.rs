@@ -111,7 +111,7 @@ fn root_evaluation_suspends_for_channel_messages_and_task_completion() {
 fn select_handles_ready_blocked_and_timer_cases_without_stale_waiters() {
     let path = fixture_path("select-cases");
     let source = channel_source(
-        "val inbox = channel(1)\n\
+        "val inbox = chan<num>(1)\n\
          send(inbox, 7)\n\
          println(select {\n\
            recv inbox /> fn(value) { value }\n\
@@ -124,8 +124,8 @@ fn select_handles_ready_blocked_and_timer_cases_without_stale_waiters() {
          val task = spawn { 9 }\n\
          println(select { await task /> fn(value) { value } })\n\
          println(select { after 1 /> fn(unused) { 10 } })\n\
-         val left = channel(0)\n\
-         val right = channel(0)\n\
+         val left = chan<num>(0)\n\
+         val right = chan<num>(0)\n\
          val sender = spawn { select { send left, 11 }; select { send right, 12 } }\n\
          println(select {\n\
            recv left /> fn(value) { value }\n\
@@ -584,12 +584,12 @@ fn a_blocked_task_is_reported_where_it_waits() {
     for (name, source, line) in [
         (
             "blocked-in-call",
-            "val c = chan()\nval wait = fn() {\n  select { recv c }\n}\nwait()\n",
+            "val c = chan<num>()\nval wait = fn():num|nil {\n  select { recv c }\n}\nwait()\n",
             3,
         ),
         (
             "blocked-child",
-            "val c = chan()\nval t = spawn { select { recv c } }\nprintln(\"spawned\")\n",
+            "val c = chan<num>()\nval t = spawn { select { recv c } }\nprintln(\"spawned\")\n",
             2,
         ),
     ] {
@@ -624,7 +624,7 @@ fn a_fork_cannot_update_a_variable_it_captured() {
     let path = fixture_path("fork-captured-update");
     fs::write(
         &path,
-        "val main = fn() {\n    var found = {a: 1}\n    val add = fn() { found = found + {b: 2} }\n    val t = fork { add(); 1 }\n    val result = fn() {\n        defer onerror(e) { println(e.msg) }\n        select { await t }\n    }\n    result()\n    println(found)\n}\n",
+        "val main = fn() {\n    var found = {a: 1}\n    val add = fn() { found = found + {b: 2} }\n    val t = fork { add(); 1 }\n    val result = fn() {\n        defer onerror(e) { println((e as {msg: str}).msg) }\n        select { await t }\n    }\n    result()\n    println(found)\n}\n",
     )
     .expect("write fork update source");
     let output = slug().arg(&path).output().expect("run fork update source");

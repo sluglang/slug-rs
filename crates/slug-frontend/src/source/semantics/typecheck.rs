@@ -2074,6 +2074,7 @@ fn analyze_expressions(
             Ok(())
         })?;
     }
+    mark_runtime_schemas(&mut exports, module_name);
     let schemas = exported_schemas(&exports, &types, &environment);
     Ok(environment.analysis(ModuleSnapshot {
         exports,
@@ -2126,6 +2127,20 @@ fn names_builtin(environment: &Environment, name: &str) -> bool {
     environment.lookup_in_scope(name).is_some_and(|binding| {
         binding.implicit && binding.function_kind != super::environment::FunctionKind::Predeclared
     })
+}
+
+/// Marks the schemas the builtin contract exports, as `Error`, as the
+/// runtime's: the runtime defines them, not the contract's declarations, so
+/// a check finds one by name rather than where the contract declares it.
+fn mark_runtime_schemas(exports: &mut HashMap<String, SemanticBinding>, module_name: Option<&str>) {
+    if module_name != Some("slug.builtin") {
+        return;
+    }
+    for binding in exports.values_mut() {
+        if let Some(identity) = &mut binding.schema_identity {
+            identity.set_runtime_module("slug.builtin".into());
+        }
+    }
 }
 
 /// The order a module's top-level expressions are checked in: its values in

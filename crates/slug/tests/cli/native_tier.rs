@@ -33,11 +33,11 @@ fn hot_lines(stderr: &str) -> Vec<&str> {
         .collect()
 }
 
-const LOOPS: &str = "val step = fn(value) { value + 1 }\n\
-val count = fn(remaining, total) {\n\
+const LOOPS: &str = "val step = fn(value:num):num { value + 1 }\n\
+val count = fn(remaining:num, total:num):num {\n\
     if (remaining == 0) { total } else { recur(remaining - 1, step(total)) }\n\
 }\n\
-val once = fn() { 7 }\n\
+val once = fn():num { 7 }\n\
 val main = fn() { println(count(50, 0), once()) }\n";
 
 #[test]
@@ -55,8 +55,8 @@ fn calls_and_recurs_make_a_chunk_hot_once() {
 fn on_compiles_in_the_background_and_then_runs_the_code() {
     // The loop keeps going in the interpreter while `step` and `count`
     // compile on the tier's thread, and enters their code once installed.
-    let source = "val step = fn(value) { value + 1 }\n\
-                  val count = fn(remaining, total) {\n\
+    let source = "val step = fn(value:num):num { value + 1 }\n\
+                  val count = fn(remaining:num, total:num):num {\n\
                       if (remaining == 0) { total } else { recur(remaining - 1, step(total)) }\n\
                   }\n\
                   val main = fn() { println(count(2000000, 0)) }\n";
@@ -184,18 +184,19 @@ fn same_with_and_without_native_code(kind: &str, source: &str) -> String {
 fn compiled_arithmetic_matches_the_interpreter() {
     let trace = same_with_and_without_native_code(
         "arithmetic",
-        "val mix = fn(a, b) {\n\
+        "val mix = fn(a:num, b:num):list<num|bool> {\n\
              [a + b, a - b, a * b, a / b, a % b, a == b, a < b, a > b]\n\
          }\n\
-         val ints = fn(a, b) { a * 3 - b + 7 }\n\
-         val floats = fn(a, b) { a * 0.5 + b - 0.25 }\n\
-         val mixed = fn(a, b) { a + b * 2 }\n\
-         val compare = fn(a, b) { if (a < b) { 1 } else { if (a == b) { 0 } else { -1 } } }\n\
-         val bits = fn(a, b) { (a & b) + (a | b) + (a ^ b) + (a << 2) + (b >> 1) }\n\
-         val divide = fn(a, b) { a / b + a % b }\n\
+         val ints = fn(a:num, b:num):num { a * 3 - b + 7 }\n\
+         val floats = fn(a:num, b:num):num { a * 0.5 + b - 0.25 }\n\
+         val mixed = fn(a:num, b:num):num { a + b * 2 }\n\
+         val compare = fn(a:num, b:num):num { if (a < b) { 1 } else { if (a == b) { 0 } else { -1 } } }\n\
+         val compareText = fn(a:str, b:str):num { if (a < b) { 1 } else { if (a == b) { 0 } else { -1 } } }\n\
+         val bits = fn(a:num, b:num):num { (a & b) + (a | b) + (a ^ b) + (a << 2) + (b >> 1) }\n\
+         val divide = fn(a:num, b:num):num { a / b + a % b }\n\
          val main = fn() {\n\
              println(ints(5, 2), ints(-9, 4), floats(1.5, 2.0), mixed(1, 2.5), mixed(1.5, 2))\n\
-             println(compare(1, 2), compare(2, 2), compare(3.5, 2), compare(\"a\", \"b\"))\n\
+             println(compare(1, 2), compare(2, 2), compare(3.5, 2), compareText(\"a\", \"b\"))\n\
              println(bits(12, 10), divide(7, 2), divide(7.5, 2), mix(6, 4))\n\
          }\n",
     );
@@ -208,11 +209,11 @@ fn compiled_division_and_mixed_numbers_match_the_interpreter() {
     // against constants, and equality of an integer and a float.
     let trace = same_with_and_without_native_code(
         "division",
-        "val divide = fn(a, b) { a / b }\n\
-         val half = fn(a) { a / 2 }\n\
-         val ratio = fn(a) { 1.0 / a }\n\
-         val mixed = fn(a, b) { [a + b, a - b, a * b, a < b, a > b, a == b] }\n\
-         val near = fn(a) { [a + 1, a < 2, a == 2, a == 2.0, a > 1.5] }\n\
+        "val divide = fn(a:num, b:num):num { a / b }\n\
+         val half = fn(a:num):num { a / 2 }\n\
+         val ratio = fn(a:num):num { 1.0 / a }\n\
+         val mixed = fn(a:num, b:num):list<num|bool> { [a + b, a - b, a * b, a < b, a > b, a == b] }\n\
+         val near = fn(a:num):list<num|bool> { [a + 1, a < 2, a == 2, a == 2.0, a > 1.5] }\n\
          val main = fn() {\n\
              println(divide(12, 4), divide(7, 2), divide(-7, 2), divide(-9223372036854775807 - 1, 2))\n\
              println(divide(7.5, 2), divide(3, 0.5), divide(-1, 3.0), half(9), half(10), half(5.0))\n\
@@ -231,10 +232,14 @@ fn compiled_division_and_mixed_numbers_match_the_interpreter() {
         ("divide-non-finite", "divide(1.0e300, 1.0e-300)"),
         ("divide-string", "divide(\"a\", 2)"),
     ] {
+        // A string reaches `divide` only from untyped code.
+        if crate::strict_preview() && kind == "divide-string" {
+            continue;
+        }
         same_with_and_without_native_code(
             kind,
             &format!(
-                "val divide = fn(a, b) {{ a / b }}\n\
+                "val divide = fn(a:num, b:num):num {{ a / b }}\n\
                  val main = fn() {{ println({body}) }}\n"
             ),
         );
@@ -248,22 +253,23 @@ fn compiled_reads_of_globals_captures_and_collections_match_the_interpreter() {
     // keys, string and function constants, `not`, and negation.
     let trace = same_with_and_without_native_code(
         "reads",
-        "val table = {\"a\": 1, \"b\": [10, 20, 30]}\n\
+        "val table:map<str, any|nil> = {\"a\": 1, \"b\": [10, 20, 30]}\n\
          var counter = 0\n\
          val bump = fn() { counter = counter + 1 }\n\
          val peek = fn() { counter * 2 }\n\
-         val look = fn(key) { [table[key], table[\"a\"], table.b[1], table[\"missing\"]] }\n\
-         val local = fn(items, at) { [items[at], items[0], items[-1]] }\n\
-         val words = fn(name) { if (name == \"x\") { \"is x\" } else { name + \"!\" } }\n\
-         val maker = fn(base) {\n\
+         val look = fn(key:str):list<any|nil> { [table[key], table[\"a\"], (table.b as list<num>)[1], table[\"missing\"]] }\n\
+         val local = fn(items:list<num>, at:num):list<num> { [items[at], items[0], items[-1]] }\n\
+         val localText = fn(items:str, at:num):list<str> { [items[at], items[0], items[-1]] }\n\
+         val words = fn(name:str):str { if (name == \"x\") { \"is x\" } else { name + \"!\" } }\n\
+         val maker = fn(base:num) {\n\
              val items = [base, base + 1]\n\
-             fn(offset) { [base + offset, items[offset], items[1]] }\n\
+             fn(offset:num):list<num> { [base + offset, items[offset], items[1]] }\n\
          }\n\
-         val invert = fn(value) { [!value, -value] }\n\
-         val choose = fn(flag) { if (!(flag > 2)) { \"small\" } else { \"large\" } }\n\
-         val pick = fn() { fn(value) { value * 3 } }\n\
+         val invert = fn(value:num):list<bool|num> { [!value, -value] }\n\
+         val choose = fn(flag:num):str { if (!(flag > 2)) { \"small\" } else { \"large\" } }\n\
+         val pick = fn():fn<num, num> { fn(value:num):num { value * 3 } }\n\
          val main = fn() {\n\
-             println(look(\"a\"), look(\"b\"), local([4, 5, 6], 1), local(\"text\", 2))\n\
+             println(look(\"a\"), look(\"b\"), local([4, 5, 6], 1), localText(\"text\", 2))\n\
              println(peek()); bump(); bump(); println(peek())\n\
              println(words(\"x\"), words(\"y\"))\n\
              val add = maker(5)\n\
@@ -284,11 +290,20 @@ fn compiled_reads_of_globals_captures_and_collections_match_the_interpreter() {
         ("negate-string", "flip(\"a\")"),
         ("negate-smallest", "flip(-9223372036854775807 - 1)"),
     ] {
+        // A value of the wrong kind reaches these only from untyped code.
+        if crate::strict_preview()
+            && matches!(
+                kind,
+                "index-not-a-collection" | "index-bad-key" | "negate-string"
+            )
+        {
+            continue;
+        }
         same_with_and_without_native_code(
             kind,
             &format!(
-                "val read = fn(items, at) {{ items[at] }}\n\
-                 val flip = fn(value) {{ -value }}\n\
+                "val read = fn(items:list<num>, at:num):num {{ items[at] }}\n\
+                 val flip = fn(value:num):num {{ -value }}\n\
                  val main = fn() {{ println({body}) }}\n"
             ),
         );
@@ -304,24 +319,24 @@ fn compiled_closures_and_captured_locals_match_the_interpreter() {
     // locals; and a capture written by an inner closure.
     let trace = same_with_and_without_native_code(
         "closures",
-        "val counter = fn(start) {\n\
+        "val counter = fn(start:num):list<num> {\n\
              var count = start\n\
              val bump = fn() { count = count + 1; count }\n\
              bump()\n\
              count = count + 10\n\
              [bump(), count, bump(), count * 2]\n\
          }\n\
-         val loop = fn(n, total, keep) {\n\
+         val loop = fn(n:num, total:num, keep:fn<num>):list<num> {\n\
              if (n == 0) { [total, keep()] } else {\n\
                  val items = [n, n * 2]\n\
                  val first = fn() { items[0] + n }\n\
                  recur(n - 1, total + first() + items[1], first)\n\
              }\n\
          }\n\
-         val nested = fn(x) {\n\
+         val nested = fn(x:num):list<num> {\n\
              var total = 0\n\
-             val outer = fn(y) {\n\
-                 val inner = fn(z) { total = total + x + y + z; total }\n\
+             val outer = fn(y:num):num {\n\
+                 val inner = fn(z:num):num { total = total + x + y + z; total }\n\
                  inner(1)\n\
              }\n\
              outer(2)\n\
@@ -330,7 +345,7 @@ fn compiled_closures_and_captured_locals_match_the_interpreter() {
          }\n\
          val main = fn() {\n\
              var index = 0\n\
-             val drive = fn(k, sum) {\n\
+             val drive = fn(k:num, sum:num):num {\n\
                  if (k == 0) { sum } else {\n\
                      val c = counter(k)\n\
                      recur(k - 1, sum + c[0] + c[1] + c[2] + c[3] + loop(4, 0, fn() { 0 })[0] + nested(k)[1])\n\
@@ -344,7 +359,11 @@ fn compiled_closures_and_captured_locals_match_the_interpreter() {
     let compiled = trace.matches("native: compiled").count();
     assert!(compiled >= 8, "{trace}");
     // A failure with a captured local in the frame leaves its cell to the
-    // interpreter, which reports it and its trace.
+    // interpreter, which reports it and its trace: a value of the wrong type,
+    // which reaches native code only from untyped code.
+    if crate::strict_preview() {
+        return;
+    }
     same_with_and_without_native_code(
         "closures-error",
         "val fails = fn(x) {\n\
@@ -364,34 +383,38 @@ fn compiled_appends_slices_structs_and_copies_match_the_interpreter() {
     // a captured list appended to, and a captured counter updated.
     let trace = same_with_and_without_native_code(
         "operations",
-        "val Point = struct { x, y }\n\
-         val Player = struct { name, score, items }\n\
+        "val Point = struct { x:num, y:num }\n\
+         val Player = struct { name:str, score:num, items:list<num> }\n\
          var player = Player { name: \"a\", score: 0, items: [] }\n\
-         val build = fn(n, acc) { if (n == 0) { acc } else { recur(n - 1, acc :+ n) } }\n\
-         val front = fn(n, acc) { if (n == 0) { acc } else { recur(n - 1, n +: acc) } }\n\
-         val slices = fn(items) { [items[1:3], items[2:], items[:2], \"hello\"[1:4]] }\n\
-         val point = fn(n) { Point { x: n, y: n * 2 } }\n\
-         val moved = fn(p, n) { p + { x: p.x + n } }\n\
-         val award = fn(n) {\n\
+         val build = fn(n:num, acc:list<num>):list<num> { if (n == 0) { acc } else { recur(n - 1, acc :+ n) } }\n\
+         val front = fn(n:num, acc:list<num>):list<num> { if (n == 0) { acc } else { recur(n - 1, n +: acc) } }\n\
+         val slices = fn(items:list<num>) { [items[1:3], items[2:], items[:2], \"hello\"[1:4]] }\n\
+         val point = fn(n:num):struct<Point> { Point { x: n, y: n * 2 } }\n\
+         val moved = fn(p:struct<Point>, n:num):struct<Point> { p + { x: p.x + n } }\n\
+         val award = fn(n:num):num {\n\
              player = player + { score: n }\n\
              player.score\n\
          }\n\
-         val gather = fn(n) {\n\
-             var items = []\n\
+         val gather = fn(n:num) {\n\
+             var items:list<num> = []\n\
              var count = 0\n\
-             val add = fn(v) { items = items :+ v; count = count + 1 }\n\
-             val go = fn(k) { if (k == 0) { [len(items), count] } else { add(k); recur(k - 1) } }\n\
+             val add = fn(v:num) { items = items :+ v; count = count + 1 }\n\
+             val go = fn(k:num):list<num> { if (k == 0) { [len(items), count] } else { add(k); recur(k - 1) } }\n\
              go(n)\n\
          }\n\
          val main = fn() {\n\
              println(len(build(2000, [])), build(5, []), front(4, []))\n\
              println(slices([1, 2, 3, 4, 5]), point(3), moved(point(2), 5))\n\
-             val loop = fn(k, total) { if (k == 0) { total } else { recur(k - 1, total + award(k)) } }\n\
+             val loop = fn(k:num, total:num):num { if (k == 0) { total } else { recur(k - 1, total + award(k)) } }\n\
              println(loop(100, 0), player, gather(50))\n\
          }\n",
     );
     let compiled = trace.matches("native: compiled").count();
     assert!(compiled >= 10, "{trace}");
+    // A value of the wrong type reaches native code only from untyped code.
+    if crate::strict_preview() {
+        return;
+    }
     for (kind, body) in [
         ("append-not-a-list", "build(3, \"x\")"),
         ("slice-not-a-collection", "slices(5)"),
@@ -446,24 +469,24 @@ fn compiled_matches_defaults_throws_and_maps_match_the_interpreter() {
     // `throw` reported from compiled code.
     let trace = same_with_and_without_native_code(
         "matches",
-        "val Point = struct { x, y }\n\
-         val describe = fn(v) {\n\
+        "val Point = struct { x:num, y:num }\n\
+         val describe = fn(v:any|nil):str {\n\
              match v {\n\
                  0 => \"zero\"\n\
-                 [a, b] => \"pair \" + a + b\n\
-                 [first, ...rest] => \"list \" + first + len(rest)\n\
-                 {\"k\": k} => \"map \" + k\n\
+                 [a, b] => \"pair $a$b\"\n\
+                 [first, ...rest] => \"list $first${len(rest)}\"\n\
+                 {\"k\": k} => \"map $k\"\n\
                  p: struct<Point> => \"point \" + (p.x + p.y)\n\
                  s: str => \"str \" + s\n\
                  _ => \"other\"\n\
              }\n\
          }\n\
-         val area = fn(w, h = 2) { w * h }\n\
-         val build = fn(n) { {\"n\": n, \"double\": n * 2} }\n\
-         val checked = fn(n) { if (n > 100) { throw \"too big\" } else { n } }\n\
-         val loop = fn(k, total) {\n\
+         val area = fn(w:num, h:num = 2):num { w * h }\n\
+         val build = fn(n:num):map<str, num> { {\"n\": n, \"double\": n * 2} }\n\
+         val checked = fn(n:num):num { if (n > 100) { throw \"too big\" } else { n } }\n\
+         val loop = fn(k:num, total:num):num {\n\
              if (k == 0) { total } else {\n\
-                 recur(k - 1, total + len(describe(k % 4)) + area(k) + area(k, 3) + build(k)[\"double\"] + checked(k % 50))\n\
+                 recur(k - 1, total + len(describe(k % 4)) + area(k) + area(k, 3) + (build(k)[\"double\"] ?? 0) + checked(k % 50))\n\
              }\n\
          }\n\
          val main = fn() {\n\
@@ -477,7 +500,7 @@ fn compiled_matches_defaults_throws_and_maps_match_the_interpreter() {
     assert!(compiled >= 6, "{trace}");
     same_with_and_without_native_code(
         "map-repeated-key",
-        "val build = fn(k) { {k: 1, \"a\": 2} }\n\
+        "val build = fn(k:str):map<str, num> { {k: 1, \"a\": 2} }\n\
          val main = fn() { println(build(\"b\"), build(\"a\")) }\n",
     );
 }
@@ -491,12 +514,12 @@ fn compiled_calls_move_last_reads_and_restore_them_when_declined() {
     // pass.
     let trace = same_with_and_without_native_code(
         "moved-arguments",
-        "val grow = fn(m, k, extra = k - k) { m + {[k]: k + extra} }\n\
-         val add = fn(m, k) { m + {[k]: k} }\n\
-         val fill = fn(n, m) {\n\
+        "val grow = fn(m:map<any, num>, k:num, extra:num = k - k):map<any, num> { m + {[k]: k + extra} }\n\
+         val add = fn(m:map<any, num>, k:num):map<any, num> { m + {[k]: k} }\n\
+         val fill = fn(n:num, m:map<any, num>):map<any, num> {\n\
              if (n == 0) { m } else { recur(n - 1, add(grow(m, n), n + 1000)) }\n\
          }\n\
-         val keep = fn(n, m) {\n\
+         val keep = fn(n:num, m:map<any, num>):map<any, num> {\n\
              if (n == 0) { m } else {\n\
                  val bigger = add(m, n)\n\
                  recur(n - 1, if (len(bigger) > len(m) + 1) { bigger } else { m })\n\
@@ -695,9 +718,9 @@ fn compiled_int_bit_not_variable_writes_and_map_updates_match_the_interpreter() 
     let trace = same_with_and_without_native_code(
         "updates",
         "var last = 0\n\
-         val note = fn(n) { last = n }\n\
-         val word = fn(i) { \"w\" + (i * 7) % 13 }\n\
-         val count = fn(n, counts) {\n\
+         val note = fn(n:num) { last = n }\n\
+         val word = fn(i:num):str { \"w\" + (i * 7) % 13 }\n\
+         val count = fn(n:num, counts:map<str, num>):map<str, num> {\n\
              if (n == 0) { counts } else {\n\
                  val key = word(n)\n\
                  val seen = counts[key]\n\
@@ -705,7 +728,7 @@ fn compiled_int_bit_not_variable_writes_and_map_updates_match_the_interpreter() 
                  recur(n - 1, counts + {[key]: if (seen == nil) { int(1.9) } else { seen + int(n * 0 + 1) }})\n\
              }\n\
          }\n\
-         val flip = fn(n) { ~n }\n\
+         val flip = fn(n:num):num { ~n }\n\
          val main = fn() {\n\
              val counts = count(500, {})\n\
              println(counts, last, flip(5), flip(-1))\n\
@@ -717,10 +740,14 @@ fn compiled_int_bit_not_variable_writes_and_map_updates_match_the_interpreter() 
         ("int-out-of-range", "int(1e300)"),
         ("bit-not-of-a-float", "~1.5"),
     ] {
+        // A string reaches `int` only from untyped code.
+        if crate::strict_preview() && kind == "int-of-a-string" {
+            continue;
+        }
         same_with_and_without_native_code(
             kind,
             &format!(
-                "val apply = fn(f) {{ f() }}\n\
+                "val apply = fn(f:fn<any|nil>):any|nil {{ f() }}\n\
                  val main = fn() {{ println(apply(fn() {{ {body} }})) }}\n"
             ),
         );
@@ -733,18 +760,18 @@ fn compiled_interpolation_and_destructuring_match_the_interpreter() {
     // destructuring of lists and maps, which matches without branching.
     let trace = same_with_and_without_native_code(
         "interpolation",
-        "val describe = fn(n, items) {\n\
+        "val describe = fn(n:num, items:list<any|nil>):str {\n\
              val [first, ...rest] = items\n\
              val {name} = {name: \"x\" + n}\n\
              \"$name: $first then ${len(rest)} of $items, ${n * 1.5}, ${n > 2}\"\n\
          }\n\
-         val loop = fn(k, total) { if (k == 0) { total } else { recur(k - 1, total + len(describe(k, [k, 2, 3]))) } }\n\
+         val loop = fn(k:num, total:num):num { if (k == 0) { total } else { recur(k - 1, total + len(describe(k, [k, 2, 3]))) } }\n\
          val main = fn() { println(loop(300, 0), describe(4, [nil, \"s\"])) }\n",
     );
     assert!(trace.matches("native: compiled").count() >= 2, "{trace}");
     same_with_and_without_native_code(
         "destructuring-fails",
-        "val first = fn(items) { val [a, b] = items\n a + b }\n\
+        "val first = fn(items:list<num>):num { val [a, b] = items\n a + b }\n\
          val main = fn() { println(first([1, 2]), first([1])) }\n",
     );
 }
@@ -779,7 +806,7 @@ fn integer_overflow_in_compiled_code_reports_as_the_interpreter_does() {
     // stack, so leaving native code must hand that value over too.
     let trace = same_with_and_without_native_code(
         "overflow",
-        "val grow = fn(remaining, value) {\n\
+        "val grow = fn(remaining:num, value:num):num {\n\
              if (remaining == 0) { value } else { recur(remaining - 1, value * 1000) }\n\
          }\n\
          val main = fn() { println(grow(40, 1)) }\n",
@@ -791,7 +818,7 @@ fn integer_overflow_in_compiled_code_reports_as_the_interpreter_does() {
 fn a_non_finite_float_in_compiled_code_reports_as_the_interpreter_does() {
     same_with_and_without_native_code(
         "non-finite",
-        "val grow = fn(remaining, value) {\n\
+        "val grow = fn(remaining:num, value:num):num {\n\
              if (remaining == 0) { value } else { recur(remaining - 1, value * 1.0e100) }\n\
          }\n\
          val main = fn() { println(grow(10, 1.0)) }\n",
@@ -814,13 +841,15 @@ fn a_long_compiled_loop_gives_the_interpreters_result() {
 fn compiled_calls_give_the_interpreters_results() {
     let trace = same_with_and_without_native_code(
         "calls",
-        "val fib = fn(n) { if (n < 2) { n } else { fib(n - 1) + fib(n - 2) } }\n\
-         val twice = fn(value) { value * 2 }\n\
-         val both = fn(a, b) { twice(a) + twice(b) + fib(5) }\n\
-         val sum = fn(remaining, total) {\n\
+        "val fib = fn(n:num):num { if (n < 2) { n } else { fib(n - 1) + fib(n - 2) } }\n\
+         val twice = fn(value:num):num { value * 2 }\n\
+         val both = fn(a:num, b:num):num { twice(a) + twice(b) + fib(5) }\n\
+         val twiceText = fn(value:str):str { value * 2 }\n\
+         val bothText = fn(a:str, b:str):str { twiceText(a) + twiceText(b) + fib(5) }\n\
+         val sum = fn(remaining:num, total:num):num {\n\
              if (remaining == 0) { total } else { recur(remaining - 1, total + both(remaining, 1)) }\n\
          }\n\
-         val main = fn() { println(fib(20), sum(1000, 0), both(\"a\", \"b\")) }\n",
+         val main = fn() { println(fib(20), sum(1000, 0), bothText(\"a\", \"b\")) }\n",
     );
     assert!(trace.contains("native: compiled"), "{trace}");
 }
@@ -907,15 +936,15 @@ fn compiled_deferred_actions_match_the_interpreter() {
     // frame it leaves.
     same_with_and_without_native_code(
         "deferred",
-        "val log = fn(acc, text) { acc :+ text }\n\
-var events = []\n\
-val note = fn(text) { events = events :+ text }\n\
-val guarded = fn(n) {\n\
-    defer onerror(err) { \"recovered \" + err.code }\n\
+        "val log = fn(acc:list<str>, text:str):list<str> { acc :+ text }\n\
+var events:list<str> = []\n\
+val note = fn(text:str) { events = events :+ text }\n\
+val guarded = fn(n:num):num|str {\n\
+    defer onerror(err) { match err { {code: c:num} => \"recovered \" + c; _ => throw err } }\n\
     if (n % 5 == 0) { throw {code: n} }\n\
     n * 2\n\
 }\n\
-val counted = fn(n) {\n\
+val counted = fn(n:num):num {\n\
     var done = 0\n\
     defer { done = done + 1 }\n\
     defer onsuccess { note(\"ok \" + n) }\n\
@@ -923,7 +952,7 @@ val counted = fn(n) {\n\
     if (n % 7 == 0) { throw {code: n} }\n\
     n + done\n\
 }\n\
-val nested = fn(n) {\n\
+val nested = fn(n:num):num {\n\
     val inner = {\n\
         if (n % 2 == 0) { defer { note(\"even block \" + n) }; note(\"in block \" + n) }\n\
         n + 1\n\
@@ -932,26 +961,26 @@ val nested = fn(n) {\n\
     if (n % 3 == 0) { return inner * 10 }\n\
     inner\n\
 }\n\
-val looping = fn(i, total) {\n\
+val looping = fn(i:num, total:num):num {\n\
     defer onerror(err) { -1 }\n\
-    if (i == 0) { total } else { recur(i - 1, total + guarded(i)) }\n\
+    if (i == 0) { total } else { recur(i - 1, total + (guarded(i) as num)) }\n\
 }\n\
-val loopingAlways = fn(i, total) {\n\
+val loopingAlways = fn(i:num, total:num):num {\n\
     defer { note(\"iteration \" + i) }\n\
     if (i == 0) { total } else { recur(i - 1, total + i) }\n\
 }\n\
-val caught = fn(n) {\n\
-    defer onerror(err) { \"caught \" + err.code }\n\
+val caught = fn(n:num):num|str {\n\
+    defer onerror(err) { match err { {code: c:num} => \"caught \" + c; _ => throw err } }\n\
     counted(n)\n\
 }\n\
-val boom = fn(n) {\n\
+val boom = fn(n:num):num {\n\
     defer { note(\"boom cleanup \" + n) }\n\
     if (n > 2) { throw {code: n} }\n\
     n\n\
 }\n\
-val deep = fn(n) { defer { note(\"deep \" + n) }; boom(n) + 1 }\n\
+val deep = fn(n:num):num { defer { note(\"deep \" + n) }; boom(n) + 1 }\n\
 val main = fn() {\n\
-    val go = fn(i, out) {\n\
+    val go = fn(i:num, out:list<list<any|nil>>):list<list<any|nil>> {\n\
         if (i < 300) {\n\
             val row = [guarded(i), nested(i), caught(i), looping(4, 0)]\n\
             recur(i + 1, if (i % 50 == 0) { out :+ row } else { out })\n\
@@ -978,13 +1007,13 @@ fn compiled_deferred_actions_that_leave_match_the_interpreter() {
     // was running.
     let trace = same_with_and_without_native_code(
         "deferred-leaving",
-        r#"var events = []
-val note = fn(text) { events = events :+ text }
-val interpreted = fn(text) {
+        r#"var events:list<str> = []
+val note = fn(text:str) { events = events :+ text }
+val interpreted = fn(text:str) {
     val t = spawn { text }
     note(select { await t })
 }
-val blocks = fn(n) {
+val blocks = fn(n:num):num {
     val a = {
         defer { note("block " + n) }
         defer onsuccess { note("block ok " + n) }
@@ -992,7 +1021,7 @@ val blocks = fn(n) {
     }
     a * 2
 }
-val early = fn(n) {
+val early = fn(n:num):num {
     defer { note("outer " + n) }
     {
         defer { note("inner " + n) }
@@ -1000,17 +1029,17 @@ val early = fn(n) {
     }
     n + 100
 }
-val looping = fn(i, total) {
+val looping = fn(i:num, total:num):num {
     defer { note("iteration " + i) }
     if (i == 0) { total } else { recur(i - 1, total + i) }
 }
-val leaving = fn(n) {
+val leaving = fn(n:num):num {
     defer { note("after " + n) }
     defer { interpreted("leaves " + n) }
     defer onsuccess { note("first " + n) }
     n
 }
-val leavingBlock = fn(n) {
+val leavingBlock = fn(n:num):num {
     val v = {
         defer { note("block after " + n) }
         defer { interpreted("block leaves " + n) }
@@ -1018,12 +1047,12 @@ val leavingBlock = fn(n) {
     }
     v + 1
 }
-val leavingLoop = fn(i) {
+val leavingLoop = fn(i:num):str {
     defer { interpreted("loop leaves " + i) }
     defer { note("loop after " + i) }
     if (i == 0) { "done" } else { recur(i - 1) }
 }
-val nestedAction = fn(n) {
+val nestedAction = fn(n:num):num {
     defer { note("outer after " + n) }
     defer {
         defer { note("inner after " + n) }
@@ -1032,26 +1061,26 @@ val nestedAction = fn(n) {
     }
     n
 }
-val throwing = fn(n) {
+val throwing = fn(n:num):any|nil {
     defer onerror(err) { note("onerror " + n) }
     defer { note("still runs " + n) }
     defer { throw {code: n} }
     n
 }
-val recovering = fn(n) {
+val recovering = fn(n:num):str {
     defer onerror(err) {
         defer { note("recover after " + n) }
         defer { interpreted("recover leaves " + n) }
-        "recovered " + err.code
+        match err { {code: c:num} => "recovered " + c; _ => throw err }
     }
     throw {code: n}
 }
-val caller = fn(n) {
-    defer onerror(err) { note("caller onerror " + n); "caller " + err.code }
+val caller = fn(n:num):any|nil {
+    defer onerror(err) { note("caller onerror " + n); match err { {code: c:num} => "caller " + c; _ => throw err } }
     throwing(n)
 }
 val main = fn() {
-    val go = fn(i, out) {
+    val go = fn(i:num, out:list<list<any|nil>>):list<list<any|nil>> {
         if (i < 60) {
             val row = [blocks(i), early(i), looping(2, 0), leaving(i), leavingBlock(i), leavingLoop(2), nestedAction(i), recovering(i), caller(i)]
             recur(i + 1, if (i % 20 == 0) { out :+ row } else { out })
@@ -1137,7 +1166,7 @@ fn a_fork_cancelled_during_native_recursion_stops() {
     let path = fixture_path("native-cancelled-recursion");
     fs::write(
         &path,
-        "val fib = fn(n) { if (n < 2) { n } else { fib(n - 1) + fib(n - 2) } }\n\
+        "val fib = fn(n:num):num { if (n < 2) { n } else { fib(n - 1) + fib(n - 2) } }\n\
          val main = fn() {\n\
              val run = fn():num {\n\
                  defer onerror(err) { 0 }\n\

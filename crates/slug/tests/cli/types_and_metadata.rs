@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn selects_body_derived_plus_alternatives_at_known_calls() {
+    gradual_only!();
     let path = fixture_path("inferred-plus-alternatives");
     fs::write(
         &path,
@@ -50,6 +51,7 @@ fn selects_body_derived_plus_alternatives_at_known_calls() {
 
 #[test]
 fn selects_body_derived_subtract_alternatives_at_known_calls() {
+    gradual_only!();
     let path = fixture_path("inferred-subtract-alternatives");
     fs::write(
         &path,
@@ -146,6 +148,7 @@ fn selects_body_derived_subtract_alternatives_at_known_calls() {
 
 #[test]
 fn selects_body_derived_multiply_alternatives_at_known_calls() {
+    gradual_only!();
     let path = fixture_path("inferred-multiply-alternatives");
     fs::write(
         &path,
@@ -220,6 +223,7 @@ fn selects_body_derived_multiply_alternatives_at_known_calls() {
 
 #[test]
 fn sequential_inferred_operator_families_intersect() {
+    gradual_only!();
     let path = fixture_path("non-composed-inferred-alternatives");
     fs::write(
         &path,
@@ -259,6 +263,7 @@ fn sequential_inferred_operator_families_intersect() {
 
 #[test]
 fn unguarded_branch_inferred_operator_families_intersect() {
+    gradual_only!();
     let path = fixture_path("branch-inferred-alternatives");
     fs::write(
         &path,
@@ -302,6 +307,7 @@ fn unguarded_branch_inferred_operator_families_intersect() {
 
 #[test]
 fn nil_guarded_alternatives_retain_branch_local_results() {
+    gradual_only!();
     let path = fixture_path("nil-guarded-inferred-alternatives");
     fs::write(
         &path,
@@ -324,6 +330,7 @@ fn nil_guarded_alternatives_retain_branch_local_results() {
 
 #[test]
 fn inferred_alternative_budget_widens_without_losing_singleton_facts() {
+    gradual_only!();
     let path = fixture_path("inferred-alternative-budget");
     let source = |guard_count: usize, reverse_guards: bool, value: &str| {
         let mut guard_names = (0..guard_count)
@@ -397,6 +404,7 @@ fn inferred_alternative_budget_widens_without_losing_singleton_facts() {
 
 #[test]
 fn inferred_alternatives_widen_at_dynamic_call_boundaries() {
+    gradual_only!();
     let path = fixture_path("inferred-alternative-dynamic-boundary");
     fs::write(
         &path,
@@ -474,6 +482,7 @@ fn inferred_alternatives_widen_at_dynamic_call_boundaries() {
 
 #[test]
 fn inferred_alternatives_describe_only_functions_that_return_the_operation() {
+    gradual_only!();
     let path = fixture_path("inferred-alternative-result");
     for (source, stdout) in [
         (
@@ -547,6 +556,7 @@ fn inferred_alternatives_describe_only_functions_that_return_the_operation() {
 
 #[test]
 fn known_wrappers_propagate_only_independently_selected_inferred_alternatives() {
+    gradual_only!();
     let path = fixture_path("inferred-alternative-wrapper");
     fs::write(
         &path,
@@ -626,6 +636,7 @@ fn known_wrappers_propagate_only_independently_selected_inferred_alternatives() 
 
 #[test]
 fn infers_unannotated_parameter_types_from_numeric_function_bodies() {
+    gradual_only!();
     let path = fixture_path("body-derived-parameter-inference");
     fs::write(
         &path,
@@ -668,6 +679,7 @@ fn infers_unannotated_parameter_types_from_numeric_function_bodies() {
 
 #[test]
 fn body_derived_parameter_types_cover_recursion_defaults_and_function_values() {
+    gradual_only!();
     let path = fixture_path("body-derived-parameter-shapes");
     fs::write(
         &path,
@@ -726,6 +738,7 @@ fn body_derived_parameter_types_cover_recursion_defaults_and_function_values() {
 
 #[test]
 fn inferred_parameter_calls_with_dynamic_values_retain_checked_runtime_failures() {
+    gradual_only!();
     let path = fixture_path("body-derived-parameter-dynamic-call");
     fs::write(
         &path,
@@ -872,6 +885,7 @@ fn body_derived_nil_guards_preserve_static_and_dynamic_boundaries() {
 
 #[test]
 fn cyclic_unannotated_calls_retain_dynamic_signatures() {
+    gradual_only!();
     let path = fixture_path("body-derived-inference-cycles");
     fs::write(
         &path,
@@ -1115,7 +1129,7 @@ fn infers_and_checks_binary_operator_results() {
     let path = fixture_path("binary-inference");
     fs::write(
         &path,
-        "val subtract = fn(left, right) { left - right }\n\
+        "val subtract = fn(left:num, right:num):num { left - right }\n\
          println(3 + 4, 3 < 4, 3 == 4, \"Slug\" + 1, true && false, subtract(5, 2))\n",
     )
     .expect("write binary inference source");
@@ -1297,6 +1311,7 @@ fn infers_list_literal_element_types() {
 
 #[test]
 fn infers_list_spread_element_types_without_conflating_unknown_and_any() {
+    gradual_only!();
     let path = fixture_path("list-spread-inference");
     fs::write(
         &path,
@@ -2168,7 +2183,7 @@ fn resolves_statically_known_calls_through_lexical_callable_scopes() {
         &path,
         "val render = fn(value:str):str { \"outer:\" + value }\n\
          val alias = render\n\
-         val invoke = fn(render) { render(2) }\n\
+         val invoke = fn(render:fn<num, num>):num { render(2) }\n\
          val inner = {\n\
            val render = fn(value:num):num { value + 1 }\n\
            render(2)\n\
@@ -2213,7 +2228,7 @@ fn accepts_tags_and_evaluates_their_arguments_before_declarations() {
     let path = fixture_path("tags");
     fs::write(
         &path,
-        "var observed = 0\n@audit(observed = observed + 1)\nval increment = fn(@unit value) { value + 1 }\nprintln(observed, increment(2))\n",
+        "var observed = 0\n@audit(observed = observed + 1)\nval increment = fn(@unit value:num):num { value + 1 }\nprintln(observed, increment(2))\n",
     )
     .expect("write tagged source");
     let output = slug().arg(&path).output().expect("run tagged source");
@@ -2267,7 +2282,7 @@ fn attaches_strict_documentation_blocks_to_top_level_declarations() {
     let path = fixture_path("documentation-blocks");
     fs::write(
         &path,
-        "/**\n * Adds one to a value.\n */\n// A comment may intervene.\n@deprecated\nval increment = fn(value) { value + 1 }\nprintln(increment(2))\n",
+        "/**\n * Adds one to a value.\n */\n// A comment may intervene.\n@deprecated\nval increment = fn(value:num):num { value + 1 }\nprintln(increment(2))\n",
     )
     .expect("write documented source");
     let output = slug().arg(&path).output().expect("run documented source");
@@ -2281,7 +2296,7 @@ fn attaches_strict_documentation_blocks_to_top_level_declarations() {
 
     fs::write(
         &path,
-        "/**\n * Module documentation.\n */\n\n/**\n * Fibonacci documentation.\n */\nvar fib = fn(n) match {\n x if x < 2 => x\n x => fib(x - 2) + fib(x - 1)\n}\nprintln(fib(6))\n",
+        "/**\n * Module documentation.\n */\n\n/**\n * Fibonacci documentation.\n */\nvar fib = fn(n:num):num match {\n x if x < 2 => x\n x => fib(x - 2) + fib(x - 1)\n}\nprintln(fib(6))\n",
     )
     .expect("write module-documented source");
     let output = slug()
@@ -2359,7 +2374,7 @@ fn uses_the_builtin_channel_constructor_with_slug_channel_operations() {
     fs::write(
         &path,
         "val channel = import(\"slug.channel\")\n\
-         val inbox = chan(2)\n\
+         val inbox = chan<num>(2)\n\
          val returned = inbox /> channel.send(7) /> channel.send(42)\n\
          println(returned == inbox)\n\
          println(channel.recv(inbox))\n\
@@ -2397,15 +2412,15 @@ fn a_slug_channel_receive_times_out_with_a_timeout_error() {
         "val channel = import(\"slug.channel\")\n\
          val wait = fn() {\n    \
              defer onerror(err) { return err }\n    \
-             channel.recv(chan(1), 5)\n\
+             channel.recv(chan<num>(1), 5)\n\
          }\n\
          val slow = fn() {\n    \
              defer onerror(err) { return err }\n    \
-             channel.await(spawn { channel.recv(chan(1)) }, 5)\n\
+             channel.await(spawn { channel.recv(chan<num>(1)) }, 5)\n\
          }\n\
-         val err = wait()\n\
+         val err = wait() as {type: str, msg: str, data: {ms: num}}\n\
          println(err.type, err.msg, err.data.ms)\n\
-         println(slow().msg)\n",
+         println((slow() as {msg: str}).msg)\n",
     )
     .expect("write timeout source");
     let output = slug()
