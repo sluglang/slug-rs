@@ -1361,7 +1361,12 @@ preconditions above as the condition for switching; its path is:
   type, with `_ => nil` for an intended fallthrough, list and tuple
   coverage, and the runtime `match` error for an unmatched match
   (docs/decisions/2026-12-04-exhaustive-matches.md). The user agreed it is
-  the language's behaviour, not an option. Every
+  the language's behaviour, not an option. Step 1, structural coverage
+  (`semantics/coverage.rs`, pattern-matrix usefulness), is done: it flags
+  no case in the repository as unreachable, adds no compile time, and
+  leaves 33 open matches that may fall through, 27 of unknown subject type
+  and 3 distinct typed ones (Crawl's `choose` and `paginate` results, lists
+  that are pairs). Every
   reference and grader passes under it, and every library module compiles
   under it but `slug.db.sqlite` and its importers: `sqlite` and `statement`
   import each other, and a module in a cycle has no types where the other

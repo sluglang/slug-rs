@@ -23,6 +23,7 @@ use super::{
     },
 };
 
+mod coverage;
 mod type_relations;
 
 use type_relations::{
@@ -3829,6 +3830,9 @@ fn check_expression_inner(
                 }
                 let mut results = Vec::new();
                 let mut surviving_subject_types = Vec::new();
+                // The patterns of the unguarded cases so far, with the types
+                // their cases constrain them to, for structural coverage.
+                let mut covering: Vec<coverage::CaseRow> = Vec::new();
                 // The type a value can still have on reaching each case, after
                 // every earlier unguarded case that matches it whole.
                 let mut unmatched = Some(subject_type.clone());
@@ -4149,6 +4153,32 @@ fn check_expression_inner(
                             remaining = type_subtract(current, &coverage);
                         }
                     }
+                    // A case whose every pattern earlier cases already
+                    // cover, as a `[_, ...]` after `[]` and `[h, ...t]`.
+                    let rows = case
+                        .patterns
+                        .iter()
+                        .zip(&constraints)
+                        .map(|(pattern, constraint)| coverage::CaseRow {
+                            constraint: constraint.clone(),
+                            pattern: &pattern.pattern,
+                        })
+                        .collect::<Vec<_>>();
+                    if !covering.is_empty()
+                        && rows.iter().all(|row| {
+                            !coverage::reachable(&subject_type, &covering, row, environment)
+                        })
+                    {
+                        return Err(SourceError::semantic(
+                            SourceErrorCode::UnreachableMatchCase,
+                            "match case is unreachable: earlier cases match every value it does",
+                            case.span.clone(),
+                        )
+                        .unreachable_case(case));
+                    }
+                    if case.guard.is_none() {
+                        covering.extend(rows);
+                    }
                     if let Some(guard) = &case.guard {
                         check_expression(guard, &mut scoped, type_parameters)?;
                         {
@@ -4166,7 +4196,10 @@ fn check_expression_inner(
                     }
                     results.push(checked.value_type);
                 }
-                if coverage_enabled && let Some(remaining) = remaining {
+                if coverage_enabled
+                    && let Some(remaining) = remaining
+                    && !coverage::exhaustive(&subject_type, &covering, environment)
+                {
                     return Err(SourceError::semantic(
                         SourceErrorCode::NonExhaustiveMatch,
                         format!("non-exhaustive match; missing {remaining}"),
@@ -10081,6 +10114,72 @@ mod tests {
     fn refuses(source: &str, message: &str) {
         let error = super::super::compile("test.slug", source).expect_err(message);
         assert!(error.message.contains(message), "{}", error.message);
+    }
+
+    #[test]
+    fn list_and_tuple_patterns_establish_coverage() {
+        let unreachable = "earlier cases match every value it does";
+        // `[]` and `[h, ...t]` cover a list, so a case after them cannot match.
+        refuses(
+            "val f = fn(xs:list<num>):num { match xs { [] => 0; [h, ...t] => h; [_, ...] => 1 } }\n",
+            unreachable,
+        );
+        // Bindings of each element cover a tuple.
+        refuses(
+            "val f = fn(p:[num, str]):num { match p { [n, _] => n; [_, _] => 0 } }\n",
+            unreachable,
+        );
+        // Literal cases of each value cover a tuple of booleans.
+        refuses(
+            concat!(
+                "val f = fn(p:[bool, bool]):num { match p { [true, true] => 1; ",
+                "[true, false] => 2; [false, _] => 3; [_, _] => 4 } }\n",
+            ),
+            unreachable,
+        );
+        // Map patterns covering each field cover a record type.
+        refuses(
+            "val f = fn(p:{x: bool}):num { match p { {x: true} => 1; {x: false} => 2; _ => 3 } }\n",
+            unreachable,
+        );
+        // Cases that leave values uncovered leave a later case reachable.
+        compiles(
+            "val f = fn(p:[bool, bool]):num { match p { [true, true] => 1; [false, _] => 3; _ => 4 } }\n",
+        );
+        compiles("val f = fn(xs:list<num>):num { match xs { [] => 0; [h] => h; _ => 2 } }\n");
+        // A value of any type may be of each type a case names.
+        compiles(
+            "val f = fn(v:any|nil):num { match v { nil => 0; s:str => 1; b:bool => 2; _ => 3 } }\n",
+        );
+        // A map pattern never covers a map, whose keys may be absent.
+        compiles("val f = fn(m:map<str, num>):num { match m { {a: a} => a; _ => 0 } }\n");
+        // A type parameter's lists are covered as any list is.
+        refuses(
+            "val f = fn<T>(xs:list<T>):num { match xs { [] => 0; [h, ...t] => 1; _ => 2 } }\n",
+            unreachable,
+        );
+    }
+
+    #[test]
+    fn coverage_of_many_columns_takes_no_exponential_time() {
+        // Without the default matrix, checking a wildcard over 24 booleans
+        // tries each of their 2^24 combinations.
+        let parameters = (0..24)
+            .map(|index| format!("p{index}:bool"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        compiles(&format!(
+            "val f = fn({parameters}):num match {{ [true, ...] => 1; [_, true, ...] => 2; _ => 3 }}\n"
+        ));
+    }
+
+    #[test]
+    fn structural_coverage_makes_a_closed_match_exhaustive() {
+        // A tagged tuple union covered by list patterns of each tag.
+        compiles(concat!(
+            "type Act = [\"buy\", num]|[\"sell\", str]\n",
+            "val f = fn(a:Act):num { match a { [\"buy\", n] => n; [\"sell\", _] => 0 } }\n",
+        ));
     }
 
     #[test]

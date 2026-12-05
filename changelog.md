@@ -153,6 +153,16 @@
   untyped. What a list or map pattern binds of an `any|nil` value, as
   `{msg: m}` of a caught error, is `any|nil`, where it was unknown and went
   unchecked.
+- Match coverage understands list, tuple, record, and literal patterns
+  ([exhaustive matches](docs/decisions/2026-12-04-exhaustive-matches.md),
+  step 1): `[]` and `[h, ...t]` cover a list, bindings of each element a
+  tuple, `[true, _]` and `[false, _]` a pair of booleans, and map patterns
+  of each field's values a record type. A case that earlier cases cover
+  this way is `unreachable_match_case` ("earlier cases match every value it
+  does"), and a closed match covered this way is exhaustive. A map pattern
+  never covers a `map<K, V>` or `any|nil`, and a value of `any` or of a type
+  parameter may be of each type a case names. Exhaustiveness is still
+  required only of closed subject types for now.
 - Under strict typing, a `match` or `if` whose branches give an empty
   literal's bare `list` or `map` beside the same kind of known contents is
   of that kind of known contents, as `[]` is too; the union kept the bare

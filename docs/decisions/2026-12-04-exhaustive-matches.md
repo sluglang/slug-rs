@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed on 2026-12-04. Part of the path of [strict typing
+Accepted on 2026-12-04; step 1 of its path, list and tuple coverage, is
+implemented. Part of the path of [strict typing
 only](2026-11-28-strict-typing-only.md). It replaces the rule of
 [static match coverage](2026-08-29-static-match-coverage.md) that coverage
 is checked only for closed subject types, and that a match no case matches
