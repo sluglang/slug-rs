@@ -1,0 +1,203 @@
+//! Type annotations: names, applications, unions, tuples, records, and
+//! literals.
+
+use super::super::ast::{StringPart, Token, TokenKind, TypeAnnotation};
+use super::super::{SourceError, SourceErrorCode, SourcePosition};
+use super::Parser;
+
+impl Parser {
+    pub(super) fn type_annotation(&mut self) -> Result<TypeAnnotation, SourceError> {
+        // Type annotations nest like expressions, and `list<list<...>>` is
+        // as deep as its brackets.
+        self.enter_nesting(self.peek().span.clone())?;
+        let annotation = super::super::stack::grow(|| {
+            let mut members = vec![self.type_term()?];
+            while self.matches(&TokenKind::Pipe) {
+                self.next();
+                members.push(self.type_term()?);
+            }
+            Ok(if members.len() == 1 {
+                members.pop().expect("type annotation has one member")
+            } else {
+                TypeAnnotation::Union(members)
+            })
+        });
+        self.leave_nesting();
+        annotation
+    }
+
+    /// A record type after its `{`: fields `name: Type`, named by
+    /// identifiers or string literals, separated by commas or newlines.
+    pub(super) fn record_type(&mut self, open: &Token) -> Result<TypeAnnotation, SourceError> {
+        let mut fields: Vec<(String, TypeAnnotation)> = Vec::new();
+        self.separators();
+        while !self.matches(&TokenKind::RBrace) {
+            if self.matches(&TokenKind::End) {
+                return Err(self.expected_token(&TokenKind::RBrace, "expected } in record type"));
+            }
+            let token = self.next();
+            let name = match &token.kind {
+                TokenKind::Interpolated(parts) => match parts.as_slice() {
+                    [] => Some(String::new()),
+                    [StringPart::Text(text)] => Some(text.clone()),
+                    _ => None,
+                },
+                // As in a map literal, `true` and `false` are not string keys.
+                TokenKind::True | TokenKind::False => None,
+                kind => Self::key_name(kind),
+            };
+            let Some(name) = name else {
+                return Err(SourceError::at(
+                    SourceErrorCode::ExpectedSyntax,
+                    "expected record field name",
+                    token.span,
+                )
+                .with_end(token.end));
+            };
+            if fields.iter().any(|(field, _)| *field == name) {
+                return Err(SourceError::at(
+                    SourceErrorCode::DuplicateName,
+                    format!("duplicate record field `{name}`"),
+                    token.span,
+                )
+                .with_end(token.end));
+            }
+            self.consume(&TokenKind::Colon, "expected : after record field name")?;
+            fields.push((name, self.type_annotation()?));
+            let newline = self.is_separator();
+            self.separators();
+            if self.matches(&TokenKind::Comma) {
+                self.next();
+                self.separators();
+            } else if !newline && !self.matches(&TokenKind::RBrace) {
+                return Err(SourceError::at_token(
+                    SourceErrorCode::ExpectedSyntax,
+                    "expected comma or newline between record fields",
+                    self.peek(),
+                ));
+            }
+        }
+        if fields.is_empty() {
+            return Err(SourceError::at(
+                SourceErrorCode::ExpectedSyntax,
+                "a record type needs at least one field; use `map` or `struct` for any map or struct",
+                open.span.clone(),
+            )
+            .with_end(self.peek().end));
+        }
+        self.next();
+        Ok(TypeAnnotation::Record(fields))
+    }
+
+    pub(super) fn type_term(&mut self) -> Result<TypeAnnotation, SourceError> {
+        super::super::stack::grow(|| {
+            let token = self.next();
+            let mut annotation = match token.kind {
+                TokenKind::Name(mut name) => {
+                    while self.matches(&TokenKind::Dot) {
+                        self.next();
+                        let segment = self.next();
+                        let TokenKind::Name(segment) = segment.kind else {
+                            return Err(SourceError::at(
+                                SourceErrorCode::ExpectedSyntax,
+                                "expected type name after .",
+                                segment.span,
+                            ));
+                        };
+                        name.push('.');
+                        name.push_str(&segment);
+                    }
+                    TypeAnnotation::Name(name)
+                }
+                TokenKind::Fn => TypeAnnotation::Name("fn".into()),
+                TokenKind::Struct => TypeAnnotation::Name("struct".into()),
+                TokenKind::LBracket => {
+                    let mut elements = Vec::new();
+                    if !self.matches(&TokenKind::RBracket) {
+                        loop {
+                            elements.push(self.type_annotation()?);
+                            if !self.matches(&TokenKind::Comma) {
+                                break;
+                            }
+                            self.next();
+                        }
+                    }
+                    self.consume(&TokenKind::RBracket, "expected ] in tuple type")?;
+                    return Ok(TypeAnnotation::Tuple(elements));
+                }
+                TokenKind::Nil => TypeAnnotation::Name("nil".into()),
+                TokenKind::LBrace => return self.record_type(&token),
+                // A whole number is the type of that one number.
+                TokenKind::Int(value) => TypeAnnotation::Number(value),
+                TokenKind::Minus if matches!(self.kind(), TokenKind::Int(_)) => {
+                    let TokenKind::Int(value) = self.next().kind else {
+                        unreachable!("an integer was checked");
+                    };
+                    TypeAnnotation::Number(-value)
+                }
+                // A string literal is the type of that one string.
+                TokenKind::Interpolated(parts) => match parts.as_slice() {
+                    [] => TypeAnnotation::Literal(String::new()),
+                    [StringPart::Text(text)] => TypeAnnotation::Literal(text.clone()),
+                    _ => {
+                        return Err(SourceError::at(
+                            SourceErrorCode::ExpectedSyntax,
+                            "a string literal type cannot interpolate",
+                            token.span,
+                        )
+                        .with_end(token.end));
+                    }
+                },
+                _ => {
+                    return Err(SourceError::at(
+                        SourceErrorCode::ExpectedSyntax,
+                        "expected type annotation",
+                        token.span,
+                    )
+                    .with_end(token.end));
+                }
+            };
+            if self.matches(&TokenKind::Less) {
+                self.next();
+                let mut arguments = Vec::new();
+                if !self.matches(&TokenKind::Greater) {
+                    loop {
+                        arguments.push(self.type_annotation()?);
+                        if !self.matches(&TokenKind::Comma) {
+                            break;
+                        }
+                        self.next();
+                    }
+                }
+                self.consume_type_close("expected > in type annotation")?;
+                let TypeAnnotation::Name(name) = annotation else {
+                    unreachable!("only named types have arguments")
+                };
+                annotation = TypeAnnotation::Apply { name, arguments };
+            }
+            Ok(annotation)
+        })
+    }
+
+    /// Consumes the `>` closing a type's arguments. The lexer reads `>>` as
+    /// one shift token, so in `list<list<str>>` it is split: the first `>`
+    /// closes the inner type and the second remains for the outer one.
+    pub(super) fn consume_type_close(&mut self, message: &str) -> Result<Token, SourceError> {
+        if !self.matches(&TokenKind::ShiftRight) {
+            return self.consume(&TokenKind::Greater, message);
+        }
+        let shift = self.peek().clone();
+        let mut rest = shift.clone();
+        rest.kind = TokenKind::Greater;
+        rest.span.column += 1;
+        self.tokens[self.index] = rest;
+        Ok(Token {
+            kind: TokenKind::Greater,
+            end: SourcePosition {
+                line: shift.span.line,
+                column: shift.span.column + 1,
+            },
+            span: shift.span,
+        })
+    }
+}

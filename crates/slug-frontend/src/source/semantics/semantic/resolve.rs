@@ -1,0 +1,585 @@
+//! Resolving annotations to types: names, aliases and their applications,
+//! and references to structs, resources, and enum cases.
+
+use slug_vm::SourceSpan;
+
+use super::super::ast::TypeAnnotation;
+use super::super::environment::Environment;
+use super::super::{SourceError, SourceErrorCode};
+use super::{ResourceIdentity, SchemaIdentity, Type, substitute};
+
+pub(in super::super) fn resolve_annotation(
+    annotation: &TypeAnnotation,
+    type_parameters: &[String],
+    span: &SourceSpan,
+) -> Result<Type, SourceError> {
+    super::super::stack::grow(|| match annotation {
+        TypeAnnotation::Literal(text) => Ok(Type::Text(text.clone())),
+        TypeAnnotation::Number(value) => Ok(Type::Number(*value)),
+        TypeAnnotation::Name(name) => Ok(resolve_name(name, type_parameters)),
+        TypeAnnotation::Apply { name, arguments } => {
+            resolve_application(name, arguments, type_parameters, span)
+        }
+        TypeAnnotation::Tuple(elements) => elements
+            .iter()
+            .map(|element| resolve_annotation(element, type_parameters, span))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Type::Tuple),
+        TypeAnnotation::Union(members) => members
+            .iter()
+            .map(|member| resolve_annotation(member, type_parameters, span))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Type::union),
+        TypeAnnotation::Record(fields) => fields
+            .iter()
+            .map(|(name, annotation)| {
+                Ok((
+                    name.clone(),
+                    resolve_annotation(annotation, type_parameters, span)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, SourceError>>()
+            .map(|fields| Type::record(fields, false)),
+    })
+}
+
+/// Resolves a source annotation for static checking, including lexical schema
+/// references carried by `struct<S>`.
+pub(in super::super) fn resolve_static_annotation(
+    annotation: &TypeAnnotation,
+    type_parameters: &[String],
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Type, SourceError> {
+    reject_alias_applications(annotation, span, environment)?;
+    resolve_schema_references(
+        resolve_annotation(annotation, type_parameters, span)?,
+        span,
+        environment,
+    )
+}
+
+pub(super) fn reject_alias_applications(
+    annotation: &TypeAnnotation,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<(), SourceError> {
+    super::super::stack::grow(|| {
+        match annotation {
+            TypeAnnotation::Apply { name, arguments } => {
+                if matches!(
+                    environment.type_member(name),
+                    Some(super::super::environment::TypeMember::Alias(_))
+                ) {
+                    return Err(SourceError::semantic(
+                        SourceErrorCode::InvalidTypeArguments,
+                        format!("type alias `{name}` cannot accept type arguments"),
+                        span.clone(),
+                    ));
+                }
+                for argument in arguments {
+                    reject_alias_applications(argument, span, environment)?;
+                }
+            }
+            TypeAnnotation::Tuple(elements) | TypeAnnotation::Union(elements) => {
+                for element in elements {
+                    reject_alias_applications(element, span, environment)?;
+                }
+            }
+            TypeAnnotation::Record(fields) => {
+                for (_, annotation) in fields {
+                    reject_alias_applications(annotation, span, environment)?;
+                }
+            }
+            TypeAnnotation::Name(_) | TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => {}
+        }
+        Ok(())
+    })
+}
+
+/// Resolves only resource names for constraints that must carry their nominal
+/// identity into private match metadata. Other constraint forms retain their
+/// ordinary annotation resolution behavior.
+pub(in super::super) fn resolve_resource_references(
+    value_type: Type,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Type, SourceError> {
+    match value_type {
+        Type::Resource(identity) if identity.is_unresolved() => {
+            if let Some(case) = enum_case_type(&identity.name, environment) {
+                return Ok(case);
+            }
+            match environment.type_member(&identity.name) {
+                Some(super::super::environment::TypeMember::Enum { identity, .. }) => {
+                    Ok(Type::Enum(identity.clone(), Vec::new()))
+                }
+                Some(super::super::environment::TypeMember::Alias(value_type)) => {
+                    resolve_resource_references(value_type.clone(), span, environment)
+                }
+                Some(super::super::environment::TypeMember::GenericAlias {
+                    parameters, ..
+                }) => Err(missing_alias_arguments(&identity.name, *parameters, span)),
+                _ => environment
+                    .resolve_resource_type(&identity.name, span)
+                    .map(Type::Resource),
+            }
+        }
+        Type::Recursive { name, body } => Ok(Type::Recursive {
+            name,
+            body: std::rc::Rc::new(resolve_resource_references(
+                std::rc::Rc::unwrap_or_clone(body),
+                span,
+                environment,
+            )?),
+        }),
+        Type::AliasApplication(name, arguments) => {
+            let arguments = arguments
+                .into_iter()
+                .map(|argument| resolve_resource_references(argument, span, environment))
+                .collect::<Result<Vec<_>, _>>()?;
+            resolve_resource_references(
+                expand_alias_application(&name, &arguments, span, environment)?,
+                span,
+                environment,
+            )
+        }
+        Type::Function(signature) => signature
+            .map(|types| {
+                types
+                    .into_iter()
+                    .map(|value| resolve_resource_references(value, span, environment))
+                    .collect()
+            })
+            .transpose()
+            .map(Type::Function),
+        Type::Task(result) => result
+            .map(|result| resolve_resource_references(*result, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::Task),
+        Type::Channel(value) => value
+            .map(|value| resolve_resource_references(*value, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::Channel),
+        Type::Tuple(values) => values
+            .into_iter()
+            .map(|value| resolve_resource_references(value, span, environment))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Type::Tuple),
+        Type::Record { fields, map } => map_record_fields(fields, map, |value| {
+            resolve_resource_references(value, span, environment)
+        }),
+        Type::Struct(identity, arguments) => arguments
+            .into_iter()
+            .map(|argument| resolve_resource_references(argument, span, environment))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|arguments| Type::Struct(identity, arguments)),
+        Type::Enum(identity, arguments) => arguments
+            .into_iter()
+            .map(|argument| resolve_resource_references(argument, span, environment))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|arguments| Type::Enum(identity, arguments)),
+        Type::List(element) => element
+            .map(|element| resolve_resource_references(*element, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::List),
+        Type::Map(entries) => entries
+            .map(|(key, value)| {
+                Ok::<_, SourceError>((
+                    Box::new(resolve_resource_references(*key, span, environment)?),
+                    Box::new(resolve_resource_references(*value, span, environment)?),
+                ))
+            })
+            .transpose()
+            .map(Type::Map),
+        Type::Union(values) => values
+            .into_iter()
+            .map(|value| resolve_resource_references(value, span, environment))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Type::union),
+        other => Ok(other),
+    }
+}
+
+/// `struct<name<arguments>>` with `name` looked up as a schema binding.
+pub(super) fn resolve_struct_reference(
+    name: &str,
+    arguments: Vec<Type>,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Type, SourceError> {
+    let arguments = arguments
+        .into_iter()
+        .map(|argument| resolve_schema_references(argument, span, environment))
+        .collect::<Result<Vec<_>, _>>()?;
+    // A schema an imported module exports is named through it, as
+    // `struct<data.Monster>`.
+    let binding = environment
+        .lookup(name)
+        .or_else(|| {
+            let (module, member) = name.split_once('.')?;
+            environment
+                .lookup(module)
+                .filter(|module| module.module_binding)?
+                .members
+                .get(member)
+        })
+        .ok_or_else(|| {
+            // A module that has no types here has no schemas: say why.
+            if let Some((module, _)) = name.split_once('.')
+                && let Some(unavailable) = environment
+                    .lookup(module)
+                    .and_then(|binding| binding.unavailable_module.as_ref())
+            {
+                let reason = environment.unavailable_import(unavailable).unwrap_or(
+                    "it cannot be loaded, it does not compile, or it imports this module",
+                );
+                return SourceError::semantic(
+                    SourceErrorCode::UnknownType,
+                    format!(
+                        "`{name}` cannot be resolved: module `{unavailable}`, imported as \
+                         `{module}`, has no types here, because {reason}"
+                    ),
+                    span.clone(),
+                );
+            }
+            SourceError::semantic(
+                SourceErrorCode::InvalidTypeArguments,
+                format!("struct type argument `{name}` must resolve to a schema binding"),
+                span.clone(),
+            )
+        })?;
+    binding.schema_identity.clone().map_or_else(
+        || {
+            Err(SourceError::semantic(
+                SourceErrorCode::InvalidTypeArguments,
+                format!("struct type argument `{name}` must resolve to a schema binding"),
+                span.clone(),
+            ))
+        },
+        |mut resolved| {
+            if !arguments.is_empty() && arguments.len() != binding.schema_arity {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::InvalidTypeArguments,
+                    if binding.schema_arity == 0 {
+                        format!("schema `{name}` takes no type arguments")
+                    } else {
+                        format!(
+                            "schema `{name}` takes {} type argument(s)",
+                            binding.schema_arity
+                        )
+                    },
+                    span.clone(),
+                ));
+            }
+            name.clone_into(&mut resolved.name);
+            Ok(Type::Struct(Some(resolved), arguments))
+        },
+    )
+}
+
+pub(in super::super) fn resolve_schema_references(
+    value_type: Type,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Type, SourceError> {
+    match value_type {
+        Type::Resource(identity) if identity.is_unresolved() => {
+            if let Some(case) = enum_case_type(&identity.name, environment) {
+                return Ok(case);
+            }
+            match environment.type_member(&identity.name) {
+                Some(super::super::environment::TypeMember::Enum { identity, .. }) => {
+                    Ok(Type::Enum(identity.clone(), Vec::new()))
+                }
+                Some(super::super::environment::TypeMember::Alias(value_type)) => {
+                    resolve_schema_references(value_type.clone(), span, environment)
+                }
+                Some(super::super::environment::TypeMember::GenericAlias {
+                    parameters, ..
+                }) => Err(missing_alias_arguments(&identity.name, *parameters, span)),
+                _ => environment
+                    .resolve_resource_type(&identity.name, span)
+                    .map(Type::Resource),
+            }
+        }
+        Type::Recursive { name, body } => Ok(Type::Recursive {
+            name,
+            body: std::rc::Rc::new(resolve_schema_references(
+                std::rc::Rc::unwrap_or_clone(body),
+                span,
+                environment,
+            )?),
+        }),
+        Type::AliasApplication(name, arguments) => {
+            let arguments = arguments
+                .into_iter()
+                .map(|argument| resolve_schema_references(argument, span, environment))
+                .collect::<Result<Vec<_>, _>>()?;
+            resolve_schema_references(
+                expand_alias_application(&name, &arguments, span, environment)?,
+                span,
+                environment,
+            )
+        }
+        Type::Struct(Some(identity), arguments) if identity.is_unresolved() => {
+            resolve_struct_reference(&identity.name, arguments, span, environment)
+        }
+        Type::List(element) => element
+            .map(|element| resolve_schema_references(*element, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::List),
+        Type::Map(entries) => entries
+            .map(|(key, value)| {
+                Ok::<_, SourceError>((
+                    Box::new(resolve_schema_references(*key, span, environment)?),
+                    Box::new(resolve_schema_references(*value, span, environment)?),
+                ))
+            })
+            .transpose()
+            .map(Type::Map),
+        Type::Function(signature) => signature
+            .map(|types| {
+                types
+                    .into_iter()
+                    .map(|value| resolve_schema_references(value, span, environment))
+                    .collect()
+            })
+            .transpose()
+            .map(Type::Function),
+        Type::Task(result) => result
+            .map(|result| resolve_schema_references(*result, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::Task),
+        Type::Channel(value) => value
+            .map(|value| resolve_schema_references(*value, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::Channel),
+        Type::Tuple(values) => values
+            .into_iter()
+            .map(|value| resolve_schema_references(value, span, environment))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Type::Tuple),
+        Type::Record { fields, map } => map_record_fields(fields, map, |value| {
+            resolve_schema_references(value, span, environment)
+        }),
+        // A union with nothing to resolve in it is unchanged, and already
+        // normalized, as an alias's expanded body often is.
+        union @ Type::Union(_) if !union.contains_part(&needs_resolution) => Ok(union),
+        Type::Union(values) => values
+            .into_iter()
+            .map(|value| resolve_schema_references(value, span, environment))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Type::union),
+        other => Ok(other),
+    }
+}
+
+/// Whether `part` is a reference `resolve_schema_references` resolves.
+pub(super) fn needs_resolution(part: &Type) -> bool {
+    match part {
+        Type::Resource(identity) | Type::Struct(Some(identity), _) => identity.is_unresolved(),
+        Type::AliasApplication(..) => true,
+        _ => false,
+    }
+}
+
+/// A record type of `fields`, each with its type resolved by `resolve`.
+pub(super) fn map_record_fields(
+    fields: std::rc::Rc<Vec<(String, Type)>>,
+    map: bool,
+    resolve: impl Fn(Type) -> Result<Type, SourceError>,
+) -> Result<Type, SourceError> {
+    std::rc::Rc::unwrap_or_clone(fields)
+        .into_iter()
+        .map(|(name, value)| Ok((name, resolve(value)?)))
+        .collect::<Result<Vec<_>, _>>()
+        .map(|fields| Type::Record {
+            fields: fields.into(),
+            map,
+        })
+}
+
+pub(super) fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
+    // A bare collection holds values of any type, which are narrowed before
+    // use.
+    match name {
+        "list" => return Type::List(Some(Box::new(Type::universal()))),
+        "map" => {
+            return Type::Map(Some((Box::new(Type::Any), Box::new(Type::universal()))));
+        }
+        "task" => return Type::Task(Some(Box::new(Type::universal()))),
+        "chan" => return Type::Channel(Some(Box::new(Type::universal()))),
+        _ => {}
+    }
+    if let Some(index) = type_parameters
+        .iter()
+        .position(|parameter| parameter == name)
+    {
+        return Type::Generic(index);
+    }
+    match name {
+        "any" => Type::Any,
+        "nil" => Type::Nil,
+        // What has no value: the result of a function that never returns,
+        // as one that always throws.
+        "never" => Type::Never,
+        "bool" => Type::Bool,
+        "num" => Type::Num,
+        "str" => Type::Str,
+        "bytes" => Type::Bytes,
+        "fn" => Type::Function(None),
+        "schema" => Type::Schema,
+        "struct" => Type::Struct(None, Vec::new()),
+        _ => Type::Resource(ResourceIdentity::unresolved(name)),
+    }
+}
+
+pub(super) fn resolve_application(
+    name: &str,
+    arguments: &[TypeAnnotation],
+    type_parameters: &[String],
+    span: &SourceSpan,
+) -> Result<Type, SourceError> {
+    super::super::stack::grow(|| {
+        if name == "struct" {
+            if arguments.len() != 1 {
+                return Err(wrong_type_arity(name, "1", span));
+            }
+            // `struct<S>`, or `struct<S<T, ...>>` for a generic schema.
+            let (name, schema_arguments) = match &arguments[0] {
+                TypeAnnotation::Name(name) => (name, Vec::new()),
+                TypeAnnotation::Apply { name, arguments } => (
+                    name,
+                    arguments
+                        .iter()
+                        .map(|argument| resolve_annotation(argument, type_parameters, span))
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+                _ => {
+                    return Err(SourceError::semantic(
+                        SourceErrorCode::InvalidTypeArguments,
+                        "struct type argument must be a schema name",
+                        span.clone(),
+                    ));
+                }
+            };
+            return Ok(Type::Struct(
+                Some(SchemaIdentity::unresolved(name)),
+                schema_arguments,
+            ));
+        }
+        let resolved = arguments
+            .iter()
+            .map(|argument| resolve_annotation(argument, type_parameters, span))
+            .collect::<Result<Vec<_>, _>>()?;
+        match (name, resolved.as_slice()) {
+            ("list", [element]) => Ok(Type::List(Some(Box::new(element.clone())))),
+            ("map", [key, value]) => Ok(Type::Map(Some((
+                Box::new(key.clone()),
+                Box::new(value.clone()),
+            )))),
+            ("fn", [_, ..]) => Ok(Type::Function(Some(resolved))),
+            ("task", [result]) => Ok(Type::Task(Some(Box::new(result.clone())))),
+            ("chan", [value]) => Ok(Type::Channel(Some(Box::new(value.clone())))),
+            ("list" | "task" | "chan", _) => Err(wrong_type_arity(name, "1", span)),
+            ("map", _) => Err(wrong_type_arity(name, "2", span)),
+            ("fn", _) => Err(wrong_type_arity(name, "at least 1", span)),
+            ("schema" | "never", _) => Err(wrong_type_arity(name, "0", span)),
+            // A generic alias, looked up when the annotation is resolved.
+            _ => Ok(Type::AliasApplication(name.into(), resolved)),
+        }
+    })
+}
+
+/// The type a use of generic alias `name` with `arguments` stands for: its
+/// body with each parameter filled in.
+pub(super) fn expand_alias_application(
+    name: &str,
+    arguments: &[Type],
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Type, SourceError> {
+    match environment.type_member(name) {
+        Some(super::super::environment::TypeMember::GenericAlias { parameters, body }) => {
+            if arguments.len() != *parameters {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::InvalidTypeArguments,
+                    format!(
+                        "type alias `{name}` takes {parameters} type argument(s), got {}",
+                        arguments.len()
+                    ),
+                    span.clone(),
+                ));
+            }
+            let substitutions = arguments.iter().cloned().enumerate().collect();
+            Ok(substitute(body, &substitutions))
+        }
+        Some(super::super::environment::TypeMember::Alias(_)) => Err(SourceError::semantic(
+            SourceErrorCode::InvalidTypeArguments,
+            format!("type alias `{name}` cannot accept type arguments"),
+            span.clone(),
+        )),
+        Some(super::super::environment::TypeMember::Enum {
+            identity, arity, ..
+        }) => {
+            if arguments.len() != *arity {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::InvalidTypeArguments,
+                    if *arity == 0 {
+                        format!("enum `{name}` takes no type arguments")
+                    } else {
+                        format!("enum `{name}` takes {arity} type argument(s)")
+                    },
+                    span.clone(),
+                ));
+            }
+            let mut identity = identity.clone();
+            name.clone_into(&mut identity.name);
+            Ok(Type::Enum(identity, arguments.to_vec()))
+        }
+        _ => Err(SourceError::semantic(
+            SourceErrorCode::UnknownType,
+            format!("unknown type constructor `{name}`"),
+            span.clone(),
+        )),
+    }
+}
+
+/// The type `Result.Ok` names: the structs of an enum's payload case.
+pub(super) fn enum_case_type(name: &str, environment: &Environment) -> Option<Type> {
+    let (enum_name, case) = name.rsplit_once('.')?;
+    let Some(super::super::environment::TypeMember::Enum {
+        identity, payloads, ..
+    }) = environment.type_member(enum_name)
+    else {
+        return None;
+    };
+    if !payloads.iter().any(|payload| payload == case) {
+        return None;
+    }
+    let mut schema = identity.enum_case(case);
+    name.clone_into(&mut schema.name);
+    Some(Type::Struct(Some(schema), Vec::new()))
+}
+
+/// The error for a generic alias named without its type arguments.
+pub(super) fn missing_alias_arguments(
+    name: &str,
+    parameters: usize,
+    span: &SourceSpan,
+) -> SourceError {
+    SourceError::semantic(
+        SourceErrorCode::InvalidTypeArguments,
+        format!("type alias `{name}` needs {parameters} type argument(s)"),
+        span.clone(),
+    )
+}
+
+pub(super) fn wrong_type_arity(name: &str, expected: &str, span: &SourceSpan) -> SourceError {
+    SourceError::semantic(
+        SourceErrorCode::InvalidTypeArguments,
+        format!("type `{name}` expects {expected} argument(s)"),
+        span.clone(),
+    )
+}
