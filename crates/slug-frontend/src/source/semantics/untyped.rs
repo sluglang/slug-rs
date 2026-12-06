@@ -1,5 +1,6 @@
-//! What strict typing rejects in a module the checker otherwise accepts
-//! (see `docs/decisions/2026-11-28-strict-typing-only.md`): its first
+//! Where a module loses a type: what the checker accepted but could not
+//! type, which strict typing rejects
+//! (see `docs/decisions/2026-11-28-strict-typing-only.md`). Its first
 //! finding, by where it is, is a compile error, under one of four codes.
 //! Findings are of three kinds:
 //!
