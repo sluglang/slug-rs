@@ -3180,3 +3180,73 @@ PGO A/B against `de4631a`, 9 interleaved rounds: tuned 0.99x, hold-outs
 `crawl-crowd` 0.97x (spread 1%), `crawl-game` 0.98x (spread 2%),
 `crawl-pages` 0.97x (hold-out, inside its spread). Everything else is
 within its spread.
+
+## Where the benchmarks stand after strict typing (2026-12-06)
+
+Slug `30c531d` (profile-guided, mimalloc, native tier on), after the switch
+to strict typing, against the same CPython 3.15.1 (`20261021`) on the same
+Apple M3. Two 15-sample `make bench-source` runs on the same executable,
+averaged; they agreed within 2%. A first run was dropped because another
+test suite was running alongside it, and the two kept runs waited for that
+suite to finish. CPython still ran 4% slower than on 2026-11-14 (startup
+11.8 ms against 10.7), so some background load remained; Slug's own times
+are the measure to compare. "At `ad2773a`" is the 2026-11-14 ratio, and the
+last two columns are each runtime's median against its own median then.
+
+| workload | Slug ms | 3.15 ms | less startup | at `ad2773a` | Slug time | 3.15 time |
+|---|---:|---:|---:|---:|---:|---:|
+| startup | 4.1 | 11.8 | - | - | 1.18x | 1.10x |
+| function-call | 5.6 | 13.9 | 0.68x | 1.74x | 0.73x | 1.06x |
+| binary-trees | 9.0 | 15.5 | 1.31x | 1.92x | 0.76x | 1.03x |
+| fannkuch-redux | 24.6 | 17.8 | 3.40x | 3.73x | 0.90x | 1.04x |
+| shared-append | 57.3 | 58.1 | 1.15x | 1.11x | 1.04x | 1.01x |
+| higher-order | 17.6 | 16.6 | 2.78x | 2.60x | 1.03x | 1.04x |
+| closure-accumulate | 23.4 | 20.8 | 2.14x | 2.58x | 0.84x | 1.03x |
+| fib | 9.6 | 21.5 | 0.57x | 2.37x | 0.35x | 1.03x |
+| defer-errors | 27.2 | 21.1 | 2.48x | 3.12x | 0.84x | 1.06x |
+| word-frequency | 13.2 | 17.3 | 1.64x | 2.22x | 0.81x | 1.05x |
+| string-building | 7.4 | 14.4 | 1.27x | 1.41x | 0.98x | 1.06x |
+| expression-evaluator (hold-out) | 78.1 | 37.4 | 2.88x | 3.06x | 0.95x | 1.03x |
+| graph-search | 9.6 | 13.8 | 2.71x | 2.10x | 1.09x | 1.04x |
+| text-wrap (hold-out) | 23.7 | 18.5 | 2.90x | 4.06x | 0.74x | 1.05x |
+| typed-n-body | 5.0 | 12.8 | - | - | - | - |
+| typed-spectral-norm | 4.9 | 11.8 | - | - | - | - |
+
+With startup removed, the geometric mean over the same 13 workloads is 1.7x
+slower than CPython 3.15, down from 2.3x: tuned 1.6x (2.2x), hold-out 2.9x
+(3.0x). Across the 13, Slug takes 0.82x as long as at `ad2773a`, while
+CPython took 1.04x. `fib` (0.35x) and `function-call` (0.73x) now run faster
+than CPython, mostly because of the native tier (merged 2026-11-21). Their
+"less startup" ratios rest on 1.5-5.5 ms of Slug work, so treat them as
+rough. `graph-search` (1.09x) is the one workload that got slower beyond
+noise, and it has not been looked into. Startup rose from 3.5 ms to 4.1 ms
+(1.18x), which is more than CPython's 1.10x drift. The workloads were
+rewritten for strict typing in `4bdd881`, so these are typed programs: the
+same algorithms with annotations, not identical sources.
+
+The real programs:
+
+| workload | Slug ms | 2026-11-14 | ratio |
+|---|---:|---:|---:|
+| invaders-game | 210 | 307 | 0.68x |
+| crawl-game | 284 | 325 | 0.87x |
+| crawl-ticks | 322 | 306 | 1.05x |
+| crawl-history | 1,140 | 1,176 | 0.97x |
+| crawl-pages (hold-out) | 502 | 439 | 1.14x |
+| crawl-crowd | 840 | 811 | 1.04x |
+| http-server | 277 | 330 | 0.84x |
+| tiny-interpreter | 681 | 186 | - |
+| stack-machine (hold-out) | 85.5 | - | - |
+| queens-knapsack (hold-out) | 13.7 | - | - |
+
+These are less comparable than the small programs. Invaders, Tiny, and HTTP
+were replaced in `4bdd881` with the typed eval references they copy, Crawl's
+modules have changed with the game, and wall time includes type checking.
+`tiny-interpreter` is a different program now. Split with `slug compile`
+and `slug run`, it is about 250 ms compiling, most of it checking its
+mutually recursive syntax tree and value types (the changelog records
+0.28 s), and about 455 ms running. `crawl-pages` is about 210 ms compiling
+and 340 ms running, so its 1.14x is likely checker time. The others compile
+in 20-35 ms. Checking these two is the obvious next target.
+`stack-machine` and `queens-knapsack` are new hold-outs since 2026-11-14,
+and these are their first recorded times.
