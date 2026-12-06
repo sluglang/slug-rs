@@ -12,7 +12,7 @@ reports which subset.
 | VM and bytecode | `crates/slug-vm/` | Owns dynamic values, private bytecode, checked execution, native registration contracts, and VM host callbacks. Its in-process Rust boundary is explicitly unstable. |
 | Import contracts | `crates/slug-loader/` | Defines logical import requests, opaque source identities and activation leases, checked load failures, and resolver-owned activation transactions. It has no VM or desktop-policy dependency. |
 | Source façade and interactive compilation | `crates/slug-frontend/src/source/{mod,interactive}.rs` | Public compile/error boundary plus source-readiness and persistent compiler snapshots for interactive cells. |
-| Source syntax | `crates/slug-frontend/src/source/syntax/{lexer,parser,ast}.rs` | Turns source text into the private AST. Syntax does not depend on semantic analysis or bytecode. |
+| Source syntax | `crates/slug-frontend/src/source/syntax/{lexer.rs,parser/,ast.rs}` | Turns source text into the private AST. Syntax does not depend on semantic analysis or bytecode. |
 | Source semantics | `crates/slug-frontend/src/source/semantics/{typecheck,environment,semantic}.rs` | Resolves bindings, imports, annotations, inferred types, and compiler-facing semantic snapshots from the AST. |
 | Source lowering | `crates/slug-frontend/src/source/lowering/{compiler,state}.rs` | Consumes AST plus semantic analysis and constructs the public-but-unstable bytecode representation. |
 | In-process bytecode | `crates/slug-vm/src/bytecode/` | Public but unstable Rust instruction/program representation: metadata, builder operations, chunks, and installation/validation. |
