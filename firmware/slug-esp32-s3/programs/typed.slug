@@ -3,7 +3,7 @@ val time = import("slug.time")
 val pulse = import("fixture.pulse")
 
 // Pulses GPIO 4 with timings from the typed C provider, slowing each step.
-val blink = fn(step, count) {
+val blink = fn(step:num, count:num) {
     if (step == count) {
         nil
     } else {

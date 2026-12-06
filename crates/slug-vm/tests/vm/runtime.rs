@@ -83,7 +83,7 @@ fn dispatches_pooled_match() {
 fn records_direct_local_vector_reuse_across_recur() {
     let program = compile(
         "recur-local-reuse.slug",
-        "val count = fn(remaining, total) { if (remaining == 0) { total } else { recur(remaining - 1, total + 1) } }\nval main = fn() { count(2, 0) }\n",
+        "val count = fn(remaining:num, total:num) { if (remaining == 0) { total } else { recur(remaining - 1, total + 1) } }\nval main = fn() { count(2, 0) }\n",
     )
     .expect("compile recur workload");
 
@@ -140,7 +140,7 @@ fn resolves_ordinary_call_sites_only_while_rendering_an_error() {
 fn positional_recur_uses_generic_binding_when_defaults_are_needed() {
     let program = compile(
         "recur-default-binding.slug",
-        "val count = fn(remaining, total = 0) { if (remaining == 0) { total } else { recur(remaining - 1) } }\nval main = fn() { count(2) }\n",
+        "val count = fn(remaining:num, total:num = 0) { if (remaining == 0) { total } else { recur(remaining - 1) } }\nval main = fn() { count(2) }\n",
     )
     .expect("compile recur default workload");
 

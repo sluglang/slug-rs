@@ -15,10 +15,12 @@ val clocksAreWholeMilliseconds = fn() {
 
 // sleepMs waits on select timers, which a slim runtime leaves out. There
 // these tests check that it refuses cleanly; an onerror handler recovers
-// unless it throws, so any other failure is rethrown and still fails.
+// unless it throws, so any other failure is rethrown and still fails. The
+// runtime raises the refusal as a fault, which arrives as an error map, not
+// a struct<Error>.
 val unlessWithoutTimers = fn(err:any|nil) {
     match err {
-        {type: "capability_unavailable"}: struct<Error> => nil
+        {type: "capability_unavailable"} => nil
         _ => throw err
     }
 }
