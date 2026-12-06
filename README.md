@@ -71,7 +71,7 @@ the target language semantics.
 
 ### Install a release
 
-[Releases](https://github.com/babyman/slug-rs/releases) carry an archive for
+[Releases](https://github.com/sluglang/slug-rs/releases) carry an archive for
 macOS (Apple silicon), Linux (x86_64), and Windows (x86_64). Unpack it and run
 `bin/slug` or `bin/slug-repl`; the unpacked directory is the Slug home, holding
 the library and clutches, so `$SLUG_HOME` needs no setting. See
