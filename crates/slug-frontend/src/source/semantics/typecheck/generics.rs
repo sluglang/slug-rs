@@ -1,0 +1,557 @@
+//! Generic calls: instantiating a candidate signature, binding its
+//! arguments, and inferring its type parameters.
+
+use std::collections::HashMap;
+
+use slug_vm::{CallableIdentity, SourceSpan};
+
+use super::calls::expected_seed;
+use super::type_relations::{holds_unknown, is_dynamic_operation_type};
+use super::{require, require_substituted};
+use crate::source::{
+    SourceError, SourceErrorCode,
+    ast::TypeAnnotation,
+    environment::{CallableParameter, CallableSignature, Environment},
+    semantic::{Type, resolve_static_annotation, substitute},
+};
+
+#[derive(Clone)]
+pub(super) struct InstantiatedCandidate {
+    pub(super) bound_types: Vec<Type>,
+    /// The name of a type parameter the result has that nothing in the call
+    /// determined, which leaves that part of the result untyped.
+    pub(super) undetermined: Option<String>,
+    pub(super) generic_arity: usize,
+    pub(super) non_variadic: bool,
+    pub(super) uses_empty_variadic: bool,
+    pub(super) result: Type,
+    pub(super) identity: CallableIdentity,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ArgumentShape<'a> {
+    Positional,
+    Named(&'a str),
+    Spread,
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(super) fn instantiate_candidate(
+    signature: &CallableSignature,
+    arguments: &[ArgumentShape<'_>],
+    actuals: &[Type],
+    explicit: Option<&Vec<TypeAnnotation>>,
+    type_parameters: &[String],
+    span: &SourceSpan,
+    environment: &Environment,
+    report_mismatch: bool,
+    expected_result: Option<&Type>,
+) -> Result<Option<InstantiatedCandidate>, SourceError> {
+    let mut substitutions = if explicit.is_none()
+        && let Some(expected) = expected_result
+    {
+        expected_seed(signature, actuals, expected, span)
+    } else {
+        HashMap::new()
+    };
+    if let Some(explicit) = explicit {
+        if explicit.len() != signature.generic_arity {
+            if report_mismatch {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::InvalidTypeArguments,
+                    "wrong number of type arguments",
+                    span.clone(),
+                ));
+            }
+            return Ok(None);
+        }
+        for (index, value) in explicit.iter().enumerate() {
+            let value = resolve_static_annotation(value, type_parameters, span, environment)?;
+            substitutions.insert(index, value);
+        }
+    }
+    let Some(bound) = bind_arguments(&signature.parameters, arguments, actuals) else {
+        return Ok(None);
+    };
+    for (_, parameter, actual) in &bound.values {
+        let actual = (*actual).clone();
+        if holds_unknown(&actual) {
+            continue;
+        }
+        if let Err(error) = crate::source::semantic::with_type_parameter_names(
+            &signature.type_parameter_names,
+            || infer(&parameter.value_type, &actual, &mut substitutions, span),
+        ) {
+            if report_mismatch {
+                if let Some(index) = first_generic_parameter(&parameter.value_type)
+                    && let Some(inferred) = substitutions.get(&index)
+                {
+                    let name = signature
+                        .type_parameter_names
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_else(|| format!("T{index}"));
+                    let message = format!(
+                        "{} (generic {name} was inferred as {})",
+                        error.message,
+                        inferred.diagnostic_display()
+                    );
+                    return Err(SourceError {
+                        expected: error.expected,
+                        actual: error.actual,
+                        ..SourceError::semantic(error.code, message, span.clone())
+                    });
+                }
+                return Err(error);
+            }
+            return Ok(None);
+        }
+    }
+    // A bounded type argument is its literal's type widened, and must meet
+    // its bound.
+    for (index, bound) in signature.bounds.iter().enumerate() {
+        let (Some(bound), Some(argument)) = (bound, substitutions.get(&index)) else {
+            continue;
+        };
+        let argument = argument.widen_literal_record();
+        if !holds_unknown(&argument) && !argument.meets_bound(bound) {
+            if report_mismatch {
+                let name = signature
+                    .type_parameter_names
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("T{index}"));
+                return Err(SourceError::semantic(
+                    SourceErrorCode::TypeMismatch,
+                    format!(
+                        "{} does not meet {name}'s bound {bound}: it must have each field the \
+                         bound lists, of exactly its type",
+                        argument.diagnostic_display()
+                    ),
+                    span.clone(),
+                ));
+            }
+            return Ok(None);
+        }
+        substitutions.insert(index, argument);
+    }
+    let bound_types = bound
+        .values
+        .iter()
+        .map(|(_, parameter, _)| substitute(&parameter.value_type, &substitutions).widen_unknown())
+        .collect();
+    let undetermined = (0..signature.generic_arity)
+        .find(|index| {
+            !substitutions.contains_key(index)
+                && signature
+                    .result
+                    .contains_part(&|part| matches!(part, Type::Generic(i) if i == index))
+        })
+        .map(|index| {
+            signature
+                .type_parameter_names
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| format!("T{index}"))
+        });
+    Ok(Some(InstantiatedCandidate {
+        bound_types,
+        undetermined,
+        generic_arity: signature.generic_arity,
+        non_variadic: !signature
+            .parameters
+            .last()
+            .is_some_and(|parameter| parameter.variadic),
+        uses_empty_variadic: bound.uses_empty_variadic,
+        result: substitute(&signature.result, &substitutions),
+        identity: signature.identity(),
+    }))
+}
+
+pub(super) fn first_generic_parameter(value_type: &Type) -> Option<usize> {
+    match value_type {
+        Type::Generic(index) => Some(*index),
+        Type::List(Some(value)) | Type::Task(Some(value)) | Type::Channel(Some(value)) => {
+            first_generic_parameter(value)
+        }
+        Type::Map(Some((key, value))) => {
+            first_generic_parameter(key).or_else(|| first_generic_parameter(value))
+        }
+        Type::Function(Some(values))
+        | Type::Tuple(values)
+        | Type::Union(values)
+        | Type::AliasApplication(_, values) => values.iter().find_map(first_generic_parameter),
+        Type::Recursive { body, .. } => first_generic_parameter(body),
+        Type::Record { fields, .. } => fields
+            .iter()
+            .find_map(|(_, value)| first_generic_parameter(value)),
+        Type::Struct(_, arguments) | Type::Enum(_, arguments) => {
+            arguments.iter().find_map(first_generic_parameter)
+        }
+        Type::Never
+        | Type::Unknown
+        | Type::Any
+        | Type::Nil
+        | Type::Bool
+        | Type::Num
+        | Type::Str
+        | Type::Text(_)
+        | Type::Number(_)
+        | Type::Bytes
+        | Type::Resource(_)
+        | Type::List(None)
+        | Type::Map(None)
+        | Type::Function(None)
+        | Type::Task(None)
+        | Type::Channel(None)
+        | Type::Schema
+        | Type::RecursionVar(_) => None,
+    }
+}
+
+pub(super) struct BoundArguments<'a> {
+    pub(super) values: Vec<(usize, &'a CallableParameter, &'a Type)>,
+    pub(super) uses_empty_variadic: bool,
+}
+
+pub(super) fn bind_arguments<'a>(
+    parameters: &'a [CallableParameter],
+    arguments: &[ArgumentShape<'_>],
+    actuals: &'a [Type],
+) -> Option<BoundArguments<'a>> {
+    if arguments
+        .iter()
+        .any(|argument| matches!(argument, ArgumentShape::Spread))
+    {
+        // Positional arguments for at least the fixed parameters, the rest
+        // of them the variadic parameter's, then one spread of a typed list,
+        // whose elements it takes too: `statement.query(prepared,
+        // ...parameters)`, or `log("tag:", ...values)`.
+        let variadic = parameters.len().checked_sub(1)?;
+        if let Some((ArgumentShape::Spread, leading)) = arguments.split_last()
+            && leading
+                .iter()
+                .all(|argument| matches!(argument, ArgumentShape::Positional))
+            && parameters[variadic].variadic
+            && leading.len() >= variadic
+            && let Type::List(Some(element)) = &actuals[leading.len()]
+        {
+            let mut values = actuals
+                .iter()
+                .take(leading.len())
+                .enumerate()
+                .map(|(index, actual)| {
+                    let at = index.min(variadic);
+                    (at, &parameters[at], actual)
+                })
+                .collect::<Vec<_>>();
+            values.push((variadic, &parameters[variadic], element.as_ref()));
+            return Some(BoundArguments {
+                values,
+                uses_empty_variadic: false,
+            });
+        }
+        return None;
+    }
+    let variadic = parameters
+        .last()
+        .is_some_and(|parameter| parameter.variadic);
+    let fixed = parameters.len() - usize::from(variadic);
+    let mut assigned = vec![false; parameters.len()];
+    let mut bound = Vec::new();
+    let mut positional = 0usize;
+    let mut variadic_supplied = false;
+    for (argument, actual) in arguments.iter().zip(actuals) {
+        let index = match argument {
+            ArgumentShape::Positional => {
+                let index = if positional < fixed {
+                    positional
+                } else if variadic {
+                    parameters.len() - 1
+                } else {
+                    return None;
+                };
+                positional += 1;
+                if index < fixed {
+                    assigned[index] = true;
+                } else {
+                    variadic_supplied = true;
+                }
+                index
+            }
+            ArgumentShape::Named(name) => {
+                let index = parameters
+                    .iter()
+                    .position(|parameter| parameter.label.as_deref() == Some(*name))?;
+                if assigned[index] {
+                    return None;
+                }
+                assigned[index] = true;
+                if parameters[index].variadic {
+                    variadic_supplied = true;
+                }
+                index
+            }
+            ArgumentShape::Spread => unreachable!("spread calls were handled above"),
+        };
+        // A variadic parameter given by name takes a list of its values, as
+        // `collect(rest = [2, 3])`, so the list's elements are its arguments.
+        let actual = match (argument, actual) {
+            (ArgumentShape::Named(_), Type::List(Some(element))) if parameters[index].variadic => {
+                element.as_ref()
+            }
+            _ => actual,
+        };
+        bound.push((index, &parameters[index], actual));
+    }
+    if parameters
+        .iter()
+        .enumerate()
+        .any(|(index, parameter)| !assigned[index] && !parameter.has_default && !parameter.variadic)
+    {
+        return None;
+    }
+    Some(BoundArguments {
+        values: bound,
+        uses_empty_variadic: variadic && !variadic_supplied,
+    })
+}
+
+pub(super) fn more_specific(left: &InstantiatedCandidate, right: &InstantiatedCandidate) -> bool {
+    if left.bound_types.len() != right.bound_types.len()
+        || !left
+            .bound_types
+            .iter()
+            .zip(&right.bound_types)
+            .all(|(left, right)| left.is_assignable_to(right))
+    {
+        return false;
+    }
+    let type_or_generic_more_specific = left
+        .bound_types
+        .iter()
+        .zip(&right.bound_types)
+        .any(|(left, right)| !right.is_assignable_to(left))
+        || left.generic_arity < right.generic_arity;
+    type_or_generic_more_specific || (left.non_variadic && right.uses_empty_variadic)
+}
+
+pub(super) fn infer(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    if let Type::Generic(index) = expected {
+        if matches!(actual, Type::Unknown) {
+            return Ok(());
+        }
+        // A type argument may include `nil`: `T` is then `str|nil`, and a
+        // body cannot assume a `T` is not `nil`.
+        if let Some(previous) = substitutions.get(index) {
+            // `nil` where `T` is known widens it, so `or(result, nil)` is a
+            // `T|nil`; any other disagreement is an error.
+            if !actual.is_assignable_to(previous)
+                && (*actual == Type::Nil || *previous == Type::Nil)
+            {
+                let widened = Type::union([previous.clone(), actual.clone()]);
+                substitutions.insert(*index, widened);
+                return Ok(());
+            }
+            return require(previous, actual, span);
+        }
+        substitutions.insert(*index, actual.clone());
+        return Ok(());
+    }
+    if matches!(expected, Type::Map(_)) && matches!(actual, Type::Record { map: true, .. }) {
+        return infer(expected, &actual.as_map(), substitutions, span);
+    }
+    if let Type::Record {
+        fields: expected_fields,
+        map: false,
+    } = expected
+        && let Type::Record { .. } = actual
+    {
+        // A field that does not conform is reported with the whole record.
+        for (name, expected) in expected_fields.iter() {
+            if let Some(actual) = actual.record_field(name) {
+                let _ = infer(expected, actual, substitutions, span);
+            }
+        }
+        return require_substituted(expected, substitutions, actual, span);
+    }
+    match (expected, actual) {
+        (Type::Union(expected), actual) => infer_union(expected, actual, substitutions, span),
+        (Type::List(Some(expected)), Type::List(Some(actual))) => {
+            infer(expected, actual, substitutions, span)
+        }
+        (Type::List(Some(_)), Type::Tuple(_)) => {
+            infer(expected, &actual.as_list(), substitutions, span)
+        }
+        (Type::Channel(Some(expected)), Type::Channel(Some(actual))) => {
+            infer_channel_payload(expected, actual, substitutions, span)
+        }
+        (Type::Task(Some(expected)), Type::Task(Some(actual))) => {
+            infer_task_payload(expected, actual, substitutions, span)
+        }
+        (
+            Type::Map(Some((expected_key, expected_value))),
+            Type::Map(Some((actual_key, actual_value))),
+        ) => {
+            infer(expected_key, actual_key, substitutions, span)?;
+            infer(expected_value, actual_value, substitutions, span)
+        }
+        (Type::Enum(expected_enum, expected), Type::Enum(actual_enum, actual))
+            if expected_enum == actual_enum && expected.len() == actual.len() =>
+        {
+            for (expected, actual) in expected.iter().zip(actual) {
+                infer(expected, actual, substitutions, span)?;
+            }
+            Ok(())
+        }
+        // A payload case's struct shares its enum's type parameters.
+        (Type::Enum(expected_enum, expected), Type::Struct(Some(case), actual))
+            if case.case_enum().as_ref() == Some(expected_enum)
+                && expected.len() == actual.len() =>
+        {
+            for (expected, actual) in expected.iter().zip(actual) {
+                infer(expected, actual, substitutions, span)?;
+            }
+            Ok(())
+        }
+        (
+            Type::Struct(Some(expected_schema), expected),
+            Type::Struct(Some(actual_schema), actual),
+        ) if expected_schema == actual_schema && expected.len() == actual.len() => {
+            for (expected, actual) in expected.iter().zip(actual) {
+                infer(expected, actual, substitutions, span)?;
+            }
+            Ok(())
+        }
+        (Type::Tuple(expected), Type::Tuple(actual)) if expected.len() == actual.len() => {
+            for (expected, actual) in expected.iter().zip(actual) {
+                infer(expected, actual, substitutions, span)?;
+            }
+            Ok(())
+        }
+        // A function's result is covariant and its parameters contravariant:
+        // one that accepts more than a parameter's type will do.
+        (Type::Function(Some(expected)), Type::Function(Some(actual)))
+            if expected.len() == actual.len() =>
+        {
+            let mut pairs = expected.iter().zip(actual);
+            if let Some((expected, actual)) = pairs.next() {
+                infer(expected, actual, substitutions, span)?;
+            }
+            for (expected, actual) in pairs {
+                infer_parameter(expected, actual, substitutions, span)?;
+            }
+            Ok(())
+        }
+        _ => require_substituted(expected, substitutions, actual, span),
+    }
+}
+
+/// Infers from a function argument's parameter type `actual` at a position
+/// whose type is `expected`: the parameter must accept every value of
+/// `expected`, so a type argument already known need only conform to it.
+pub(super) fn infer_parameter(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    if is_dynamic_operation_type(actual) {
+        return Ok(());
+    }
+    if let Type::Generic(index) = expected
+        && let Some(previous) = substitutions.get(index)
+    {
+        return require(actual, previous, span);
+    }
+    infer(expected, actual, substitutions, span)
+}
+
+pub(super) fn infer_union(
+    expected: &[Type],
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    let mut remaining = match actual {
+        Type::Union(members) => members.clone(),
+        actual => vec![actual.clone()],
+    };
+    for expected in expected {
+        if matches!(expected, Type::Generic(_)) {
+            continue;
+        }
+        let Some(index) = remaining.iter().position(|actual| {
+            let mut trial = substitutions.clone();
+            infer(expected, actual, &mut trial, span).is_ok()
+        }) else {
+            continue;
+        };
+        let actual = remaining.remove(index);
+        infer(expected, &actual, substitutions, span)?;
+    }
+    let untouched = matches!(actual, Type::Union(members) if members.len() == remaining.len());
+    for expected in expected {
+        if let Type::Generic(index) = expected {
+            // What no other member took is the rest of the union; all of it,
+            // already normalized, when none did.
+            let actual = if untouched && !remaining.is_empty() {
+                remaining.clear();
+                actual.clone()
+            } else {
+                Type::union(remaining.drain(..))
+            };
+            if !matches!(actual, Type::Never) {
+                infer(&Type::Generic(*index), &actual, substitutions, span)?;
+            }
+        }
+    }
+    require(
+        &substitute(&Type::union(expected.iter().cloned()), substitutions),
+        actual,
+        span,
+    )
+}
+
+pub(super) fn infer_task_payload(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    infer_payload(expected, actual, substitutions, span)
+}
+
+pub(super) fn infer_channel_payload(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    infer_payload(expected, actual, substitutions, span)
+}
+
+pub(super) fn infer_payload(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    let Type::Generic(index) = expected else {
+        return infer(expected, actual, substitutions, span);
+    };
+    if matches!(actual, Type::Unknown) {
+        substitutions.entry(*index).or_insert(Type::Unknown);
+        return Ok(());
+    }
+    if let Some(previous) = substitutions.get(index) {
+        return require(previous, actual, span);
+    }
+    substitutions.insert(*index, actual.clone());
+    Ok(())
+}
