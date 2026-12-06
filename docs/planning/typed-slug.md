@@ -908,7 +908,7 @@ preconditions above as the condition for switching; its path is:
 - [x] A strict report: every place in a module the checker cannot type, and
   why, surveyed over the repository. With `SLUG_STRICT_REPORT` naming a
   file, each module the checker accepts appends a JSON line there for each
-  finding (`crates/slug-frontend/src/source/semantics/strict_report.rs`):
+  finding (`crates/slug-frontend/src/source/semantics/untyped.rs`):
   where an unknown type starts (`unknown`), an unannotated parameter
   inference leaves open (`parameter`, once per function), a bare `list`,
   `map`, `fn`, `struct`, `task`, or `chan` annotation (`bare`), and an

@@ -31,10 +31,10 @@ mod semantic;
 mod stack;
 #[path = "lowering/state.rs"]
 mod state;
-#[path = "semantics/strict_report.rs"]
-mod strict_report;
 #[path = "semantics/typecheck/mod.rs"]
 mod typecheck;
+#[path = "semantics/untyped.rs"]
+mod untyped;
 #[path = "semantics/updates.rs"]
 mod updates;
 use compiler::Compiler;
@@ -829,7 +829,7 @@ fn compile_expressions(
         forks::check_forks(&expressions, false)?;
         // What strict typing rejects is reported once the program otherwise
         // compiles, so an unknown name is reported as one.
-        let strict = strict_report::enforce(path, &expressions, &analysis);
+        let typed = untyped::enforce(path, &expressions, &analysis);
         let mut compiler = Compiler::new(path, expressions, &analysis).with_assets(assets);
         if let Some(name) = module_name {
             compiler = compiler.with_module_name(name);
@@ -838,7 +838,7 @@ fn compile_expressions(
             compiler = compiler.with_implicit_globals(names);
         }
         let program = compiler.compile()?.program;
-        strict?;
+        typed?;
         Ok(CompiledSource {
             program,
             snapshot: analysis.snapshot,
