@@ -1180,10 +1180,11 @@ statically known operand families. Numeric arithmetic, bitwise and shift
 operators, unary numeric operations, ordering comparisons, list append and
 prepend, string concatenation and repetition, list concatenation, indexing,
 and list slicing reject a fully known incompatible operand. Equality and
-logical operators accept every value type. Any other operation on a value of
-type `any`, or of a union that includes it, is the compile error
-`unnarrowed_any` until the value is narrowed, by a match or a nil test, or
-converted with `as`.
+logical operators accept every value type, and so does a string
+concatenation's right operand, as every value has a string form: `"" + value`.
+Any other operation on a value of type `any`, or of a union that includes it,
+is the compile error `unnarrowed_any` until the value is narrowed, by a match
+or a nil test, or converted with `as`.
 Successful operations retain their result type: list access yields its element
 type, map access yields its value type plus `nil`, list slices retain their
 element type, and list combination operations union their element types. The

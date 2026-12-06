@@ -97,7 +97,9 @@ values; `+` also sets a struct's fields, as `user + { active: false }`. Retain t
 matching keys. Map order is unspecified. A missing map key returns `nil`.
 `??` evaluates its fallback only for `nil`, preserving `false`, `0`, and `""`.
 
-Bare map keys are strings: `{name: value}`. Computed keys need brackets:
+Bare map keys are strings: `{name: value}`, and `{nil: 1}` has the key `"nil"`;
+but `true`, `false`, and numbers are keys of their own type, so a table of
+keywords is written `{"true": ..., "false": ...}`. Computed keys need brackets:
 `{[key]: value}`. Dot access reads string keys; there is no implicit receiver
 when calling a function held in a map. Lists, strings, and bytes support negative
 indices and slices such as `[1:3]`. String positions count Unicode scalars.

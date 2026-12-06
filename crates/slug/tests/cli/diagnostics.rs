@@ -339,6 +339,53 @@ fn a_pipe_between_match_patterns_offers_a_comma() {
 }
 
 #[test]
+fn every_pipe_between_match_patterns_is_fixed_by_one_diagnostic() {
+    // The parse reads each `|` as `,` and goes on, so an agent that fixed
+    // the first one does not meet the next on its following run.
+    let path = fixture_path("pattern-pipes");
+    fs::write(
+        &path,
+        "val f = fn(op:str):num { match op { \"+\" | \"-\" => 1; _ => 0 } }\n\
+         val g = fn(op:str):num { match op { \"*\" | \"/\" | \"%\" => 2; _ => 0 } }\n",
+    )
+    .expect("write pattern pipes source");
+    let output = slug()
+        .arg("--diagnostic-format=json")
+        .arg(&path)
+        .output()
+        .expect("run pattern pipes source");
+    fs::remove_file(&path).expect("remove pattern pipes source");
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = json_diagnostic(&output.stderr);
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .is_some_and(|message| message.ends_with("`|` separates them in 3 places")),
+        "{diagnostic}"
+    );
+    assert_eq!(diagnostic["location"]["line"], 1);
+    let edits = diagnostic["fixes"][0]["edits"].as_array().expect("edits");
+    let places = edits
+        .iter()
+        .map(|edit| {
+            (
+                edit["range"]["start"]["line"].as_u64(),
+                edit["range"]["start"]["column"].as_u64(),
+                edit["text"].as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        places,
+        [
+            (Some(1), Some(41), Some(",")),
+            (Some(2), Some(41), Some(",")),
+            (Some(2), Some(47), Some(",")),
+        ]
+    );
+}
+
+#[test]
 fn match_case_separators_and_function_match_bodies_explain_the_syntax() {
     let path = fixture_path("match-case-separators");
     let run = |source: &str| {

@@ -651,12 +651,24 @@ impl Survey<'_> {
     fn any_operation(&mut self, expression: &Expr) {
         let (detail, operand) = match &expression.kind {
             ExprKind::Index { collection, .. } if self.type_of(collection).is_some_and(is_any) => {
-                ("read", self.type_of(collection))
+                ("read".to_string(), self.type_of(collection))
             }
             ExprKind::Call { callee, .. }
                 if callee.span != expression.span && self.type_of(callee).is_some_and(is_any) =>
             {
-                ("call", self.type_of(callee))
+                ("call".to_string(), self.type_of(callee))
+            }
+            // A string concatenation takes every value as its right operand,
+            // so one of type `any` needs no narrowing: `"" + value`.
+            ExprKind::Binary {
+                left,
+                operator: Binary::Add,
+                ..
+            } if self
+                .type_of(left)
+                .is_some_and(|left| left.is_assignable_to(&Type::Str)) =>
+            {
+                return;
             }
             ExprKind::Binary {
                 left,
@@ -677,7 +689,7 @@ impl Survey<'_> {
                 let left_any =
                     !matches!(operator, Binary::Prepend) && self.type_of(left).is_some_and(is_any);
                 (
-                    "operation",
+                    format!("`{}` operation", operator_symbol(*operator)),
                     if left_any {
                         self.type_of(left)
                     } else {
@@ -706,7 +718,7 @@ impl Survey<'_> {
             ExprKind::Name(name) if self.caught.contains(name) => Some(name.clone()),
             _ => None,
         });
-        self.note(expression, "any", detail.to_string());
+        self.note(expression, "any", detail);
         if let Some(finding) = self.findings.last_mut()
             && finding.kind == "any"
             && finding.actual.is_none()

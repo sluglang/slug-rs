@@ -1484,7 +1484,14 @@ preconditions above as the condition for switching; its path is:
   a generic call that leaves a type parameter of its result open is
   reported at the call, naming the parameter, where the strict report
   blamed the binding or the callee. That found seven untyped channels,
-  `chan(n)` with nothing to say what they carry.
+  `chan(n)` with nothing to say what they carry. Pilot 5 (2026-12-06), one Codex
+  run of Tiny on the strict arm after the switch: passed, score 1.00, 18
+  turns, 194 s, 4 of 8 `slug` runs failed, each traced: two runs to clear
+  `|` match alternatives one at a time (now one diagnostic fixes all), an
+  `unnarrowed_any` on `"" + value`, which string concatenation never needed
+  (now accepted), and the agent's own test failing on a keyword table
+  written `{true: true}`, whose keys are booleans (the agent guide now says
+  so).
 
 ## Risks
 

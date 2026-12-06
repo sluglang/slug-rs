@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Every `|` written between a match case's patterns, as other languages
+  write alternatives, is reported by one `expected_syntax` diagnostic at the
+  first, whose fix replaces each with the `,` Slug uses: the parse reads
+  them as `,` and goes on. An agent in the first pilot after the switch met
+  them one run at a time.
+- A string concatenation takes a value of type `any` as its right operand,
+  as it takes every value: `"" + value` is no longer `unnarrowed_any`. The
+  message for another operation names its operator, as "this `*` operation".
+- The agent guide says that `true` and `false`, like numbers, are map keys of
+  their own type, where it said bare keys are strings, which led an agent to
+  write a keyword table as `{true: true, false: true}`.
+
 - **Breaking:** a generic call whose arguments leave a type parameter of its
   result open, as `chan(1)` leaves `chan`'s `T`, is an `untyped_value` error
   at the call, which asks for its type argument, `chan<num>(1)`, or an

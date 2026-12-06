@@ -24,6 +24,10 @@ pub(super) struct Parser {
     /// How many hidden bindings `${...}` interpolations have introduced, so
     /// each gets a name of its own, the same on every parse.
     interpolations: usize,
+    /// Each `|` written between a match case's patterns, as other languages
+    /// write alternatives, read as the `,` Slug uses so that the parse goes
+    /// on and one error can fix them all.
+    pipe_alternatives: Vec<Token>,
 }
 
 enum DocumentationPrefix {
@@ -42,6 +46,7 @@ impl Parser {
             match_subject_nesting: None,
             pipeline_enabled: true,
             interpolations: 0,
+            pipe_alternatives: Vec::new(),
         }
     }
 
@@ -195,29 +200,49 @@ impl Parser {
             )
         }
     }
-    /// An error for a `|` between a match case's patterns, which other
-    /// languages use for alternatives, offering the `,` that Slug uses.
-    fn pattern_alternative_pipe(&self) -> SourceError {
-        let token = self.peek();
-        let mut error = SourceError::at_token(
-            SourceErrorCode::ExpectedSyntax,
-            "alternative match patterns are separated by `,`, not `|`, as in `\"+\", \"-\" => ...`",
-            token,
-        );
+    /// An error for each `|` between a match case's patterns, which other
+    /// languages use for alternatives, at the first, with one fix that
+    /// writes the `,` Slug uses for all of them; with `last`, one after a
+    /// guard, where the parse cannot go on.
+    fn pattern_alternative_pipes(&self, last: Option<Token>) -> SourceError {
+        let pipes = self
+            .pipe_alternatives
+            .iter()
+            .cloned()
+            .chain(last)
+            .collect::<Vec<_>>();
+        let first = &pipes[0];
+        let message = if pipes.len() == 1 {
+            "alternative match patterns are separated by `,`, not `|`, as in `\"+\", \"-\" => ...`"
+                .to_string()
+        } else {
+            format!(
+                "alternative match patterns are separated by `,`, not `|`, as in \
+                 `\"+\", \"-\" => ...`; `|` separates them in {} places",
+                pipes.len()
+            )
+        };
+        let mut error = SourceError::at_token(SourceErrorCode::ExpectedSyntax, message, first);
         error.expected = Some(TokenKind::Arrow.describe().into());
-        error.with_fix(
-            "replace `|` with `,`",
-            SourceEdit {
+        let edits = pipes
+            .iter()
+            .map(|pipe| SourceEdit {
                 range: SourceRange {
                     start: SourcePosition {
-                        line: token.span.line,
-                        column: token.span.column,
+                        line: pipe.span.line,
+                        column: pipe.span.column,
                     },
-                    end: token.end,
+                    end: pipe.end,
                 },
                 text: ",".into(),
-            },
-        )
+            })
+            .collect();
+        let fix = if pipes.len() == 1 {
+            "replace `|` with `,`"
+        } else {
+            "replace each `|` with `,`"
+        };
+        error.with_fix_edits(fix, edits)
     }
     /// The text of a token that names a map key, property, or struct field:
     /// an identifier or, since a key is never a binding, a reserved word.
@@ -329,6 +354,17 @@ impl Parser {
     }
 
     pub(super) fn parse(&mut self) -> Result<Vec<Expr>, SourceError> {
+        let parsed = self.statements();
+        // The first `|` alternative comes before any error the parse met
+        // after it, which the `,` it was read as may have caused.
+        if self.pipe_alternatives.is_empty() {
+            parsed
+        } else {
+            Err(self.pattern_alternative_pipes(None))
+        }
+    }
+
+    fn statements(&mut self) -> Result<Vec<Expr>, SourceError> {
         let mut expressions = Vec::new();
         self.separators();
         while !self.matches(&TokenKind::End) {
@@ -2154,7 +2190,10 @@ impl Parser {
                 }
                 let start = self.position();
                 let mut patterns = vec![self.case_pattern()?];
-                while self.matches(&TokenKind::Comma) {
+                while self.matches(&TokenKind::Comma) || self.matches(&TokenKind::Pipe) {
+                    if self.matches(&TokenKind::Pipe) {
+                        self.pipe_alternatives.push(self.peek().clone());
+                    }
                     self.next();
                     patterns.push(self.case_pattern()?);
                 }
@@ -2165,7 +2204,7 @@ impl Parser {
                     None
                 };
                 if self.matches(&TokenKind::Pipe) {
-                    return Err(self.pattern_alternative_pipe());
+                    return Err(self.pattern_alternative_pipes(Some(self.peek().clone())));
                 }
                 let case_span = self
                     .consume(&TokenKind::Arrow, "expected => after match pattern")?

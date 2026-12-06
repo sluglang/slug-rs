@@ -10250,6 +10250,16 @@ mod tests {
     }
 
     #[test]
+    fn a_string_concatenation_takes_a_value_of_any_type() {
+        // Every value has a string form, so `"" + value` needs no narrowing.
+        compiles("val show = fn(v:any|nil):str { \"\" + v }\n");
+        refuses(
+            "val twice = fn(v:any|nil) { v * 2 }\n",
+            "this `*` operation uses a value of type any|nil, which must be narrowed first",
+        );
+    }
+
+    #[test]
     fn a_read_of_an_unannotated_field_asks_for_its_annotation() {
         refuses(
             "val P = struct { name }\nval p = P { name: 1 }\nval n:num = p.name\n",
