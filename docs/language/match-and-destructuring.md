@@ -97,7 +97,10 @@ match user {
 
 A list or map spread is final. An unnamed `...` discards the remainder and a
 named form binds it. Comma-separated alternatives in one case are permitted
-only when none of the alternatives introduces a binding.
+only when none of the alternatives introduces a binding. Alternatives are not
+separated by `|`, which forms a union in a case's type constraint
+(`x: num | str`); [the decision record](../decisions/2026-12-06-comma-match-alternatives.md)
+explains why.
 
 List patterns also apply to bytes. Each matched item is a `num` from `0`
 through `255`, and a named remainder binds a `bytes` value. Thus `[]` matches
