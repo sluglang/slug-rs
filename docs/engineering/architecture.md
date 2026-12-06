@@ -16,7 +16,7 @@ reports which subset.
 | Source semantics | `crates/slug-frontend/src/source/semantics/{typecheck,environment,semantic}.rs` | Resolves bindings, imports, annotations, inferred types, and compiler-facing semantic snapshots from the AST. |
 | Source lowering | `crates/slug-frontend/src/source/lowering/{compiler,state}.rs` | Consumes AST plus semantic analysis and constructs the public-but-unstable bytecode representation. |
 | In-process bytecode | `crates/slug-vm/src/bytecode/` | Public but unstable Rust instruction/program representation: metadata, builder operations, chunks, and installation/validation. |
-| Compiled artifacts | `crates/slug-vm/src/cslug.rs` | Encodes, decodes, and verifies version-1 `.cslug` whole-program artifacts, as [Compiled Artifacts](../reference/compiled-artifacts.md) specifies. |
+| Compiled artifacts | `crates/slug-vm/src/cslug/` | Encodes, decodes, and verifies version-1 `.cslug` whole-program artifacts, as [Compiled Artifacts](../reference/compiled-artifacts.md) specifies. |
 | Modules and graph caches | `crates/slug-frontend/src/module.rs` | Owns source-module compilation, semantic snapshots, isolated initialization, live exports, and cycle detection. |
 | Desktop imports and Clutches | `crates/slug-desktop-loader/` | Resolves importer-relative, project-root, library-root, and Clutch modules; owns desktop-native activation and shutdown. |
 | Restricted imports | `crates/slug-nil-loader/` and `crates/slug-restricted-host/` | Provides a deny-all resolver and a thin in-memory host convenience façade. |
