@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use slug_vm::ParameterSignature;
 use slug_vm::{CallArgumentKind, Capture, Chunk, Op, SourceSpan};
 
 use super::super::ast::{
@@ -404,5 +405,51 @@ impl Compiler {
             }
             Ok(())
         })
+    }
+}
+
+impl Compiler {
+    /// A function literal: its chunk, and the closure over its captures.
+    pub(super) fn compile_function_literal(
+        &mut self,
+        state: &mut State,
+        expression: &Expr,
+    ) -> Result<(), SourceError> {
+        let ExprKind::Function {
+            parameters, body, ..
+        } = &expression.kind
+        else {
+            unreachable!("compile_function_literal compiles a `Function` expression");
+        };
+        for parameter in parameters {
+            self.tags(state, &parameter.tags, None, &expression.span)?;
+        }
+        let names = plain_parameters(parameters, &expression.span)?;
+        let (mut chunk, captures) =
+            self.function(&names, parameters, body, state, &expression.span)?;
+        if let Some(identity) = self.function_identity(&expression.span) {
+            chunk.callable_identity = Some(identity);
+        }
+        chunk.parameters = parameters
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| ParameterSignature {
+                name: parameter.name.clone(),
+                has_default: parameter.default.is_some(),
+                variadic: parameter.variadic,
+                kinds: self.parameter_kinds(&expression.span, index),
+            })
+            .collect();
+        let index = self.chunks.len();
+        chunk.name = format!("<fn #{index}>");
+        self.chunks.push(chunk);
+        state.emit(
+            Op::MakeClosure {
+                chunk: index,
+                captures,
+            },
+            &expression.span,
+        );
+        Ok(())
     }
 }

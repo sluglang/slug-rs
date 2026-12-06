@@ -1,27 +1,26 @@
 //! Lowering a checked module to bytecode. `Compiler` holds what the
 //! semantic analysis recorded and the program being built; this module
-//! compiles the module as a whole and dispatches each expression, and its
-//! children compile the larger kinds:
+//! compiles the module as a whole and dispatches each expression, giving the
+//! larger kinds to a `compile_<kind>` method in a child module:
 //!
 //! - `module`: the entrypoint, tags, struct schemas, and exported declarations.
+//! - `declarations`: `val` and `var`, assignments, and enums.
 //! - `functions`: function literals, tail position, and scoped `defer`s.
-//! - `calls`: pipeline calls and callable identities.
+//! - `calls`: calls, pipeline calls, and callable identities.
+//! - `operators`: binary operations, comparisons, indexes, and slices.
 //! - `branches`: `if` and the jumps a condition branches by.
+//! - `control`: `defer` and `onerror`, nurseries, spawns, and `select`.
 //! - `patterns`: `match` cases and destructuring patterns.
 //! - `checks`: runtime checks at typed boundaries.
 
 use std::collections::{HashMap, HashSet};
 
 use slug_vm::{
-    CallArgumentKind, CallableIdentity, Chunk, EnumValue, ForeignResourceSignature,
-    ModuleDeclaration, ModuleTag, Op, ParameterSignature, Program, ProgramBuilder, SelectCase,
-    SourceSpan, Value,
+    CallableIdentity, Chunk, ForeignResourceSignature, ModuleDeclaration, ModuleTag, Op, Program,
+    ProgramBuilder, SourceSpan, Value,
 };
 
-use super::ast::{
-    Binary, CallArgument, Expr, ExprKind, ListElement, Parameter, Pattern, Prefix, SelectCaseKind,
-    StringPart,
-};
+use super::ast::{Binary, CallArgument, Expr, ExprKind, ListElement, Pattern, Prefix, StringPart};
 use super::environment::{BoundaryCheck, CheckPlace, SemanticAnalysis};
 use super::state::{Binding, State};
 use super::{SourceEdit, SourceError, SourceErrorCode, SourceRange};
@@ -29,13 +28,16 @@ use super::{SourceEdit, SourceError, SourceErrorCode, SourceRange};
 mod branches;
 mod calls;
 mod checks;
+mod control;
+mod declarations;
 mod functions;
 mod module;
+mod operators;
 mod patterns;
 
-use branches::{IfForm, runs_no_code};
+use branches::IfForm;
 use calls::foreign_arity;
-use functions::{contains_scoped_defer, hoist_functions, plain_parameters};
+use functions::{contains_scoped_defer, hoist_functions};
 use patterns::pattern_bindings;
 
 pub(super) struct Compiler {
@@ -573,180 +575,13 @@ impl Compiler {
                         unreachable!("inherited bindings are captured lazily")
                     }
                 },
-                ExprKind::Declare {
-                    mutable,
-                    exported,
-                    pattern,
-                    documentation,
-                    tags,
-                    value,
-                    ..
-                } => {
-                    if *exported {
-                        debug_assert!(state.is_root());
-                    }
-                    if let Some(documentation) = documentation {
-                        debug_assert!(documentation.lines().all(
-                            |line| line.trim().is_empty() || line.trim_start().starts_with('*')
-                        ));
-                    }
-                    let declaration = if state.is_module_scope() {
-                        Some(self.module_declaration_index(expression))
-                    } else {
-                        None
-                    };
-                    let callable_name = matches!(&value.kind, ExprKind::Function { .. })
-                        .then(|| match pattern {
-                            Pattern::Binding(name) => Some(name),
-                            _ => None,
-                        })
-                        .flatten();
-                    let existing_callable = callable_name.and_then(|name| {
-                        if state.is_root() {
-                            self.callable_globals
-                                .contains(name)
-                                .then_some(Binding::Global { mutable: false })
-                        } else {
-                            state.current_callable(name)
-                        }
-                    });
-                    self.tags(state, tags, declaration, &expression.span)?;
-                    let declaration_span = expression.span.clone();
-                    // A local function is bound before its body is compiled, so
-                    // the body can call it by name; captures are live, so the
-                    // slot holds the function by the time the body runs. Module
-                    // functions already resolve by name when called.
-                    let own_slot = callable_name
-                        .filter(|_| existing_callable.is_none() && !state.is_root())
-                        .map(|name| {
-                            state
-                                .claim_hoisted(name)
-                                .unwrap_or_else(|| state.declare(name.clone(), *mutable, true))
-                        });
-                    self.expression(state, value)?;
-                    self.emit_checks(state, &declaration_span, |place| {
-                        matches!(place, CheckPlace::Binding(_))
-                    })?;
-                    if let Some(slot) = own_slot {
-                        state.emit(Op::SetLocal(slot), &expression.span);
-                    } else if let Some(binding) = existing_callable {
-                        match binding {
-                            Binding::Global { .. } => state.emit(
-                                Op::GetGlobal(callable_name.expect("callable name").clone()),
-                                &expression.span,
-                            ),
-                            Binding::Local { slot, .. } => {
-                                state.emit(Op::GetLocal(slot), &expression.span);
-                            }
-                            Binding::Capture { .. } => {
-                                unreachable!("current scope cannot contain a capture")
-                            }
-                            Binding::Inherited { .. } => {
-                                unreachable!("current scope cannot contain an inherited binding")
-                            }
-                        }
-                        state.emit(Op::CombineOverloads, &expression.span);
-                        match binding {
-                            Binding::Global { .. } => state.emit(
-                                Op::SetGlobal(callable_name.expect("callable name").clone()),
-                                &expression.span,
-                            ),
-                            Binding::Local { slot, .. } => {
-                                state.emit(Op::SetLocal(slot), &expression.span);
-                            }
-                            Binding::Capture { .. } => {
-                                unreachable!("current scope cannot contain a capture")
-                            }
-                            Binding::Inherited { .. } => {
-                                unreachable!("current scope cannot contain an inherited binding")
-                            }
-                        }
-                    } else {
-                        self.bind_pattern(
-                            state,
-                            pattern,
-                            *mutable,
-                            callable_name.is_some(),
-                            &expression.span,
-                        )?;
-                        if state.is_root()
-                            && let Some(name) = callable_name
-                        {
-                            self.callable_globals.insert(name.clone());
-                        } else if state.is_root()
-                            && let Pattern::Binding(name) = pattern
-                        {
-                            self.callable_globals.remove(name);
-                        }
-                    }
-                    state.emit(Op::Nil, &expression.span);
-                }
+                ExprKind::Declare { .. } => self.compile_declaration(state, expression)?,
                 ExprKind::Foreign { tags, .. } | ExprKind::Resource { tags, .. } => {
                     let declaration = self.module_declaration_index(expression);
                     self.tags(state, tags, Some(declaration), &expression.span)?;
                     state.emit(Op::Nil, &expression.span);
                 }
-                ExprKind::Assign { name, value } => {
-                    let binding = state
-                        .lookup(name)
-                        .or_else(|| {
-                            self.globals
-                                .get(name)
-                                .map(|mutable| Binding::Global { mutable: *mutable })
-                        })
-                        .ok_or_else(|| {
-                            SourceError::semantic(
-                                SourceErrorCode::UnknownName,
-                                format!("unknown name `{name}`"),
-                                expression.span.clone(),
-                            )
-                            .with_extent(expression)
-                        })?;
-                    let mutable = match binding {
-                        Binding::Global { mutable }
-                        | Binding::Local { mutable, .. }
-                        | Binding::Capture { mutable, .. }
-                        | Binding::Inherited { mutable } => mutable,
-                    };
-                    if !mutable {
-                        return Err(SourceError::semantic(
-                            SourceErrorCode::ImmutableAssignment,
-                            format!("cannot assign to immutable binding `{name}`"),
-                            expression.span.clone(),
-                        )
-                        .with_extent(expression));
-                    }
-                    self.expression(state, value)?;
-                    self.emit_checks(state, &expression.span, |place| {
-                        matches!(place, CheckPlace::Assignment(_))
-                    })?;
-                    // A module-level binding or a captured `var` updated by
-                    // `+`, `-`, `:+`, or `copy` assigns in the operator, so
-                    // the collection can change in place.
-                    let fused = match binding {
-                        Binding::Global { .. } => state.fuse_global_update(name),
-                        Binding::Capture { slot, .. } => state.fuse_capture_update(slot),
-                        _ => false,
-                    };
-                    if !fused {
-                        // Stores consume their operand, while assignment expressions evaluate to it.
-                        state.emit(Op::Duplicate, &expression.span);
-                        match binding {
-                            Binding::Global { .. } => {
-                                state.emit(Op::SetGlobal(name.clone()), &expression.span);
-                            }
-                            Binding::Local { slot, .. } => {
-                                state.emit(Op::SetLocal(slot), &expression.span);
-                            }
-                            Binding::Capture { slot, .. } => {
-                                state.emit(Op::SetCapture(slot), &expression.span);
-                            }
-                            Binding::Inherited { .. } => {
-                                unreachable!("inherited bindings are captured lazily")
-                            }
-                        }
-                    }
-                }
+                ExprKind::Assign { .. } => self.compile_assignment(state, expression)?,
                 ExprKind::Return { value } => {
                     if !state.allows_return() {
                         return Err(SourceError::semantic(
@@ -766,37 +601,7 @@ impl Compiler {
                     self.expression(state, value)?;
                     state.emit(Op::Throw, &expression.span);
                 }
-                ExprKind::Defer {
-                    value,
-                    mode,
-                    error_name,
-                } => {
-                    let deferred = Expr::new(
-                        ExprKind::Function {
-                            type_parameters: Vec::new(),
-                            type_bounds: Vec::new(),
-                            parameters: error_name
-                                .iter()
-                                .cloned()
-                                .map(|name| Parameter {
-                                    name,
-                                    discard: false,
-                                    tags: Vec::new(),
-                                    annotation: None,
-                                    default: None,
-                                    variadic: false,
-                                })
-                                .collect(),
-                            return_annotation: None,
-                            body: value.clone(),
-                        },
-                        expression.span.clone(),
-                        expression.end,
-                    );
-                    self.expression(state, &deferred)?;
-                    state.emit(Op::Defer { mode: *mode }, &expression.span);
-                    state.emit(Op::Nil, &expression.span);
-                }
+                ExprKind::Defer { .. } => self.compile_defer(state, expression)?,
                 ExprKind::Recur(_) => {
                     if !state.allows_return() {
                         return Err(SourceError::semantic(
@@ -813,92 +618,9 @@ impl Compiler {
                     )
                     .with_extent(expression));
                 }
-                ExprKind::Spawn { body, fork } => {
-                    let function = Expr::new(
-                        ExprKind::Function {
-                            type_parameters: Vec::new(),
-                            type_bounds: Vec::new(),
-                            parameters: Vec::new(),
-                            return_annotation: None,
-                            body: body.clone(),
-                        },
-                        expression.span.clone(),
-                        expression.end,
-                    );
-                    self.expression(state, &function)?;
-                    state.emit(if *fork { Op::Fork } else { Op::Spawn }, &expression.span);
-                }
-                ExprKind::Select(cases) => {
-                    for case in cases {
-                        match &case.kind {
-                            SelectCaseKind::Receive(value) | SelectCaseKind::Await(value) => {
-                                self.expression(state, value)?;
-                            }
-                            SelectCaseKind::Send { channel, value } => {
-                                self.expression(state, channel)?;
-                                self.expression(state, value)?;
-                            }
-                            SelectCaseKind::After(value) => self.expression(state, value)?,
-                            SelectCaseKind::Default => {}
-                        }
-                        if let Some(handler) = &case.handler {
-                            self.expression(state, handler)?;
-                        }
-                    }
-                    state.emit(
-                        Op::Select(
-                            cases
-                                .iter()
-                                .map(|case| match &case.kind {
-                                    SelectCaseKind::Receive(_) => SelectCase::Receive {
-                                        has_handler: case.handler.is_some(),
-                                    },
-                                    SelectCaseKind::Send { .. } => SelectCase::Send {
-                                        has_handler: case.handler.is_some(),
-                                    },
-                                    SelectCaseKind::After(_) => SelectCase::After {
-                                        has_handler: case.handler.is_some(),
-                                    },
-                                    SelectCaseKind::Await(_) => SelectCase::Await {
-                                        has_handler: case.handler.is_some(),
-                                    },
-                                    SelectCaseKind::Default => SelectCase::Default {
-                                        has_handler: case.handler.is_some(),
-                                    },
-                                })
-                                .collect(),
-                        ),
-                        &expression.span,
-                    );
-                    state.emit(Op::SelectApply, &expression.span);
-                }
-                ExprKind::Nursery { limit, body } => {
-                    if let Some(limit) = limit {
-                        self.expression(state, limit)?;
-                    }
-                    let function = if matches!(body.kind, ExprKind::Function { .. }) {
-                        body.as_ref().clone()
-                    } else {
-                        Expr::new(
-                            ExprKind::Function {
-                                type_parameters: Vec::new(),
-                                type_bounds: Vec::new(),
-                                parameters: Vec::new(),
-                                return_annotation: None,
-                                body: body.clone(),
-                            },
-                            expression.span.clone(),
-                            expression.end,
-                        )
-                    };
-                    self.expression(state, &function)?;
-                    state.emit(
-                        Op::Nursery {
-                            has_limit: limit.is_some(),
-                        },
-                        &expression.span,
-                    );
-                }
+                ExprKind::Spawn { .. } => self.compile_spawn(state, expression)?,
+                ExprKind::Select { .. } => self.compile_select(state, expression)?,
+                ExprKind::Nursery { .. } => self.compile_nursery(state, expression)?,
                 ExprKind::Match { subject, cases } => {
                     let subject = subject.as_deref().ok_or_else(|| {
                         SourceError::semantic(
@@ -910,201 +632,7 @@ impl Compiler {
                     })?;
                     self.compile_match(state, subject, cases, false)?;
                 }
-                ExprKind::Binary {
-                    left,
-                    operator,
-                    right,
-                } => {
-                    if !matches!(operator, Binary::Pipeline) {
-                        self.expression(state, left)?;
-                    }
-                    match operator {
-                        Binary::Pipeline => {
-                            if let ExprKind::Match {
-                                subject: None,
-                                cases,
-                            } = &right.kind
-                            {
-                                self.compile_match(state, left, cases, false)?;
-                            } else if matches!(&right.kind, ExprKind::Match { .. }) {
-                                return Err(SourceError::semantic(
-                                    SourceErrorCode::InvalidMatch,
-                                    "pipeline match must omit its subject",
-                                    right.span.clone(),
-                                )
-                                .with_extent(right));
-                            } else {
-                                self.expression(state, left)?;
-                                self.compile_pipeline_call(state, right)?;
-                                self.emit_checks(state, &right.span, |place| {
-                                    matches!(
-                                        place,
-                                        CheckPlace::CallResult | CheckPlace::Configuration
-                                    )
-                                })?;
-                            }
-                        }
-                        Binary::And => {
-                            let end = state.jump_if_false(&expression.span);
-                            state.emit(Op::Pop, &expression.span);
-                            self.expression(state, right)?;
-                            state.patch(end);
-                        }
-                        Binary::Coalesce => {
-                            state.emit(Op::Duplicate, &expression.span);
-                            state.emit(Op::Nil, &expression.span);
-                            state.emit(Op::Equal, &expression.span);
-                            let end = state.jump_if_false_pop(&expression.span);
-                            state.emit(Op::Pop, &expression.span);
-                            self.expression(state, right)?;
-                            state.patch(end);
-                        }
-                        Binary::Or => {
-                            let right_hand_side = state.jump_if_false(&expression.span);
-                            let end = state.jump(&expression.span);
-                            state.patch(right_hand_side);
-                            state.emit(Op::Pop, &expression.span);
-                            self.expression(state, right)?;
-                            state.patch(end);
-                        }
-                        Binary::NotEqual => {
-                            self.expression(state, right)?;
-                            state.emit(Op::Equal, &expression.span);
-                            state.emit(Op::Not, &expression.span);
-                        }
-                        Binary::GreaterEqual => {
-                            self.expression(state, right)?;
-                            state.emit(self.less_op(left, right), &expression.span);
-                            state.emit(Op::Not, &expression.span);
-                        }
-                        Binary::LessEqual => {
-                            self.expression(state, right)?;
-                            state.emit(self.greater_op(left, right), &expression.span);
-                            state.emit(Op::Not, &expression.span);
-                        }
-                        // `value + {field: v, ...}` sets those fields, as a
-                        // struct's copy does, without building the map: the
-                        // copy adds the literal as `+` would to anything that
-                        // is neither a struct nor a map.
-                        Binary::Add if right.field_merge_names().is_some() => {
-                            let ExprKind::Map(entries) = &right.kind else {
-                                unreachable!("a field merge is a map literal");
-                            };
-                            let names = right.field_merge_names().expect("checked above");
-                            let mut seen = HashSet::new();
-                            for ((key, replacement), name) in entries.iter().zip(&names) {
-                                if !seen.insert(name.as_str()) {
-                                    return Err(SourceError::semantic(
-                                        SourceErrorCode::RepeatedMapKey,
-                                        format!("map literal repeats key `{name}`"),
-                                        key.span.clone(),
-                                    )
-                                    .with_extent(key));
-                                }
-                                self.expression(state, replacement)?;
-                                self.emit_checks(state, &expression.span, |place| {
-                                    matches!(place, CheckPlace::Field(field) if field == name)
-                                })?;
-                            }
-                            state.emit(Op::StructCopy(names), &expression.span);
-                        }
-                        Binary::Add => {
-                            self.expression(state, right)?;
-                            state.emit(
-                                if self.numeric_operands(left, right) {
-                                    Op::AddNum
-                                } else {
-                                    Op::Add
-                                },
-                                &expression.span,
-                            );
-                        }
-                        Binary::Subtract => {
-                            self.expression(state, right)?;
-                            state.emit(
-                                if self.numeric_operands(left, right) {
-                                    Op::SubtractNum
-                                } else {
-                                    Op::Subtract
-                                },
-                                &expression.span,
-                            );
-                        }
-                        Binary::Multiply => {
-                            self.expression(state, right)?;
-                            state.emit(
-                                if self.numeric_operands(left, right) {
-                                    Op::MultiplyNum
-                                } else {
-                                    Op::Multiply
-                                },
-                                &expression.span,
-                            );
-                        }
-                        Binary::Divide => {
-                            self.expression(state, right)?;
-                            state.emit(
-                                if self.numeric_operands(left, right) {
-                                    Op::DivideNum
-                                } else {
-                                    Op::Divide
-                                },
-                                &expression.span,
-                            );
-                        }
-                        Binary::Modulo => {
-                            self.expression(state, right)?;
-                            state.emit(
-                                if self.numeric_operands(left, right) {
-                                    Op::ModuloNum
-                                } else {
-                                    Op::Modulo
-                                },
-                                &expression.span,
-                            );
-                        }
-                        Binary::BitAnd => {
-                            self.expression(state, right)?;
-                            state.emit(Op::BitAnd, &expression.span);
-                        }
-                        Binary::BitOr => {
-                            self.expression(state, right)?;
-                            state.emit(Op::BitOr, &expression.span);
-                        }
-                        Binary::BitXor => {
-                            self.expression(state, right)?;
-                            state.emit(Op::BitXor, &expression.span);
-                        }
-                        Binary::ShiftLeft => {
-                            self.expression(state, right)?;
-                            state.emit(Op::ShiftLeft, &expression.span);
-                        }
-                        Binary::ShiftRight => {
-                            self.expression(state, right)?;
-                            state.emit(Op::ShiftRight, &expression.span);
-                        }
-                        Binary::Append => {
-                            self.expression(state, right)?;
-                            state.emit(Op::ListAppend, &expression.span);
-                        }
-                        Binary::Prepend => {
-                            self.expression(state, right)?;
-                            state.emit(Op::ListPrepend, &expression.span);
-                        }
-                        Binary::Equal => {
-                            self.expression(state, right)?;
-                            state.emit(Op::Equal, &expression.span);
-                        }
-                        Binary::Greater => {
-                            self.expression(state, right)?;
-                            state.emit(self.greater_op(left, right), &expression.span);
-                        }
-                        Binary::Less => {
-                            self.expression(state, right)?;
-                            state.emit(self.less_op(left, right), &expression.span);
-                        }
-                    }
-                }
+                ExprKind::Binary { .. } => self.compile_binary(state, expression)?,
                 ExprKind::Prefix { operators, value } => {
                     self.expression(state, value)?;
                     for (operator, span) in operators.iter().rev() {
@@ -1131,116 +659,12 @@ impl Compiler {
                     let constant = state.constant(bytes.clone());
                     state.emit(Op::Constant(constant), &expression.span);
                 }
-                ExprKind::Call { callee, arguments } => {
-                    let import = matches!(&callee.kind, ExprKind::Name(name) if name == "import");
-                    if import {
-                        reject_builtin_import(arguments)?;
-                    }
-                    let positional = arguments
-                        .iter()
-                        .all(|argument| matches!(argument, CallArgument::Positional(_)));
-                    if !import {
-                        self.expression(state, callee)?;
-                    }
-                    // A module function can be read after the arguments when
-                    // they cannot run code that would rebind it. Natives keep
-                    // `CallPositional`, which calls them without a detour.
-                    let global = (positional
-                        && matches!(&callee.kind, ExprKind::Name(name) if self.module_functions.contains(name))
-                        && !self.selected_calls.contains_key(&expression.span)
-                        && arguments.iter().all(|argument| {
-                            matches!(argument, CallArgument::Positional(argument) if runs_no_code(argument))
-                        }))
-                    .then(|| state.take_trailing_global())
-                    .flatten();
-                    let proven = self.proven_calls.contains(&expression.span);
-                    let mut kinds = Vec::with_capacity(arguments.len());
-                    for (index, argument) in arguments.iter().enumerate() {
-                        let argument = match argument {
-                            CallArgument::Positional(argument) => {
-                                kinds.push(CallArgumentKind::Positional);
-                                // A proven call enters past the entry checks:
-                                // what the checker cannot prove of this
-                                // argument is checked here instead.
-                                if proven {
-                                    self.expression(state, argument)?;
-                                    self.emit_checks(state, &expression.span, |place| {
-                                        matches!(place, CheckPlace::Parameter { index: checked, .. } if *checked == index)
-                                    })?;
-                                    continue;
-                                }
-                                argument
-                            }
-                            CallArgument::Named { name, value } => {
-                                kinds.push(CallArgumentKind::Named(name.clone()));
-                                value
-                            }
-                            CallArgument::Spread(argument) => {
-                                kinds.push(CallArgumentKind::Spread);
-                                argument
-                            }
-                        };
-                        self.expression(state, argument)?;
-                    }
-                    let op = if import {
-                        Op::Import(kinds)
-                    } else if let Some(name) = global {
-                        Op::CallGlobal {
-                            name,
-                            count: arguments.len(),
-                            proven,
-                        }
-                    } else if let Some(identity) = self.selected_identity(&expression.span) {
-                        Op::CallSelected { kinds, identity }
-                    } else if positional && proven {
-                        Op::CallPositionalProven(arguments.len())
-                    } else if positional {
-                        Op::CallPositional(arguments.len())
-                    } else {
-                        Op::CallSpread(kinds)
-                    };
-                    state.emit(op, &expression.span);
-                }
+                ExprKind::Call { .. } => self.compile_call(state, expression)?,
                 ExprKind::TypeApply { callee, .. } => self.expression(state, callee)?,
                 ExprKind::TypeAlias { .. } => {
                     state.emit(Op::Nil, &expression.span);
                 }
-                ExprKind::Enum {
-                    name,
-                    cases,
-                    payloads,
-                    tags,
-                    ..
-                } => {
-                    let declaration = self.module_declaration_index(expression);
-                    self.tags(state, tags, Some(declaration), &expression.span)?;
-                    for case in cases {
-                        let key = state.constant(Value::string(case.clone()));
-                        state.emit(Op::Constant(key), &expression.span);
-                        // A payload case is a schema, which constructs its
-                        // values as a struct's does.
-                        if let Some((_, fields)) =
-                            payloads.iter().find(|(payload, _)| payload == case)
-                        {
-                            self.struct_schema(state, fields, expression)?;
-                            continue;
-                        }
-                        let value = state.constant(Value::Enum(slug_vm::Shared::new(EnumValue {
-                            module: self
-                                .module_name
-                                .as_ref()
-                                .unwrap_or(&self.path)
-                                .clone()
-                                .into(),
-                            name: name.clone().into(),
-                            case: case.clone().into(),
-                        })));
-                        state.emit(Op::Constant(value), &expression.span);
-                    }
-                    state.emit(Op::Map(cases.len()), &expression.span);
-                    state.emit(Op::DefineGlobal(name.clone()), &expression.span);
-                    state.emit(Op::GetGlobal(name.clone()), &expression.span);
-                }
+                ExprKind::Enum { .. } => self.compile_enum(state, expression)?,
                 ExprKind::List(values) => {
                     let mut spreads = Vec::with_capacity(values.len());
                     for value in values {
@@ -1314,64 +738,8 @@ impl Compiler {
                         &expression.span,
                     );
                 }
-                ExprKind::Index { collection, index } => {
-                    self.expression(state, collection)?;
-                    // A name's value is indexed where it is, without a
-                    // reference of its own (see `slug_vm`'s `vm::reads`). With
-                    // a computed key the name is read after the key, so only
-                    // a key that cannot assign it is fused.
-                    let source = if matches!(collection.kind, ExprKind::Name(_))
-                        && (matches!(index.kind, ExprKind::Value(_)) || inert_key(index))
-                    {
-                        state.take_trailing_read()
-                    } else {
-                        None
-                    };
-                    match (&index.kind, source) {
-                        (ExprKind::Value(key), Some(source)) => {
-                            let constant = state.constant(key.clone());
-                            state
-                                .emit(Op::ReadIndexConstant { source, constant }, &expression.span);
-                        }
-                        (ExprKind::Value(key), None) => {
-                            let constant = state.constant(key.clone());
-                            state.emit(Op::GetIndexConstant(constant), &expression.span);
-                        }
-                        (_, Some(source)) => {
-                            self.expression(state, index)?;
-                            state.emit(Op::ReadIndex { source }, &expression.span);
-                        }
-                        (_, None) => {
-                            self.expression(state, index)?;
-                            state.emit(Op::GetIndex, &expression.span);
-                        }
-                    }
-                }
-                ExprKind::Slice {
-                    collection,
-                    start,
-                    end,
-                    step,
-                } => {
-                    self.expression(state, collection)?;
-                    if let Some(start) = start {
-                        self.expression(state, start)?;
-                    }
-                    if let Some(end) = end {
-                        self.expression(state, end)?;
-                    }
-                    if let Some(step) = step {
-                        self.expression(state, step)?;
-                    }
-                    state.emit(
-                        Op::GetSlice {
-                            has_start: start.is_some(),
-                            has_end: end.is_some(),
-                            has_step: step.is_some(),
-                        },
-                        &expression.span,
-                    );
-                }
+                ExprKind::Index { .. } => self.compile_index(state, expression)?,
+                ExprKind::Slice { .. } => self.compile_slice(state, expression)?,
                 ExprKind::Block(values) => {
                     state.enter_scope();
                     hoist_functions(state, values);
@@ -1406,75 +774,10 @@ impl Compiler {
                     else_branch.as_deref(),
                     IfForm::Value,
                 )?,
-                ExprKind::Function {
-                    parameters, body, ..
-                } => {
-                    for parameter in parameters {
-                        self.tags(state, &parameter.tags, None, &expression.span)?;
-                    }
-                    let names = plain_parameters(parameters, &expression.span)?;
-                    let (mut chunk, captures) =
-                        self.function(&names, parameters, body, state, &expression.span)?;
-                    if let Some(identity) = self.function_identity(&expression.span) {
-                        chunk.callable_identity = Some(identity);
-                    }
-                    chunk.parameters = parameters
-                        .iter()
-                        .enumerate()
-                        .map(|(index, parameter)| ParameterSignature {
-                            name: parameter.name.clone(),
-                            has_default: parameter.default.is_some(),
-                            variadic: parameter.variadic,
-                            kinds: self.parameter_kinds(&expression.span, index),
-                        })
-                        .collect();
-                    let index = self.chunks.len();
-                    chunk.name = format!("<fn #{index}>");
-                    self.chunks.push(chunk);
-                    state.emit(
-                        Op::MakeClosure {
-                            chunk: index,
-                            captures,
-                        },
-                        &expression.span,
-                    );
-                }
+                ExprKind::Function { .. } => self.compile_function_literal(state, expression)?,
             }
             Ok(())
         })
-    }
-
-    fn greater_op(&self, left: &Expr, right: &Expr) -> Op {
-        if self.guard_comparisons {
-            Op::GuardGreater
-        } else if self.numeric_operands(left, right) {
-            Op::GreaterNum
-        } else {
-            Op::Greater
-        }
-    }
-
-    fn less_op(&self, left: &Expr, right: &Expr) -> Op {
-        if self.guard_comparisons {
-            Op::GuardLess
-        } else if self.numeric_operands(left, right) {
-            Op::LessNum
-        } else {
-            Op::Less
-        }
-    }
-
-    fn numeric_operands(&self, left: &Expr, right: &Expr) -> bool {
-        matches!(
-            (
-                self.expression_types.get(&left.span),
-                self.expression_types.get(&right.span),
-            ),
-            (
-                Some(super::semantic::Type::Num),
-                Some(super::semantic::Type::Num),
-            )
-        )
     }
 }
 
