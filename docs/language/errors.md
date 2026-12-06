@@ -21,8 +21,8 @@ use the same propagation path.
 A `defer` is registered in its enclosing scope. An unqualified `defer` runs
 when that scope exits. `defer onsuccess` runs only after ordinary completion.
 `defer onerror(name)` runs only while an error is propagating and binds its
-thrown payload to `name`. Anything can be thrown, so under strict typing
-`name` is of type `any|nil`: match it by its shape before using it, as in
+thrown payload to `name`. Anything can be thrown, so `name` is of type
+`any|nil`: match it by its shape before using it, as in
 `match err { {type: "io", msg: m} => ...; _ => throw err }`. The binding takes
 no type annotation. If an `onerror` action completes without throwing,
 by `return` or by reaching the end of its block, it handles the active error

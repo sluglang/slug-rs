@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Breaking:** a `recur` argument must be of its parameter's type, as a
+  call's must: `recur("x")` for a `num` parameter is a compile error, where
+  it failed when it ran. A literal argument is what its parameter wants of
+  it, so a tagged record passed to a recursive union is proven and not
+  checked again (the switch to strict typing, step 3, with its
+  documentation).
+- A generic call's mismatch names a type parameter nothing determined, as
+  `expected list<T>`, where it showed `list<unknown>`, and its hint to
+  narrow a value of `any` shows `num` in its place, as `value as list<num>`.
+  A read of a struct field declared with neither an annotation nor a default
+  asks for its annotation in the schema, where it said the value did not
+  list the field.
+- The specification, the language guides, and the agent guides describe
+  strict typing only: the inferred overload alternatives and what "remains
+  dynamic" go, and the agent guides say what strict typing asks and how to
+  fix its errors. The untyped `n-body` and `spectral-norm` benchmarks, which
+  were identical to `typed-n-body` and `typed-spectral-norm`, are removed.
+
 - **Breaking:** a value of type `any` is narrowed before it is passed as an
   argument, as before it is bound or returned (the switch to strict typing,
   step 2): `f(v)` with `v:any` and `f` taking a `num` is a compile error,

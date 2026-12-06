@@ -9,6 +9,16 @@ strict modules followed by an evaluated choice of default, and the part of
 unannotated code the dynamic part of a program. Gradual typing stays until
 the repository is migrated, then is removed.
 
+Implemented on 2026-12-05: the repository is migrated and Slug is only
+strictly typed. The checker keeps `unknown` as a private marker of what it
+could not type, which is always a compile error (`untyped_parameter`,
+`untyped_value`), reported where the type is lost so that one error is
+reported rather than a cascade; the gradual branches, inferred overload
+alternatives, and boundary checks of unproven values are gone. Runtime
+checks remain where this decision puts them, and at a function's entry,
+since any function may be converted with `as` or called by host code. See
+step 4 of the [typed-Slug plan](../planning/typed-slug.md).
+
 ## Context
 
 Slug is gradually typed. What the checker cannot type is a private

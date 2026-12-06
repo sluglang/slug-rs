@@ -31,7 +31,9 @@ During compilation, a statically known default must conform to its field
 annotation. An unannotated field's type is set by its default, as a `var`'s is
 by its initializer: `count = 0` accepts only numbers, while a `nil` default,
 `error = nil`, declares `any|nil`, so construction and copying may give the
-field any value. A field with neither has no static type. Known local, aliased, and imported schema bindings retain their
+field any value. A field with neither has no type, so reading it is the
+compile error `untyped_value`, which asks for its annotation. Known local,
+aliased, and imported schema bindings retain their
 field metadata for construction, field updates, and direct field-access checks;
 annotations do not coerce runtime values.
 

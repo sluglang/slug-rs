@@ -92,7 +92,7 @@ unreachable. A map pattern with a literal value, `{kind: "potion", type:
 t}`, binds as the members it may match, and a list pattern does the same
 for a union of tuples, as `["buy", n]` for `["buy", num]|["sell", str]`. A
 field every member of a union lists reads as any of their types for it; a
-field only some list is unknown, since a record value may hold fields its
+field only some list has no type, since a record value may hold fields its
 type does not list, so it is read after narrowing. Narrowing nests, as
 `match e.kind { "deed" => match e.deed { ... } }`, and the last case of a
 match narrows to whatever member is left.

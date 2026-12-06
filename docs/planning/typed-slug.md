@@ -1469,8 +1469,16 @@ preconditions above as the condition for switching; its path is:
   arguments of a recursive union type in `tiny.slug` that the proof of
   recursive types does not prove. Operations on `any` are still rejected by
   the strict report, not the checker, which keeps its `narrow first`
-  message. Next: step 3, the specification's gradual sections and the agent
-  guides.
+  message. Step 3 (2026-12-05): the leftovers and the documentation. A
+  `recur` argument was never checked statically, only when it ran; it is
+  now checked as a call's, a literal against what its parameter wants, which
+  also proves the three `tiny.slug` arguments. A generic mismatch names a
+  type parameter nothing determined (`list<T>`, not `list<unknown>`), and a
+  read of an unannotated schema field asks for the field's annotation. The
+  specification drops the inferred alternatives and what "remains dynamic";
+  the annotation checks page, the language pages, and the agent guides
+  describe strict typing; the decision is marked implemented; the untyped
+  benchmark twins go.
 
 ## Risks
 

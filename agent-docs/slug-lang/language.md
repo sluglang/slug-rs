@@ -33,9 +33,18 @@ Common annotations are `num`, `str`, `bool`, `bytes`, `nil`, `list<T>`,
 includes every value. `fn<R, P1, ...>` puts the result type first. A
 function that always throws returns `never`, `fn(msg:str):never`, and a call
 to it ends its block as `throw` does.
-Annotations check values; they do not coerce them. A `var`'s inferred type
-constrains later assignments, so annotate a binding that intentionally holds
-several kinds of value.
+Annotations do not coerce values. A `var`'s inferred type constrains later
+assignments, so annotate a binding that intentionally holds several kinds of
+value.
+
+Slug is strictly typed: every value has a static type, inferred or annotated,
+or the program does not compile. Annotate a parameter whose uses do not show
+its type (`untyped_parameter`): `fn(x) { x / 2 }` is inferred as `num`, but
+`fn(a, b) { a + b }` needs `a:num, b:num` or the like. Annotate a declaration
+from an empty literal, `var seen:list<str> = []`. A value of type `any|nil`,
+as an element of a bare `list` or `map`, a caught error, or parsed JSON, is
+narrowed with `match`, a nil test, or `as` before it is used, passed to a
+typed parameter, or returned (`unnarrowed_any`, `type_mismatch`).
 
 ```slug
 val display = fn(value:str|nil):str {

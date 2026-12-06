@@ -1,10 +1,13 @@
 # Annotation Checks
 
 An annotation is a guarantee: a value held in an annotated place has the
-annotated type. The checker proves this where it can, and a runtime check
-verifies it where the value comes from code the checker could not type. The
-rationale is in [Annotations are guarantees](../decisions/2026-11-22-annotations-are-guarantees.md)
-and [the transient soundness model](../decisions/2026-11-22-transient-soundness-model.md).
+annotated type. Slug is strictly typed, so the checker gives every value a
+static type and proves almost every annotation; a runtime check verifies one
+only where a value comes from a source the checker cannot vouch for, as a
+function value converted with `as`, host code, or a `cfg` read. The rationale
+is in [Annotations are guarantees](../decisions/2026-11-22-annotations-are-guarantees.md),
+[the transient soundness model](../decisions/2026-11-22-transient-soundness-model.md),
+and [strict typing only](../decisions/2026-11-28-strict-typing-only.md).
 
 Status: implemented for declarations, assignments, parameters, results,
 `return`, and a recovering `defer onerror`, struct fields, calls, and
@@ -13,10 +16,11 @@ typed-Slug plan](../planning/typed-slug.md#6-sound-boundaries) has the
 details.
 
 ```slug
-val parse = fn(text) { text }        // unannotated: its result is not known
-val port:num = parse("80")           // checked here: "80" is a str
+val echo = fn(text:str):str { text }
+val parse = echo as fn<num, str>      // checked to be a function, no more
+val port:num = parse("80")            // checked here: "80" is a str
 
-// runtime error: expected num, got str: the value of `port`
+// runtime error: expected num, got str: the call's result
 ```
 
 ## The static rule
@@ -24,19 +28,17 @@ val port:num = parse("80")           // checked here: "80" is a str
 The type the checker infers for what an annotation describes must conform to
 it, member by member. A body that may return `num|str` under `:num`, or an
 initializer of type `str|nil` for a binding annotated `str`, is a source
-error. Only the part of an inferred type that the checker could not
-determine, the dynamic part from unannotated code, is left to a runtime check.
+error. So is a value the checker cannot type (`untyped_parameter`,
+`untyped_value`), and an operation on a value of type `any` before it is
+narrowed (`unnarrowed_any`): a value of `any`, as an element of a bare
+`list`, reaches an annotation only once a match, a nil test, or an `as`
+conversion has given it the type.
 
-## Proven and dynamic values
+## Proven values
 
-A value's type is **proven** when the checker determined it completely and
-the runtime enforces it. It is **dynamic**, in whole or part, when the checker
-could not determine it: an unannotated parameter with no inferred type, the
-result of a call the checker could not resolve, an element of a list or map
-whose element type is not known, and values derived from these.
-
-The checker's type for a value is proven, with these exceptions, where the
-runtime checks it at the value's source instead:
+A value's type is **proven** when the checker determined it and the runtime
+enforces it. The checker's type for a value is proven, with these
+exceptions, where the runtime checks it at the value's source instead:
 
 | Source | Why the type is not enforced already | Checked |
 | --- | --- | --- |
@@ -50,9 +52,8 @@ runtime checks it at the value's source instead:
 A function type's result, `T`, or a payload, that is a type parameter or
 `any|nil` is not checked: nothing relies on it.
 
-So in `fn<T>(x:T):T { helper(x) }`, with `helper` unannotated, the function
-cannot check what it returns, and `val n:num = launder(1)` checks `n`'s
-value at the call. And `map(xs, g)`, where `g` is a parameter of type
+So `val n:num = assertType<num>(v)` checks `n`'s value at the call. And
+`map(xs, g)`, where `g` is a parameter of type
 `fn<num, str>`, checks that its result is a `list<num>`, since nothing made
 `g` return numbers; `map(xs, fn(s) { len(s) })` checks nothing there, as the
 literal's result is proven.
@@ -74,7 +75,9 @@ is made.
 | A rest parameter `...name:list<T>` | The list of rest arguments | On entry |
 | A function's result annotation `:T` | The value it completes with, by reaching the end of its body or by `return` | When it returns |
 | A struct field `name:T` | The field's value against `T`, with the struct's type arguments | At construction, and at a `+` that sets the field |
-| A field of a struct whose schema the checker does not know, as `s { name: v }` or `p + { name: v }` for unannotated `s` and `p` | The value's kind against the schema's annotation for the field, which the schema carries | At construction or the update, by the schema itself |
+| A field of a struct whose schema the checker does not know, as `s { name: v }` for `s` of type `schema`, or `p + { name: v }` for `p` of type `struct` | The value's kind against the schema's annotation for the field, which the schema carries | At construction or the update, by the schema itself |
+| An `as` conversion, `value as T` | `value` against `T` | Where it is written |
+| A `cfg` read | The configured value against its fallback's type | Where it is read |
 | The sources in the table above | As described there | At the source |
 
 **What the checker relied on is checked, annotated or not.** A `var`'s type
@@ -83,9 +86,7 @@ assignment must conform to. A parameter's type is its annotation, or else
 the type the checker inferred inside the body: from how the body uses it, as
 `v` is a `num` in `fn(v) { v / 10 }`, or from what a callee expects of an
 inline function. The checker relies on those types as it does on
-annotations, so they are checked in the same places. A parameter whose type
-is one of several body-derived alternatives, as for `fn(a, b) { a + b }`, is
-not checked: the body is checked against each alternative.
+annotations, so they are checked in the same places.
 
 A `recur` that passes every argument positionally re-enters its function
 past the entry checks: its arguments are checked by the checker against the
@@ -94,9 +95,10 @@ recursive helper's `list<num>` accumulator is not scanned again on each
 iteration. A `recur` with named or spread arguments restarts at the entry,
 checks included.
 
-**Parameters are checked by the function, not its callers.** A function
-cannot know whether its caller was typed, since any function may be passed
-as a value. Inside a function, its parameters' types are proven.
+**Parameters are checked by the function, not its callers.** Any function
+may be passed as a value and converted with `as`, or called by host code, so
+a function cannot rely on its callers' types. Inside a function, its
+parameters' types are proven.
 
 A call that names its function directly, as `render(nodes, out)` names a
 `val`, and gives every parameter positionally does as a full `recur` does:
@@ -129,8 +131,8 @@ are the `list<T>` the literal builds, not a bare `list`, so a typed result
 is not checked on each return. A literal that returns a different type than
 it was given leaves the start bare.
 
-**A dynamic call to an overload set selects by type.** A call the checker
-could not resolve, as one through an overload set passed as a value, takes
+**A call through an overload set passed as a value selects by type.** It
+takes
 the first member whose parameters bind the arguments and whose parameters'
 kinds they have, so `apply(f, "s")` reaches `f(x:str)` though `f(x:num)`
 was declared first. A call that no member accepts reaches the first member
@@ -191,6 +193,7 @@ place is one of:
 | A result or `return` | the function's result |
 | A struct field | the field `name` |
 | A call's result | the call's result |
+| A conversion | the converted value |
 | A `foreign` result | the result of foreign `module.name` |
 
 A deep check adds the first part of the value that failed, as a path from
@@ -210,9 +213,9 @@ declared: `the field \`name\`, annotated in the schema at pets.slug:1:17`.
 
 ## Not checked
 
-- An unannotated place. Unannotated code is the dynamic part of a program:
-  a value there is checked only when it reaches an annotation.
-- A map's values or a list's elements in an unannotated place, until the
-  collection reaches an annotated one.
+- A value the checker proved, whether its place is annotated or its type
+  inferred.
+- The elements of a bare `list` or `map`, which are `any|nil`: code narrows
+  each where it uses it.
 - What a function value will be called with: a function's parameter types
   are guaranteed only inside it, by its entry checks.

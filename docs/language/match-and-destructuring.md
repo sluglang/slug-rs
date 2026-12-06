@@ -4,9 +4,7 @@
 The first matching case whose optional `if` guard is true supplies the result.
 A match covers every value its subject may have: one that does not is the
 compile error `non_exhaustive_match`. End it with `_ => nil` to give `nil` for
-the values no other case matches. A match no case of which matches at run
-time, which only a subject of unknown type in gradual code can reach, throws
-the runtime error `match`, as a destructuring that does not match does.
+the values no other case matches.
 
 ```slug
 match value {

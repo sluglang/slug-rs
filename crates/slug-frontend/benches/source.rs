@@ -28,19 +28,7 @@ const WORKLOADS: &[Workload] = &[
         python: true,
     },
     Workload {
-        name: "n-body",
-        held_out: false,
-        expected_stdout: "ok\n",
-        python: true,
-    },
-    Workload {
         name: "typed-n-body",
-        held_out: false,
-        expected_stdout: "ok\n",
-        python: true,
-    },
-    Workload {
-        name: "spectral-norm",
         held_out: false,
         expected_stdout: "ok\n",
         python: true,

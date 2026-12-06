@@ -2053,11 +2053,33 @@ fn missing_alias_arguments(name: &str, parameters: usize, span: &SourceSpan) -> 
     )
 }
 
+std::thread_local! {
+    /// Whether `substitute` keeps a type parameter it has no substitution
+    /// for, as `substitute_known` does.
+    static KEEP_UNRESOLVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `value_type` with each `Type::Generic(i)` that has a substitution replaced
+/// by it, and the rest kept, for a diagnostic: `list<T>` rather than
+/// `list<unknown>` where nothing determined `T`.
+pub(super) fn substitute_known(value_type: &Type, substitutions: &HashMap<usize, Type>) -> Type {
+    let outer = KEEP_UNRESOLVED.with(|keep| keep.replace(true));
+    let result = substitute(value_type, substitutions);
+    KEEP_UNRESOLVED.with(|keep| keep.set(outer));
+    result
+}
+
 /// `value_type` with each `Type::Generic(i)` replaced by substitution `i`, or
 /// by `unknown` when there is none.
 pub(super) fn substitute(value_type: &Type, substitutions: &HashMap<usize, Type>) -> Type {
     match value_type {
-        Type::Generic(index) => substitutions.get(index).cloned().unwrap_or(Type::Unknown),
+        Type::Generic(index) => substitutions.get(index).cloned().unwrap_or_else(|| {
+            if KEEP_UNRESOLVED.with(std::cell::Cell::get) {
+                Type::Generic(*index)
+            } else {
+                Type::Unknown
+            }
+        }),
         Type::List(argument) => Type::List(
             argument
                 .as_ref()

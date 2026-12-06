@@ -3199,12 +3199,30 @@ fn check_expression_inner(
                 check_expression(body, environment, type_parameters)
             }
             ExprKind::Recur(arguments) => {
-                // A `recur` re-enters past the entry checks, so it checks
-                // each argument the checker cannot prove passes its own.
+                // A `recur` re-enters past the entry checks, so each argument
+                // must be of its parameter's type, as a call's must, and one
+                // the checker cannot prove is checked where it is.
                 for (index, argument) in arguments.iter().enumerate() {
+                    let (CallArgument::Positional(value), Some((name, expected, inferred))) =
+                        (argument, environment.parameter_check(index))
+                    else {
+                        check_argument(argument, environment, type_parameters)?;
+                        continue;
+                    };
+                    // As a call's argument, a literal is what its parameter
+                    // wants of it, where that is known.
+                    let known = first_generic_parameter(&expected).is_none();
+                    if known && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_)) {
+                        expect_down(value, &expected, environment);
+                    }
                     let actual = check_argument(argument, environment, type_parameters)?;
-                    if let CallArgument::Positional(_) = argument
-                        && let Some((name, expected, inferred)) = environment.parameter_check(index)
+                    let actual = if known {
+                        as_expected_tuple(&expected, value, actual, environment)
+                    } else {
+                        actual
+                    };
+                    require(&expected, &actual, &value.span)
+                        .map_err(|error| explain_nil_start(error, value, environment))?;
                     {
                         environment.record_boundary_check(
                             &expression.span,
@@ -8136,7 +8154,11 @@ fn instantiate_candidate(
         if holds_unknown(&actual) {
             continue;
         }
-        if let Err(error) = infer(&parameter.value_type, &actual, &mut substitutions, span) {
+        if let Err(error) =
+            super::semantic::with_type_parameter_names(&signature.type_parameter_names, || {
+                infer(&parameter.value_type, &actual, &mut substitutions, span)
+            })
+        {
             if report_mismatch {
                 if let Some(index) = first_generic_parameter(&parameter.value_type)
                     && let Some(inferred) = substitutions.get(&index)
@@ -8418,7 +8440,7 @@ fn infer(
                 let _ = infer(expected, actual, substitutions, span);
             }
         }
-        return require(&substitute(expected, substitutions), actual, span);
+        return require_substituted(expected, substitutions, actual, span);
     }
     match (expected, actual) {
         (Type::Union(expected), actual) => infer_union(expected, actual, substitutions, span),
@@ -8488,7 +8510,7 @@ fn infer(
             }
             Ok(())
         }
-        _ => require(&substitute(expected, substitutions), actual, span),
+        _ => require_substituted(expected, substitutions, actual, span),
     }
 }
 
@@ -8632,6 +8654,26 @@ fn value_type(value: &Value) -> Type {
     }
 }
 
+/// Requires `actual` of `expected` with `substitutions` made, naming in a
+/// mismatch each type parameter none determined, as `list<T>`, rather than
+/// showing it `unknown`.
+fn require_substituted(
+    expected: &Type,
+    substitutions: &HashMap<usize, Type>,
+    actual: &Type,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    require(&substitute(expected, substitutions), actual, span).map_err(|error| {
+        require(
+            &super::semantic::substitute_known(expected, substitutions),
+            actual,
+            span,
+        )
+        .err()
+        .unwrap_or(error)
+    })
+}
+
 fn require(expected: &Type, actual: &Type, span: &SourceSpan) -> Result<(), SourceError> {
     if actual.is_assignable_to(expected) {
         Ok(())
@@ -8670,10 +8712,23 @@ fn require(expected: &Type, actual: &Type, span: &SourceSpan) -> Result<(), Sour
         let any = if actual.contains_part(&|part| matches!(part, Type::Any))
             && !expected.contains_part(&|part| matches!(part, Type::Any))
         {
+            // A type parameter of a generic callee names nothing where the
+            // value is: the examples show `num` in its place.
+            let example = (0..32)
+                .filter(|index| {
+                    expected.contains_part(&|part| matches!(part, Type::Generic(i) if i == index))
+                })
+                .map(|index| (index, Type::Num))
+                .collect::<HashMap<_, _>>();
+            let example = if example.is_empty() {
+                expected_display.clone()
+            } else {
+                substitute(expected, &example).to_string()
+            };
             format!(
                 "; a value of any type is narrowed first: match it by its type, or convert it \
-                 with `as`, as `value as {expected_display}`, or give where it comes from a \
-                 type, as `list<{expected_display}>` for a bare `list`"
+                 with `as`, as `value as {example}`, or give where it comes from a type, as \
+                 `list<{example}>` for a bare `list`"
             )
         } else {
             String::new()
@@ -10125,6 +10180,41 @@ mod tests {
         );
         compiles(
             "val f = fn():num {\n  var rows:list<num> = []\n  rows = rows :+ 1\n  rows[0]\n}\n",
+        );
+    }
+
+    #[test]
+    fn a_recur_argument_is_of_its_parameter_type() {
+        refuses(
+            "val f = fn(n:num):num { if (n > 0) { recur(\"x\") } else { 0 } }\n",
+            "expected num, got str",
+        );
+        // A literal is what its parameter wants of it, so a tagged record
+        // is a member of a recursive union, proven, and not checked again.
+        let checks = recorded_checks(
+            "type E = {node: \"lit\", value: num}|{node: \"call\", callee: E, args: list<E>}\n\
+             val go = fn(value:E, n:num):E {\n\
+               if (n == 0) { value } else { recur({node: \"call\", callee: value, args: []}, n - 1) }\n\
+             }\n",
+        );
+        assert!(!checks.iter().any(|(line, _, _)| *line == 3), "{checks:?}");
+    }
+
+    #[test]
+    fn a_generic_mismatch_names_the_type_parameter_nothing_determined() {
+        refuses(
+            "val first = fn<T>(xs:list<T>):T|nil { xs[0] }\nval v:any|nil = [1]\nfirst(v)\n",
+            "expected list<T>, got any|nil; a value of any type is narrowed first: match it by \
+             its type, or convert it with `as`, as `value as list<num>`",
+        );
+    }
+
+    #[test]
+    fn a_read_of_an_unannotated_field_asks_for_its_annotation() {
+        refuses(
+            "val P = struct { name }\nval p = P { name: 1 }\nval n:num = p.name\n",
+            "field `name` has no type: its schema declares it with neither an annotation nor a \
+             default",
         );
     }
 

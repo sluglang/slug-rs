@@ -242,7 +242,7 @@ every later assignment must conform to: its annotation, or else the type of
 its initializer, except for a `nil` initializer, since `nil` there means no
 value yet. A `var` that starts as `nil` is declared `nil` with the type of its
 first assignment written in its scope, including one in a nested function,
-and is `any|nil` when it has none or that assignment's type is unknown. So
+and is `any|nil` when it has none. So
 `var count = 0` accepts only numbers, and after `var best = nil` and
 `best = 5`, `best = "s"` is an error that names the declaration to write,
 `var best:num|str|nil = nil`. An accumulator such as `count = count + 1`
@@ -578,9 +578,7 @@ rule and current implementation boundary.
 `if`. A match covers every value of its subject, or is the compile error
 `non_exhaustive_match`; `_ => nil` gives `nil` for the values no other case
 matches. List, tuple, record, and literal patterns count toward coverage, as
-`[]` and `[h, ...t]` cover a list, and a guarded case covers nothing. A
-subject of unknown type, in gradual code, is checked once it has a type; a
-match no case of which matches at run time throws the runtime error `match`.
+`[]` and `[h, ...t]` cover a list, and a guarded case covers nothing.
 [Match and Destructuring](match-and-destructuring.md#coverage) gives the rules.
 Pattern alternatives in one case are separated by `,`, as in
 `"+", "-" => ...`, and are allowed only when they do not create bindings. If the subject is a map literal, it must be parenthesized to avoid
@@ -652,9 +650,9 @@ pattern around one) covers its whole type constraint; without a constraint it
 covers every remaining member. The checker reports disjoint constrained cases,
 unreachable unguarded cases, and uncovered remaining members. Guards are
 always potentially false, and structural list, map, literal, and pinned
-patterns do not establish coverage. `any`, `unknown`, collection types,
-parameterized runtime values, and generic `struct` identity remain dynamic;
-their matches retain the ordinary `nil` result when no runtime case matches.
+patterns do not establish coverage. A subject of type `any` is covered only by
+a case that matches every value, as `_`, since no set of type constraints is
+known to cover every value.
 
 ```slug
 val headOrZero = fn(xs) {
@@ -708,8 +706,7 @@ A thrown value may be any Slug value, so the name a handler binds is of type
 `any|nil` and is narrowed before it is used, as by matching its shape:
 `match err { {type: "io", msg: m} => ...; _ => throw err }`. The binding takes
 no annotation. A thrown `Error` and an error the runtime raises both match a
-`{type: ..., msg: ...}` pattern. Under gradual typing the binding's type is
-unknown. Slug has no `try` or `catch` construct;
+`{type: ..., msg: ...}` pattern. Slug has no `try` or `catch` construct;
 `defer onerror` is the recovery mechanism. An error handler that completes
 without throwing, whether by `return value` or by reaching the end of its
 block, handles the active error: its value becomes its enclosing function's
@@ -787,8 +784,9 @@ Modules may import one another in a cycle, as `slug.db.sqlite` and
 `slug.db.sqlite.statement` do. A module checked while another in its cycle
 is being checked sees that one's interface: its types, schemas, and foreign
 functions, and its other exports as their annotations give them, a function
-by its signature. An export without an annotation is of unknown type there,
-so the exports a cycle shares are annotated.
+by its signature. An export without an annotation has no type there, which is
+the compile error `untyped_value`, so the exports a cycle shares are
+annotated.
 
 ```slug
 val math = import("mod.simple")
@@ -1083,10 +1081,8 @@ label, normalized annotation, default-presence, and variadic status. Generic
 parameter names do not participate. Union annotations are flattened,
 deduplicated, and canonically ordered; tuple elements and type arguments remain
 ordered. An unannotated parameter canonicalizes to its body-derived type when
-one is uniquely inferred, otherwise to `any|nil`; a discard parameter has no
-call label. A callable with body-derived overload alternatives canonicalizes
-its complete alternative set, including each scheme's symbolic variables and
-parameter/result relationships. Default expressions and return annotations do
+one is uniquely inferred (one that is not is a compile error); a discard
+parameter has no call label. Default expressions and return annotations do
 not participate in identity. Signature equality is distinct from assignability,
 which is used only to determine overload applicability and specificity.
 
@@ -1184,8 +1180,10 @@ statically known operand families. Numeric arithmetic, bitwise and shift
 operators, unary numeric operations, ordering comparisons, list append and
 prepend, string concatenation and repetition, list concatenation, indexing,
 and list slicing reject a fully known incompatible operand. Equality and
-logical operators accept every value type. `unknown`, `any`, and unions that
-include either remain dynamic and do not introduce a static diagnostic.
+logical operators accept every value type. Any other operation on a value of
+type `any`, or of a union that includes it, is the compile error
+`unnarrowed_any` until the value is narrowed, by a match or a nil test, or
+converted with `as`.
 Successful operations retain their result type: list access yields its element
 type, map access yields its value type plus `nil`, list slices retain their
 element type, and list combination operations union their element types. The
@@ -1383,9 +1381,9 @@ function body; callers validate the completed signature but never contribute to
 its inference. A direct call in that body may use an already-known, uniquely
 resolved callee signature to constrain a parameter passed to one of its bound
 argument positions. This is still body-derived inference: the call does not
-derive or alter the callee's signature. Dynamic or structural calls, spreads,
-ambiguous alternatives, and unsupported recursive inference cycles do not add
-such a constraint and retain dynamic behavior, and neither does a builtin's
+derive or alter the callee's signature. Calls through function values,
+spreads, ambiguous overloads, and unsupported recursive inference cycles do
+not add such a constraint, and neither does a builtin's
 parameter that accepts several kinds of value: `len(value)` leaves `value`
 unconstrained, since `len`'s `str|bytes|list|map` says nothing about which one
 the body has. Division, modulo, and unary
@@ -1407,16 +1405,17 @@ to the same type; a path that throws does not finish. So the branches of an
 an early `return` constrain only their own paths:
 
 ```slug
-val arithmetic = fn(op, a, b) {
-  if (op == "+" && isText(a)) { return a + b }   // a stays dynamic,
-  a / b                                          // so "x" + "y" is allowed
+val half = fn(n, fallback:num) {
+  if (fallback < 0) { return fallback }   // this path leaves n unconstrained,
+  n / 2                                   // so n has no type: annotate it
 }
 ```
 
 On the path where a parameter equals a literal, such as the `then` branch of
 `if (n == 0)` or the right operand of `n != 0 && ...`, the parameter has the
 literal's type. A recursive helper whose base case returns a parameter
-untouched leaves that parameter dynamic. A parameter default runs whenever its
+untouched leaves that parameter unconstrained, so it is annotated. A
+parameter default runs whenever its
 argument is omitted, so its constraints hold on every path.
 
 A nested function may never run, so it adds no constraint to an enclosing
@@ -1438,19 +1437,17 @@ val divideOrZero = fn(value) {
 ```
 
 This direct-comparison rule does not extend to aliases, arbitrary predicates,
-or mutation-sensitive facts. If the body supplies no unique type, the parameter
-widens to `any|nil`; `fn(value)` and `fn(value:any|nil)` therefore have
-identical input signatures only in that fallback case. Inside the body, such a
-parameter is dynamic rather than `any|nil`: its value, and a result derived
-from it, are checked at runtime, so `fn(out) { out }` or a recursive helper
-returning its accumulator can be used where a `str` is required. An explicit
-`any|nil` annotation keeps its static meaning. An unannotated binding
-is inferred from its initializer, and an unannotated function result is inferred
-from all reachable result expressions. A part of an initializer's type that the
-checker cannot infer, such as the result of a call to such a helper, stays
-dynamic in the binding, as it is where the value is used directly: after
-`val b = helper()`, `b` may be used wherever `helper()` may. An explicit annotation remains the
-declaration's public type even when its value is inferred more narrowly:
+or mutation-sensitive facts. A parameter whose uses determine no one type is
+the compile error `untyped_parameter`, which asks for its annotation:
+`fn(a, b) { a + b }` may add numbers, strings, lists, bytes, or maps, and
+`fn(out) { out }` does nothing with `out` that says what it is, so each is
+annotated, as `fn(a:num, b:num) { a + b }`, or passed where its parameters'
+types are known, as a callback is. An unannotated binding is inferred from
+its initializer, and an unannotated function result from all reachable
+result expressions; a value the checker cannot type is the compile error
+`untyped_value`, at the place its type is lost, as a read of a field a
+record does not list. An explicit annotation remains the declaration's
+public type even when its value is inferred more narrowly:
 
 ```slug
 val inferred = fn() { 1 }             // fn():num
@@ -1459,72 +1456,16 @@ val nonNil = fn():any { "ready" }     // cannot return nil
 val divided = fn(value) { value / 10 } // fn<num, num>
 ```
 
-The current Rust subset implements direct numeric facts, finite `+`
-alternatives, known-callee parameter propagation from uniquely resolved
-non-generic direct calls, and direct nil-partitioned parameter inference.
-Dynamic/structural calls, spreads, ambiguous overloads, and unsupported
-recursive cycles retain ordinary dynamic behavior; consult the language support
-matrix for implementation status.
-
-An overloaded operator may instead derive finite inferred overload alternatives.
-Each alternative is a symbolic parameter tuple and result relationship; it is
-not represented as independent unions for every parameter. The alternatives
-are derived from the function body, then callers select or validate one of the
-published alternatives without contributing inference facts. For example, a
-body containing only `left + right` can publish numeric, string, list, bytes,
-and map alternatives, but it must not admit `num` and `bytes` merely because
-both categories occur in different alternatives. Calls through structural or
-otherwise dynamic function values retain ordinary dynamic behavior when those
-alternatives are unavailable. The current Rust subset implements singleton
-body-derived `num` signatures and the five finite `+` alternatives described
-above. Their metadata is retained for statically known local and imported
-callables; structural calls and calls with dynamic operands remain dynamic.
-
-Within a function body, an ordinary direct call to one known non-generic
-callable may propagate an inferred alternative's input constraints and result
-only after facts established independently of that call select exactly one
-alternative. For example, `left / 10` establishes `left:num`, so a later
-`combine(left, right)` call to a `left + right` callable selects its numeric
-alternative and establishes `right:num`. The call's alternatives do not help
-select themselves: `fn(left, right) { combine(left, right) }` does not forward
-the complete correlated alternative set. Dynamic or structural callees,
-spreads, incomplete argument binding, and zero or multiple applicable
-alternatives remain dynamic body-inference boundaries.
-
-The finite subtraction alternatives are `(num, num) -> num` and
-`(map<K,V>, bool|num|str|bytes) -> map<K,V>`. The latter uses the hashable
-map-key domain rather than the map's `K`: removal of a missing key is valid,
-so `map<num,str> - "missing"` remains `map<num,str>`. A known union operand is
-accepted only if every member is a boolean, number, string, or bytes value.
-Known `nil`, collections, functions, and structs do not match; `unknown`,
-`any`, and unions containing them retain dynamic behavior. The hashable-key
-domain is private semantic metadata, not source syntax.
-
-The finite multiplication alternatives are `(num, num) -> num` and `(str, num)
--> str`. Numeric type facts do not prove that a repetition count is integral or
-non-negative, so string repetition retains the VM's checked runtime rule.
-
-Sequential reachable expressions intersect alternatives from distinct
-overloaded operator families. A body with `left + right` followed by `left -
-right` therefore retains only `(num, num) -> num`; composition never uses
-independent unions.
-
-Every reachable branch without a proven type-discriminating guard contributes
-the same intersecting requirement: any branch may run for the same inputs.
-
-Inferred alternatives are private compiler metadata and are capped at sixteen
-canonical schemes per callable. The compiler canonicalizes and deduplicates at
-each construction step; a seventeenth scheme discards the callable's entire
-alternative set rather than retaining an arbitrary source-order-dependent
-subset. This widens only inferred-alternative metadata to ordinary dynamic or
-structural callable behavior: independently proven annotations and singleton
-body facts remain, and no source diagnostic is emitted. Calls that lose this
-precision remain valid and use checked runtime behavior.
+Inference covers direct operand facts, such as `value / 10`, parameter
+propagation from uniquely resolved non-generic direct calls, the parameters of
+a function literal passed where its type is known, and direct nil-partitioned
+parameters. A parameter outside them is annotated.
 
 An inferred `var` binding fixes its static type from its initializer; later
-known assignments must conform to that type and do not widen it. A dynamically
-unknown assignment remains valid and preserves the retained static fact. An
-annotated `var` uses its annotation as the fixed type instead.
+assignments must conform to that type and do not widen it. An annotated `var`
+uses its annotation as the fixed type instead. A `var` declared from an empty
+literal, `[]` or `{}`, is annotated, since nothing it starts with gives its
+elements a type.
 
 ```slug
 var count = 1
@@ -1534,9 +1475,7 @@ count = "two"    // semantic error: expected num, got str
 
 List-literal inference unions explicit element types with the element types of
 known list spreads. Thus `[1, ...names]` is `list<num|str>` when `names` is
-`list<str>`, and it is `list<any>` when `names` is `list<any>`. A spread whose
-value or element type is unknown produces an unparameterized `list`; compiler
-uncertainty must not be converted into the deliberate source-level `any` type.
+`list<str>`, and it is `list<any>` when `names` is `list<any>`.
 
 The built-in `schema` type describes schema values and does not accept type
 arguments. The common parameterized forms are `list<T>`, `map<K, V>`,

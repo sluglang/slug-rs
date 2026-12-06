@@ -246,7 +246,7 @@ Assertions throw `test.failure` on failure; `fail` always throws. `assertTrue`
 and `assertFalse` compare to the exact boolean. `assertNear` uses absolute
 tolerance. `assertThrows` calls a zero-argument function and optionally checks
 the thrown value's `type`; it returns the payload. `assertType<T>(value)`, with
-the type as a type argument, checks that a value of unknown type is a `T` and
+the type as a type argument, checks that a value of type `any|nil` is a `T` and
 returns it as one; a value that is not fails the test with a type error. `attempt` catches a thrown
 value into `{threw: true, value}` or returns `{threw: false, value}`.
 

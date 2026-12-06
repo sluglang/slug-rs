@@ -219,6 +219,12 @@ fn untyped_message(detail: &str) -> String {
              declares it, annotating its parameters and result"
         );
     }
+    if let Some(field) = named("unannotated field `") {
+        return format!(
+            "field `{field}` has no type: its schema declares it with neither an annotation \
+             nor a default, so annotate it there, as `{field}:num`"
+        );
+    }
     if let Some(field) = named("read of `") {
         return format!(
             "this read of `{field}` has no type, as the value read does not list `{field}`: \
@@ -559,6 +565,13 @@ impl Survey<'_> {
                     if self.modules.contains(module) =>
                 {
                     format!("member `{member}` of module `{module}`")
+                }
+                // A struct's schema lists every field it has, so one read of
+                // no type is declared with neither an annotation nor a default.
+                (_, ExprKind::Value(Value::Str(field)))
+                    if matches!(self.type_of(collection), Some(Type::Struct(Some(_), _))) =>
+                {
+                    format!("unannotated field `{field}`")
                 }
                 (_, ExprKind::Value(Value::Str(field))) => format!("read of `{field}`"),
                 _ => "index".to_string(),
