@@ -1,0 +1,179 @@
+//! Types that come from other modules: imported schemas and aliases, and modules that do not compile or load.
+
+use super::*;
+
+/// Runs `main` beside `modules` in a fresh directory, and gives its stderr.
+fn importer_stderr(name: &str, modules: &[(&str, &str)], main: &str) -> String {
+    let directory = std::env::temp_dir().join(format!(
+        "slug-cli-unavailable-{name}-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&directory).expect("make module directory");
+    for (module, source) in modules {
+        fs::write(directory.join(format!("{module}.slug")), source).expect("write module");
+    }
+    fs::write(directory.join("main.slug"), main).expect("write importer");
+    let output = slug()
+        .arg("main.slug")
+        .current_dir(&directory)
+        .env_remove("SLUG_HOME")
+        .output()
+        .expect("run importer");
+    fs::remove_dir_all(&directory).expect("remove module directory");
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn an_alias_names_an_imported_type_and_a_checked_var_stays_proven() {
+    // An alias may name an imported module's type; a `var` assigned an
+    // unproven value is checked there, and of its type after.
+    let path = fixture_path("alias-import");
+    fs::write(
+        &path,
+        "val test = import(\"slug.test\")\n\
+         type Outcome = {failure: test.Failure|nil, n: num}\n\
+         var current:Outcome = {failure: nil, n: 0}\n\
+         val dyn = fn(x:any|nil):any|nil { x }\n\
+         val bump = fn() {\n\
+           current = dyn({failure: nil, n: current.n + 1}) as Outcome\n\
+           current = current + {n: current.n + 1}\n\
+         }\n\
+         bump()\n\
+         println(current.n)\n",
+    )
+    .expect("write alias import");
+    let output = slug().arg(&path).output().expect("run alias import");
+    fs::remove_file(&path).expect("remove alias import");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "2\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn a_type_from_a_module_that_does_not_compile_names_that_module() {
+    // An import with no types here, as one that does not compile, makes a
+    // type named through it say which module it is, not that the import is
+    // unknown.
+    let directory =
+        std::env::temp_dir().join(format!("slug-cli-unavailable-{}", std::process::id()));
+    fs::create_dir_all(&directory).expect("make module directory");
+    fs::write(
+        directory.join("broken.slug"),
+        "export type T = {a: num}\nexport val f = fn():num { \"x\" }\n",
+    )
+    .expect("write broken module");
+    fs::write(
+        directory.join("main.slug"),
+        "val broken = import(\"broken\")\ntype U = {t: broken.T}\nprintln(1)\n",
+    )
+    .expect("write importer");
+    let output = slug()
+        .arg("main.slug")
+        .current_dir(&directory)
+        .output()
+        .expect("run importer");
+    fs::remove_dir_all(&directory).expect("remove module directory");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("`broken.T` cannot be resolved: module `broken`, imported as `broken`, has no types here, because it does not compile: "),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_type_in_a_function_from_a_module_that_does_not_compile_names_that_module() {
+    // Named in a function body, after the import's declaration is checked,
+    // the type still says which module it is, not that the import is no
+    // module.
+    let stderr = importer_stderr(
+        "body",
+        &[(
+            "broken",
+            "export type T = {a: num}\nexport val f = fn():num { \"x\" }\n",
+        )],
+        "val broken = import(\"broken\")\nval g = fn(x) { match x { t: broken.T => 1\n _ => 2 } }\nprintln(g(1))\n",
+    );
+    assert!(
+        stderr.contains("`broken.T` cannot be resolved: module `broken`, imported as `broken`, has no types here, because it does not compile: "),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("is not a module binding"), "{stderr}");
+}
+
+#[test]
+fn a_type_from_a_module_that_cannot_be_loaded_says_why() {
+    // A module that cannot be loaded, as a clutch missing its native library
+    // for this platform, reports its load error through the type named.
+    let stderr = importer_stderr(
+        "missing",
+        &[],
+        "val gone = import(\"gone\")\nval g = fn(x) { match x { t: gone.T => 1\n _ => 2 } }\nprintln(g(1))\n",
+    );
+    assert!(
+        stderr.contains("`gone.T` cannot be resolved: module `gone`, imported as `gone`, has no types here, because it cannot be loaded: module `gone` was not found"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_struct_type_names_a_schema_an_imported_module_exports() {
+    let directory =
+        std::env::temp_dir().join(format!("slug-cli-qualified-schema-{}", std::process::id()));
+    fs::create_dir_all(&directory).expect("make module directory");
+    fs::write(
+        directory.join("data.slug"),
+        "export val Mon = struct { name:str, level:num }\n",
+    )
+    .expect("write schema module");
+    fs::write(
+        directory.join("main.slug"),
+        "val data = import(\"data\")\n\
+         val Other = struct { name:str, level:num }\n\
+         val f = fn(x:struct<data.Mon>):num { x.level }\n\
+         val dyn = fn(x:any|nil):any|nil { x }\n\
+         println(f(data.Mon { name: \"orc\", level: 2 }))\n\
+         println(f(dyn(Other { name: \"elf\", level: 1 }) as struct<data.Mon>))\n",
+    )
+    .expect("write importer");
+    let output = slug()
+        .arg("main.slug")
+        .current_dir(&directory)
+        .output()
+        .expect("run importer");
+    fs::remove_dir_all(&directory).expect("remove module directory");
+    // Its own schema's struct passes; another schema's, of the same fields,
+    // fails the check.
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("expected struct<data.Mon>, got struct"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn reading_an_export_a_module_lacks_is_an_error() {
+    // `slug.std` does not export `keys`, a builtin: reading it from the
+    // module is an error when the program compiles, not `nil` when it runs.
+    let path = fixture_path("missing-export");
+    fs::write(
+        &path,
+        "val std = import(\"slug.std\")\nprintln(std.keys == nil)\n",
+    )
+    .expect("write missing export source");
+    let output = slug()
+        .arg(&path)
+        .output()
+        .expect("run missing export source");
+    fs::remove_file(&path).expect("remove missing export source");
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("module `std` has no export `keys`"),
+        "{stderr}"
+    );
+}

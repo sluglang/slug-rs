@@ -63,7 +63,7 @@ a Rust change, run `make check`. For documentation-only changes, run
 |---|---|---|
 | Private bytecode and VM/runtime behavior | `crates/slug-vm/tests/vm.rs` | `make test-vm` |
 | Source syntax, CLI output, and diagnostics | `crates/slug/tests/cli.rs` | `make test-cli` |
-| Imports, modules, exports, and live bindings | `crates/slug/tests/module_loader.rs` | `cargo test -p slug --features metrics --test module_loader` |
+| Imports, modules, exports, and live bindings | `crates/slug/tests/module_loader.rs` (tests by theme in `module_loader/`) | `cargo test -p slug --features metrics --test module_loader` |
 | Configuration loading and `cfg`-related behavior | `crates/slug/tests/configuration.rs` | `cargo test -p slug --features metrics --test configuration` |
 | Fixture execution behavior | `crates/slug/tests/conformance_runner.rs` | `cargo test -p slug --features metrics --test conformance_runner` |
 | Fixture-sidecar validation | `crates/slug/tests/conformance_metadata.rs` | `cargo test -p slug --features metrics --test conformance_metadata` |

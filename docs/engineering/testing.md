@@ -7,7 +7,7 @@ guarantee when the language documents say otherwise.
 |---|---|---|
 | `crates/slug-vm/tests/vm.rs` | Bytecode execution, values, globals, closures, frames, scheduler behavior, and source spans. | `make test-vm` |
 | `crates/slug/tests/cli.rs` | Accepted source, printed output, exit status, and rendered diagnostics. | `make test-cli` |
-| `crates/slug/tests/module_loader.rs` | Import resolution, module initialization, exports, live bindings, and module-backed type information. | `cargo test -p slug --features metrics --test module_loader` |
+| `crates/slug/tests/module_loader.rs` and its themes in `module_loader/` | Import resolution, module initialization, exports, live bindings, and module-backed type information. | `cargo test -p slug --features metrics --test module_loader` |
 | `crates/slug/tests/configuration.rs` | Immutable configuration loading, precedence, conversions, and source builtins. | `cargo test -p slug --features metrics --test configuration` |
 | `crates/slug/tests/conformance_runner.rs` | Fixture-sidecar parsing and process-level success or failure execution. | `cargo test -p slug --features metrics --test conformance_runner` |
 | `crates/slug/tests/conformance_metadata.rs` | Rejection of malformed or incompatible fixture metadata. | `cargo test -p slug --features metrics --test conformance_metadata` |
