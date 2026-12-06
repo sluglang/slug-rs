@@ -26,7 +26,7 @@ mod interactive;
 mod lexer;
 #[path = "syntax/parser.rs"]
 mod parser;
-#[path = "semantics/semantic.rs"]
+#[path = "semantics/semantic/mod.rs"]
 mod semantic;
 mod stack;
 #[path = "lowering/state.rs"]

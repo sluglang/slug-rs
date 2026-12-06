@@ -1,0 +1,417 @@
+//! Assignability: whether a value of one type may stand where another is
+//! expected, exactly, provably, or as the checker judges it, and how a record
+//! fails to conform.
+
+use super::display::record_field_name;
+use super::{
+    ASSUMED, EnumIdentity, PROVING, Proving, RECURSIVE_ASSIGNABLE, Type,
+    parameters_accept_any_value, proving, schema_fields, type_parameter_bound, with_proving,
+};
+
+impl Type {
+    /// Whether every value of this type certainly conforms to `expected`, so
+    /// that one reaching an annotation of `expected` needs no runtime check.
+    /// It is `is_assignable_to`, except that a part the checker could not
+    /// determine, `unknown` or a collection or struct of unknown contents,
+    /// conforms only to a type every value conforms to. As a check tests
+    /// only a function's, task's, or channel's kind, and nothing of a type
+    /// parameter, those conform by kind alone, and a type parameter accepts
+    /// any value.
+    pub(in super::super) fn is_proven_assignable_to(&self, expected: &Self) -> bool {
+        self.is_assignable_to(expected)
+            && with_proving(Proving::Checked, || self.is_assignable_to(expected))
+    }
+
+    /// Whether every value of this type certainly conforms to `expected`,
+    /// type parameters included: as `is_proven_assignable_to`, except that a
+    /// type parameter accepts only itself. A function whose result is
+    /// proven only as far as a check goes may return, for its `T`, a value
+    /// the checker could not determine.
+    pub(in super::super) fn is_exactly_assignable_to(&self, expected: &Self) -> bool {
+        self.is_proven_assignable_to(expected)
+            && with_proving(Proving::Exact, || self.is_assignable_to(expected))
+    }
+
+    /// Whether every value conforms to this type, as far as a runtime check
+    /// can tell: `any|nil`, `unknown`, or a union with a type parameter.
+    pub(in super::super) fn accepts_every_value(&self) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::Generic(_) => parameters_accept_any_value(),
+            Self::Union(members) => {
+                (parameters_accept_any_value()
+                    && members
+                        .iter()
+                        .any(|member| matches!(member, Self::Generic(_))))
+                    || (members.contains(&Self::Any) && members.contains(&Self::Nil))
+            }
+            Self::Recursive { .. } => self.unfolded().accepts_every_value(),
+            _ => false,
+        }
+    }
+
+    /// Whether a value of this type is one of the enum `expected`'s values:
+    /// a value of the enum or of one of its payload cases, with type
+    /// arguments that conform.
+    pub(super) fn is_enum_value_of(
+        &self,
+        expected: &EnumIdentity,
+        expected_arguments: &[Self],
+    ) -> bool {
+        let (actual, actual_arguments) = match self {
+            Self::Enum(actual, arguments) => (actual.clone(), arguments),
+            Self::Struct(Some(schema), arguments) => match schema.case_enum() {
+                Some(actual) => (actual, arguments),
+                None => return false,
+            },
+            _ => return false,
+        };
+        actual == *expected && arguments_assignable(actual_arguments, expected_arguments)
+    }
+
+    pub(in super::super) fn is_assignable_to(&self, expected: &Self) -> bool {
+        if self == expected || matches!(self, Self::Never) {
+            return true;
+        }
+        let recursive =
+            |value: &Self| value.contains_part(&|part| matches!(part, Self::Recursive { .. }));
+        // A type parameter's bound is the scope's, so a decision with one in
+        // it holds only there.
+        let generic = |value: &Self| value.contains_part(&|part| matches!(part, Self::Generic(_)));
+        if ASSUMED.with(|assumed| assumed.borrow().is_empty())
+            && (recursive(self) || recursive(expected))
+            && !generic(self)
+            && !generic(expected)
+        {
+            let key = (
+                self.clone(),
+                expected.clone(),
+                PROVING.with(std::cell::Cell::get),
+            );
+            if let Some(decided) =
+                RECURSIVE_ASSIGNABLE.with(|decided| decided.borrow().get(&key).copied())
+            {
+                return decided;
+            }
+            let decided = self.assignable_to(expected);
+            RECURSIVE_ASSIGNABLE.with(|cache| cache.borrow_mut().insert(key, decided));
+            return decided;
+        }
+        self.assignable_to(expected)
+    }
+
+    pub(super) fn assignable_to(&self, expected: &Self) -> bool {
+        // A bounded type parameter serves where its bound does.
+        if let Self::Generic(index) = self
+            && let Some(bound) = type_parameter_bound(*index)
+            && bound.is_assignable_to(expected)
+        {
+            return true;
+        }
+        // A type parameter stands for some type, nilable or not, which
+        // `any|nil` covers either way.
+        if (proving() && expected.accepts_every_value())
+            || (matches!(self, Self::Generic(_))
+                && matches!(expected, Self::Union(members)
+                    if members.contains(&Self::Any) && members.contains(&Self::Nil)))
+        {
+            return true;
+        }
+        if matches!(self, Self::Unknown) {
+            return !proving();
+        }
+        if matches!(self, Self::Recursive { .. }) || matches!(expected, Self::Recursive { .. }) {
+            let pair = (self.clone(), expected.clone());
+            if ASSUMED.with(|assumed| assumed.borrow().contains(&pair)) {
+                return true;
+            }
+            ASSUMED.with(|assumed| assumed.borrow_mut().push(pair));
+            let assignable = self.unfolded().is_assignable_to(&expected.unfolded());
+            ASSUMED.with(|assumed| {
+                assumed.borrow_mut().pop();
+            });
+            return assignable;
+        }
+        if let Self::Union(members) = self {
+            return members
+                .iter()
+                .all(|member| member.is_assignable_to(expected));
+        }
+        match expected {
+            Self::Unknown => true,
+            // A type parameter may stand for a nilable type, so it is not
+            // known to be `any`.
+            Self::Any => !self.includes_nil() && !matches!(self, Self::Generic(_)),
+            Self::Union(members) => members.iter().any(|member| self.is_assignable_to(member)),
+            Self::List(expected) => match self {
+                Self::List(actual) => {
+                    optional_covariant_assignable(actual.as_deref(), expected.as_deref())
+                }
+                // A tuple is a list of its elements.
+                Self::Tuple(actual) => expected.as_deref().is_none_or(|expected| {
+                    actual
+                        .iter()
+                        .all(|actual| actual.is_assignable_to(expected))
+                }),
+                _ => false,
+            },
+            Self::Map(expected) => match self {
+                Self::Map(actual) => optional_pair_assignable(actual.as_ref(), expected.as_ref()),
+                Self::Record { map: true, .. } => {
+                    self.as_map().is_assignable_to(&Self::Map(expected.clone()))
+                }
+                _ => false,
+            },
+            Self::Record { fields, map } => self.conforms_to_record(fields, *map),
+            Self::Function(expected) => match self {
+                Self::Function(actual) => {
+                    proving()
+                        || optional_signature_assignable(actual.as_deref(), expected.as_deref())
+                }
+                _ => false,
+            },
+            Self::Task(expected) => match self {
+                Self::Task(actual) => {
+                    proving()
+                        || optional_covariant_assignable(actual.as_deref(), expected.as_deref())
+                }
+                _ => false,
+            },
+            Self::Channel(expected) => match self {
+                Self::Channel(actual) => {
+                    proving()
+                        || optional_argument_assignable(actual.as_deref(), expected.as_deref())
+                }
+                _ => false,
+            },
+            Self::Resource(expected) => {
+                matches!(self, Self::Resource(actual) if actual == expected)
+            }
+            Self::Enum(expected, expected_arguments) => {
+                self.is_enum_value_of(expected, expected_arguments)
+            }
+            Self::Schema => matches!(self, Self::Schema),
+            // A string literal type is a `str`.
+            Self::Str => matches!(self, Self::Text(_)),
+            Self::Num => matches!(self, Self::Number(_)),
+            Self::Struct(expected, expected_arguments) => match self {
+                Self::Struct(actual, actual_arguments) => {
+                    expected.is_none()
+                        || (actual == expected
+                            && arguments_assignable(actual_arguments, expected_arguments))
+                }
+                _ => false,
+            },
+            Self::Tuple(expected) => {
+                matches!(self, Self::Tuple(actual) if tuple_assignable(actual, expected))
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Type {
+    /// Why a value of this type does not conform to `expected`, a record type,
+    /// naming the first field that does not: `None` when `expected` is not a
+    /// record type or this type is not a map, struct, or record.
+    pub(in super::super) fn record_mismatch(&self, expected: &Self) -> Option<String> {
+        let Self::Record {
+            fields: expected,
+            map: false,
+        } = expected.unfolded()
+        else {
+            return None;
+        };
+        let schema = match self {
+            Self::Struct(Some(identity), arguments) => schema_fields(identity, arguments),
+            _ => None,
+        };
+        expected.iter().find_map(|(name, expected)| {
+            let shown = record_field_name(name);
+            let actual = match self {
+                Self::Record { map, .. } => match self.record_field(name) {
+                    Some(actual) => actual.clone(),
+                    None if *map && Self::Nil.is_assignable_to(expected) => return None,
+                    None => return Some(format!("field `{shown}` is missing")),
+                },
+                Self::Map(None) if !Self::Nil.is_assignable_to(expected) => {
+                    return Some(format!("the empty map has no field `{shown}`"));
+                }
+                Self::Map(Some((_, value))) => {
+                    let value = Self::union([value.as_ref().clone(), Self::Nil]);
+                    if value.is_assignable_to(expected) {
+                        return None;
+                    }
+                    return Some(if value.without_nil().is_assignable_to(expected) {
+                        format!(
+                            "field `{shown}` may be missing, which reads `nil`, but must be {expected}"
+                        )
+                    } else {
+                        format!("field `{shown}` would be {value}, but must be {expected}")
+                    });
+                }
+                Self::Struct(Some(_), _) => match schema.as_ref()?.get(name) {
+                    Some(actual) => actual.clone(),
+                    None => return Some(format!("the struct has no field `{shown}`")),
+                },
+                _ => return None,
+            };
+            (!actual.is_assignable_to(expected))
+                .then(|| format!("field `{shown}` is {actual}, but must be {expected}"))
+        })
+    }
+
+    /// Whether a value of this type conforms to the record type of
+    /// `expected` fields; with `exact`, to a map literal's record type.
+    pub(super) fn conforms_to_record(&self, expected: &[(String, Self)], exact: bool) -> bool {
+        match self {
+            Self::Record { fields, map } => {
+                if exact {
+                    return *map
+                        && fields.len() == expected.len()
+                        && fields.iter().zip(expected).all(
+                            |((name, actual), (expected_name, expected))| {
+                                name == expected_name && actual.is_assignable_to(expected)
+                            },
+                        );
+                }
+                expected.iter().all(|(name, expected)| {
+                    match self.record_field(name) {
+                        Some(actual) => actual.is_assignable_to(expected),
+                        // A map literal without the key reads `nil` there; an
+                        // open record may hold anything there.
+                        None if *map => Self::Nil.is_assignable_to(expected),
+                        None => Self::universal().is_assignable_to(expected),
+                    }
+                })
+            }
+            // An empty map, which strict typing leaves as the only map of no
+            // key or value type, reads `nil` for every field.
+            Self::Map(None) => {
+                (!exact || expected.is_empty())
+                    && expected
+                        .iter()
+                        .all(|(_, expected)| Self::Nil.is_assignable_to(expected))
+            }
+            // A struct whose schema the checker does not know, which only a
+            // runtime check can show conforms.
+            Self::Struct(None, _) => !exact && (!proving() || accept_every_value(expected)),
+            // A map may lack any key, which then reads `nil`.
+            Self::Map(Some((_, value))) => {
+                let value = Self::union([value.as_ref().clone(), Self::Nil]);
+                !exact
+                    && expected
+                        .iter()
+                        .all(|(_, expected)| value.is_assignable_to(expected))
+            }
+            Self::Struct(Some(identity), arguments) => {
+                !exact
+                    && match schema_fields(identity, arguments) {
+                        Some(fields) => expected.iter().all(|(name, expected)| {
+                            fields
+                                .get(name)
+                                .is_some_and(|actual| actual.is_assignable_to(expected))
+                        }),
+                        None => !proving() || accept_every_value(expected),
+                    }
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether a tuple of `actual` elements conforms to one of `expected`
+/// elements: of the same length, element by element.
+pub(super) fn tuple_assignable(actual: &[Type], expected: &[Type]) -> bool {
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| actual.is_assignable_to(expected))
+}
+
+/// Whether every field of a record type accepts every value.
+pub(super) fn accept_every_value(fields: &[(String, Type)]) -> bool {
+    fields.iter().all(|(_, field)| field.accepts_every_value())
+}
+
+/// Whether a generic struct's or enum's type arguments conform, covariantly;
+/// unknown ones, which are empty, conform when allowed, and when proven only
+/// to arguments that accept every value.
+pub(super) fn arguments_assignable(actual: &[Type], expected: &[Type]) -> bool {
+    expected.is_empty()
+        || (actual.is_empty() && (!proving() || expected.iter().all(Type::accepts_every_value)))
+        || actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| actual.is_assignable_to(expected))
+}
+
+pub(super) fn optional_argument_assignable(actual: Option<&Type>, expected: Option<&Type>) -> bool {
+    match (actual, expected) {
+        (_, None) | (None | Some(Type::Unknown), Some(_)) => true,
+        (Some(actual), Some(expected)) => actual == expected,
+    }
+}
+
+/// Lists, maps, and tasks only give their elements out, so one whose elements
+/// fit the expected element type fits; a channel, which also takes them in,
+/// matches exactly. One of no element type is empty, as strict typing reports
+/// any other where it starts, so fits any.
+pub(super) fn optional_covariant_assignable(
+    actual: Option<&Type>,
+    expected: Option<&Type>,
+) -> bool {
+    match (actual, expected) {
+        (_, None) | (None, Some(_)) => true,
+        (Some(Type::Unknown), Some(expected)) => !proving() || expected.accepts_every_value(),
+        (Some(actual), Some(expected)) => actual.is_assignable_to(expected),
+    }
+}
+
+pub(super) fn optional_pair_assignable(
+    actual: Option<&(Box<Type>, Box<Type>)>,
+    expected: Option<&(Box<Type>, Box<Type>)>,
+) -> bool {
+    match (actual, expected) {
+        // One of no key or value type is empty, as an element-less list is.
+        (_, None) | (None, Some(_)) => true,
+        (Some(actual), Some(expected)) => {
+            actual.0.is_assignable_to(&expected.0) && actual.1.is_assignable_to(&expected.1)
+        }
+    }
+}
+
+/// Signatures match position by position, where `unknown` on either side, a
+/// result or parameter the checker could not infer, such as a recursive
+/// function's own result, matches any type.
+pub(super) fn optional_signature_assignable(
+    actual: Option<&[Type]>,
+    expected: Option<&[Type]>,
+) -> bool {
+    match (actual, expected) {
+        (_, None) | (None, Some(_)) => true,
+        // A signature lists its result first, then its parameters. A
+        // function whose result is narrower, or whose parameters are wider,
+        // serves where another is expected: its callers pass what the
+        // expected parameters take, which it accepts, and get what it gives,
+        // which the expected result accepts.
+        (Some(actual), Some(expected)) => {
+            actual.len() == expected.len()
+                && actual
+                    .iter()
+                    .zip(expected)
+                    .enumerate()
+                    .all(|(position, (actual, expected))| {
+                        actual == expected
+                            || matches!(actual, Type::Unknown)
+                            || matches!(expected, Type::Unknown)
+                            || if position == 0 {
+                                actual.is_assignable_to(expected)
+                            } else {
+                                expected.is_assignable_to(actual)
+                            }
+                    })
+        }
+    }
+}
