@@ -119,8 +119,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # espup asks the GitHub API for the latest Xtensa Rust release. Without
+      # a token it shares the runner address's anonymous rate limit, and the
+      # job fails before checking anything.
       - name: Install Rust for ESP32-S3
         uses: esp-rs/xtensa-toolchain@v1.6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           buildtargets: esp32s3
       - name: Check ESP32-S3 firmware
