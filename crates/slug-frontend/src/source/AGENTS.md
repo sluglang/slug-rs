@@ -9,8 +9,11 @@ source text -> lexer/parser/AST -> semantic analysis -> compiler lowering -> Pro
 `mod.rs` owns the public compile facade and `SourceError`. `interactive.rs`
 owns source-readiness classification and interactive compiler state.
 `syntax/{lexer,parser,ast}.rs` own syntax only.
-`semantics/{typecheck,environment,semantic}.rs` own bindings, type
-information, imports, and semantic snapshots.
+`semantics/{environment,semantic}.rs` own bindings, types, imports, and
+semantic snapshots; `semantics/typecheck/` is the type checker, whose
+`mod.rs` lists its modules by concern. Add checker code to the module whose
+concern it is, not to `mod.rs`, which keeps the entry points and
+`check_expression`'s dispatch.
 `lowering/{compiler,state}.rs` lower analyzed syntax to bytecode.
 
 Do not make syntax depend on semantic state, semantic analysis depend on

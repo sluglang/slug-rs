@@ -1,0 +1,682 @@
+//! Calls: selecting an overload, checking arguments against parameters,
+//! and the results of calls through function values.
+
+use std::collections::HashMap;
+
+use slug_vm::{SourceSpan, Value};
+
+use super::declarations::expression_binding;
+use super::expectation::{as_expected_tuple, expect_down};
+use super::generics::{
+    ArgumentShape, InstantiatedCandidate, first_generic_parameter, infer, instantiate_candidate,
+    more_specific,
+};
+use super::module::imported_modules;
+use super::parametricity::{
+    check_generic_result, enters_past_checks, names_function, note_key_parameters,
+    selected_by_predicate, trust_closures,
+};
+use super::type_relations::{holds_unknown, is_dynamic_operation_type};
+use super::{check_expression, require};
+use crate::source::{
+    SourceError, SourceErrorCode,
+    ast::{CallArgument, Expr, ExprKind},
+    environment::{CallableSignature, CheckPlace, Environment, SemanticBinding},
+    semantic::Type,
+};
+
+pub(super) fn callable_result_type(value_type: &Type) -> Type {
+    match value_type {
+        Type::Function(Some(signature)) => signature.first().cloned().unwrap_or(Type::Unknown),
+        _ => Type::Unknown,
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+pub(super) fn check_call(
+    callee: &Expr,
+    arguments: &[CallArgument],
+    expression: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+    piped: Option<Type>,
+) -> Result<Type, SourceError> {
+    crate::source::stack::grow(|| {
+        // Its argument is a literal, already checked when the asset was read.
+        if crate::source::assets::is_asset(callee) {
+            return Ok(Type::Bytes);
+        }
+        // An import whose module names are not all written out loads modules
+        // the checker cannot know, so what it gives is a map of their
+        // exports' values, of no type known here: each is converted with
+        // `as` where it is used.
+        if matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+            && environment
+                .lookup("import")
+                .is_none_or(|binding| binding.implicit)
+            && !arguments.iter().all(|argument| {
+                matches!(
+                    argument,
+                    CallArgument::Positional(Expr {
+                        kind: ExprKind::Value(Value::Str(_)),
+                        ..
+                    })
+                )
+            })
+        {
+            for argument in arguments {
+                let (CallArgument::Positional(value)
+                | CallArgument::Named { value, .. }
+                | CallArgument::Spread(value)) = argument;
+                let name = check_expression(value, environment, type_parameters)?;
+                require(&Type::Str, &name, &value.span)?;
+            }
+            return Ok(Type::Map(Some((
+                Box::new(Type::Str),
+                Box::new(Type::universal()),
+            ))));
+        }
+        // A static import used as a value, as `me = import("selfref")`, is
+        // the map of the module's exports, as its binding is.
+        if matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+            && environment
+                .lookup("import")
+                .is_none_or(|binding| binding.implicit)
+            && let Some(module) = imported_modules(arguments, environment)
+        {
+            return Ok(module.value_type);
+        }
+        let callee_type = check_expression(callee, environment, type_parameters)?;
+        // A function literal argument of a callee with one signature takes
+        // its parameters' types from what the signature expects there, with
+        // the type arguments the arguments before it give.
+        let sole_signature = match &callee.kind {
+            ExprKind::TypeApply { .. } => None,
+            _ => expression_binding(callee, environment).and_then(|binding| {
+                match binding.callables.as_slice() {
+                    [signature] => Some(signature.clone()),
+                    _ => None,
+                }
+            }),
+        };
+        if let Some(signature) = &sole_signature {
+            note_key_parameters(signature, arguments, environment);
+        }
+        let expected_result = environment.expected_result(&expression.span).or_else(|| {
+            sole_signature.as_ref().and_then(|signature| {
+                accumulator_seed(
+                    signature,
+                    arguments,
+                    piped.as_ref(),
+                    environment,
+                    type_parameters,
+                )
+            })
+        });
+        let mut actuals = piped.into_iter().collect::<Vec<_>>();
+        let piped_count = actuals.len();
+        for (position, argument) in arguments.iter().enumerate() {
+            if let Some(signature) = &sole_signature {
+                expect_function_argument(
+                    signature,
+                    piped_count + position,
+                    argument,
+                    &actuals,
+                    expected_result.as_ref(),
+                    environment,
+                );
+                // A parameter's type known before inference reaches what
+                // makes the argument.
+                if let CallArgument::Positional(value) = argument
+                    && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_))
+                    && let Some(parameter) = signature.parameters.get(piped_count + position)
+                    && !parameter.variadic
+                    && first_generic_parameter(&parameter.value_type).is_none()
+                {
+                    expect_down(value, &parameter.value_type, environment);
+                }
+            }
+            let actual = check_argument(argument, environment, type_parameters)?;
+            // An argument is what its parameter wants of it, where that is
+            // known before inference: a literal its literal type, a list
+            // literal its tuple.
+            let actual = match (&sole_signature, argument) {
+                (Some(signature), CallArgument::Positional(value)) => {
+                    match signature.parameters.get(piped_count + position) {
+                        Some(parameter)
+                            if !parameter.variadic
+                                && first_generic_parameter(&parameter.value_type).is_none() =>
+                        {
+                            as_expected_tuple(&parameter.value_type, value, actual, environment)
+                        }
+                        _ => actual,
+                    }
+                }
+                _ => actual,
+            };
+            actuals.push(actual);
+        }
+        // A call through a generic function's function-typed parameter must
+        // pass exactly what it takes, for the function to be parametric.
+        if let ExprKind::Name(name) = &callee.kind
+            && let Some(takes) = environment.through_parameter(name)
+        {
+            let exact = arguments
+                .iter()
+                .all(|argument| matches!(argument, CallArgument::Positional(_)))
+                && actuals.len() == takes.len()
+                && actuals
+                    .iter()
+                    .zip(&takes)
+                    .all(|(actual, takes)| actual.is_exactly_assignable_to(takes));
+            if !exact {
+                environment.note_unparametric();
+            }
+        }
+        let mut shapes = vec![ArgumentShape::Positional; actuals.len() - arguments.len()];
+        shapes.extend(arguments.iter().map(|argument| match argument {
+            CallArgument::Positional(_) => ArgumentShape::Positional,
+            CallArgument::Named { name, .. } => ArgumentShape::Named(name),
+            CallArgument::Spread(_) => ArgumentShape::Spread,
+        }));
+        let (name, binding, explicit) = match &callee.kind {
+            ExprKind::Name(name) => (name.clone(), environment.lookup(name).cloned(), None),
+            ExprKind::TypeApply { callee, arguments } => {
+                let Some(binding) = expression_binding(callee, environment) else {
+                    return Ok(Type::Unknown);
+                };
+                (callable_name(callee), Some(binding), Some(arguments))
+            }
+            _ => (
+                callable_name(callee),
+                expression_binding(callee, environment),
+                None,
+            ),
+        };
+        // A callee with no binding of its own, as a record's field `g.state`
+        // or a call's result, is a function value of the type it has.
+        let binding = binding.or_else(|| {
+            matches!(callee_type.unfolded(), Type::Function(Some(_)))
+                .then(|| SemanticBinding::value(callee_type.clone()))
+        });
+        let Some(binding) = binding else {
+            return Ok(Type::Unknown);
+        };
+        if binding.callables.is_empty() {
+            let result = check_function_value_call(
+                &binding.value_type,
+                &shapes,
+                &actuals,
+                &expression.span,
+            )?;
+            // A function value was checked only to be a function, so what
+            // its type says it returns is checked when it does. Checks are
+            // kept by where an expression starts, so a call of a call's
+            // result, as `seer()(x, y)`, would check the inner call: it is
+            // not checked.
+            if !(callee.span == expression.span && matches!(callee.kind, ExprKind::Call { .. })) {
+                environment.record_boundary_check(
+                    &expression.span,
+                    &Type::Unknown,
+                    &result,
+                    CheckPlace::CallResult,
+                );
+            }
+            return Ok(result);
+        }
+        let callables = binding.callables.clone();
+        if callables.len() > 1
+            && shapes
+                .iter()
+                .any(|shape| matches!(shape, ArgumentShape::Spread))
+        {
+            return Err(SourceError::semantic(
+                SourceErrorCode::NoMatchingOverload,
+                format!("cannot resolve overload `{name}` with spread arguments"),
+                expression.span.clone(),
+            )
+            .with_extent(expression));
+        }
+        let mut applicable = Vec::new();
+        for signature in &callables {
+            if let Some(candidate) = instantiate_candidate(
+                signature,
+                &shapes,
+                &actuals,
+                explicit,
+                type_parameters,
+                &expression.span,
+                environment,
+                callables.len() == 1,
+                expected_result.as_ref().filter(|_| callables.len() == 1),
+            )? {
+                applicable.push(candidate);
+            }
+        }
+        if applicable.is_empty() {
+            if callables.len() == 1
+                && shapes
+                    .iter()
+                    .any(|shape| matches!(shape, ArgumentShape::Spread))
+            {
+                // The runtime binder remains responsible for a dynamic spread's
+                // arity. It cannot prove parameter or generic relationships, so
+                // do not report a successfully instantiated callable here; but
+                // a result that names no type parameter is what any call gives.
+                let result = &callables[0].result;
+                return Ok(
+                    if first_generic_parameter(result).is_none() && !matches!(result, Type::Unknown)
+                    {
+                        result.clone()
+                    } else {
+                        Type::Unknown
+                    },
+                );
+            }
+            return Err(SourceError::semantic(
+                SourceErrorCode::NoMatchingOverload,
+                format!("no matching overload for `{name}`"),
+                expression.span.clone(),
+            )
+            .with_extent(expression));
+        }
+        let most_specific = applicable
+            .iter()
+            .enumerate()
+            .filter(|(index, candidate)| {
+                !applicable.iter().enumerate().any(|(other_index, other)| {
+                    index != &other_index && more_specific(other, candidate)
+                })
+            })
+            .map(|(_, candidate)| candidate)
+            .collect::<Vec<_>>();
+        if most_specific.len() != 1 {
+            return Err(SourceError::semantic(
+                SourceErrorCode::AmbiguousOverload,
+                format!("ambiguous overload for `{name}`"),
+                expression.span.clone(),
+            )
+            .with_extent(expression));
+        }
+        if callables.len() > 1 {
+            environment
+                .record_selected_call(expression.span.clone(), most_specific[0].identity.clone());
+        }
+        environment.record_undetermined(
+            &expression.span,
+            most_specific[0].undetermined.as_ref().map(|parameter| {
+                (
+                    name.clone(),
+                    parameter.clone(),
+                    most_specific[0].generic_arity,
+                )
+            }),
+        );
+        if let ([signature], 0) = (callables.as_slice(), piped_count)
+            && names_function(callee, environment)
+            && binding.declared.is_none()
+            && binding.function_kind != crate::source::environment::FunctionKind::Foreign
+            && (!binding.implicit
+                || binding.function_kind == crate::source::environment::FunctionKind::Predeclared)
+        {
+            let enters = enters_past_checks(signature, arguments);
+            if enters {
+                // It enters past the callee's entry checks, as a full `recur`
+                // does, so it checks here each argument not proven to pass.
+                for (index, (parameter, actual)) in
+                    signature.parameters.iter().zip(&actuals).enumerate()
+                {
+                    environment.record_boundary_check(
+                        &expression.span,
+                        actual,
+                        &parameter.value_type,
+                        CheckPlace::Parameter {
+                            name: parameter.label.clone().unwrap_or_default(),
+                            index,
+                            inferred: parameter.inferred,
+                        },
+                    );
+                }
+            }
+            environment.record_proven_call(expression.span.clone(), enters);
+        }
+        if let [signature] = callables.as_slice()
+            && signature.parametric
+        {
+            trust_closures(
+                most_specific[0],
+                arguments,
+                &actuals,
+                piped_count,
+                environment,
+            );
+        }
+        // A conversion, `value as Type`, is checked where it is written,
+        // unless the checker proves its value is of the type already.
+        let conversion = matches!(&callee.kind,
+            ExprKind::TypeApply { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if name == "as"));
+        if conversion
+            && actuals.last().is_some_and(|actual| {
+                !actual.contains_part(&|part| matches!(part, Type::Any | Type::Unknown))
+                    && actual.is_exactly_assignable_to(&most_specific[0].result)
+            })
+        {
+            return Ok(most_specific[0].result.clone());
+        }
+        let configuration = matches!(&callee.kind, ExprKind::Name(name) if name == "cfg")
+            && environment
+                .lookup("cfg")
+                .is_some_and(|binding| binding.implicit);
+        // A configured value replaces the fallback, as a `var`'s later value
+        // does its first, so it need not keep a list literal's length or a
+        // map literal's keys: its type is the fallback's, widened as a
+        // `var`'s is.
+        let widened;
+        let selected = if configuration {
+            widened = InstantiatedCandidate {
+                result: most_specific[0].result.widen_literals(),
+                ..most_specific[0].clone()
+            };
+            &widened
+        } else {
+            most_specific[0]
+        };
+        check_generic_result(
+            &callables,
+            selected,
+            arguments,
+            &actuals[..piped_count],
+            expression,
+            environment,
+            if conversion {
+                CheckPlace::Conversion
+            } else if configuration {
+                CheckPlace::Configuration
+            } else {
+                CheckPlace::CallResult
+            },
+        );
+        if configuration {
+            return Ok(selected.result.clone());
+        }
+        Ok(
+            selected_by_predicate(callee, arguments, &most_specific[0].result, environment)
+                .unwrap_or_else(|| most_specific[0].result.clone()),
+        )
+    })
+}
+
+/// Whether `value_type` is `any` or `any|nil`: a value of no known kind.
+pub(super) fn is_any_value(value_type: &Type) -> bool {
+    match value_type {
+        Type::Any => true,
+        Type::Union(members) => {
+            members.iter().any(|member| matches!(member, Type::Any))
+                && members
+                    .iter()
+                    .all(|member| matches!(member, Type::Any | Type::Nil))
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expected: &Type) {
+    if first_generic_parameter(expected).is_some() {
+        environment.note_result(actual, expected);
+    }
+}
+
+pub(super) fn check_function_value_call(
+    value_type: &Type,
+    shapes: &[ArgumentShape<'_>],
+    actuals: &[Type],
+    span: &SourceSpan,
+) -> Result<Type, SourceError> {
+    let Type::Function(Some(signature)) = value_type else {
+        // A function of unknown parameters, as a bare `fn`, gives a value of
+        // any type, which is narrowed before use.
+        return Ok(Type::universal());
+    };
+    let Some((result, parameters)) = signature.split_first() else {
+        return Ok(Type::Unknown);
+    };
+    if shapes
+        .iter()
+        .any(|shape| !matches!(shape, ArgumentShape::Positional))
+    {
+        return Ok(Type::Unknown);
+    }
+    // Structural function types retain only a result and positional parameter
+    // types. They cannot prove whether omitted inputs have defaults or whether
+    // a variadic parameter accepts extras, so an arity mismatch stays dynamic.
+    if actuals.len() != parameters.len() {
+        return Ok(Type::Unknown);
+    }
+    for (expected, actual) in parameters.iter().zip(actuals) {
+        require(expected, &actual.clone().widen_unknown(), span)?;
+    }
+    Ok(result.clone().widen_unknown())
+}
+
+pub(super) fn callable_name(expression: &Expr) -> String {
+    match &expression.kind {
+        ExprKind::Name(name) => name.clone(),
+        ExprKind::Index { index, .. } => match &index.kind {
+            ExprKind::Value(Value::Str(name)) => name.to_string(),
+            _ => "<computed>".into(),
+        },
+        _ => "<callable>".into(),
+    }
+}
+
+/// Records the parameter types `signature` expects of `argument` when it is a
+/// function literal at `position`, filling in type arguments from the
+/// arguments before it, `earlier`.
+pub(super) fn expect_function_argument(
+    signature: &CallableSignature,
+    position: usize,
+    argument: &CallArgument,
+    earlier: &[Type],
+    expected_result: Option<&Type>,
+    environment: &Environment,
+) {
+    let (value, parameter) = match argument {
+        CallArgument::Positional(value) => (value, signature.parameters.get(position)),
+        CallArgument::Named { name, value } => (
+            value,
+            signature
+                .parameters
+                .iter()
+                .find(|parameter| parameter.label.as_deref() == Some(name.as_str())),
+        ),
+        CallArgument::Spread(_) => return,
+    };
+    let (ExprKind::Function { .. }, Some(parameter)) = (&value.kind, parameter) else {
+        return;
+    };
+    if parameter.variadic {
+        return;
+    }
+    let mut substitutions = expected_result.map_or_else(HashMap::new, |expected| {
+        expected_seed(signature, earlier, expected, &value.span)
+    });
+    for (earlier_parameter, actual) in signature.parameters.iter().zip(earlier) {
+        if earlier_parameter.variadic || holds_unknown(actual) {
+            continue;
+        }
+        // A mismatch is reported when the call is checked.
+        let _ = infer(
+            &earlier_parameter.value_type,
+            actual,
+            &mut substitutions,
+            &value.span,
+        );
+    }
+    let expected = crate::source::semantic::substitute(&parameter.value_type, &substitutions);
+    if let Type::Function(Some(types)) = expected
+        && let Some((result, parameters)) = types.split_first()
+    {
+        environment.expect_parameters(value.span.clone(), parameters.to_vec());
+        if first_generic_parameter(result).is_none() {
+            environment.expect_literal_result(value.span.clone(), result.clone());
+        }
+    }
+}
+
+/// The result a call of `signature` gives when an empty literal stands for
+/// the type parameter it returns, as the start of `reduce(xs, [], fn(acc, x)
+/// { acc :+ x })`: what the function literal argument makes of it, so the
+/// accumulator is the `list<T>` it builds rather than a bare `list`. Found
+/// by checking the arguments twice in trials, with the empty start and then
+/// with what that gave, which the literal must keep; `None` otherwise, and
+/// inside a trial, so nested folds are not checked again for each.
+pub(super) fn accumulator_seed(
+    signature: &CallableSignature,
+    arguments: &[CallArgument],
+    piped: Option<&Type>,
+    environment: &Environment,
+    type_parameters: &[String],
+) -> Option<Type> {
+    if environment.in_trial() || signature.generic_arity == 0 {
+        return None;
+    }
+    let Type::Generic(returned) = signature.result else {
+        return None;
+    };
+    let offset = usize::from(piped.is_some());
+    let positional = arguments
+        .iter()
+        .map(|argument| match argument {
+            CallArgument::Positional(value) => Some(value),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    // The empty start as a collection of nothing, which what is added to it
+    // then says the elements of.
+    let empty_start = positional.iter().enumerate().find_map(|(index, value)| {
+        let start = match &value.kind {
+            ExprKind::List(items) if items.is_empty() => {
+                Type::List(Some(Box::new(Type::Never)))
+            }
+            ExprKind::Map(entries) if entries.is_empty() => {
+                Type::Map(Some((Box::new(Type::Never), Box::new(Type::Never))))
+            }
+            _ => return None,
+        };
+        signature
+            .parameters
+            .get(index + offset)
+            .is_some_and(|parameter| matches!(parameter.value_type, Type::Generic(index) if index == returned))
+            .then_some(start)
+    });
+    let literal = positional
+        .iter()
+        .any(|value| matches!(value.kind, ExprKind::Function { .. }));
+    let start = empty_start.filter(|_| literal)?;
+    // What the function literal given a parameter that returns the
+    // accumulator, `fn<A, ...>`, returns, checked with `seed` for it.
+    let result_with = |seed: &Type| -> Option<Type> {
+        let mut trial = environment.trial(HashMap::new());
+        let mut actuals = piped.into_iter().cloned().collect::<Vec<_>>();
+        let mut made = None;
+        for (position, argument) in arguments.iter().enumerate() {
+            expect_function_argument(
+                signature,
+                offset + position,
+                argument,
+                &actuals,
+                Some(seed),
+                &trial,
+            );
+            let actual = check_argument(argument, &mut trial, type_parameters).ok()?;
+            if let Some(Type::Function(Some(types))) = signature
+                .parameters
+                .get(offset + position)
+                .map(|parameter| &parameter.value_type)
+                && matches!(types.first(), Some(Type::Generic(index)) if *index == returned)
+                && let Type::Function(Some(returns)) = &actual
+            {
+                made = returns.first().cloned();
+            }
+            actuals.push(actual);
+        }
+        made
+    };
+    let first = result_with(&start)?;
+    if mentions(&first, &|part| {
+        is_undetermined(part) || is_dynamic_operation_type(part) || matches!(part, Type::Never)
+    }) {
+        return None;
+    }
+    let kept = result_with(&first)?;
+    kept.is_proven_assignable_to(&first).then_some(first)
+}
+
+/// Whether `value_type` or a list, map, tuple, or union member in it is
+/// `what`: `never`, as a collection of nothing holds, or unknown, which an
+/// accumulator gains nothing from.
+pub(super) fn mentions(value_type: &Type, what: &dyn Fn(&Type) -> bool) -> bool {
+    what(value_type)
+        || match value_type {
+            Type::List(Some(element)) => mentions(element, what),
+            Type::Map(Some((key, value))) => mentions(key, what) || mentions(value, what),
+            Type::Tuple(elements) | Type::Union(elements) => {
+                elements.iter().any(|element| mentions(element, what))
+            }
+            _ => false,
+        }
+}
+
+/// The type arguments the type an annotation gives a call's result
+/// determines and its non-function arguments do not, as the accumulator of
+/// `val names:list<str> = reduce(xs, [], f)`, which `[]` leaves open. An
+/// argument that says more wins: `find([nil, 3], f)` keeps `num|nil`.
+pub(super) fn expected_seed(
+    signature: &CallableSignature,
+    actuals: &[Type],
+    expected: &Type,
+    span: &SourceSpan,
+) -> HashMap<usize, Type> {
+    let mut from_arguments = HashMap::new();
+    for (parameter, actual) in signature.parameters.iter().zip(actuals) {
+        if parameter.variadic || holds_unknown(actual) || matches!(actual, Type::Function(_)) {
+            continue;
+        }
+        let _ = infer(&parameter.value_type, actual, &mut from_arguments, span);
+    }
+    let mut from_expected = HashMap::new();
+    let _ = infer(&signature.result, expected, &mut from_expected, span);
+    from_expected
+        .into_iter()
+        .filter(|(index, _)| from_arguments.get(index).is_none_or(is_undetermined))
+        .collect()
+}
+
+/// Whether inference learned nothing of a type argument's contents: an
+/// unknown, or a collection of unknown elements, as `[]` gives.
+pub(super) fn is_undetermined(value_type: &Type) -> bool {
+    matches!(
+        value_type,
+        Type::Unknown
+            | Type::List(None)
+            | Type::Map(None)
+            | Type::Function(None)
+            | Type::Task(None)
+            | Type::Channel(None)
+    )
+}
+
+pub(super) fn check_argument(
+    argument: &CallArgument,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    crate::source::stack::grow(|| {
+        let value = match argument {
+            CallArgument::Positional(value)
+            | CallArgument::Named { value, .. }
+            | CallArgument::Spread(value) => value,
+        };
+        check_expression(value, environment, type_parameters)
+    })
+}

@@ -1,0 +1,586 @@
+//! Generic calls, bounds, and the choice between overloads.
+
+use super::*;
+
+#[test]
+fn a_generic_narrows_a_value_of_any_type_by_its_callers_check() {
+    // `any|nil` given back as `T` is checked where the call instantiates
+    // `T`; any other type must be `T`.
+    let narrowing = "type P = {name: str}\n\
+         val assertType = fn<T>(value:any|nil):T { value }\n\
+         val p = assertType<P>({name: \"a\"})\n\
+         val s:str = p.name\n";
+    assert!(check_count(narrowing) > 0);
+    assert!(compile_with_builtins("val f = fn<T>(value:num):T { value }\n").is_err());
+}
+
+#[test]
+fn a_bounded_type_parameter_keeps_the_callers_record_type() {
+    compiles(concat!(
+        "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+        "type Place = {name: str, x: num}\n",
+        "val home:Place = {name: \"home\", x: 1}\n",
+        "val name:str = shift(home).name\n",
+        // A literal's field types are widened: `T` is `{x: num, y: num}`.
+        "val moved = shift({x: 1, y: 2})\n",
+        "val x:num = moved.x\n",
+    ));
+}
+
+#[test]
+fn a_type_argument_must_meet_its_bound_exactly() {
+    let bound = "does not meet T's bound {x: num}";
+    refuses(
+        concat!(
+            "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+            "val r = shift({y: 1})\n"
+        ),
+        bound,
+    );
+    // A bound field is invariant: an `x` of `0` would not stay one.
+    refuses(
+        concat!(
+            "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+            "val z:{x: 0} = {x: 0}\nval r = shift(z)\n"
+        ),
+        bound,
+    );
+    refuses(
+        concat!(
+            "val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }\n",
+            "val s:{x: str} = {x: \"a\"}\nval r = shift(s)\n"
+        ),
+        bound,
+    );
+}
+
+#[test]
+fn a_bounded_value_has_only_its_bounds_fields() {
+    refuses(
+        "val f = fn<T:{x: num}>(p:T):num { p.y }\n",
+        "known only by its bound",
+    );
+    refuses(
+        "val f = fn<T:{x: num}>(p:T):T { p + {y: 1} }\n",
+        "whose bound {x: num} does not list it",
+    );
+    refuses(
+        "val f = fn<T:{x: num}>(p:T):T { p + {x: \"s\"} }\n",
+        "but its bound gives it num",
+    );
+    // A `T` serves where its bound does.
+    compiles("val g = fn(q:{x: num}):num { q.x }\nval f = fn<T:{x: num}>(p:T):num { g(p) }\n");
+}
+
+#[test]
+fn a_bound_is_a_record_type_of_no_type_parameter() {
+    refuses("val f = fn<T:num>(p:T):T { p }\n", "must be a record type");
+    refuses("val f = fn<T, U:{x: T}>(p:U):U { p }\n", "T");
+}
+
+#[test]
+fn a_generic_mismatch_names_the_type_parameter_nothing_determined() {
+    refuses(
+        "val first = fn<T>(xs:list<T>):T|nil { xs[0] }\nval v:any|nil = [1]\nfirst(v)\n",
+        "expected list<T>, got any|nil; a value of any type is narrowed first: match it by \
+         its type, or convert it with `as`, as `value as list<num>`",
+    );
+}
+
+#[test]
+fn a_generic_call_that_leaves_its_result_open_is_where_the_type_is_lost() {
+    let open = "nothing in this call of `chan` determines its type parameter `T`";
+    refuses("val c = chan(1)\n", open);
+    // Not the binding the result reaches, nor a callee given it.
+    refuses(
+        "val first = fn<T>(c:chan<T>):T|nil { nil }\nval v = first(chan(1))\nval n:num|nil = v\n",
+        open,
+    );
+    compiles("val c = chan<num>(1)\nval d:chan<str> = chan(1)\n");
+}
+
+#[test]
+fn as_of_a_type_parameter_leaves_its_check_to_the_caller() {
+    let checks = recorded_checks(
+        "val rowsOf = fn<T>(data:any|nil):list<T> { data as list<T> }\n\
+         val one = fn<T>(data:any|nil):T { data as T }\n\
+         val rows:list<{id: num}> = rowsOf([{id: 1}])\n\
+         val n:num = one(1)\n",
+    );
+    for line in [3, 4] {
+        assert!(
+            checks
+                .iter()
+                .any(|(at, place, _)| *at == line && matches!(place, CheckPlace::CallResult)),
+            "line {line}: {checks:?}"
+        );
+    }
+}
+
+#[test]
+fn an_inner_function_names_its_enclosing_functions_type_parameters() {
+    let compiles = |body: &str| compile_with_builtins(body);
+    compiles(
+        "val first = fn<T>(xs:list<T>):T|nil {\n\
+           val go = fn(i:num, ys:list<T>):T|nil { if (i < len(ys)) { ys[i] } else { nil } }\n\
+           go(0, xs)\n\
+         }\n\
+         val n:num|nil = first([1, 2])\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    // There `T` is the enclosing function's, fixed: not one to infer.
+    let error = compiles("val f = fn<T>(x:T):T {\n val g = fn(y:T):T { y }\n g(1)\n}\n")
+        .expect_err("1 is not a T");
+    assert!(
+        error.message.contains("expected T, got num"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_generic_result_made_by_an_unproven_generic_call_is_checked_by_its_caller() {
+    // `rowsOf` returns `cast`'s result, which nothing in it could test:
+    // its own caller checks it, as it would `cast`'s.
+    let source = "val cast = fn<U>(v:any|nil):U { v }\n\
+         val rowsOf = fn<T>(data:any|nil):list<T> { cast(data) }\n\
+         val rows:list<{id: num}> = rowsOf([{id: \"x\"}])\n";
+    let checks = recorded_checks(source);
+    assert!(
+        checks.iter().any(|(line, place, expected)| *line == 3
+            && matches!(place, CheckPlace::CallResult)
+            && expected == "list<{id: num}>"),
+        "{checks:?}"
+    );
+}
+
+#[test]
+fn a_generic_call_takes_a_recursive_type() {
+    // Solving `V` to a recursive type once looked for functions in it by
+    // unfolding it without end.
+    recorded_checks(
+        "type T = num|map<str, T>\n\
+         val g = fn<V>(m:V):V { m }\n\
+         val f = fn(m:T) { g(m) }\n",
+    );
+}
+
+#[test]
+fn a_generic_call_checks_a_result_its_callee_could_not_prove() {
+    let checks = recorded_checks(
+        "val dynamic = fn(x) { x }\n\
+         val launder = fn<T>(x:T):T { dynamic(x) }\n\
+         val n:num = launder(1)\n\
+         val early = fn():num { later(1) }\n\
+         val later = fn<T>(x:T):T { dynamic(x) }\n\
+         val identity = fn<T>(x:T):T { x }\n\
+         val m:num = identity(1)\n\
+         val outer = fn():num {\n\
+           val first = fn():num { second(1) }\n\
+           val second = fn<T>(x:T):T { dynamic(x) }\n\
+           first()\n\
+         }\n",
+    );
+    assert_eq!(
+        checks,
+        vec![
+            (3, CheckPlace::CallResult, "num".into()),
+            // A call before its callee is checked takes its declared
+            // result, which the callee turns out not to prove: the
+            // call checks it, as any other.
+            (4, CheckPlace::CallResult, "num".into()),
+            (9, CheckPlace::CallResult, "num".into()),
+        ]
+    );
+}
+
+#[test]
+fn a_type_argument_from_an_unchecked_function_value_leaves_the_result_unproven() {
+    let checks = recorded_checks(
+        "val apply = fn<T, U>(x:T, f:fn<U, T>):U { f(x) }\n\
+         val viaValue = fn(g:fn<str, num>):str { apply(1, g) }\n\
+         val viaLiteral = fn():str { apply(1, fn(n) { \"s\" }) }\n",
+    );
+    let parameter = |name: &str, index| CheckPlace::Parameter {
+        name: name.into(),
+        index,
+        inferred: false,
+    };
+    assert_eq!(
+        checks,
+        vec![
+            (1, parameter("f", 1), "fn<T1, T0>".into()),
+            (2, CheckPlace::CallResult, "str".into()),
+            (2, parameter("g", 0), "fn<str, num>".into()),
+            (
+                3,
+                CheckPlace::Parameter {
+                    name: "n".into(),
+                    index: 0,
+                    inferred: true,
+                },
+                "num".into()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn narrower_parameter_types_are_more_specific() {
+    let narrow = candidate(vec![Type::Str]);
+    let broad = candidate(vec![Type::universal()]);
+    assert!(more_specific(&narrow, &broad));
+    assert!(!more_specific(&broad, &narrow));
+}
+
+#[test]
+fn incomparable_parameter_types_do_not_break_ties_by_order() {
+    let string = candidate(vec![Type::Str]);
+    let number = candidate(vec![Type::Num]);
+    assert!(!more_specific(&string, &number));
+    assert!(!more_specific(&number, &string));
+}
+
+#[test]
+fn lower_generic_arity_breaks_equivalent_instantiation_ties() {
+    let concrete = candidate(vec![Type::Str]);
+    let mut generic = candidate(vec![Type::Str]);
+    generic.generic_arity = 1;
+    assert!(more_specific(&concrete, &generic));
+    assert!(!more_specific(&generic, &concrete));
+}
+
+#[test]
+fn generic_list_element_inference_preserves_known_result_types() {
+    let signature = CallableSignature {
+        generic_arity: 1,
+        type_parameter_names: Vec::new(),
+        parameters: vec![CallableParameter {
+            label: Some("values".into()),
+            value_type: Type::List(Some(Box::new(Type::Generic(0)))),
+            has_default: false,
+            variadic: false,
+            inferred: false,
+        }],
+        result: Type::union([Type::Generic(0), Type::Nil]),
+        result_unproven: Some(false),
+        parametric: false,
+        bounds: Vec::new(),
+    };
+    let database = Type::Resource(ResourceIdentity::declared("db.slug", "Database"));
+    let status = Type::Enum(
+        crate::source::semantic::EnumIdentity::declared("status.slug", "Status"),
+        Vec::new(),
+    );
+    let user = Type::Struct(
+        Some(crate::source::semantic::SchemaIdentity::declared(
+            "user.slug",
+            "User",
+        )),
+        Vec::new(),
+    );
+
+    for element in [Type::Str, database, status, user] {
+        let actual = Type::List(Some(Box::new(element.clone())));
+        let mut substitutions = HashMap::new();
+        infer(
+            &signature.parameters[0].value_type,
+            &actual,
+            &mut substitutions,
+            &SourceSpan::new("test", 1, 1),
+        )
+        .expect("infer list element type");
+        assert_eq!(
+            substitute(&signature.result, &substitutions),
+            Type::union([element, Type::Nil])
+        );
+    }
+}
+
+#[test]
+fn generic_inference_descends_through_structured_container_positions() {
+    let span = SourceSpan::new("test", 1, 1);
+    let cases = [
+        (
+            Type::List(Some(Box::new(Type::Generic(0)))),
+            Type::List(Some(Box::new(Type::Str))),
+        ),
+        (
+            Type::Map(Some((
+                Box::new(Type::Generic(0)),
+                Box::new(Type::Generic(1)),
+            ))),
+            Type::Map(Some((Box::new(Type::Str), Box::new(Type::Num)))),
+        ),
+        (
+            Type::Channel(Some(Box::new(Type::Generic(0)))),
+            Type::Channel(Some(Box::new(Type::Str))),
+        ),
+        (
+            Type::Task(Some(Box::new(Type::Generic(0)))),
+            Type::Task(Some(Box::new(Type::Num))),
+        ),
+        (
+            Type::Function(Some(vec![Type::Generic(0), Type::Generic(1)])),
+            Type::Function(Some(vec![Type::Str, Type::Num])),
+        ),
+        (
+            Type::Tuple(vec![Type::Generic(0), Type::Generic(1)]),
+            Type::Tuple(vec![Type::Str, Type::Num]),
+        ),
+        (
+            Type::union([Type::Generic(0), Type::Bool]),
+            Type::union([Type::Str, Type::Bool]),
+        ),
+    ];
+
+    for (expected, actual) in cases {
+        let mut substitutions = HashMap::new();
+        infer(&expected, &actual, &mut substitutions, &span)
+            .expect("infer through structured generic position");
+        assert_ne!(substitute(&expected, &substitutions), expected);
+    }
+}
+
+#[test]
+fn repeated_generic_parameters_require_one_exact_non_nil_type() {
+    let span = SourceSpan::new("test", 1, 1);
+    for (expected, actuals) in [
+        (
+            vec![Type::Generic(0), Type::Generic(0)],
+            vec![Type::Str, Type::Str],
+        ),
+        (
+            vec![
+                Type::List(Some(Box::new(Type::Generic(0)))),
+                Type::Generic(0),
+            ],
+            vec![Type::List(Some(Box::new(Type::Str))), Type::Str],
+        ),
+    ] {
+        let mut substitutions = HashMap::new();
+        for (expected, actual) in expected.iter().zip(&actuals) {
+            infer(expected, actual, &mut substitutions, &span)
+                .expect("matching occurrences infer the same type");
+        }
+        assert_eq!(substitutions.get(&0), Some(&Type::Str));
+    }
+
+    let mut substitutions = HashMap::new();
+    infer(&Type::Generic(0), &Type::Str, &mut substitutions, &span)
+        .expect("first occurrence infers string");
+    let error = infer(&Type::Generic(0), &Type::Num, &mut substitutions, &span)
+        .expect_err("incompatible occurrence is rejected instead of widened");
+    assert!(error.to_string().starts_with("expected str, got num"));
+}
+
+#[test]
+fn nullable_generic_positions_extract_the_non_nil_type() {
+    let span = SourceSpan::new("test", 1, 1);
+    for (expected, actual) in [
+        (
+            Type::union([Type::Generic(0), Type::Nil]),
+            Type::union([Type::Str, Type::Nil]),
+        ),
+        (
+            Type::List(Some(Box::new(Type::union([Type::Generic(0), Type::Nil])))),
+            Type::List(Some(Box::new(Type::union([Type::Str, Type::Nil])))),
+        ),
+    ] {
+        let mut substitutions = HashMap::new();
+        infer(&expected, &actual, &mut substitutions, &span)
+            .expect("nullable position infers its non-nil component");
+        assert_eq!(substitutions.get(&0), Some(&Type::Str));
+    }
+
+    // A bare parameter takes the whole type, `nil` included.
+    let mut substitutions = HashMap::new();
+    infer(
+        &Type::Generic(0),
+        &Type::union([Type::Str, Type::Nil]),
+        &mut substitutions,
+        &span,
+    )
+    .expect("a bare parameter may be nilable");
+    assert_eq!(
+        substitutions.get(&0),
+        Some(&Type::union([Type::Str, Type::Nil]))
+    );
+}
+
+#[test]
+fn independent_generic_parameters_do_not_contaminate_each_other() {
+    let span = SourceSpan::new("test", 1, 1);
+    let expected = Type::Map(Some((
+        Box::new(Type::Generic(0)),
+        Box::new(Type::Generic(1)),
+    )));
+    let actual = Type::Map(Some((Box::new(Type::Str), Box::new(Type::Num))));
+    let mut substitutions = HashMap::new();
+    infer(&expected, &actual, &mut substitutions, &span)
+        .expect("independent map key and value generics infer");
+    assert_eq!(substitutions.get(&0), Some(&Type::Str));
+    assert_eq!(substitutions.get(&1), Some(&Type::Num));
+}
+
+#[test]
+fn explicit_generic_arguments_match_inferred_substitutions() {
+    let signature = CallableSignature {
+        generic_arity: 1,
+        type_parameter_names: Vec::new(),
+        parameters: vec![CallableParameter {
+            label: Some("values".into()),
+            value_type: Type::List(Some(Box::new(Type::Generic(0)))),
+            has_default: false,
+            variadic: false,
+            inferred: false,
+        }],
+        result: Type::union([Type::Generic(0), Type::Nil]),
+        result_unproven: Some(false),
+        parametric: false,
+        bounds: Vec::new(),
+    };
+    let actual = Type::List(Some(Box::new(Type::Str)));
+    let mut inferred = HashMap::new();
+    infer(
+        &signature.parameters[0].value_type,
+        &actual,
+        &mut inferred,
+        &SourceSpan::new("test", 1, 1),
+    )
+    .expect("infer explicit-equivalent substitution");
+    let explicit = HashMap::from([(0, Type::Str)]);
+    assert_eq!(
+        substitute(&signature.result, &inferred),
+        substitute(&signature.result, &explicit)
+    );
+}
+
+#[test]
+fn known_list_spreads_infer_a_sole_variadic_generic_parameter() {
+    let parameter = CallableParameter {
+        label: Some("values".into()),
+        value_type: Type::Generic(0),
+        has_default: false,
+        variadic: true,
+        inferred: false,
+    };
+    let actual = Type::List(Some(Box::new(Type::Str)));
+    let parameters = [parameter];
+    let actuals = [actual];
+    let bound = bind_arguments(&parameters, &[ArgumentShape::Spread], &actuals)
+        .expect("known spread binds");
+    let mut substitutions = HashMap::new();
+    infer(
+        &bound.values[0].1.value_type,
+        bound.values[0].2,
+        &mut substitutions,
+        &SourceSpan::new("test", 1, 1),
+    )
+    .expect("spread element infers generic");
+    assert_eq!(substitutions.get(&0), Some(&Type::Str));
+}
+
+#[test]
+fn nullable_generic_lists_preserve_invariant_nominal_elements() {
+    let file = Type::Resource(ResourceIdentity::declared("files.slug", "File"));
+    let socket = Type::Resource(ResourceIdentity::declared("sockets.slug", "Socket"));
+    let expected = Type::List(Some(Box::new(Type::union([Type::Generic(0), Type::Nil]))));
+    let file_list = Type::List(Some(Box::new(Type::union([file.clone(), Type::Nil]))));
+    let socket_list = Type::List(Some(Box::new(Type::union([socket, Type::Nil]))));
+    let span = SourceSpan::new("test", 1, 1);
+    let mut substitutions = HashMap::new();
+    infer(&expected, &file_list, &mut substitutions, &span)
+        .expect("nullable file list infers File");
+    assert_eq!(substitutions.get(&0), Some(&file));
+    assert!(infer(&expected, &socket_list, &mut substitutions, &span).is_err());
+}
+
+#[test]
+fn named_generic_arguments_contribute_without_defaulted_parameters() {
+    let parameters = [
+        CallableParameter {
+            label: Some("value".into()),
+            value_type: Type::Generic(0),
+            has_default: false,
+            variadic: false,
+            inferred: false,
+        },
+        CallableParameter {
+            label: Some("fallback".into()),
+            value_type: Type::Generic(0),
+            has_default: true,
+            variadic: false,
+            inferred: false,
+        },
+    ];
+    let actuals = [Type::Str];
+    let bound = bind_arguments(&parameters, &[ArgumentShape::Named("value")], &actuals)
+        .expect("named required argument binds with omitted default");
+    let mut substitutions = HashMap::new();
+    infer(
+        &bound.values[0].1.value_type,
+        bound.values[0].2,
+        &mut substitutions,
+        &SourceSpan::new("test", 1, 1),
+    )
+    .expect("named argument infers generic");
+    assert_eq!(substitutions.get(&0), Some(&Type::Str));
+}
+
+#[test]
+fn unresolved_generic_substitutions_remain_unknown_not_any() {
+    let mut substitutions = HashMap::new();
+    infer(
+        &Type::Generic(0),
+        &Type::Unknown,
+        &mut substitutions,
+        &SourceSpan::new("test", 1, 1),
+    )
+    .expect("dynamic evidence does not resolve a generic");
+    assert!(substitutions.is_empty());
+    assert_eq!(substitute(&Type::Generic(0), &substitutions), Type::Unknown);
+}
+
+#[test]
+fn generic_mismatch_diagnostics_include_the_inferred_type() {
+    let signature = CallableSignature {
+        generic_arity: 1,
+        type_parameter_names: Vec::new(),
+        parameters: vec![
+            CallableParameter {
+                label: None,
+                value_type: Type::Generic(0),
+                has_default: false,
+                variadic: false,
+                inferred: false,
+            },
+            CallableParameter {
+                label: None,
+                value_type: Type::Generic(0),
+                has_default: false,
+                variadic: false,
+                inferred: false,
+            },
+        ],
+        result: Type::Generic(0),
+        result_unproven: Some(false),
+        parametric: false,
+        bounds: Vec::new(),
+    };
+    let result = instantiate_candidate(
+        &signature,
+        &[ArgumentShape::Positional, ArgumentShape::Positional],
+        &[Type::Str, Type::Num],
+        None,
+        &[],
+        &SourceSpan::new("test", 1, 1),
+        &Environment::new(),
+        true,
+        None,
+    );
+    let Err(error) = result else {
+        panic!("incompatible generic arguments must fail");
+    };
+    assert!(error.message.contains("generic T0 was inferred as str"));
+}

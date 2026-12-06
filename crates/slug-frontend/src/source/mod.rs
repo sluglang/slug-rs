@@ -33,7 +33,7 @@ mod stack;
 mod state;
 #[path = "semantics/strict_report.rs"]
 mod strict_report;
-#[path = "semantics/typecheck.rs"]
+#[path = "semantics/typecheck/mod.rs"]
 mod typecheck;
 #[path = "semantics/updates.rs"]
 mod updates;

@@ -1,0 +1,412 @@
+//! Typing of declarations, operations, and values.
+
+use super::*;
+
+#[test]
+fn a_function_reads_an_annotated_value_declared_after_it_as_its_type() {
+    // So a cache a function reads, declared below it, is proven, and a
+    // misuse of it is found.
+    assert_eq!(
+        check_count(
+            "val get = fn(k:str):list<num> {\n\
+               val c = cache\n\
+               if (c != nil) { val v = c[k]; if (v != nil) { return v } }\n\
+               []\n\
+             }\n\
+             task var cache:map<str, list<num>>|nil = nil\n"
+        ),
+        0
+    );
+    let error = compile_with_builtins("val f = fn():str { later }\nvar later:num = 1\n")
+        .expect_err("a num is not a str");
+    assert!(
+        error.message.contains("expected str, got num"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_field_of_an_annotated_var_is_of_its_declared_type() {
+    // Not of the literal's that the `var` started from: `{}` is a bare
+    // `map`, which a typed reader would check.
+    assert_eq!(
+        check_count(
+            "type D = {m: map<str, list<str>>}\n\
+             var d:D = {m: {}}\n\
+             val f = fn():map<str, list<str>> {\n\
+               val m = d.m\n\
+               m\n\
+             }\n"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_function_is_checked_when_first_needed() {
+    // A call before the callee's declaration has its result, and a body
+    // reads a value declared after it as its type; each is a `num` here,
+    // which a `str` does not accept.
+    for source in [
+        "val early = fn() { later(1) }\nval later = fn(n:num) { n + 1 }\nval s:str = early()\n",
+        "val reads = fn() { LIMIT + 1 }\nval LIMIT = 3\nval s:str = reads()\n",
+    ] {
+        let error = compile_with_builtins(source).expect_err(source);
+        assert!(
+            error.message.contains("expected str, got num"),
+            "{}",
+            error.message
+        );
+    }
+    // A function's own parameter of a module function's name is that
+    // parameter, not a call of the function.
+    assert_eq!(
+        check_count(
+            "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
+               [[], ...] => v\n\
+               [[h, ...t], ...] => recur(t, f(v, h), f)\n\
+             }\n\
+             val f = fn():list<num> { reduce([1, 2], [], fn(acc, x) { acc :+ x }) }\n"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_field_of_a_union_of_a_map_and_a_struct_is_any_members() {
+    compiles(
+        "val Point = struct { x:num }\n\
+         val get = fn(m:map<str, str>|struct<Point>):num|str|nil { m.x }\n",
+    );
+    refuses(
+        "val Point = struct { x:num }\n\
+         val get = fn(m:map<str, str>|struct<Point>):num { m.x }\n",
+        "expected num",
+    );
+}
+
+#[test]
+fn a_map_of_any_keys_read_by_any_key_gives_its_values() {
+    compiles("val m:map<any, str> = {[1]: \"a\"}\nval k:any = 1\nval v:str|nil = m[k]\n");
+    refuses(
+        "val m:map<any, str> = {[1]: \"a\"}\nval k:any = 1\nval v:num = m[k]\n",
+        "expected num, got str|nil",
+    );
+}
+
+#[test]
+fn arguments_before_a_spread_may_fill_the_variadic_parameter() {
+    compiles(
+        "val log = fn<T>(...values:T):list<T> { values }\n\
+         val xs:list<str> = [\"b\"]\nval r:list<str> = log(\"a\", ...xs)\n",
+    );
+}
+
+#[test]
+fn a_list_given_by_name_fills_a_variadic_parameter() {
+    compiles(
+        "val collect = fn(first:num, ...rest:num):list<num> { rest }\n\
+         val r = collect(first = 1, rest = [2, 3])\n",
+    );
+    refuses(
+        "val collect = fn(first:num, ...rest:num):list<num> { rest }\n\
+         val r = collect(first = 1, rest = [\"a\"])\n",
+        "expected num, got str",
+    );
+}
+
+#[test]
+fn a_function_shadowing_a_builtin_is_not_what_code_before_it_names() {
+    // Before the module's `println` is declared, `println` is the
+    // builtin, so `original` calls it, as it does when it runs.
+    compiles(
+        "val original = println\n\
+         val println = fn(x:any|nil):nil { original(\"PL:\", x) }\n",
+    );
+}
+
+#[test]
+fn a_placeholder_gives_no_value() {
+    compiles("val f = fn():num { ??? }\nval g = fn(x:num):str { if (x > 0) { ??? }\n\"s\" }\n");
+}
+
+#[test]
+fn struct_types_may_be_recursive() {
+    // A schema's fields may name it, directly or through an alias.
+    compiles(
+        "val Node = struct { value:num, next:struct<Node>|nil }\n\
+         val n = Node { value: 1, next: Node { value: 2, next: nil } }\n",
+    );
+    compiles(
+        "val Leaf = struct { value:num }\nval Pair = struct { left:Tree, right:Tree }\n\
+         type Tree = struct<Leaf>|struct<Pair>\n\
+         val t:Tree = Pair { left: Leaf { value: 1 }, right: Leaf { value: 2 } }\n",
+    );
+    refuses(
+        "val Node = struct { value:num, next:struct<Node>|nil }\n\
+         val n = Node { value: 1, next: 5 }\n",
+        "expected struct<Node>|nil, got num",
+    );
+}
+
+#[test]
+fn a_spread_into_a_variadic_parameter_binds_its_elements() {
+    // The spread's element type fills the variadic parameter's, so the
+    // generic result is known.
+    refuses(
+        "val g = fn<T>(x:num, ...p:T):list<T> { p }\n\
+         val xs:list<str> = [\"a\"]\nval r:list<num> = g(1, ...xs)\n",
+        "generic T was inferred as num",
+    );
+    compiles(
+        "val g = fn<T>(x:num, ...p:T):list<T> { p }\n\
+         val xs:list<str> = [\"a\"]\nval r:list<str> = g(1, ...xs)\n",
+    );
+}
+
+#[test]
+fn never_is_the_result_of_a_function_that_does_not_return() {
+    compiles(
+        "val fail = fn(m:str):never { throw Error { type: \"t\", msg: m } }\n\
+         val f = fn(v:num|nil):num {\n    if (v == nil) { fail(\"nil\") }\n    v + 1\n}\n",
+    );
+    compiles("val l:list<never> = []\n");
+    refuses("val f = fn():never { 1 }\n", "expected never, got num");
+    refuses(
+        "val f = fn(v:num):never { if (v > 0) { throw Error { type: \"t\", msg: \"\" } } }\n",
+        "expected never",
+    );
+    refuses("val f = fn():never<num> { 1 }\n", "never");
+}
+
+#[test]
+fn cfg_gives_its_fallbacks_type_widened_as_a_vars() {
+    let error = compile_with_builtins("val n = cfg(\"n\", 1)\nval s:str = n\n")
+        .expect_err("a configured num is not a str");
+    assert!(
+        error.message.contains("expected str, got num"),
+        "{}",
+        error.message
+    );
+    // A list literal's length is not the configured list's.
+    compile_with_builtins(
+        "val words = cfg(\"w\", [\"a\", \"b\"])\nval w:list<str> = words :+ \"c\"\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_recur_argument_is_of_its_parameter_type() {
+    refuses(
+        "val f = fn(n:num):num { if (n > 0) { recur(\"x\") } else { 0 } }\n",
+        "expected num, got str",
+    );
+    // A literal is what its parameter wants of it, so a tagged record
+    // is a member of a recursive union, proven, and not checked again.
+    let checks = recorded_checks(
+        "type E = {node: \"lit\", value: num}|{node: \"call\", callee: E, args: list<E>}\n\
+         val go = fn(value:E, n:num):E {\n\
+           if (n == 0) { value } else { recur({node: \"call\", callee: value, args: []}, n - 1) }\n\
+         }\n",
+    );
+    assert!(!checks.iter().any(|(line, _, _)| *line == 3), "{checks:?}");
+}
+
+#[test]
+fn a_string_concatenation_takes_a_value_of_any_type() {
+    // Every value has a string form, so `"" + value` needs no narrowing.
+    compiles("val show = fn(v:any|nil):str { \"\" + v }\n");
+    refuses(
+        "val twice = fn(v:any|nil) { v * 2 }\n",
+        "this `*` operation uses a value of type any|nil, which must be narrowed first",
+    );
+}
+
+#[test]
+fn a_read_of_an_unannotated_field_asks_for_its_annotation() {
+    refuses(
+        "val P = struct { name }\nval p = P { name: 1 }\nval n:num = p.name\n",
+        "field `name` has no type: its schema declares it with neither an annotation nor a \
+         default",
+    );
+}
+
+#[test]
+fn an_empty_map_is_a_record_only_of_nilable_fields() {
+    refuses(
+        "val f = fn(r:{x: num}):num { r.x }\nf({})\n",
+        "expected {x: num}, got map: the empty map has no field `x`",
+    );
+    compiles("val f = fn(r:{x: num|nil}):num|nil { r.x }\nf({})\n");
+}
+
+#[test]
+fn a_computed_import_is_a_map_of_any_value() {
+    refuses(
+        "val name = \"slug.\" + \"std\"\nval std = import(name)\nval z:bool = std\n",
+        "got map<str, any|nil>",
+    );
+    refuses("val std = import(1)\n", "expected str, got num");
+}
+
+#[test]
+fn an_alias_cycle_through_a_list_is_contractive() {
+    compile_with_builtins(
+        "type Stmt = Block|{node: \"print\", text: str}\n\
+         type Block = {node: \"block\", body: list<Stmt>}\n\
+         val count = fn(s:Stmt):num {\n\
+         match s.node {\n\
+         \"block\" => len(s.body)\n\
+         _ => 1\n\
+         }\n\
+         }\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_function_serves_with_a_narrower_result_or_wider_parameters() {
+    compile_with_builtins("val f:fn<any|nil, num> = fn(x:num):str { \"s\" }\n\
+         val g:fn<num, num> = fn(x:any|nil):num { 1 }\n\
+         val handlers:list<[str, fn<any|nil, num>]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    let error = compile_with_builtins("val h:fn<num, any|nil> = fn(x:num):num { x }\n")
+        .expect_err("a function taking only nums cannot take any value");
+    assert!(
+        error.message.contains("expected fn<num, any|nil>"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_return_leaves_where_it_is_written() {
+    // `found` is never `nil`: the case that would give it returns.
+    compile_with_builtins("val f = fn(t:str|nil):str {\n val found = match t {\n nil => return \"none\"\n s => s\n }\n found + \"!\"\n}\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_call_of_a_function_valued_field_is_of_its_result() {
+    let error = compile_with_builtins("type G = {state: fn<num>}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
+    )
+    .expect_err("state gives a num");
+    assert!(
+        error.message.contains("expected str, got num"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_spread_call_of_one_signature_is_of_its_plain_result() {
+    let error = compile_with_builtins("val f = fn(...xs:any|nil):num { 1 }\nval args:list<any|nil> = [1]\nval a:str = f(...args)\n",
+    )
+    .expect_err("f gives a num");
+    assert!(
+        error.message.contains("expected str, got num"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn describe_gives_a_modules_declarations_typed() {
+    let error = compile_with_builtins("val d = describe(\"slug.string\")[0]\nval n:num = d.name\n")
+        .expect_err("a name is a str");
+    assert!(
+        error.message.contains("expected num, got str"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_select_is_of_the_values_its_cases_select_with() {
+    let compiles = |body: &str| compile_with_builtins(body);
+    for (body, message) in [
+        (
+            "val c:chan<num> = chan(1)\nval v:bool = select { recv c }\n",
+            "got num|nil",
+        ),
+        ("val v:bool = select { after 1 }\n", "got nil"),
+        (
+            "val c:chan<num> = chan(1)\nval v:bool = select { recv c /> fn(x) { x }\n after 5 /> fn(_) { \"t\" } }\n",
+            "got num|str|nil",
+        ),
+    ] {
+        let error = compiles(body).expect_err(body);
+        assert!(error.message.contains(message), "{body}: {}", error.message);
+    }
+}
+
+#[test]
+fn a_key_of_a_maps_own_key_type_removes() {
+    compile_with_builtins("val remove = fn<K, V>(m:map<K, V>, k:K):map<K, V> { m - k }\n")
+        .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn appending_a_value_a_lists_elements_accept_keeps_their_type() {
+    let compiles = |body: &str| compile_with_builtins(body);
+    compiles("val xs:list<any|nil> = []\nval v:any|nil = 1\nval ys:list<any|nil> = xs :+ v\n")
+        .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_merge_into_a_union_of_records_sets_each_members_field() {
+    const TYPES: &str = "type E = {kind: \"a\", by: num, leader: str|nil}|{kind: \"b\", who: str, leader: str|nil}\n";
+    let compiles = |body: &str| compile_with_builtins(&format!("{TYPES}{body}"));
+    compiles("val f = fn(e:E):E { e + {leader: \"x\"} }\n")
+        .unwrap_or_else(|error| panic!("{}", error.message));
+    // A field one member lacks is not set on any.
+    let error = compiles("val f = fn(e:E):E { e + {who: \"x\"} }\n").expect_err("a has no who");
+    assert!(
+        error.message.contains("has no field `who`"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn a_val_of_a_vars_value_ranges_over_its_keys() {
+    // A `val` holding a `var`'s map is no `var`: its keys read values.
+    compile_with_builtins(
+        "val filter = fn<T>(vs:list<T>, f:fn<bool, T>, acc:list<T> = []):list<T> match {\n\
+           [[], ...] => acc\n\
+           [[h, ...t], ...] if h /> f() => recur(t, f, acc :+ h)\n\
+           [[h, ...t], ...] => recur(t, f, acc)\n\
+         }\n\
+         var things:map<str, list<num>> = {}\n\
+         val f = fn():list<str> {\n\
+           val now = things\n\
+           filter(keys(now), fn(k) { len(now[k]) > 0 })\n\
+         }\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn unprovable_spreads_do_not_bypass_argument_binding() {
+    let parameters = [
+        CallableParameter {
+            label: Some("prefix".into()),
+            value_type: Type::Str,
+            has_default: false,
+            variadic: false,
+            inferred: false,
+        },
+        CallableParameter {
+            label: Some("values".into()),
+            value_type: Type::Generic(0),
+            has_default: false,
+            variadic: true,
+            inferred: false,
+        },
+    ];
+    let actuals = [Type::List(Some(Box::new(Type::Str)))];
+    assert!(bind_arguments(&parameters, &[ArgumentShape::Spread], &actuals).is_none());
+}
