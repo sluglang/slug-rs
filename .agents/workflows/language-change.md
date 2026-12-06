@@ -25,7 +25,7 @@ record merely to repeat behavior the existing documentation already decides.
 - `crates/slug-vm/src/bytecode/` owns the VM-internal instruction
   representation.
 - `crates/slug-vm/src/vm/` owns execution, cleanup, value operations, and
-  runtime errors; `crates/slug-vm/src/value.rs` owns language values.
+  runtime errors; `crates/slug-vm/src/value/` owns language values.
 - `crates/slug/src/main.rs` owns the public command-line boundary and error
   presentation.
 
