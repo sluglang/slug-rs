@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 (2026-12-06)
+
 - A recursive function's result is inferred: the paths that do not recurse
   give a first result, and the body is checked again assuming its calls to
   itself give that, until it gives no more than it assumes.
