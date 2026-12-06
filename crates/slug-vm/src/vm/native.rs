@@ -1,4 +1,6 @@
-//! Operations for the native tier's generated code.
+//! The native tier's side of the VM: entering compiled code from the
+//! interpreter, the hooks it reads globals and callees through, and the
+//! operations its generated code calls.
 //!
 //! Native code runs a function without a VM frame of its own, so each
 //! operation here takes the running closure, and reads its module through
@@ -8,26 +10,36 @@
 //! before the instruction, which runs it and reports any error with its
 //! trace.
 
-use alloc::{string::String, vec::Vec};
+#[cfg(feature = "native-hooks")]
+use super::NativeCleanup;
+#[cfg(feature = "native-hooks")]
+use super::NativeEntry;
+use super::VmResult;
+use super::error::RuntimeErrorKind;
+use super::frames::{Frame, LocalSlot, ProvidedArguments};
+use crate::bytecode::BinaryOperator;
+use crate::value::Closure;
+#[cfg(not(feature = "native-hooks"))]
+use crate::value::module_binding;
+#[cfg(not(feature = "native-hooks"))]
+use core::mem;
 
-use crate::{
-    Capture, Constant, MatchPatternId, Op, Value,
-    bytecode::{GlobalNameId, GlobalUpdate, StructFieldsId},
-    collections::{List, Map, is_map_key},
-    native::NativeInvocation,
-    tiering::{NativeCell, NativeFailure, NativeLocal},
-    value::{UNRESOLVED_GLOBAL, binding_cell},
-};
+use alloc::string::String;
+use alloc::vec::Vec;
 
-use super::{
-    Vm,
-    operations::{
-        bit_not, construct_struct, copy_value, list_append, list_prepend, matches_pattern, negate,
-        slice_value,
-    },
-    read_binding,
-    updates::{copy_cannot_fail, update_cannot_fail},
+use crate::bytecode::{GlobalNameId, GlobalUpdate, StructFieldsId};
+use crate::collections::{List, Map, is_map_key};
+use crate::native::NativeInvocation;
+use crate::tiering::{NativeCell, NativeFailure, NativeLocal};
+use crate::value::{UNRESOLVED_GLOBAL, binding_cell};
+use crate::{Capture, Constant, MatchPatternId, Op, Value};
+
+use super::operations::{
+    bit_not, construct_struct, copy_value, list_append, list_prepend, matches_pattern, negate,
+    slice_value,
 };
+use super::updates::{copy_cannot_fail, update_cannot_fail};
+use super::{Vm, read_binding};
 
 /// Where an index read finds its collection.
 #[doc(hidden)]
@@ -962,5 +974,460 @@ impl Vm {
                 "native code reported a builtin's result as its failure".into(),
             ),
         }
+    }
+}
+
+impl Vm {
+    /// Runs the active frame's native code from its first instruction.
+    /// A frame with a captured local stays interpreted.
+    #[cfg(feature = "native-hooks")]
+    pub(super) fn enter_native(
+        &mut self,
+        native: &alloc::sync::Arc<dyn crate::tiering::NativeCode>,
+    ) -> VmResult<NativeEntry> {
+        let frame = self.frames.last_mut().expect("active frame was checked");
+        // Native code takes every parameter as passed, so it skips each
+        // default; a call that left one out stays interpreted.
+        let parameters = frame
+            .program()
+            .chunk(frame.closure.chunk)
+            .map_or(0, |chunk| chunk.arity);
+        if !(0..parameters).all(|slot| frame.provided.is_provided(slot))
+            || frame.scope_depth != 1
+            || !frame.scopes.is_empty()
+        {
+            return Ok(NativeEntry::Declined);
+        }
+        let mut locals = core::mem::take(&mut self.native_arguments);
+        for slot in &mut frame.locals {
+            match slot {
+                LocalSlot::Direct(value) => locals.push(core::mem::replace(value, Value::Nil)),
+                LocalSlot::Captured(_) => {
+                    // Nothing was taken from a slot that is not direct yet;
+                    // put back what was.
+                    for (slot, value) in frame.locals.iter_mut().zip(locals.drain(..)) {
+                        *slot = LocalSlot::Direct(value);
+                    }
+                    self.native_arguments = locals;
+                    return Ok(NativeEntry::Declined);
+                }
+            }
+        }
+        let closure = Value::Closure(frame.closure.clone());
+        let outcome = native.run(self, &closure, &mut locals, false);
+        locals.clear();
+        self.native_arguments = locals;
+        match outcome {
+            crate::tiering::NativeOutcome::Return(value) => Ok(NativeEntry::Returned(value)),
+            crate::tiering::NativeOutcome::Exit {
+                ip,
+                locals,
+                stack,
+                frames,
+                failure,
+                scopes,
+                unwinding,
+            } => {
+                let frame = self.frames.last_mut().expect("active frame was checked");
+                (frame.scope_depth, frame.scopes) =
+                    super::cleanup::native_scopes(scopes, unwinding);
+                if locals.len() != frame.locals.len() {
+                    return Err(self.error(
+                        RuntimeErrorKind::InvalidBytecode,
+                        "native code left a frame with the wrong number of locals".into(),
+                        None,
+                    ));
+                }
+                for (slot, local) in frame.locals.iter_mut().zip(locals) {
+                    *slot = LocalSlot::from_native(local);
+                }
+                frame.ip = ip;
+                self.stack.extend(stack);
+                self.push_native_frames(frames, unwinding)?;
+                if let Some(failure) = failure {
+                    return Err(self.native_raise(failure));
+                }
+                Ok(NativeEntry::Exited)
+            }
+        }
+    }
+
+    /// Runs `closure`'s native code for an exact positional call, when it
+    /// has some, with the arguments from `arguments` on the stack up: no
+    /// interpreter frame is made unless the code leaves to the interpreter,
+    /// and then the frame is the one it leaves. Gives `closure` back when
+    /// it has no native code, or the thread needs attention, which the
+    /// interpreter's call deals with.
+    ///
+    /// A `cleanup` action's frame, if code leaves to the interpreter, is
+    /// marked as [`super::cleanup::Vm::call_cleanup`] marks one.
+    #[cfg(feature = "native-hooks")]
+    pub(super) fn enter_native_call(
+        &mut self,
+        closure: crate::sync::Code<Closure>,
+        stack_base: usize,
+        arguments: usize,
+        cleanup: Option<NativeCleanup>,
+        past_checks: bool,
+    ) -> VmResult<Option<crate::sync::Code<Closure>>> {
+        let compiled = closure
+            .program
+            .chunk(closure.chunk)
+            .is_some_and(|chunk| chunk.native.compiled().is_some());
+        if !compiled || self.native_needs_attention() {
+            return Ok(Some(closure));
+        }
+        let callee = Value::Closure(closure);
+        let Value::Closure(closure) = &callee else {
+            unreachable!("made a closure just now");
+        };
+        let chunk = closure
+            .program
+            .chunk(closure.chunk)
+            .expect("chunk was checked");
+        let native = chunk.native.compiled().expect("code was checked");
+        let mut arguments_moved = core::mem::take(&mut self.native_arguments);
+        arguments_moved.extend(self.stack.drain(arguments..));
+        let outcome = native.run(self, &callee, &mut arguments_moved, past_checks);
+        arguments_moved.clear();
+        self.native_arguments = arguments_moved;
+        chunk
+            .native
+            .record_entry(!matches!(outcome, crate::tiering::NativeOutcome::Return(_)));
+        let local_count = chunk.locals;
+        let Value::Closure(closure) = callee else {
+            unreachable!("made a closure just now");
+        };
+        match outcome {
+            crate::tiering::NativeOutcome::Return(value) => {
+                // As a return to the caller does.
+                self.stack.truncate(stack_base);
+                self.stack.push(value);
+                Ok(None)
+            }
+            crate::tiering::NativeOutcome::Exit {
+                ip,
+                locals,
+                stack,
+                frames,
+                failure,
+                scopes,
+                unwinding,
+            } => {
+                if locals.len() != local_count {
+                    return Err(self.error(
+                        RuntimeErrorKind::InvalidBytecode,
+                        "native code left a frame with the wrong number of locals".into(),
+                        None,
+                    ));
+                }
+                #[cfg(feature = "metrics")]
+                self.record_frame(local_count);
+                let (scope_depth, scopes) = super::cleanup::native_scopes(scopes, unwinding);
+                let locals = self.native_frame_locals(locals);
+                self.push_frame(Frame {
+                    closure,
+                    call_span: if cleanup.is_some() {
+                        None
+                    } else {
+                        self.frame_call_span()
+                    },
+                    ip,
+                    stack_base,
+                    locals,
+                    provided: ProvidedArguments::All,
+                    scope_depth,
+                    scopes,
+                    cleanup_action: cleanup.is_some(),
+                    cleanup_recovers: cleanup.is_some_and(|cleanup| cleanup.recovers),
+                    cleanup_owner_depth: cleanup.map(|cleanup| cleanup.owner_depth),
+                });
+                self.stack.extend(stack);
+                self.push_native_frames(frames, unwinding)?;
+                if self.frames.last().is_some_and(|frame| frame.ip == 0) {
+                    self.native_resumed = true;
+                }
+                if let Some(failure) = failure {
+                    return Err(self.native_raise(failure));
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// Pushes the frames of the calls native code was making when it
+    /// exited, outermost first, above the active frame, which left while
+    /// running its deferred actions when `unwinding`.
+    #[cfg(feature = "native-hooks")]
+    pub(super) fn push_native_frames(
+        &mut self,
+        frames: Vec<crate::tiering::NativeFrame>,
+        unwinding: bool,
+    ) -> VmResult<()> {
+        // A frame left while running its deferred actions queues their
+        // cleanup before the action's frame, the next, is pushed above.
+        if unwinding {
+            self.queue_native_unwinding()?;
+        }
+        let mut owner = unwinding.then(|| self.frames.len() - 1);
+        for frame in frames {
+            let unwinding = frame.unwinding;
+            self.push_native_frame(frame, owner)?;
+            if unwinding {
+                self.queue_native_unwinding()?;
+            }
+            owner = unwinding.then(|| self.frames.len() - 1);
+        }
+        Ok(())
+    }
+
+    /// Pushes the frame of a call native code was making when it exited,
+    /// as an exact positional call would have entered it, or, a deferred
+    /// action of the frame at depth `owner`, as
+    /// [`super::cleanup::Vm::call_cleanup`] would have.
+    #[cfg(feature = "native-hooks")]
+    pub(super) fn push_native_frame(
+        &mut self,
+        frame: crate::tiering::NativeFrame,
+        owner: Option<usize>,
+    ) -> VmResult<()> {
+        let crate::tiering::NativeFrame {
+            closure,
+            ip,
+            locals,
+            stack,
+            scopes,
+            unwinding,
+        } = frame;
+        let (scope_depth, scopes) = super::cleanup::native_scopes(scopes, unwinding);
+        let Value::Closure(closure) = closure else {
+            return Err(self.error(
+                RuntimeErrorKind::InvalidBytecode,
+                "native code left a frame that is not a closure's".into(),
+                None,
+            ));
+        };
+        let local_count = closure
+            .program
+            .chunk(closure.chunk)
+            .map(|chunk| chunk.locals);
+        if local_count != Some(locals.len()) {
+            return Err(self.error(
+                RuntimeErrorKind::InvalidBytecode,
+                "native code left a frame with the wrong number of locals".into(),
+                None,
+            ));
+        }
+        let locals = self.native_frame_locals(locals);
+        self.push_frame(Frame {
+            closure,
+            call_span: if owner.is_some() {
+                None
+            } else {
+                self.frame_call_span()
+            },
+            ip,
+            stack_base: self.stack.len(),
+            locals,
+            provided: ProvidedArguments::All,
+            scope_depth,
+            scopes,
+            cleanup_action: owner.is_some(),
+            cleanup_recovers: false,
+            cleanup_owner_depth: owner,
+        });
+        self.stack.extend(stack);
+        Ok(())
+    }
+
+    /// The stamp of `closure`'s module table, which changes whenever any
+    /// of its entries does: native code that cached what a name resolves
+    /// to compares it. Null for anything but a closure. It lives as long as
+    /// the closure's table.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_globals_version(closure: &Value) -> *const core::sync::atomic::AtomicU64 {
+        match closure {
+            Value::Closure(closure) => core::ptr::from_ref(closure.globals.borrow().version()),
+            _ => core::ptr::null(),
+        }
+    }
+
+    /// The flag this thread's VMs check at each call: nonzero when one must
+    /// stop at its next safe point. It lives as long as the VM.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_attention_flag(&self) -> *const core::sync::atomic::AtomicU8 {
+        core::ptr::from_ref(self.attention.attention_flag())
+    }
+
+    /// Whether module-level name `name`, as `caller` resolves it, holds a
+    /// closure that captures nothing in the table itself, not in a
+    /// variable's cell: what it resolves to changes only with the table's
+    /// stamp, and the closure may be shared with other threads.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_global_is_fixed(caller: &Value, name: GlobalNameId) -> bool {
+        let Value::Closure(caller) = caller else {
+            return false;
+        };
+        let Some(slot) = super::native::native_slot(caller, name) else {
+            return false;
+        };
+        matches!(
+            caller.globals.borrow().value(slot),
+            Value::Closure(function) if function.captures.is_empty()
+        )
+    }
+
+    /// A module binding's value, whose tag native code checks for.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_binding_sample() -> Value {
+        crate::value::module_binding("")
+    }
+
+    /// The value native code in `caller` calls as module-level name
+    /// `name`, when `caller` has resolved it, as
+    /// [`Vm::native_value_callee`] reads it.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_global_callee(&self, caller: &Value, name: GlobalNameId) -> Option<Value> {
+        let Value::Closure(caller) = caller else {
+            return None;
+        };
+        let slot = super::native::native_slot(caller, name)?;
+        self.native_value_callee(caller.globals.borrow().value(slot))
+    }
+
+    /// The value native code calls as `callee`, as `CallPositional` calls
+    /// it: a module binding's value, read through the task's view of the
+    /// variables when it has one, as `native_global` reads it. Module
+    /// functions are `val`s, which every view sees as they are.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_value_callee(&self, callee: &Value) -> Option<Value> {
+        match callee {
+            Value::Binding { cell, name } => {
+                #[cfg(feature = "concurrency")]
+                if self.view.is_some()
+                    && let Some(value) = self.viewed_binding(cell, name).ok()?
+                {
+                    return Some(value);
+                }
+                #[cfg(not(feature = "concurrency"))]
+                let _ = name;
+                Some(cell.borrow().clone())
+            }
+            value => Some(value.clone()),
+        }
+    }
+
+    /// `target` and its native code, when it is a closure an exact
+    /// positional call of `count` arguments enters, counting the call. A
+    /// call that leaves out parameters with plain defaults enters too, with
+    /// [`Vm::native_default`]s for them.
+    /// `None` for anything else: native code then leaves to the
+    /// interpreter, which makes the call.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_entry(
+        &self,
+        target: Value,
+        count: usize,
+    ) -> Option<(Value, alloc::sync::Arc<dyn crate::tiering::NativeCode>)> {
+        let Value::Closure(closure) = target else {
+            return None;
+        };
+        #[cfg(feature = "concurrency")]
+        if closure.domain != self.domain && !closure.captures.is_empty() {
+            return None;
+        }
+        let chunk = closure.program.chunk(closure.chunk)?;
+        if !(chunk.fewest_positional()..=chunk.arity).contains(&count)
+            || !chunk.binds_full_positional_calls
+            || chunk.locals < chunk.arity
+        {
+            return None;
+        }
+        let code = chunk.native.tick(&closure.program, closure.chunk)?.clone();
+        Some((Value::Closure(closure), code))
+    }
+
+    /// The default of parameter `slot` of `closure`, a closure
+    /// [`Vm::native_entry`] entered for a call that left it out.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_default(closure: &Value, slot: usize) -> Value {
+        let Value::Closure(closure) = closure else {
+            unreachable!("native_entry gives a closure");
+        };
+        closure
+            .program
+            .chunk(closure.chunk)
+            .expect("native_entry checked the chunk")
+            .plain_default(slot)
+    }
+
+    /// Whether this thread needs attention: native code leaves to the
+    /// interpreter at its next `recur`, whose own check deals with it.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_needs_attention(&self) -> bool {
+        self.attention.needs_attention()
+    }
+
+    /// `operator` applied as the interpreter applies it, after resolving
+    /// module bindings, for native code's slow paths. `None` when it fails:
+    /// native code then leaves to the interpreter, which fails the same way
+    /// with the error and its trace.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_binary(
+        &self,
+        operator: BinaryOperator,
+        left: &Value,
+        right: &Value,
+    ) -> Option<Value> {
+        let left = left.resolve_in(self).ok()?;
+        let right = right.resolve_in(self).ok()?;
+        self.binary_values(operator, left, right).ok()
+    }
+
+    /// [`Vm::native_binary`] of a `left` its caller reads for the last
+    /// time: an addition or subtraction that cannot fail takes it, leaving
+    /// `nil`, so that a collection nothing else holds is updated in place,
+    /// as the interpreter's own does. Anything else leaves it.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_binary_moving(
+        &self,
+        operator: BinaryOperator,
+        left: &mut Value,
+        right: &Value,
+    ) -> Option<Value> {
+        let update = match operator {
+            BinaryOperator::Add => Some(crate::GlobalUpdate::Add),
+            BinaryOperator::Subtract => Some(crate::GlobalUpdate::Subtract),
+            _ => None,
+        };
+        if let Some(update) = update
+            && super::updates::update_cannot_fail(update, left, right)
+        {
+            let left = core::mem::replace(left, Value::Nil);
+            return self.binary_values(operator, left, right.clone()).ok();
+        }
+        self.native_binary(operator, left, right)
     }
 }
