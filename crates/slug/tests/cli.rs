@@ -29,27 +29,41 @@ fn fixture_path(kind: &str) -> std::path::PathBuf {
 // here so each module can focus on one observable source-language boundary.
 #[path = "cli/basics.rs"]
 mod basics;
+#[path = "cli/collections.rs"]
+mod collections;
 #[cfg(feature = "concurrency")]
 #[path = "cli/concurrency.rs"]
 mod concurrency;
 #[path = "cli/diagnostics.rs"]
 mod diagnostics;
+#[path = "cli/enums.rs"]
+mod enums;
 #[path = "cli/filesystem.rs"]
 mod filesystem;
 #[path = "cli/language_core.rs"]
 mod language_core;
+#[path = "cli/literals.rs"]
+mod literals;
+#[path = "cli/module_types.rs"]
+mod module_types;
 #[path = "cli/modules.rs"]
 mod modules;
+#[path = "cli/narrowing.rs"]
+mod narrowing;
 #[cfg(feature = "native")]
 #[path = "cli/native_tier.rs"]
 mod native_tier;
 #[path = "cli/patterns_and_cleanup.rs"]
 mod patterns_and_cleanup;
+#[path = "cli/records_and_structs.rs"]
+mod records_and_structs;
 #[path = "cli/report.rs"]
 mod report;
 #[path = "cli/stdin.rs"]
 mod stdin;
+#[path = "cli/type_aliases.rs"]
+mod type_aliases;
+#[path = "cli/type_inference.rs"]
+mod type_inference;
 #[path = "cli/types_and_metadata.rs"]
 mod types_and_metadata;
-#[path = "cli/types_and_values.rs"]
-mod types_and_values;
