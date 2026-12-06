@@ -1,6 +1,8 @@
 //! Calls: selecting an overload, checking arguments against parameters,
 //! and the results of calls through function values.
 
+use super::nil_starts::explain_nil_start;
+
 use std::collections::HashMap;
 
 use slug_vm::{SourceSpan, Value};
@@ -679,4 +681,51 @@ pub(super) fn check_argument(
         };
         check_expression(value, environment, type_parameters)
     })
+}
+
+/// A `recur`: each argument against its parameter's entry check.
+pub(super) fn check_recur(
+    expression: &Expr,
+    arguments: &[CallArgument],
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    // A `recur` re-enters past the entry checks, so each argument
+    // must be of its parameter's type, as a call's must, and one
+    // the checker cannot prove is checked where it is.
+    for (index, argument) in arguments.iter().enumerate() {
+        let (CallArgument::Positional(value), Some((name, expected, inferred))) =
+            (argument, environment.parameter_check(index))
+        else {
+            check_argument(argument, environment, type_parameters)?;
+            continue;
+        };
+        // As a call's argument, a literal is what its parameter
+        // wants of it, where that is known.
+        let known = first_generic_parameter(&expected).is_none();
+        if known && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_)) {
+            expect_down(value, &expected, environment);
+        }
+        let actual = check_argument(argument, environment, type_parameters)?;
+        let actual = if known {
+            as_expected_tuple(&expected, value, actual, environment)
+        } else {
+            actual
+        };
+        require(&expected, &actual, &value.span)
+            .map_err(|error| explain_nil_start(error, value, environment))?;
+        {
+            environment.record_boundary_check(
+                &expression.span,
+                &actual,
+                &expected,
+                CheckPlace::Parameter {
+                    name,
+                    index,
+                    inferred,
+                },
+            );
+        }
+    }
+    Ok(Type::Never)
 }

@@ -1,6 +1,8 @@
 //! Function literals: their signatures, their bodies, their declared
 //! results, and the results of recursive functions inferred by trials.
 
+use crate::source::environment::function_value_type;
+
 use std::{collections::HashMap, rc::Rc};
 
 use slug_vm::{SourceSpan, Value};
@@ -494,4 +496,63 @@ pub(super) fn check_declared_result(
     environment.record_boundary_check(span, &completed, expected, CheckPlace::Result);
     note_generic_result(environment, &completed, expected);
     Ok(())
+}
+
+/// A function literal: its signature, with its parameters' inferred or
+/// expected types, and its body.
+#[allow(clippy::too_many_arguments)] // One per part of the literal.
+pub(super) fn check_function_literal(
+    expression: &Expr,
+    own_type_parameters: &[String],
+    own_type_bounds: &[Option<TypeAnnotation>],
+    parameters: &[Parameter],
+    return_annotation: Option<&TypeAnnotation>,
+    body: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    let function_type_parameters = scoped_type_parameters(own_type_parameters, type_parameters);
+    let constraints = parameter_constraints(parameters, body, environment)?;
+    let mut inferred_parameters = solved_parameter_types(&constraints);
+    apply_expected_parameters(
+        parameters,
+        &mut inferred_parameters,
+        &expression.span,
+        environment,
+    );
+    let mut signature = function_type(
+        function_type_parameters,
+        parameters,
+        return_annotation,
+        &expression.span,
+        environment,
+        Some(&inferred_parameters),
+    )?;
+    // The enclosing function's parameters are fixed here, not
+    // its own.
+    signature.generic_arity = own_type_parameters.len();
+    signature.bounds = resolve_type_bounds(own_type_bounds, &expression.span, environment)?;
+    environment.record_function(expression.span.clone(), signature.identity());
+    let actual = check_function_body(
+        &expression.span,
+        parameters,
+        &signature,
+        return_annotation,
+        body,
+        environment,
+        function_type_parameters,
+    )?;
+    signature.result = return_annotation
+        .as_ref()
+        .map(|annotation| {
+            resolve_static_annotation(
+                annotation,
+                function_type_parameters,
+                &body.span,
+                environment,
+            )
+        })
+        .transpose()?
+        .unwrap_or(actual);
+    Ok(function_value_type(&signature))
 }

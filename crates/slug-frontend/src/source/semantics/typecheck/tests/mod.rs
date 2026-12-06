@@ -4,11 +4,14 @@
 //! checker proved; it lives here because it compiles through the checker.
 
 use super::{
+    constraints::parameter_constraints,
     generics::{
-        ArgumentShape, InstantiatedCandidate, bind_arguments, instantiate_candidate, more_specific,
+        ArgumentShape, InstantiatedCandidate, bind_arguments, infer, instantiate_candidate,
+        more_specific,
     },
     *,
 };
+use crate::source::ast::Binary;
 
 mod checks;
 mod generics;

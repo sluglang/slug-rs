@@ -1,5 +1,27 @@
 //! Bindings for declared values, enums, schemas, and the VM's builtins.
 
+use super::expectation::as_expected_tuple;
+use super::expectation::expect_down;
+use super::functions::callable_signature;
+use super::functions::function_type;
+use super::functions::recursive_result;
+use super::nil_starts::explain_nil_start;
+use super::nil_starts::explain_nil_start_assignment;
+use super::nil_starts::explain_possible_nil;
+use super::parametricity::keys_source;
+use super::patterns::bind_semantic_pattern;
+use super::patterns::check_pattern;
+use super::patterns::pattern_binding_names;
+use super::require;
+use crate::source::SourceErrorCode;
+use crate::source::ast::ForeignSignature;
+use crate::source::ast::MapPatternKey;
+use crate::source::ast::Pattern;
+use crate::source::ast::TypeAnnotation;
+use crate::source::environment::CheckPlace;
+use crate::source::environment::function_value_type;
+use std::rc::Rc;
+
 use slug_vm::{SourceSpan, Value};
 
 use super::module::{imported_modules, unavailable_import};
@@ -420,4 +442,283 @@ pub(super) fn known_schema_identity(
             .then(|| binding.schema_identity.clone())
             .flatten()
     })
+}
+
+/// A `val` or `var` declaration: its value, checked against its annotation,
+/// and the bindings its pattern makes.
+#[allow(clippy::too_many_lines)]
+pub(super) fn check_declaration(
+    expression: &Expr,
+    pattern: &Pattern,
+    annotation: Option<&TypeAnnotation>,
+    value: &Expr,
+    mutable: bool,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    // An annotated function literal takes its parameters' types
+    // from the annotation, and an annotated call its result's;
+    // a wrong annotation is reported below.
+    if let Some(annotation) = annotation
+        && let Ok(expected) =
+            resolve_static_annotation(annotation, type_parameters, &expression.span, environment)
+    {
+        expect_down(value, &expected, environment);
+    }
+    let mut callable = if let Pattern::Binding(name) = pattern {
+        callable_signature(value, &expression.span, environment, type_parameters)?
+            .map(|signature| (name.clone(), signature))
+    } else {
+        None
+    };
+    // A function that calls itself, its result not declared, is
+    // checked as declared to give what its body is found to.
+    if let Some((name, signature)) = &mut callable
+        && let Some(result) = recursive_result(
+            name,
+            signature,
+            value,
+            &expression.span,
+            environment,
+            type_parameters,
+        )
+    {
+        signature.result = result;
+    }
+    if let Some((name, signature)) = &callable {
+        environment.declare_callable(name.clone(), signature.clone(), &expression.span)?;
+    }
+    let actual = check_expression(value, environment, type_parameters)?;
+    if let Some((name, signature)) = &callable
+        && let Type::Function(Some(types)) = &actual
+        && let Some(result) = types.first()
+    {
+        environment.update_callable_result(
+            name,
+            &signature.identity(),
+            result.clone(),
+            environment.has_unproven_result(&value.span),
+            environment.is_parametric(&value.span),
+        );
+        if let Some(module) = environment.deferred_import_value(value)
+            && let Some(binding) = environment.lookup_mut(name)
+        {
+            binding.unavailable_module = Some(module);
+        }
+    }
+    let declared = annotation
+        .as_ref()
+        .map(|annotation| {
+            resolve_static_annotation(annotation, type_parameters, &expression.span, environment)
+        })
+        .transpose()?;
+    if let Some(expected) = &declared {
+        let actual = as_expected_tuple(expected, value, actual.clone(), environment);
+        require(expected, &actual, &expression.span)
+            .map_err(|error| explain_nil_start(error, value, environment))?;
+        environment.record_boundary_check(
+            &expression.span,
+            &actual,
+            expected,
+            CheckPlace::Binding(match pattern {
+                Pattern::Binding(name) => Some(name.clone()),
+                _ => None,
+            }),
+        );
+    }
+    if callable.is_none() {
+        let mut binding = value_binding(value, &actual, environment, type_parameters)?;
+        if matches!(value.kind, ExprKind::StructSchema(..))
+            && let Pattern::Binding(name) = pattern
+            && let Some(identity) = &mut binding.schema_identity
+        {
+            identity.name.clone_from(name);
+        }
+        // A record type annotation says what each field holds,
+        // which the map literal it was declared from need not:
+        // `var d:D = {m: {}}` holds `D`'s field types, not the
+        // empty literal's.
+        if declared
+            .as_ref()
+            .is_some_and(|declared| matches!(declared.unfolded(), Type::Record { .. }))
+            && matches!(value.kind, ExprKind::Map(_))
+        {
+            binding.members.clear();
+        }
+        if let Some(declared) = declared {
+            binding.value_type = declared;
+        }
+        // A `val` read from a `var` holds its value, not its
+        // place: nothing assigns it.
+        if !mutable {
+            binding.declared = None;
+            binding.nil_start = None;
+        }
+        if !mutable && matches!(pattern, Pattern::Binding(_)) {
+            binding.keys_of = keys_source(value, environment).map(Rc::new);
+            // An element of a list of a map's keys is one of them.
+            if let ExprKind::Index { collection, .. } = &value.kind {
+                binding.key_of = keys_source(collection, environment).map(Rc::new);
+            }
+        }
+        // A destructuring declaration's typed bindings name
+        // types, resolved before it binds.
+        check_pattern(pattern, environment, type_parameters)?;
+        // A module's type that is not also a value, as a type
+        // alias, has nothing to destructure when it runs.
+        if binding.module_binding
+            && let Pattern::Map { entries, .. } = pattern
+            && let Some(name) = entries.iter().find_map(|(key, _)| match key {
+                MapPatternKey::String(name)
+                    if binding.type_members.contains_key(name)
+                        && !binding.members.contains_key(name) =>
+                {
+                    Some(name)
+                }
+                _ => None,
+            })
+        {
+            return Err(SourceError::semantic(
+                SourceErrorCode::UnknownName,
+                format!(
+                    "`{name}` is a type of the module, not a value, so it cannot be \
+                     destructured; name it through the module, as `module.{name}`"
+                ),
+                expression.span.clone(),
+            ));
+        }
+        bind_semantic_pattern(pattern, &binding, environment);
+        if mutable {
+            let declared_here = annotation.is_some();
+            let mut names = Vec::new();
+            pattern_binding_names(pattern, &mut names);
+            for name in names {
+                environment.declare_mutable(name, &expression.span, declared_here);
+            }
+        }
+    }
+    Ok(actual)
+}
+
+/// A `foreign` declaration: the callable it binds, and its defaults.
+pub(super) fn check_foreign(
+    expression: &Expr,
+    name: &str,
+    signature: &ForeignSignature,
+    environment: &mut Environment,
+    _type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    let mut callable = function_type(
+        &signature.type_parameters,
+        &signature.parameters,
+        signature.return_annotation.as_ref(),
+        &expression.span,
+        environment,
+        None,
+    )?;
+    // Its result is checked when the host function returns.
+    callable.result_unproven = Some(false);
+    environment.record_foreign(
+        expression.span.clone(),
+        callable.identity(),
+        crate::source::environment::foreign_resource_signature(&callable),
+    );
+    let value_type = function_value_type(&callable);
+    environment.record_boundary_check(
+        &expression.span,
+        &Type::Unknown,
+        &callable.result,
+        CheckPlace::ForeignResult,
+    );
+    environment.declare_callable(name.to_string(), callable, &expression.span)?;
+    if let Some(binding) = environment.lookup_mut(name) {
+        binding.function_kind = crate::source::environment::FunctionKind::Foreign;
+    }
+    for parameter in &signature.parameters {
+        if let Some(default) = &parameter.default {
+            let actual = check_expression(default, environment, &signature.type_parameters)?;
+            if let Some(annotation) = &parameter.annotation {
+                let expected = resolve_static_annotation(
+                    annotation,
+                    &signature.type_parameters,
+                    &default.span,
+                    environment,
+                )?;
+                require(&expected, &actual, &default.span)?;
+            }
+        }
+    }
+    Ok(value_type)
+}
+
+/// An assignment to a `var`: its value, checked against the `var`'s type.
+pub(super) fn check_assignment(
+    expression: &Expr,
+    name: &str,
+    value: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    let actual = check_expression(value, environment, type_parameters)?;
+    // A list literal is the tuple the variable's type asks for,
+    // as in its declaration: `target = [x, y]` for a
+    // `target:[num, num]|nil`.
+    let actual = match environment.lookup(name).map(|binding| {
+        binding
+            .declared
+            .as_ref()
+            .unwrap_or(&binding.value_type)
+            .clone()
+    }) {
+        Some(expected) => as_expected_tuple(&expected, value, actual, environment),
+        None => actual,
+    };
+    if environment.in_trial() {
+        environment.log_assignment(name, &value.span, &actual);
+    }
+    if let Some(binding) = environment
+        .lookup(name)
+        .filter(|binding| !(environment.in_trial() && binding.nil_start.is_some()))
+    {
+        let expected = binding.declared.as_ref().unwrap_or(&binding.value_type);
+        environment.record_boundary_check(
+            &expression.span,
+            &actual,
+            expected,
+            CheckPlace::Assignment(name.to_string()),
+        );
+        require(expected, &actual, &value.span).map_err(|error| {
+            let error = error.with_extent(value);
+            if binding
+                .nil_start
+                .as_ref()
+                .is_some_and(|start| !start.assignments.is_empty())
+            {
+                explain_nil_start_assignment(error, name, binding, &actual)
+            } else {
+                let error = explain_nil_start(error, value, environment);
+                if binding.nil_start.is_none() {
+                    explain_possible_nil(error, name, value, expected, &actual)
+                } else {
+                    error
+                }
+            }
+        })?;
+    }
+    if let Some(binding) = environment.lookup_mut(name) {
+        binding.callables.clear();
+        // A value not proven to be of the declared type is checked
+        // as it is assigned, and so is of it from then on.
+        let checked = binding
+            .declared
+            .as_ref()
+            .filter(|declared| !actual.is_proven_assignable_to(declared))
+            .cloned();
+        if let Some(declared) = checked {
+            binding.value_type = declared;
+        } else if !matches!(actual, Type::Unknown) {
+            binding.value_type = actual.clone();
+        }
+    }
+    Ok(actual)
 }

@@ -1,6 +1,14 @@
 //! Operators and indexing: the result types of binary and prefix
 //! operators, record merges and field updates, and indexes and slices.
 
+use super::calls::check_call;
+use super::declarations::expression_binding;
+use super::declarations::known_struct_field_type;
+use super::narrowing::apply_flow_facts;
+use super::narrowing::condition_facts;
+use super::parametricity::is_key_of;
+use super::parametricity::stable_path;
+
 use std::collections::HashSet;
 
 use slug_vm::{SourceSpan, Value};
@@ -726,4 +734,252 @@ pub(super) fn invalid_operation(
         format!("operator `{operator}` does not accept {left} and {right}"),
         span.clone(),
     ))
+}
+
+/// A binary operation, including a pipeline into a call.
+#[allow(clippy::too_many_lines)]
+pub(super) fn check_binary(
+    expression: &Expr,
+    left: &Expr,
+    operator: Binary,
+    right: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    let left_type = check_expression(left, environment, type_parameters)?;
+    if matches!(operator, Binary::Pipeline) {
+        return match &right.kind {
+            ExprKind::Call { callee, arguments } => check_call(
+                callee,
+                arguments,
+                right,
+                environment,
+                type_parameters,
+                Some(left_type),
+            ),
+            ExprKind::Name(_) | ExprKind::TypeApply { .. } | ExprKind::Index { .. } => check_call(
+                right,
+                &[],
+                right,
+                environment,
+                type_parameters,
+                Some(left_type),
+            ),
+            // A subjectless `match` matches the value piped to it.
+            ExprKind::Match { subject: None, .. } => {
+                environment.record_implicit_subject(right.span.clone(), left_type);
+                check_expression(right, environment, type_parameters)
+            }
+            _ => check_expression(right, environment, type_parameters),
+        };
+    }
+    if matches!(operator, Binary::And | Binary::Or) {
+        let mut right_environment = environment.clone();
+        let (then_facts, else_facts) = condition_facts(left, environment);
+        apply_flow_facts(
+            &mut right_environment,
+            if matches!(operator, Binary::And) {
+                then_facts
+            } else {
+                else_facts
+            },
+        );
+        let right = check_expression(right, &mut right_environment, type_parameters)?;
+        return Ok(Type::union([left_type, right]));
+    }
+    // `value + {field: v, ...}` on a struct or record sets its
+    // fields, checked as a struct's copy checks them.
+    if matches!(operator, Binary::Add)
+        && is_field_merge_target(&left_type)
+        && right.field_merge_names().is_some()
+        && let ExprKind::Map(entries) = &right.kind
+    {
+        let names = right.field_merge_names().unwrap_or_default();
+        let fields = names
+            .iter()
+            .zip(entries)
+            .map(|(name, (key, value))| (name.as_str(), key, value))
+            .collect::<Vec<_>>();
+        return check_field_update(
+            expression,
+            left_type.unfolded(),
+            &fields,
+            true,
+            environment,
+            type_parameters,
+        );
+    }
+    let right_type = check_expression(right, environment, type_parameters)?;
+    // A list literal appended to a list of tuples is the tuple
+    // its elements make, as `pairs :+ [x, y]`; a map literal
+    // added to a map of tuples has them as its values.
+    let (left_type, right_type) = match operator {
+        Binary::Append => {
+            let right_type = match left_type.as_list() {
+                Type::List(Some(element)) => {
+                    as_expected_tuple(&element, right, right_type, environment)
+                }
+                _ => right_type,
+            };
+            (left_type, right_type)
+        }
+        Binary::Prepend => {
+            let left_type = match right_type.as_list() {
+                Type::List(Some(element)) => {
+                    as_expected_tuple(&element, left, left_type, environment)
+                }
+                _ => left_type,
+            };
+            (left_type, right_type)
+        }
+        // An empty literal after `??` is an empty one of the
+        // kind before it, as `xs ?? []` for a `list<T>|nil`.
+        Binary::Coalesce => {
+            let right_type = match type_subtract(&left_type, &Type::Nil) {
+                Some(present @ Type::List(Some(_))) if matches!(&right.kind, ExprKind::List(items) if items.is_empty()) => {
+                    present
+                }
+                Some(present @ Type::Map(Some(_))) if matches!(&right.kind, ExprKind::Map(entries) if entries.is_empty()) => {
+                    present
+                }
+                _ => right_type,
+            };
+            (left_type, right_type)
+        }
+        // And a map literal added to a map of tuples.
+        Binary::Add if matches!(left_type, Type::Map(Some(_))) => {
+            let right_type = as_expected_tuple(&left_type, right, right_type, environment);
+            (left_type, right_type)
+        }
+        _ => (left_type, right_type),
+    };
+    binary_result(operator, &left_type, &right_type, &expression.span)
+}
+
+/// An index: a module's export, a record's field, or a collection's element.
+#[allow(clippy::too_many_lines)]
+pub(super) fn check_index(
+    expression: &Expr,
+    collection: &Expr,
+    index: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    let collection_expression = collection;
+    // A statically imported module's exports are known, so one
+    // it does not have is an error here, not `nil` when it runs.
+    if let ExprKind::Name(module) = &collection_expression.kind
+        && let ExprKind::Value(Value::Str(member)) = &index.kind
+        && let Some(binding) = environment.lookup(module)
+        && binding.module_binding
+        && !binding.members.contains_key(member.as_ref())
+    {
+        return Err(SourceError::semantic(
+            SourceErrorCode::UnknownName,
+            format!("module `{module}` has no export `{member}`"),
+            expression.span.clone(),
+        )
+        .with_extent(expression));
+    }
+    let collection = check_expression(collection, environment, type_parameters)?;
+    let index_type = check_expression(index, environment, type_parameters)?;
+    // A bounded type parameter's value has the fields its bound
+    // lists, and only those are known of it.
+    if let Type::Generic(parameter) = &collection
+        && let Some(bound) = crate::source::semantic::type_parameter_bound(*parameter)
+    {
+        return match &index.kind {
+            ExprKind::Value(Value::Str(name))
+                if let Some(field) = bound.unfolded().record_field(name) =>
+            {
+                Ok(field.clone())
+            }
+            _ => Err(SourceError::semantic(
+                SourceErrorCode::UnknownMember,
+                format!(
+                    "{collection} is known only by its bound {bound}, which lists no such field"
+                ),
+                expression.span.clone(),
+            )
+            .with_extent(expression)),
+        };
+    }
+    if let Type::Tuple(elements) = &collection
+        && let Some(element) = constant_index(index, elements.len())
+    {
+        return Ok(elements[element].clone());
+    }
+    // So does one into a union of tuples, each long enough: one
+    // of their elements there, as a tag `r[0]`.
+    if let Type::Union(members) = collection.unfolded()
+        && let Some(elements) = members
+            .iter()
+            .map(|member| match member.unfolded() {
+                Type::Tuple(elements) => {
+                    constant_index(index, elements.len()).map(|at| elements[at].clone())
+                }
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+    {
+        return Ok(Type::union(elements));
+    }
+    let result = index_result(&collection, &index_type, &expression.span)?;
+    // One of a map's own keys reads one of its values.
+    if let Some(path) = stable_path(collection_expression, environment)
+        && is_key_of(index, &path, environment)
+        && let Type::Map(Some((_, value))) = collection.as_map()
+    {
+        return Ok(*value);
+    }
+    if let Some(schema) = known_struct_schema(&collection, environment)
+        && let ExprKind::Value(Value::Str(name)) = &index.kind
+        && !schema.members.contains_key(name.as_ref())
+    {
+        return Err(SourceError::semantic(
+            SourceErrorCode::UnknownMember,
+            format!("struct has no field `{name}`"),
+            expression.span.clone(),
+        )
+        .with_extent(expression));
+    }
+    if let (ExprKind::Name(name), ExprKind::Value(Value::Str(key))) =
+        (&collection_expression.kind, &index.kind)
+        && let Some(narrowed) = environment
+            .lookup(name)
+            .and_then(|binding| binding.member_facts.get(key.as_ref()))
+    {
+        return Ok(narrowed.clone());
+    }
+    if let ExprKind::Value(Value::Str(name)) = &index.kind
+        && let Some(field) = collection.record_field(name)
+    {
+        return Ok(field.clone());
+    }
+    // A field every member of a union lists is of any of their
+    // types for it, as a tag is: a record's or a struct's field,
+    // or a string-keyed map's value or `nil`.
+    if let ExprKind::Value(Value::Str(name)) = &index.kind
+        && let Type::Union(members) = collection.unfolded()
+        && let Some(fields) = members
+            .iter()
+            .map(|member| match member.unfolded() {
+                Type::Struct(Some(identity), arguments) => {
+                    crate::source::semantic::schema_fields(&identity, &arguments)?
+                        .get(name.as_ref())
+                        .cloned()
+                }
+                Type::Map(Some((key, value))) if Type::Str.is_assignable_to(&key) => {
+                    Some(Type::union([*value, Type::Nil]))
+                }
+                other => other.record_field(name).cloned(),
+            })
+            .collect::<Option<Vec<_>>>()
+    {
+        return Ok(Type::union(fields));
+    }
+    Ok(expression_binding(expression, environment)
+        .map(|binding| binding.value_type)
+        .or_else(|| known_struct_field_type(&collection, &expression.kind, environment))
+        .unwrap_or(result))
 }
