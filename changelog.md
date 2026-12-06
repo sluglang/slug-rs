@@ -4,6 +4,59 @@
 
 ## 0.6.0 (2026-12-06)
 
+- **Breaking:** a generic call whose arguments leave a type parameter of its
+  result open, as `chan(1)` leaves `chan`'s `T`, is an `untyped_value` error
+  at the call, which asks for its type argument, `chan<num>(1)`, or an
+  annotation where its result goes. The error was reported at the binding
+  the result reached, or for `channel.recv(chan(1))` at `channel.recv`, as
+  if the callee had no type; and an unused `val c = chan(1)` compiled. A
+  discarded call's result still needs no type. Seven channels in the
+  repository's Slug sources are annotated, and in the Rust tests' programs
+  channels and the rows of SQLite queries, which were passed only where any
+  value is taken.
+- **Breaking:** a `recur` argument must be of its parameter's type, as a
+  call's must: `recur("x")` for a `num` parameter is a compile error, where
+  it failed when it ran. A literal argument is what its parameter wants of
+  it, so a tagged record passed to a recursive union is proven and not
+  checked again (the switch to strict typing, step 3, with its
+  documentation).
+- **Breaking:** a value of type `any` is narrowed before it is passed as an
+  argument, as before it is bound or returned (the switch to strict typing,
+  step 2): `f(v)` with `v:any` and `f` taking a `num` is a compile error,
+  where it was checked when it ran, and a generic call infers `any` for a
+  type parameter given one, so `val n:num = id(v)` is an error too, where it
+  ran and held a string. An unannotated declaration from an empty literal,
+  `var seen = []`, is an `untyped_value` error that asks for the element
+  type, `var seen:list<num> = []`: nothing after it gave it one, so what was
+  read from it had no type. `{}` is a record only of fields that may be
+  `nil`, so `f({})` where `f` takes `{x: num}` is a compile error, where it
+  failed when it ran. A type argument no field of a construction determines
+  is `never`, so `Result.Ok {value: 1}` is proven a `Result<num, str>`. An
+  empty literal is proven of any list or map type wanted of it, so it, and
+  a case or generic struct construction, is no longer checked when it runs;
+  across the repository, what is still checked is a function's parameters on
+  entry, a call's result through a function value, a `foreign` function's
+  result, a conversion, and a `cfg` read.
+- **Breaking:** Slug is strictly typed, and only that
+  ([strict typing only](docs/decisions/2026-11-28-strict-typing-only.md),
+  step 4, the switch). What the strict typing preview, `SLUG_STRICT=1`,
+  rejected is now a compile error everywhere: a parameter neither annotated
+  nor inferred from its uses (`untyped_parameter`), a value of no type
+  (`untyped_value`), and an operation on `any` before it is narrowed
+  (`unnarrowed_any`). A bare collection annotation, `list` or `map`, holds
+  values of any type, `any|nil`. `SLUG_STRICT` and `SLUG_STRICT_REPORT` are
+  gone, and the tests of gradual typing itself with them; the gradual
+  machinery in the checker follows. The eval harness's `strict` arm keeps
+  its prompt but no longer sets anything.
+- **Breaking:** `copy` is removed. `value copy { field: new }` is now the
+  compile error `removed_syntax`, whose fix rewrites it as
+  `value + { field: new }`, adding parentheses where `+` groups differently,
+  as `(p + { x: 1 }).x` for `p copy { x: 1 }.x`. `copy` stays reserved for
+  now. A merge whose keys are known only when it runs, `r + {[k]: v}` or
+  `r + changes`, is now allowed on a record type: a map gains a key it lacks
+  and a struct fails on one. Every `copy` in the repository's Slug sources,
+  tests and docs is rewritten.
+
 - A recursive function's result is inferred: the paths that do not recurse
   give a first result, and the body is checked again assuming its calls to
   itself give that, until it gives no more than it assumes.
@@ -36,28 +89,12 @@
   their own type, where it said bare keys are strings, which led an agent to
   write a keyword table as `{true: true, false: true}`.
 
-- **Breaking:** a generic call whose arguments leave a type parameter of its
-  result open, as `chan(1)` leaves `chan`'s `T`, is an `untyped_value` error
-  at the call, which asks for its type argument, `chan<num>(1)`, or an
-  annotation where its result goes. The error was reported at the binding
-  the result reached, or for `channel.recv(chan(1))` at `channel.recv`, as
-  if the callee had no type; and an unused `val c = chan(1)` compiled. A
-  discarded call's result still needs no type. Seven channels in the
-  repository's Slug sources are annotated, and in the Rust tests' programs
-  channels and the rows of SQLite queries, which were passed only where any
-  value is taken.
 - The typed halves of the in-place update tests, whose gradual halves went
   with the switch, are tests of their own: a bytes, captured, module, and
   module field variable keep value semantics, and an update that fails, by a
   byte out of range, a field the struct lacks, or an operand that throws,
   leaves the variable as it was.
 
-- **Breaking:** a `recur` argument must be of its parameter's type, as a
-  call's must: `recur("x")` for a `num` parameter is a compile error, where
-  it failed when it ran. A literal argument is what its parameter wants of
-  it, so a tagged record passed to a recursive union is proven and not
-  checked again (the switch to strict typing, step 3, with its
-  documentation).
 - A generic call's mismatch names a type parameter nothing determined, as
   `expected list<T>`, where it showed `list<unknown>`, and its hint to
   narrow a value of `any` shows `num` in its place, as `value as list<num>`.
@@ -70,41 +107,12 @@
   fix its errors. The untyped `n-body` and `spectral-norm` benchmarks, which
   were identical to `typed-n-body` and `typed-spectral-norm`, are removed.
 
-- **Breaking:** a value of type `any` is narrowed before it is passed as an
-  argument, as before it is bound or returned (the switch to strict typing,
-  step 2): `f(v)` with `v:any` and `f` taking a `num` is a compile error,
-  where it was checked when it ran, and a generic call infers `any` for a
-  type parameter given one, so `val n:num = id(v)` is an error too, where it
-  ran and held a string. An unannotated declaration from an empty literal,
-  `var seen = []`, is an `untyped_value` error that asks for the element
-  type, `var seen:list<num> = []`: nothing after it gave it one, so what was
-  read from it had no type. `{}` is a record only of fields that may be
-  `nil`, so `f({})` where `f` takes `{x: num}` is a compile error, where it
-  failed when it ran. A type argument no field of a construction determines
-  is `never`, so `Result.Ok {value: 1}` is proven a `Result<num, str>`. An
-  empty literal is proven of any list or map type wanted of it, so it, and
-  a case or generic struct construction, is no longer checked when it runs;
-  across the repository, what is still checked is a function's parameters on
-  entry, a call's result through a function value, a `foreign` function's
-  result, a conversion, and a `cfg` read.
 - The gradual machinery goes (the switch to strict typing, step 2): the
   checker's gradual branches, and inferred overload alternatives, the
   correlated schemes a function whose body applies `+`, `-`, or `*` to two
   untyped parameters had for each kind of operand, which strict typing
   rejects as untyped. Inference of a parameter's one type from its uses,
   as `fn(x) { x / 2 }`, and of `nil` from a test against it, stays.
-- **Breaking:** Slug is strictly typed, and only that
-  ([strict typing only](docs/decisions/2026-11-28-strict-typing-only.md),
-  step 4, the switch). What the strict typing preview, `SLUG_STRICT=1`,
-  rejected is now a compile error everywhere: a parameter neither annotated
-  nor inferred from its uses (`untyped_parameter`), a value of no type
-  (`untyped_value`), and an operation on `any` before it is narrowed
-  (`unnarrowed_any`). A bare collection annotation, `list` or `map`, holds
-  values of any type, `any|nil`. `SLUG_STRICT` and `SLUG_STRICT_REPORT` are
-  gone, and the tests of gradual typing itself with them; the gradual
-  machinery in the checker follows. The eval harness's `strict` arm keeps
-  its prompt but no longer sets anything.
-
 - Updated the TextMate bundle for expression interpolation (including nested
   strings and braces), `fork`, `as`, `task var`, `??`, `???`, and the `\b`
   and `\f` string escapes.
@@ -114,15 +122,6 @@
   runner as `slug`, the path an application records, and give both a release
   installation's `<home>/bin/slug` and a source checkout's
   `$SLUG_HOME/target/release/slug`; they named only the latter.
-
-- **Breaking:** `copy` is removed. `value copy { field: new }` is now the
-  compile error `removed_syntax`, whose fix rewrites it as
-  `value + { field: new }`, adding parentheses where `+` groups differently,
-  as `(p + { x: 1 }).x` for `p copy { x: 1 }.x`. `copy` stays reserved for
-  now. A merge whose keys are known only when it runs, `r + {[k]: v}` or
-  `r + changes`, is now allowed on a record type: a map gains a key it lacks
-  and a struct fails on one. Every `copy` in the repository's Slug sources,
-  tests and docs is rewritten.
 
 - `value + {field: v}` now sets a struct's fields wherever `copy` does, as a
   first step to removing `copy`. On a value known to be a `struct<P>`, `+` was
