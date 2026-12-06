@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The gradual machinery goes (the switch to strict typing, step 2): the
+  checker's gradual branches, and inferred overload alternatives, the
+  correlated schemes a function whose body applies `+`, `-`, or `*` to two
+  untyped parameters had for each kind of operand, which strict typing
+  rejects as untyped. Inference of a parameter's one type from its uses,
+  as `fn(x) { x / 2 }`, and of `nil` from a test against it, stays.
 - **Breaking:** Slug is strictly typed, and only that
   ([strict typing only](docs/decisions/2026-11-28-strict-typing-only.md),
   step 4, the switch). What the strict typing preview, `SLUG_STRICT=1`,

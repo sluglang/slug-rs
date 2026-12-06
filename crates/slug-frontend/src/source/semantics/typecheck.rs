@@ -17,8 +17,7 @@ use super::{
         SessionSnapshot, function_value_type,
     },
     semantic::{
-        AlternativeType, AlternativeVariable, InferredAlternative, ResourceIdentity,
-        SchemaIdentity, Type, resolve_annotation, resolve_resource_references,
+        ResourceIdentity, SchemaIdentity, Type, resolve_annotation, resolve_resource_references,
         resolve_static_annotation, substitute,
     },
 };
@@ -166,10 +165,6 @@ struct ParameterConstraints {
     /// The requirements the operator collection found, which known-call
     /// propagation reads but does not change.
     facts: HashMap<String, Type>,
-    plus_operands: Vec<PlusOperands>,
-    subtract_operands: Vec<PlusOperands>,
-    multiply_operands: Vec<PlusOperands>,
-    nil_partitions: Vec<NilGuardPartition>,
     /// Whether the body leaves through `return`, so its result is not only
     /// its final expression.
     returns: bool,
@@ -185,23 +180,6 @@ struct ParameterRequirement {
 struct ConstraintPath {
     requirements: HashMap<String, ParameterRequirement>,
     reachable: bool,
-}
-
-#[derive(Debug)]
-struct PlusOperands {
-    left: String,
-    right: String,
-    span: SourceSpan,
-}
-
-/// A direct nil guard whose two branch bodies must be inferred as separate
-/// correlated relations before their disjoint input domains can be joined.
-#[derive(Debug)]
-#[allow(dead_code)] // Consumed by the following guarded-relation inference stage.
-struct NilGuardPartition {
-    parameter: String,
-    nil_branch: Expr,
-    non_nil_branch: Expr,
 }
 
 impl ParameterConstraints {
@@ -225,10 +203,6 @@ impl ParameterConstraints {
             reachable: true,
             exits: Vec::new(),
             facts: HashMap::new(),
-            plus_operands: Vec::new(),
-            subtract_operands: Vec::new(),
-            multiply_operands: Vec::new(),
-            nil_partitions: Vec::new(),
             returns: false,
         }
     }
@@ -464,37 +438,95 @@ impl ParameterConstraints {
         }
     }
 
+    fn collect_nil_partitions(&mut self, expression: &Expr) {
+        super::stack::grow(|| match &expression.kind {
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                if let ExprKind::Binary {
+                    left,
+                    operator: Binary::Equal | Binary::NotEqual,
+                    right,
+                } = &condition.kind
+                    && let (ExprKind::Name(name), ExprKind::Value(Value::Nil)) =
+                        (&left.kind, &right.kind)
+                {
+                    self.include_nil_partition(name);
+                }
+                self.collect_nil_partitions(condition);
+                self.collect_nil_partitions(then_branch);
+                if let Some(else_branch) = else_branch {
+                    self.collect_nil_partitions(else_branch);
+                }
+            }
+            ExprKind::Block(values) => {
+                for value in values {
+                    self.collect_nil_partitions(value);
+                }
+            }
+            ExprKind::Declare { value, .. }
+            | ExprKind::Assign { value, .. }
+            | ExprKind::Return { value }
+            | ExprKind::Throw { value }
+            | ExprKind::Defer { value, .. }
+            | ExprKind::Spawn { body: value, .. }
+            | ExprKind::Prefix { value, .. }
+            | ExprKind::TypeApply { callee: value, .. } => self.collect_nil_partitions(value),
+            ExprKind::Call { callee, arguments } => {
+                self.collect_nil_partitions(callee);
+                for argument in arguments {
+                    self.collect_nil_partitions(match argument {
+                        CallArgument::Positional(value)
+                        | CallArgument::Named { value, .. }
+                        | CallArgument::Spread(value) => value,
+                    });
+                }
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.collect_nil_partitions(left);
+                self.collect_nil_partitions(right);
+            }
+            ExprKind::List(values) => {
+                for value in values {
+                    self.collect_nil_partitions(match value {
+                        ListElement::Value(value) | ListElement::Spread(value) => value,
+                    });
+                }
+            }
+            ExprKind::Map(entries) => {
+                for (key, value) in entries {
+                    self.collect_nil_partitions(key);
+                    self.collect_nil_partitions(value);
+                }
+            }
+            ExprKind::Function { .. }
+            | ExprKind::Foreign { .. }
+            | ExprKind::Recur(_)
+            | ExprKind::Nursery { .. }
+            | ExprKind::Select(_)
+            | ExprKind::Match { .. }
+            | ExprKind::StructSchema(..)
+            | ExprKind::StructInit { .. }
+            | ExprKind::StructCopy { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Slice { .. }
+            | ExprKind::Resource { .. }
+            | ExprKind::Enum { .. }
+            | ExprKind::TypeAlias { .. }
+            | ExprKind::Value(_)
+            | ExprKind::Interpolate(_)
+            | ExprKind::Documentation(_)
+            | ExprKind::NotImplemented
+            | ExprKind::Name(_) => {}
+        });
+    }
+
     #[allow(clippy::too_many_lines)]
     fn collect(&mut self, expression: &Expr) -> Result<(), SourceError> {
         super::stack::grow(|| {
             match &expression.kind {
-                ExprKind::Binary {
-                    left,
-                    operator: Binary::Add,
-                    right,
-                } => {
-                    self.collect_plus_operands(left, right, &expression.span);
-                    self.collect(left)?;
-                    self.collect(right)
-                }
-                ExprKind::Binary {
-                    left,
-                    operator: Binary::Subtract,
-                    right,
-                } => {
-                    self.collect_subtract_operands(left, right, &expression.span);
-                    self.collect(left)?;
-                    self.collect(right)
-                }
-                ExprKind::Binary {
-                    left,
-                    operator: Binary::Multiply,
-                    right,
-                } => {
-                    self.collect_multiply_operands(left, right, &expression.span);
-                    self.collect(left)?;
-                    self.collect(right)
-                }
                 ExprKind::Binary {
                     left,
                     operator: Binary::Divide | Binary::Modulo,
@@ -642,11 +674,6 @@ impl ParameterConstraints {
                     then_branch,
                     else_branch,
                 } => {
-                    self.collect_nil_guard_partition(
-                        condition,
-                        then_branch,
-                        else_branch.as_deref(),
-                    );
                     self.collect(condition)?;
                     let mut then = self.path(|constraints| constraints.collect(then_branch))?;
                     let mut otherwise = self.path(|constraints| {
@@ -727,84 +754,6 @@ impl ParameterConstraints {
         })
     }
 
-    fn collect_nil_guard_partition(
-        &mut self,
-        condition: &Expr,
-        then_branch: &Expr,
-        else_branch: Option<&Expr>,
-    ) {
-        let Some(else_branch) = else_branch else {
-            return;
-        };
-        let ExprKind::Binary {
-            left,
-            operator,
-            right,
-        } = &condition.kind
-        else {
-            return;
-        };
-        let ((ExprKind::Name(parameter), ExprKind::Value(Value::Nil))
-        | (ExprKind::Value(Value::Nil), ExprKind::Name(parameter))) = (&left.kind, &right.kind)
-        else {
-            return;
-        };
-        if !self.requirements.contains_key(parameter) {
-            return;
-        }
-        let (nil_branch, non_nil_branch) = if matches!(operator, Binary::Equal) {
-            (then_branch.clone(), else_branch.clone())
-        } else if matches!(operator, Binary::NotEqual) {
-            (else_branch.clone(), then_branch.clone())
-        } else {
-            return;
-        };
-        self.nil_partitions.push(NilGuardPartition {
-            parameter: parameter.clone(),
-            nil_branch,
-            non_nil_branch,
-        });
-    }
-
-    fn collect_plus_operands(&mut self, left: &Expr, right: &Expr, span: &SourceSpan) {
-        let (ExprKind::Name(left), ExprKind::Name(right)) = (&left.kind, &right.kind) else {
-            return;
-        };
-        if self.requirements.contains_key(left) && self.requirements.contains_key(right) {
-            self.plus_operands.push(PlusOperands {
-                left: left.clone(),
-                right: right.clone(),
-                span: span.clone(),
-            });
-        }
-    }
-
-    fn collect_subtract_operands(&mut self, left: &Expr, right: &Expr, span: &SourceSpan) {
-        let (ExprKind::Name(left), ExprKind::Name(right)) = (&left.kind, &right.kind) else {
-            return;
-        };
-        if self.requirements.contains_key(left) && self.requirements.contains_key(right) {
-            self.subtract_operands.push(PlusOperands {
-                left: left.clone(),
-                right: right.clone(),
-                span: span.clone(),
-            });
-        }
-    }
-
-    fn collect_multiply_operands(&mut self, left: &Expr, right: &Expr, span: &SourceSpan) {
-        let (ExprKind::Name(left), ExprKind::Name(right)) = (&left.kind, &right.kind) else {
-            return;
-        };
-        if self.requirements.contains_key(left) && self.requirements.contains_key(right) {
-            self.multiply_operands.push(PlusOperands {
-                left: left.clone(),
-                right: right.clone(),
-                span: span.clone(),
-            });
-        }
-    }
-
     fn collect_tags(&mut self, tags: &[Tag]) -> Result<(), SourceError> {
         super::stack::grow(|| {
             for tag in tags {
@@ -864,41 +813,13 @@ impl ParameterConstraints {
                         })
                         .collect::<Vec<_>>();
                     if let Some(bound) = bind_arguments(&signature.parameters, &shapes, &actuals) {
-                        let selected = signature
-                            .inferred_alternatives
-                            .is_empty()
-                            .then(|| {
-                                signature
-                                    .parameters
-                                    .iter()
-                                    .map(|parameter| parameter.value_type.clone())
-                                    .collect::<Vec<_>>()
-                            })
-                            .or_else(|| {
-                                (bound.values.len() == signature.parameters.len())
-                                    .then(|| {
-                                        let mut alternative_actuals =
-                                            vec![Type::Unknown; signature.parameters.len()];
-                                        for (index, _, actual) in &bound.values {
-                                            alternative_actuals[*index] = (*actual).clone();
-                                        }
-                                        let alternatives = signature
-                                            .inferred_alternatives
-                                            .iter()
-                                            .filter_map(|alternative| {
-                                                alternative.instantiate(&alternative_actuals)
-                                            })
-                                            .collect::<Vec<_>>();
-                                        (alternatives.len() == 1).then(|| {
-                                            alternatives
-                                                .into_iter()
-                                                .next()
-                                                .expect("one alternative")
-                                                .0
-                                        })
-                                    })
-                                    .flatten()
-                            });
+                        let selected = Some(
+                            signature
+                                .parameters
+                                .iter()
+                                .map(|parameter| parameter.value_type.clone())
+                                .collect::<Vec<_>>(),
+                        );
                         if let Some(selected) = selected {
                             for ((index, _, _), argument) in bound.values.iter().zip(arguments) {
                                 let argument = match argument {
@@ -1137,91 +1058,6 @@ impl ParameterConstraints {
         })
     }
 
-    fn collect_nil_partitions(&mut self, expression: &Expr) {
-        super::stack::grow(|| match &expression.kind {
-            ExprKind::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                if let ExprKind::Binary {
-                    left,
-                    operator: Binary::Equal | Binary::NotEqual,
-                    right,
-                } = &condition.kind
-                    && let (ExprKind::Name(name), ExprKind::Value(Value::Nil)) =
-                        (&left.kind, &right.kind)
-                {
-                    self.include_nil_partition(name);
-                }
-                self.collect_nil_partitions(condition);
-                self.collect_nil_partitions(then_branch);
-                if let Some(else_branch) = else_branch {
-                    self.collect_nil_partitions(else_branch);
-                }
-            }
-            ExprKind::Block(values) => {
-                for value in values {
-                    self.collect_nil_partitions(value);
-                }
-            }
-            ExprKind::Declare { value, .. }
-            | ExprKind::Assign { value, .. }
-            | ExprKind::Return { value }
-            | ExprKind::Throw { value }
-            | ExprKind::Defer { value, .. }
-            | ExprKind::Spawn { body: value, .. }
-            | ExprKind::Prefix { value, .. }
-            | ExprKind::TypeApply { callee: value, .. } => self.collect_nil_partitions(value),
-            ExprKind::Call { callee, arguments } => {
-                self.collect_nil_partitions(callee);
-                for argument in arguments {
-                    self.collect_nil_partitions(match argument {
-                        CallArgument::Positional(value)
-                        | CallArgument::Named { value, .. }
-                        | CallArgument::Spread(value) => value,
-                    });
-                }
-            }
-            ExprKind::Binary { left, right, .. } => {
-                self.collect_nil_partitions(left);
-                self.collect_nil_partitions(right);
-            }
-            ExprKind::List(values) => {
-                for value in values {
-                    self.collect_nil_partitions(match value {
-                        ListElement::Value(value) | ListElement::Spread(value) => value,
-                    });
-                }
-            }
-            ExprKind::Map(entries) => {
-                for (key, value) in entries {
-                    self.collect_nil_partitions(key);
-                    self.collect_nil_partitions(value);
-                }
-            }
-            ExprKind::Function { .. }
-            | ExprKind::Foreign { .. }
-            | ExprKind::Recur(_)
-            | ExprKind::Nursery { .. }
-            | ExprKind::Select(_)
-            | ExprKind::Match { .. }
-            | ExprKind::StructSchema(..)
-            | ExprKind::StructInit { .. }
-            | ExprKind::StructCopy { .. }
-            | ExprKind::Index { .. }
-            | ExprKind::Slice { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::TypeAlias { .. }
-            | ExprKind::Value(_)
-            | ExprKind::Interpolate(_)
-            | ExprKind::Documentation(_)
-            | ExprKind::NotImplemented
-            | ExprKind::Name(_) => {}
-        });
-    }
-
     fn collect_pattern(&mut self, pattern: &Pattern) -> Result<(), SourceError> {
         super::stack::grow(|| match pattern {
             Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
@@ -1277,6 +1113,8 @@ fn parameter_constraints(
     constraints.finish();
     constraints.combine(operators)?;
     constraints.narrow_from_nested_functions(body, environment, &HashSet::new())?;
+    // A parameter tested against `nil` takes `nil` as well as what its other
+    // uses require.
     constraints.collect_nil_partitions(body);
     Ok(constraints)
 }
@@ -1407,523 +1245,6 @@ fn solved_parameter_types(constraints: &ParameterConstraints) -> HashMap<String,
         .filter(|(_, requirement)| !matches!(requirement.value_type, Type::Unknown))
         .map(|(name, requirement)| (name.clone(), requirement.value_type.clone()))
         .collect()
-}
-
-/// A private inference budget prevents control-flow composition from creating
-/// an unbounded number of correlated callable schemes.
-const MAX_INFERRED_ALTERNATIVES: usize = 16;
-
-fn canonical_inferred_alternatives(
-    mut alternatives: Vec<InferredAlternative>,
-) -> Option<Vec<InferredAlternative>> {
-    alternatives.sort_by_key(ToString::to_string);
-    alternatives.dedup();
-    (alternatives.len() <= MAX_INFERRED_ALTERNATIVES).then_some(alternatives)
-}
-
-/// Derives the function's correlated schemes from its first direct `+`, `-`,
-/// or `*` of two parameters, narrowed by the operations composed with it. A
-/// scheme's result is that operation's result, which the composed operations
-/// share for every family that survives, so the schemes describe the function
-/// only when every value it can return is one of those operations on the same
-/// operands; otherwise the function keeps the result its body is checked to
-/// produce.
-fn inferred_overload_alternatives(
-    parameters: &[Parameter],
-    body: &Expr,
-    constraints: &ParameterConstraints,
-) -> Result<Vec<InferredAlternative>, SourceError> {
-    let (operators, operands) = if let Some(operands) = constraints.plus_operands.first() {
-        let mut operators = vec![Binary::Add];
-        if !constraints.subtract_operands.is_empty() {
-            operators.push(Binary::Subtract);
-        }
-        if !constraints.multiply_operands.is_empty() {
-            operators.push(Binary::Multiply);
-        }
-        (operators, operands)
-    } else if let Some(operands) = constraints.subtract_operands.first() {
-        (vec![Binary::Subtract], operands)
-    } else if let Some(operands) = constraints.multiply_operands.first() {
-        (vec![Binary::Multiply], operands)
-    } else {
-        return Ok(Vec::new());
-    };
-    let alternatives = operation_alternatives(parameters, constraints)?;
-    let results_are_operation =
-        !constraints.returns && results_are_operation(body, &operators, operands, parameters);
-    Ok(if results_are_operation {
-        alternatives
-    } else {
-        Vec::new()
-    })
-}
-
-/// Whether every value `expression` can produce as a function result is
-/// `left operator right` over the collected operands, for one of `operators`. A `recur` produces the
-/// function's own result, and the nil branch of a guard on an operand is
-/// covered by its own scheme when that scheme can be derived.
-fn results_are_operation(
-    expression: &Expr,
-    operators: &[Binary],
-    operands: &PlusOperands,
-    parameters: &[Parameter],
-) -> bool {
-    super::stack::grow(|| {
-        let recurse =
-            |expression| results_are_operation(expression, operators, operands, parameters);
-        match &expression.kind {
-            ExprKind::Binary {
-                left,
-                operator: actual,
-                right,
-            } if operators.iter().any(|operator| {
-                std::mem::discriminant(actual) == std::mem::discriminant(operator)
-            }) =>
-            {
-                matches!(
-                    (&left.kind, &right.kind),
-                    (ExprKind::Name(left), ExprKind::Name(right))
-                        if *left == operands.left && *right == operands.right
-                )
-            }
-            ExprKind::Recur(_) => true,
-            ExprKind::Block(values) => values.last().is_some_and(recurse),
-            ExprKind::If {
-                condition,
-                then_branch,
-                else_branch: Some(else_branch),
-            } => {
-                let covered_nil_branch = matches!(operators.first(), Some(Binary::Add))
-                    .then(|| operand_nil_branch(condition, then_branch, else_branch, operands))
-                    .flatten()
-                    .filter(|branch| alternative_branch_result(branch, parameters).is_some());
-                match covered_nil_branch {
-                    Some(branch) if std::ptr::eq(branch, then_branch.as_ref()) => {
-                        recurse(else_branch)
-                    }
-                    Some(_) => recurse(then_branch),
-                    None => recurse(then_branch) && recurse(else_branch),
-                }
-            }
-            _ => false,
-        }
-    })
-}
-
-/// The branch taken when an operand is nil, for a condition comparing that
-/// operand with `nil`.
-fn operand_nil_branch<'a>(
-    condition: &Expr,
-    then_branch: &'a Expr,
-    else_branch: &'a Expr,
-    operands: &PlusOperands,
-) -> Option<&'a Expr> {
-    let ExprKind::Binary {
-        left,
-        operator,
-        right,
-    } = &condition.kind
-    else {
-        return None;
-    };
-    let ((ExprKind::Name(parameter), ExprKind::Value(Value::Nil))
-    | (ExprKind::Value(Value::Nil), ExprKind::Name(parameter))) = (&left.kind, &right.kind)
-    else {
-        return None;
-    };
-    if *parameter != operands.left && *parameter != operands.right {
-        return None;
-    }
-    match operator {
-        Binary::Equal => Some(then_branch),
-        Binary::NotEqual => Some(else_branch),
-        _ => None,
-    }
-}
-
-fn operation_alternatives(
-    parameters: &[Parameter],
-    constraints: &ParameterConstraints,
-) -> Result<Vec<InferredAlternative>, SourceError> {
-    if !constraints.plus_operands.is_empty() {
-        let Some(alternatives) =
-            canonical_inferred_alternatives(inferred_plus_alternatives(parameters, constraints)?)
-        else {
-            return Ok(Vec::new());
-        };
-        let alternatives = compose_inferred_alternatives(
-            alternatives,
-            parameters,
-            constraints,
-            !constraints.subtract_operands.is_empty(),
-            !constraints.multiply_operands.is_empty(),
-        )?;
-        return Ok(add_simple_nil_guard_alternatives(
-            alternatives,
-            parameters,
-            constraints,
-        ));
-    }
-    if !constraints.subtract_operands.is_empty() {
-        return Ok(
-            canonical_inferred_alternatives(inferred_subtract_alternatives(
-                parameters,
-                constraints,
-            )?)
-            .unwrap_or_default(),
-        );
-    }
-    Ok(
-        canonical_inferred_alternatives(inferred_multiply_alternatives(parameters, constraints)?)
-            .unwrap_or_default(),
-    )
-}
-
-fn add_simple_nil_guard_alternatives(
-    mut alternatives: Vec<InferredAlternative>,
-    parameters: &[Parameter],
-    constraints: &ParameterConstraints,
-) -> Vec<InferredAlternative> {
-    for partition in &constraints.nil_partitions {
-        let Some(result) = alternative_branch_result(&partition.nil_branch, parameters) else {
-            continue;
-        };
-        let inputs = parameters
-            .iter()
-            .enumerate()
-            .map(|(index, parameter)| {
-                if parameter.name == partition.parameter {
-                    AlternativeType::concrete(Type::Nil)
-                } else {
-                    AlternativeType::variable(AlternativeVariable::new(index))
-                }
-            })
-            .collect();
-        alternatives.push(InferredAlternative::new(inputs, result));
-        let Some(canonical) = canonical_inferred_alternatives(alternatives) else {
-            return Vec::new();
-        };
-        alternatives = canonical;
-    }
-    alternatives
-}
-
-fn alternative_branch_result(
-    expression: &Expr,
-    parameters: &[Parameter],
-) -> Option<AlternativeType> {
-    super::stack::grow(|| match &expression.kind {
-        ExprKind::Value(value) => Some(AlternativeType::concrete(value_type(value))),
-        ExprKind::Name(name) => parameters
-            .iter()
-            .position(|parameter| parameter.name == *name)
-            .map(|index| AlternativeType::variable(AlternativeVariable::new(index))),
-        ExprKind::Block(values) if values.len() == 1 => {
-            alternative_branch_result(&values[0], parameters)
-        }
-        _ => None,
-    })
-}
-
-fn compose_inferred_alternatives(
-    mut alternatives: Vec<InferredAlternative>,
-    parameters: &[Parameter],
-    constraints: &ParameterConstraints,
-    include_subtract: bool,
-    include_multiply: bool,
-) -> Result<Vec<InferredAlternative>, SourceError> {
-    let mut requirements = Vec::new();
-    if include_subtract {
-        requirements.push(inferred_subtract_alternatives(parameters, constraints)?);
-    }
-    if include_multiply {
-        requirements.push(inferred_multiply_alternatives(parameters, constraints)?);
-    }
-    for required in requirements {
-        alternatives.retain(|candidate| {
-            let (actuals, _) = candidate.substitute(&HashMap::new());
-            required.iter().any(|alternative| {
-                alternative.accepts_constraints(&actuals.iter().map(Some).collect::<Vec<_>>())
-            })
-        });
-        let Some(canonical) = canonical_inferred_alternatives(alternatives) else {
-            return Ok(Vec::new());
-        };
-        alternatives = canonical;
-    }
-    Ok(alternatives)
-}
-
-/// Derives the finite `+` schemes for a direct pair of unannotated parameters.
-///
-/// The schemes are created from the body, then narrowed only with other
-/// body-derived singleton facts. They remain private here; callable metadata
-/// publishes them in the following implementation stage.
-fn inferred_plus_alternatives(
-    parameters: &[Parameter],
-    constraints: &ParameterConstraints,
-) -> Result<Vec<InferredAlternative>, SourceError> {
-    let Some(first) = constraints.plus_operands.first() else {
-        return Ok(Vec::new());
-    };
-    let mut alternatives = plus_alternatives();
-    for operands in &constraints.plus_operands {
-        let left = constraints.requirements[&operands.left].value_type.clone();
-        let right = constraints.requirements[&operands.right].value_type.clone();
-        let compatible = plus_alternatives()
-            .into_iter()
-            .filter(|alternative| {
-                alternative.accepts_constraints(&[
-                    (!matches!(left, Type::Unknown)).then_some(&left),
-                    (!matches!(right, Type::Unknown)).then_some(&right),
-                ])
-            })
-            .collect::<Vec<_>>();
-        if compatible.is_empty() {
-            return Err(SourceError::semantic(
-                SourceErrorCode::NoMatchingOverload,
-                "no inferred `+` alternative satisfies the function body requirements",
-                operands.span.clone(),
-            ));
-        }
-        if operands.left == first.left && operands.right == first.right {
-            alternatives.retain(|alternative| compatible.contains(alternative));
-        }
-    }
-    let left_index = parameters
-        .iter()
-        .position(|parameter| parameter.name == first.left)
-        .expect("collected plus operand is a function parameter");
-    let right_index = parameters
-        .iter()
-        .position(|parameter| parameter.name == first.right)
-        .expect("collected plus operand is a function parameter");
-    Ok(alternatives
-        .into_iter()
-        .map(|alternative| {
-            InferredAlternative::new(
-                parameters
-                    .iter()
-                    .enumerate()
-                    .map(|(index, _)| {
-                        if index == left_index {
-                            alternative.parameter_types()[0].clone()
-                        } else if index == right_index {
-                            alternative.parameter_types()[1].clone()
-                        } else {
-                            AlternativeType::concrete(Type::universal())
-                        }
-                    })
-                    .collect(),
-                alternative.result_type().clone(),
-            )
-        })
-        .collect())
-}
-
-fn plus_alternatives() -> Vec<InferredAlternative> {
-    let variable = |index| AlternativeType::variable(AlternativeVariable::new(index));
-    vec![
-        InferredAlternative::new(
-            vec![
-                AlternativeType::concrete(Type::Num),
-                AlternativeType::concrete(Type::Num),
-            ],
-            AlternativeType::concrete(Type::Num),
-        ),
-        InferredAlternative::new(
-            vec![AlternativeType::concrete(Type::Str), variable(0)],
-            AlternativeType::concrete(Type::Str),
-        ),
-        InferredAlternative::new(
-            vec![
-                AlternativeType::list(variable(0)),
-                AlternativeType::list(variable(1)),
-            ],
-            AlternativeType::list(AlternativeType::union([variable(0), variable(1)])),
-        ),
-        InferredAlternative::new(
-            vec![
-                AlternativeType::concrete(Type::Bytes),
-                AlternativeType::concrete(Type::Bytes),
-            ],
-            AlternativeType::concrete(Type::Bytes),
-        ),
-        InferredAlternative::new(
-            vec![
-                AlternativeType::map(variable(0), variable(1)),
-                AlternativeType::map(variable(2), variable(3)),
-            ],
-            AlternativeType::map(
-                AlternativeType::union([variable(0), variable(2)]),
-                AlternativeType::union([variable(1), variable(3)]),
-            ),
-        ),
-    ]
-}
-
-fn inferred_subtract_alternatives(
-    parameters: &[Parameter],
-    constraints: &ParameterConstraints,
-) -> Result<Vec<InferredAlternative>, SourceError> {
-    let Some(first) = constraints.subtract_operands.first() else {
-        return Ok(Vec::new());
-    };
-    let mut alternatives = subtract_alternatives();
-    for operands in &constraints.subtract_operands {
-        let left = constraints.requirements[&operands.left].value_type.clone();
-        let right = constraints.requirements[&operands.right].value_type.clone();
-        let compatible = subtract_alternatives()
-            .into_iter()
-            .filter(|alternative| {
-                alternative.accepts_constraints(&[
-                    (!matches!(left, Type::Unknown)).then_some(&left),
-                    (!matches!(right, Type::Unknown)).then_some(&right),
-                ])
-            })
-            .collect::<Vec<_>>();
-        if compatible.is_empty() {
-            return Err(SourceError::semantic(
-                SourceErrorCode::NoMatchingOverload,
-                "no inferred `-` alternative satisfies the function body requirements",
-                operands.span.clone(),
-            ));
-        }
-        if operands.left == first.left && operands.right == first.right {
-            alternatives.retain(|alternative| compatible.contains(alternative));
-        }
-    }
-    let left_index = parameters
-        .iter()
-        .position(|parameter| parameter.name == first.left)
-        .expect("collected subtract operand is a function parameter");
-    let right_index = parameters
-        .iter()
-        .position(|parameter| parameter.name == first.right)
-        .expect("collected subtract operand is a function parameter");
-    Ok(alternatives
-        .into_iter()
-        .map(|alternative| {
-            InferredAlternative::new(
-                parameters
-                    .iter()
-                    .enumerate()
-                    .map(|(index, _)| {
-                        if index == left_index {
-                            alternative.parameter_types()[0].clone()
-                        } else if index == right_index {
-                            alternative.parameter_types()[1].clone()
-                        } else {
-                            AlternativeType::concrete(Type::universal())
-                        }
-                    })
-                    .collect(),
-                alternative.result_type().clone(),
-            )
-        })
-        .collect())
-}
-
-fn subtract_alternatives() -> Vec<InferredAlternative> {
-    let variable = |index| AlternativeType::variable(AlternativeVariable::new(index));
-    vec![
-        InferredAlternative::new(
-            vec![
-                AlternativeType::concrete(Type::Num),
-                AlternativeType::concrete(Type::Num),
-            ],
-            AlternativeType::concrete(Type::Num),
-        ),
-        InferredAlternative::new(
-            vec![
-                AlternativeType::map(variable(0), variable(1)),
-                AlternativeType::hashable_map_key(),
-            ],
-            AlternativeType::map(variable(0), variable(1)),
-        ),
-    ]
-}
-
-fn inferred_multiply_alternatives(
-    parameters: &[Parameter],
-    constraints: &ParameterConstraints,
-) -> Result<Vec<InferredAlternative>, SourceError> {
-    let Some(first) = constraints.multiply_operands.first() else {
-        return Ok(Vec::new());
-    };
-    let mut alternatives = multiply_alternatives();
-    for operands in &constraints.multiply_operands {
-        let left = constraints.requirements[&operands.left].value_type.clone();
-        let right = constraints.requirements[&operands.right].value_type.clone();
-        let compatible = multiply_alternatives()
-            .into_iter()
-            .filter(|alternative| {
-                alternative.accepts_constraints(&[
-                    (!matches!(left, Type::Unknown)).then_some(&left),
-                    (!matches!(right, Type::Unknown)).then_some(&right),
-                ])
-            })
-            .collect::<Vec<_>>();
-        if compatible.is_empty() {
-            return Err(SourceError::semantic(
-                SourceErrorCode::NoMatchingOverload,
-                "no inferred `*` alternative satisfies the function body requirements",
-                operands.span.clone(),
-            ));
-        }
-        if operands.left == first.left && operands.right == first.right {
-            alternatives.retain(|alternative| compatible.contains(alternative));
-        }
-    }
-    let left_index = parameters
-        .iter()
-        .position(|parameter| parameter.name == first.left)
-        .expect("collected multiply operand is a function parameter");
-    let right_index = parameters
-        .iter()
-        .position(|parameter| parameter.name == first.right)
-        .expect("collected multiply operand is a function parameter");
-    Ok(alternatives
-        .into_iter()
-        .map(|alternative| {
-            InferredAlternative::new(
-                parameters
-                    .iter()
-                    .enumerate()
-                    .map(|(index, _)| {
-                        if index == left_index {
-                            alternative.parameter_types()[0].clone()
-                        } else if index == right_index {
-                            alternative.parameter_types()[1].clone()
-                        } else {
-                            AlternativeType::concrete(Type::universal())
-                        }
-                    })
-                    .collect(),
-                alternative.result_type().clone(),
-            )
-        })
-        .collect())
-}
-
-fn multiply_alternatives() -> Vec<InferredAlternative> {
-    vec![
-        InferredAlternative::new(
-            vec![
-                AlternativeType::concrete(Type::Num),
-                AlternativeType::concrete(Type::Num),
-            ],
-            AlternativeType::concrete(Type::Num),
-        ),
-        InferredAlternative::new(
-            vec![
-                AlternativeType::concrete(Type::Str),
-                AlternativeType::concrete(Type::Num),
-            ],
-            AlternativeType::concrete(Type::Str),
-        ),
-    ]
 }
 
 impl CheckedExpression {
@@ -2732,7 +2053,6 @@ fn function_type(
             })
             .transpose()?
             .unwrap_or(Type::Unknown),
-        inferred_alternatives: Vec::new(),
         result_unproven: None,
         parametric: false,
         bounds: Vec::new(),
@@ -2794,9 +2114,8 @@ fn callable_signature(
     };
     let type_parameters = scoped_type_parameters(own, enclosing);
     let constraints = parameter_constraints(parameters, body, environment)?;
-    let inferred_alternatives = inferred_overload_alternatives(parameters, body, &constraints)?;
     let mut inferred_parameters = solved_parameter_types(&constraints);
-    let expected = apply_expected_parameters(
+    apply_expected_parameters(
         parameters,
         &mut inferred_parameters,
         &expression.span,
@@ -2813,9 +2132,6 @@ fn callable_signature(
     // The enclosing function's parameters are fixed here, not its own.
     signature.generic_arity = own.len();
     signature.bounds = resolve_type_bounds(type_bounds, span, environment)?;
-    if !expected {
-        signature.inferred_alternatives = inferred_alternatives;
-    }
     Ok(Some(signature))
 }
 
@@ -2935,9 +2251,8 @@ fn check_function_body_in_scope(
                 arguments.push(binding_type.clone());
                 // The body relies on the type it sees a parameter with, so the
                 // function checks its argument on entry: any caller may call
-                // it. A type from a body-derived overload alternative is one
-                // of several, which the body is checked against in turn.
-                if parameter.annotation.is_some() || signature.inferred_alternatives.is_empty() {
+                // it, as through a conversion.
+                {
                     let checked = with_bounds_checked(&binding_type, &signature.bounds);
                     scoped.record_boundary_check(
                         span,
@@ -3424,10 +2739,8 @@ fn check_expression_inner(
                 let function_type_parameters =
                     scoped_type_parameters(own_type_parameters, type_parameters);
                 let constraints = parameter_constraints(parameters, body, environment)?;
-                let inferred_alternatives =
-                    inferred_overload_alternatives(parameters, body, &constraints)?;
                 let mut inferred_parameters = solved_parameter_types(&constraints);
-                let expected = apply_expected_parameters(
+                apply_expected_parameters(
                     parameters,
                     &mut inferred_parameters,
                     &expression.span,
@@ -3446,9 +2759,6 @@ fn check_expression_inner(
                 signature.generic_arity = own_type_parameters.len();
                 signature.bounds =
                     resolve_type_bounds(own_type_bounds, &expression.span, environment)?;
-                if !expected {
-                    signature.inferred_alternatives = inferred_alternatives;
-                }
                 environment.record_function(expression.span.clone(), signature.identity());
                 let actual = check_function_body(
                     &expression.span,
@@ -3842,13 +3152,7 @@ fn check_expression_inner(
                 let handled = if let Some(name) = error_name {
                     let mut scoped = environment.clone();
                     scoped.enter_scope();
-                    // Until strict typing is the only typing, it is unknown.
-                    let caught = if super::semantic::strict_typing() {
-                        Type::universal()
-                    } else {
-                        Type::Unknown
-                    };
-                    scoped.declare(name.clone(), SemanticBinding::value(caught));
+                    scoped.declare(name.clone(), SemanticBinding::value(Type::universal()));
                     scoped.enter_handler(name);
                     let handled = check_expression(value, &mut scoped, type_parameters)?;
                     environment.merge_compatible_types(&scoped, &scoped);
@@ -6714,7 +6018,6 @@ fn declare_vm_builtins(environment: &mut Environment) {
                 type_parameter_names: Vec::new(),
                 parameters,
                 result,
-                inferred_alternatives: Vec::new(),
                 result_unproven: Some(false),
                 parametric: false,
                 bounds: Vec::new(),
@@ -6732,7 +6035,6 @@ fn declare_vm_builtins(environment: &mut Environment) {
             type_parameter_names: vec!["T".into()],
             parameters: vec![parameter("value", Type::universal(), false)],
             result: Type::Generic(0),
-            inferred_alternatives: Vec::new(),
             result_unproven: Some(true),
             parametric: false,
             bounds: Vec::new(),
@@ -6753,7 +6055,6 @@ fn declare_vm_builtins(environment: &mut Environment) {
                 parameter("fallback", Type::Generic(0), false),
             ],
             result: Type::Generic(0),
-            inferred_alternatives: Vec::new(),
             result_unproven: Some(true),
             parametric: false,
             bounds: Vec::new(),
@@ -7148,11 +6449,11 @@ fn check_case_pattern(
 /// collection: under strict typing `list` resolves to `list<any|nil>` as an
 /// annotation, but as a constraint it tests that the value is a list, and
 /// the case binds what of the subject is one.
-/// Whether, under strict typing, what a list or map pattern matches of a
-/// value of `value_type` holds values of any type: as it does of an
-/// `any|nil`, such as what an `onerror` handler catches.
+/// Whether what a list or map pattern matches of a value of `value_type`
+/// holds values of any type: as it does of an `any|nil`, such as what an
+/// `onerror` handler catches.
 fn matched_from_any(value_type: &Type) -> bool {
-    super::semantic::strict_typing() && value_type.contains_part(&|part| matches!(part, Type::Any))
+    value_type.contains_part(&|part| matches!(part, Type::Any))
 }
 
 /// What branches of these types give together. Under strict typing a bare
@@ -7160,19 +6461,17 @@ fn matched_from_any(value_type: &Type) -> bool {
 /// beside a `list<str>`, is of the other's type, which an empty one is too:
 /// a union keeps whichever sorts first, and that may be the bare kind.
 fn join_branches(mut results: Vec<Type>) -> Type {
-    if super::semantic::strict_typing() {
-        let typed = |bare: &Type| {
-            results.iter().any(|other| {
-                matches!(
-                    (bare, other),
-                    (Type::List(None), Type::List(Some(_))) | (Type::Map(None), Type::Map(Some(_)))
-                )
-            })
-        };
-        let bare = results.iter().map(typed).collect::<Vec<_>>();
-        let mut flags = bare.into_iter();
-        results.retain(|_| !flags.next().unwrap_or(false));
-    }
+    let typed = |bare: &Type| {
+        results.iter().any(|other| {
+            matches!(
+                (bare, other),
+                (Type::List(None), Type::List(Some(_))) | (Type::Map(None), Type::Map(Some(_)))
+            )
+        })
+    };
+    let bare = results.iter().map(typed).collect::<Vec<_>>();
+    let mut flags = bare.into_iter();
+    results.retain(|_| !flags.next().unwrap_or(false));
     Type::union(results)
 }
 
@@ -7254,13 +6553,9 @@ fn subject_root(subject: Option<&Expr>) -> Option<&str> {
     }
 }
 
-/// Under strict typing, a kind with nothing said of its contents, as a
-/// bare `list` a case binds, holds values of any type, as the annotation
-/// `list` does.
+/// A kind with nothing said of its contents, as a bare `list` a case binds,
+/// holds values of any type, as the annotation `list` does.
 fn strict_kind(kind: Type) -> Type {
-    if !super::semantic::strict_typing() {
-        return kind;
-    }
     let universal = || Box::new(Type::universal());
     match kind {
         Type::List(None) => Type::List(Some(universal())),
@@ -7272,9 +6567,6 @@ fn strict_kind(kind: Type) -> Type {
 }
 
 fn kind_test(constraint: Type) -> Type {
-    if !super::semantic::strict_typing() {
-        return constraint;
-    }
     let universal = Type::universal();
     match constraint {
         Type::List(Some(element)) if *element == universal => Type::List(None),
@@ -7552,8 +6844,7 @@ fn check_call(
         }
         // A static import used as a value, as `me = import("selfref")`, is
         // the map of the module's exports, as its binding is.
-        if super::semantic::strict_typing()
-            && matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+        if matches!(&callee.kind, ExprKind::Name(name) if name == "import")
             && environment
                 .lookup("import")
                 .is_none_or(|binding| binding.implicit)
@@ -8529,13 +7820,9 @@ fn check_function_value_call(
     span: &SourceSpan,
 ) -> Result<Type, SourceError> {
     let Type::Function(Some(signature)) = value_type else {
-        // Under strict typing a function of unknown parameters, as a bare
-        // `fn`, gives a value of any type, which is narrowed before use.
-        return Ok(if super::semantic::strict_typing() {
-            Type::universal()
-        } else {
-            Type::Unknown
-        });
+        // A function of unknown parameters, as a bare `fn`, gives a value of
+        // any type, which is narrowed before use.
+        return Ok(Type::universal());
     };
     let Some((result, parameters)) = signature.split_first() else {
         return Ok(Type::Unknown);
@@ -8839,49 +8126,6 @@ fn instantiate_candidate(
     let Some(bound) = bind_arguments(&signature.parameters, arguments, actuals) else {
         return Ok(None);
     };
-    if !signature.inferred_alternatives.is_empty()
-        && bound.values.len() == signature.parameters.len()
-        && !bound
-            .values
-            .iter()
-            .any(|(_, _, actual)| is_dynamic_operation_type(actual))
-    {
-        let mut alternative_actuals = vec![Type::Unknown; signature.parameters.len()];
-        for (index, _, actual) in &bound.values {
-            alternative_actuals[*index] = (*actual).clone();
-        }
-        let alternatives = signature
-            .inferred_alternatives
-            .iter()
-            .filter_map(|alternative| alternative.instantiate(&alternative_actuals))
-            .collect::<Vec<_>>();
-        if alternatives.len() != 1 {
-            if report_mismatch {
-                return Err(SourceError::semantic(
-                    SourceErrorCode::NoMatchingOverload,
-                    if alternatives.is_empty() {
-                        "no inferred overload alternative matches the call"
-                    } else {
-                        "ambiguous inferred overload alternative"
-                    },
-                    span.clone(),
-                ));
-            }
-            return Ok(None);
-        }
-        let (bound_types, result) = alternatives.into_iter().next().expect("one alternative");
-        return Ok(Some(InstantiatedCandidate {
-            bound_types,
-            generic_arity: signature.generic_arity,
-            non_variadic: !signature
-                .parameters
-                .last()
-                .is_some_and(|parameter| parameter.variadic),
-            uses_empty_variadic: bound.uses_empty_variadic,
-            result,
-            identity: signature.identity(),
-        }));
-    }
     for (_, parameter, actual) in &bound.values {
         let actual = (*actual).clone();
         if is_dynamic_operation_type(&actual) {
@@ -9315,7 +8559,7 @@ fn infer_task_payload(
     substitutions: &mut HashMap<usize, Type>,
     span: &SourceSpan,
 ) -> Result<(), SourceError> {
-    infer_payload(expected, actual, substitutions, span, false)
+    infer_payload(expected, actual, substitutions, span)
 }
 
 fn infer_channel_payload(
@@ -9324,7 +8568,7 @@ fn infer_channel_payload(
     substitutions: &mut HashMap<usize, Type>,
     span: &SourceSpan,
 ) -> Result<(), SourceError> {
-    infer_payload(expected, actual, substitutions, span, true)
+    infer_payload(expected, actual, substitutions, span)
 }
 
 fn infer_payload(
@@ -9332,16 +8576,11 @@ fn infer_payload(
     actual: &Type,
     substitutions: &mut HashMap<usize, Type>,
     span: &SourceSpan,
-    preserve_unknown: bool,
 ) -> Result<(), SourceError> {
     let Type::Generic(index) = expected else {
         return infer(expected, actual, substitutions, span);
     };
-    // Under gradual typing a channel of any value leaves `T` to be filled;
-    // under strict typing `any|nil` is its type, as any other.
-    if matches!(actual, Type::Unknown)
-        || (preserve_unknown && actual == &Type::universal() && !super::semantic::strict_typing())
-    {
+    if matches!(actual, Type::Unknown) {
         substitutions.entry(*index).or_insert(Type::Unknown);
         return Ok(());
     }
@@ -11481,7 +10720,6 @@ mod tests {
                 type_parameter_names: Vec::new(),
                 parameters: Vec::new(),
                 result: Type::Unknown,
-                inferred_alternatives: Vec::new(),
                 result_unproven: Some(false),
                 parametric: false,
                 bounds: Vec::new(),
@@ -11529,96 +10767,6 @@ mod tests {
         let constraints = parameter_constraints(&parameters, &body(None), &Environment::new())
             .expect("numeric body requirements collect");
         assert_eq!(constraints.requirements["value"].value_type, Type::Unknown);
-    }
-
-    #[test]
-    fn inferred_plus_alternatives_cover_the_five_runtime_families() {
-        let body = binary(name("left"), Binary::Add, name("right"));
-        let constraints = parameter_constraints(
-            &[parameter("left"), parameter("right")],
-            &body,
-            &Environment::new(),
-        )
-        .expect("plus operands collect");
-        let alternatives =
-            inferred_plus_alternatives(&[parameter("left"), parameter("right")], &constraints)
-                .expect("unconstrained plus body retains every family");
-
-        assert_eq!(
-            alternatives
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-            vec![
-                "(num, num) -> num",
-                "(str, A0) -> str",
-                "(list<A0>, list<A1>) -> list<A0|A1>",
-                "(bytes, bytes) -> bytes",
-                "(map<A0, A1>, map<A2, A3>) -> map<A0|A2, A1|A3>",
-            ]
-        );
-    }
-
-    #[test]
-    fn inferred_plus_alternatives_intersect_numeric_body_facts() {
-        let body = Expr::new(
-            ExprKind::Block(vec![
-                binary(name("left"), Binary::Add, name("right")),
-                binary(name("left"), Binary::Divide, name("right")),
-            ]),
-            span(),
-            test_end(),
-        );
-        let constraints = parameter_constraints(
-            &[parameter("left"), parameter("right")],
-            &body,
-            &Environment::new(),
-        )
-        .expect("numeric body requirements collect");
-        let alternatives =
-            inferred_plus_alternatives(&[parameter("left"), parameter("right")], &constraints)
-                .expect("numeric requirement retains the numeric alternative");
-
-        assert_eq!(
-            alternatives
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-            vec!["(num, num) -> num"]
-        );
-    }
-
-    #[test]
-    fn inferred_subtract_alternatives_preserve_map_keys_without_unifying_them() {
-        let body = binary(name("map"), Binary::Subtract, name("key"));
-        let constraints = parameter_constraints(
-            &[parameter("map"), parameter("key")],
-            &body,
-            &Environment::new(),
-        )
-        .expect("subtract operands collect");
-        let alternatives =
-            inferred_subtract_alternatives(&[parameter("map"), parameter("key")], &constraints)
-                .expect("unconstrained subtraction body retains both families");
-
-        assert_eq!(
-            alternatives
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>(),
-            vec!["(num, num) -> num", "(map<A0, A1>, map-key) -> map<A0, A1>"]
-        );
-        let map = Type::Map(Some((Box::new(Type::Num), Box::new(Type::Str))));
-        assert!(
-            alternatives[1]
-                .instantiate(&[map.clone(), Type::union([Type::Num, Type::Str])])
-                .is_some()
-        );
-        assert!(
-            alternatives[1]
-                .instantiate(&[map, Type::List(Some(Box::new(Type::Num)))])
-                .is_none()
-        );
     }
 
     #[test]
@@ -12189,7 +11337,6 @@ mod tests {
                 inferred: false,
             }],
             result: Type::union([Type::Generic(0), Type::Nil]),
-            inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
             bounds: Vec::new(),
@@ -12363,7 +11510,6 @@ mod tests {
                 inferred: false,
             }],
             result: Type::union([Type::Generic(0), Type::Nil]),
-            inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
             bounds: Vec::new(),
@@ -12514,7 +11660,6 @@ mod tests {
                 },
             ],
             result: Type::Generic(0),
-            inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
             bounds: Vec::new(),

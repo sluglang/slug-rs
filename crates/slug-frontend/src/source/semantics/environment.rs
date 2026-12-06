@@ -6,7 +6,7 @@ use std::{
 
 use slug_vm::{CallableIdentity, ForeignResourceSignature, SourceSpan};
 
-use super::semantic::{EnumIdentity, InferredAlternative, ResourceIdentity, SchemaIdentity, Type};
+use super::semantic::{EnumIdentity, ResourceIdentity, SchemaIdentity, Type};
 
 #[derive(Clone)]
 pub(super) struct CallableParameter {
@@ -52,7 +52,6 @@ pub(super) struct CallableSignature {
     pub(super) type_parameter_names: Vec<String>,
     pub(super) parameters: Vec<CallableParameter>,
     pub(super) result: Type,
-    pub(super) inferred_alternatives: Vec<InferredAlternative>,
     /// Whether a value the checker could not prove may reach a type
     /// parameter in the result, where the function cannot check it: a
     /// caller then checks the result it instantiates. `None` until the
@@ -70,16 +69,11 @@ pub(super) struct CallableSignature {
 
 impl CallableSignature {
     pub(super) fn has_same_input(&self, other: &Self) -> bool {
-        self.generic_arity == other.generic_arity
-            && self.parameters == other.parameters
-            && self.inferred_alternatives == other.inferred_alternatives
+        self.generic_arity == other.generic_arity && self.parameters == other.parameters
     }
 
     pub(super) fn identity(&self) -> CallableIdentity {
-        CallableIdentity::new(format!(
-            "{:?}:{:?}:{:?}",
-            self.generic_arity, self.parameters, self.inferred_alternatives
-        ))
+        CallableIdentity::new(format!("{:?}:{:?}", self.generic_arity, self.parameters))
     }
 }
 
@@ -293,13 +287,9 @@ impl SemanticBinding {
         schemas: Vec<SemanticBinding>,
     ) -> Self {
         // A module used as a value is the map of its exports, which a
-        // computed import also gives: under strict typing, of values of
-        // any type, read by key and narrowed.
-        let value_type = if super::semantic::strict_typing() {
-            Type::Map(Some((Box::new(Type::Str), Box::new(Type::universal()))))
-        } else {
-            Type::Map(None)
-        };
+        // computed import also gives: of values of any type, read by key and
+        // narrowed.
+        let value_type = Type::Map(Some((Box::new(Type::Str), Box::new(Type::universal()))));
         Self {
             value_type,
             callables: Vec::new(),
@@ -1674,7 +1664,6 @@ mod tests {
                 inferred: false,
             }],
             result,
-            inferred_alternatives: Vec::new(),
             result_unproven: Some(false),
             parametric: false,
             bounds: Vec::new(),

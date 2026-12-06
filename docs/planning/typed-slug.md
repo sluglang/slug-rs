@@ -1445,7 +1445,14 @@ preconditions above as the condition for switching; its path is:
   the repository's sources resolves imports and the builtin contract (174
   of 186 compile). Next: the gradual machinery (inferred parameter
   requirements and alternatives, boundary checks of unproven values,
-  `unknown`), then the specification and agent guides.
+  `unknown`), then the specification and agent guides. Step 2 (2026-12-05): `Unknown` stays as the checker's
+  internal could-not-type marker, which the strict report turns into
+  `untyped_parameter` and `untyped_value` (user decision); the gradual
+  branches go, and the inferred overload alternatives (about 1200 lines),
+  which only gave untyped parameters several families. Inference of a
+  parameter's one type from its uses stays, with `nil` from a nil test.
+  Next: what lets an unknown value keep flowing, and the runtime checks
+  only such values needed.
 
 ## Risks
 
