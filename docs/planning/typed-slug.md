@@ -1451,8 +1451,26 @@ preconditions above as the condition for switching; its path is:
   branches go, and the inferred overload alternatives (about 1200 lines),
   which only gave untyped parameters several families. Inference of a
   parameter's one type from its uses stays, with `nil` from a nil test.
-  Next: what lets an unknown value keep flowing, and the runtime checks
-  only such values needed.
+  Part 3: an argument of type `any` is checked as any other (it reached a
+  parameter by a runtime check, and a generic call's type parameter given
+  one was left open, so its result could be bound to anything). Only
+  `unknown`, which the strict report reports where it starts, still passes
+  unchecked, so the checker reports one error rather than a cascade. A tally
+  of every boundary check the repository's sources record found two more
+  holes and some waste: an unannotated `var x = []` gave what was read from
+  it no type, unreported (now `untyped_value`, 12 declarations annotated);
+  `{}` passed for any record (now only one whose fields may be `nil`, which
+  found `{} + {type: k}` was not typed as the record); empty literals, case
+  constructions (an undetermined type argument is now `never`), and generic
+  struct fields (checked against the unsubstituted parameter) were checked
+  when they ran. What remains checked is entry checks, schema field checks
+  for a schema known only when it runs, call results through function
+  values, `foreign` results, conversions, and `cfg` reads, plus three
+  arguments of a recursive union type in `tiny.slug` that the proof of
+  recursive types does not prove. Operations on `any` are still rejected by
+  the strict report, not the checker, which keeps its `narrow first`
+  message. Next: step 3, the specification's gradual sections and the agent
+  guides.
 
 ## Risks
 

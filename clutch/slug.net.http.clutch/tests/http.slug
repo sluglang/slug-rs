@@ -326,5 +326,5 @@ val refusesWhatIsNotAMultipartForm = fn() {
     assertEqual(status(fn() { http.multipart(request("POST", "/") + {headers: {"content-type": "text/plain"}}, 100) }), 415)
     assertEqual(status(fn() { http.multipart(request("POST", "/") + {headers: {"content-type": "multipart/form-data"}}, 100) }), 400)
     val truncated = http.multipart(trickled("multipart/form-data; boundary=XyZ", "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nno end"), 1000)
-    assertEqual(status(fn() { (truncated.next() ?? {}).text(100) }), 400)
+    assertEqual(status(fn() { must(truncated.next()).text(100) }), 400)
 }

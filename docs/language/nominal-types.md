@@ -128,8 +128,10 @@ val unwrapOr = fn<T>(r:Result<T, str>, fallback:T):T {
   argument per parameter, covariantly, as a generic schema's struct does;
   bare `Result` leaves them unknown. Construction infers a case's type
   arguments from its fields, and diagnostics show its type as the case,
-  `Result.Ok<num, unknown>`, where a type argument no field determines is
-  unknown. `Result.Ok` is also a type annotation, for that case's values.
+  `Result.Ok<num, never>`, where a type argument no field determines is
+  `never`, as the case holds no value of it: `Result.Ok { value: 3 }`
+  conforms to `Result<num, E>` for every `E`. `Result.Ok` is also a type
+  annotation, for that case's values.
 - **Patterns.** A case is matched by a whole-pattern type constraint,
   `{value}: Result.Ok` or `_: Result.Error`. The pattern's fields take their
   types from the subject's type arguments, so `value` is a `num` when the

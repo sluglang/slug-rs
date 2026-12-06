@@ -1552,7 +1552,11 @@ So does one that is an element of a list literal checked against a list of
 tuples, as `[[1, 2]]` for a `list<[num, num]>`, a value of a map literal
 checked against, or added to, a map of tuples, one appended or prepended to
 a list of tuples, as `pairs :+ [x, y]`, and a tuple field's value in a
-field update, `s + { field: [x, y] }`. An empty `[]` or `{}` is of any list or map type expected of it, and
+field update, `s + { field: [x, y] }`. An empty `[]` or `{}` is of any list or map type expected of it,
+and `{}` of a record type whose every field may be `nil`. Since an empty
+literal says nothing of what it holds, a declaration from one is annotated,
+as `var seen:list<num> = []`; without an annotation it is a compile error
+(`untyped_value`).
 `xs ?? []`, for `xs` a `list<T>|nil`, is a `list<T>`.
 A tuple is assignable to a tuple of the same length whose elements its own
 are assignable to, and to a list whose element type its elements are; it takes

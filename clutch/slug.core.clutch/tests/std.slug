@@ -4,7 +4,7 @@ val {assertEqual, assertThrows} = import("slug.test")
 
 @test
 val timesCallsInOrder = fn() {
-    var seen = []
+    var seen:list<num> = []
     assertEqual(times(3, fn(i) { seen = seen :+ i }), nil)
     assertEqual(seen, [0, 1, 2])
     times(0, fn(i) { seen = seen :+ i })

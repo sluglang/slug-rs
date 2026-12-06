@@ -494,7 +494,7 @@ fn payload_enum_mistakes_are_named() {
         ),
         (
             "val r:Result<num, str> = Result.Ok { value: \"s\" }",
-            "expected Result<num, str>, got Result.Ok<str, unknown>",
+            "expected Result<num, str>, got Result.Ok<str, never>",
         ),
         (
             "val r:Result<num> = Result.Ok { value: 1 }",
@@ -510,7 +510,7 @@ fn payload_enum_mistakes_are_named() {
         ),
         (
             "val s:Shape = Result.Ok { value: 1 }",
-            "expected Shape, got Result.Ok<num, unknown>",
+            "expected Shape, got Result.Ok<num, never>",
         ),
         (
             "val c = Shape.Circle { size: 1 }",

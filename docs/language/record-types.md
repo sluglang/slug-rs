@@ -66,7 +66,9 @@ A map literal whose keys are all distinct string constants, as in
 of its value, and that is also its map type, `map<str, str|num>`. So a
 literal may be passed where a record type or a map type is expected. A
 literal with any other key, and the empty literal `{}`, has a map type as
-before. The checker keeps the record type through bindings, `+` of two such
+before. `{}` conforms to a record type only when every field the type lists
+may be `nil`, which a field `{}` lacks reads: `{}` is a `{x: num|nil}`, not a
+`{x: num}`. The checker keeps the record type through bindings, `+` of two such
 literals, which gives the right one's type at a shared key, and a record's
 field update, which gives each replaced field its new type. A `var` declared from a map literal
 takes its map type, since later values need not have the same keys.

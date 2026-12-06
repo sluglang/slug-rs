@@ -755,9 +755,9 @@ export val parseInlines = fn(text:str, refs:map<str, Reference>, maxDepth:num, p
     // input does not rescan it: the last position of each backtick run
     // length once a scan reached the end, and which raw HTML closers are
     // absent.
-    var backticks = {}
+    var backticks:map<num, num> = {}
     var scannedBackticks = false
-    var missing = {}
+    var missing:map<str, bool> = {}
 
     // --- Emphasis ---
 
@@ -801,7 +801,7 @@ export val parseInlines = fn(text:str, refs:map<str, Reference>, maxDepth:num, p
     // Resolves the emphasis among the delimiters from id `bottom` on, then
     // removes them.
     val processEmphasis = fn(bottom:num) {
-        var openersBottom = {}
+        var openersBottom:map<str, num> = {}
         val earliest = fn(d:num, found:num):num {
             if (d >= 0 && d >= bottom) { recur(delimPrev[d] ?? -1, d) } else { found }
         }

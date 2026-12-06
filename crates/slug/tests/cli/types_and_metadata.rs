@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn body_derived_known_calls_preserve_static_and_dynamic_boundaries() {
+fn body_derived_known_calls_check_their_arguments_statically() {
     let path = fixture_path("body-derived-call-inference");
     fs::write(
         &path,
@@ -43,25 +43,26 @@ fn body_derived_known_calls_preserve_static_and_dynamic_boundaries() {
         &path,
         "val divide = fn(value) { value / 10 }\nval apply = fn(value) { divide(value) }\nval input:any|nil = \"text\"\napply(input)\n",
     )
-    .expect("write dynamic inferred call");
+    .expect("write call of a value of any type");
     let output = slug()
         .arg(&path)
         .output()
-        .expect("run dynamic inferred call");
+        .expect("run call of a value of any type");
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(
-        String::from_utf8(output.stderr)
-            .expect("stderr is UTF-8")
-            .starts_with("slug: runtime error:"),
-        "dynamic calls must retain checked runtime diagnostics"
+        stderr.starts_with(
+            "slug: semantic error: expected num, got any|nil; a value of any type is narrowed first"
+        ),
+        "an argument of type any is narrowed before the call: {stderr}"
     );
 
     fs::remove_file(path).expect("remove body-derived call source");
 }
 
 #[test]
-fn body_derived_nil_guards_preserve_static_and_dynamic_boundaries() {
+fn body_derived_nil_guards_check_their_arguments_statically() {
     let path = fixture_path("body-derived-nil-inference");
     fs::write(
         &path,
@@ -105,18 +106,18 @@ fn body_derived_nil_guards_preserve_static_and_dynamic_boundaries() {
         &path,
         "val nil_first = fn(value) { if (value == nil) { 0 } else { value / 10 } }\nval input:any|nil = \"text\"\nnil_first(input)\n",
     )
-    .expect("write dynamic nil-guard call");
+    .expect("write nil-guard call of a value of any type");
     let output = slug()
         .arg(&path)
         .output()
-        .expect("run dynamic nil-guard call");
+        .expect("run nil-guard call of a value of any type");
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(
         String::from_utf8(output.stderr)
             .expect("stderr is UTF-8")
-            .starts_with("slug: runtime error:"),
-        "dynamic calls must retain checked runtime diagnostics"
+            .contains("a value of any type is narrowed first"),
+        "an argument of type any is narrowed before the call"
     );
 
     fs::remove_file(path).expect("remove nil-guard source");

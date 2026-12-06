@@ -24,6 +24,17 @@ pub(super) fn is_map_key_type(value: &Type) -> bool {
     }
 }
 
+/// Whether `value_type` is, or has a member, the checker could not type:
+/// strict typing reports where that starts, so what it reaches is not
+/// checked again. A value of `any` is checked as any other.
+pub(super) fn holds_unknown(value_type: &Type) -> bool {
+    match value_type {
+        Type::Unknown => true,
+        Type::Union(members) => members.iter().any(holds_unknown),
+        _ => false,
+    }
+}
+
 pub(super) fn is_dynamic_operation_type(value_type: &Type) -> bool {
     match value_type {
         Type::Unknown | Type::Any => true,

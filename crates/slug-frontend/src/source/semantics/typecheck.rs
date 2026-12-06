@@ -26,7 +26,7 @@ mod coverage;
 mod type_relations;
 
 use type_relations::{
-    is_dynamic_operation_type, is_map_key_type, type_intersection, type_subtract,
+    holds_unknown, is_dynamic_operation_type, is_map_key_type, type_intersection, type_subtract,
 };
 
 pub(super) fn analyze_with_imports(
@@ -3780,10 +3780,12 @@ fn check_expression_inner(
                             require(&expected.value_type, &actual, &value.span)
                         }
                         .map_err(|error| explain_nil_start(error, value, environment))?;
+                        // A generic field is checked as of the type arguments
+                        // inferred so far, which include its own.
                         environment.record_boundary_check(
                             &expression.span,
                             &actual,
-                            &expected.value_type,
+                            &super::semantic::substitute(&expected.value_type, &substitutions),
                             CheckPlace::Field(name.clone()),
                         );
                     }
@@ -3802,10 +3804,12 @@ fn check_expression_inner(
                     .with_extent(expression));
                 }
                 // A schema reached through a module, as in `shapes.Point {...}`,
-                // has its identity on the member's binding.
+                // has its identity on the member's binding. A type argument no
+                // field given determines types no value the struct holds, as
+                // the error type of `Result.Ok {value: 1}`: it is `never`.
                 let arguments = schema_binding.as_ref().map_or_else(Vec::new, |schema| {
                     (0..schema.schema_arity)
-                        .map(|index| substitutions.get(&index).cloned().unwrap_or(Type::Unknown))
+                        .map(|index| substitutions.get(&index).cloned().unwrap_or(Type::Never))
                         .collect()
                 });
                 Ok(schema_binding
@@ -4488,6 +4492,10 @@ fn add_result(left: &Type, right: &Type, span: &SourceSpan) -> Result<Type, Sour
     if let Some(merged) = record_merge(left, right, span)? {
         return Ok(merged);
     }
+    // An empty map merged with a map literal gives the literal's fields.
+    if matches!(left, Type::Map(None)) && matches!(right, Type::Record { map: true, .. }) {
+        return Ok(right.clone());
+    }
     // A struct or record merged with a map whose keys are known only when
     // it runs, as `p + {[k]: v}` or `p + changes`: each key must be a
     // string, and the copy checks that it names a field of the right type.
@@ -4520,7 +4528,7 @@ fn add_result(left: &Type, right: &Type, span: &SourceSpan) -> Result<Type, Sour
         && matches!(right, Type::Record { map: true, .. })
         && members
             .iter()
-            .all(|member| matches!(member, Type::Record { map: true, .. }))
+            .all(|member| matches!(member, Type::Record { map: true, .. } | Type::Map(None)))
     {
         let merged = members
             .iter()
@@ -7888,7 +7896,7 @@ fn expect_function_argument(
         expected_seed(signature, earlier, expected, &value.span)
     });
     for (earlier_parameter, actual) in signature.parameters.iter().zip(earlier) {
-        if earlier_parameter.variadic || is_dynamic_operation_type(actual) {
+        if earlier_parameter.variadic || holds_unknown(actual) {
             continue;
         }
         // A mismatch is reported when the call is checked.
@@ -8026,10 +8034,7 @@ fn expected_seed(
 ) -> HashMap<usize, Type> {
     let mut from_arguments = HashMap::new();
     for (parameter, actual) in signature.parameters.iter().zip(actuals) {
-        if parameter.variadic
-            || is_dynamic_operation_type(actual)
-            || matches!(actual, Type::Function(_))
-        {
+        if parameter.variadic || holds_unknown(actual) || matches!(actual, Type::Function(_)) {
             continue;
         }
         let _ = infer(&parameter.value_type, actual, &mut from_arguments, span);
@@ -8128,7 +8133,7 @@ fn instantiate_candidate(
     };
     for (_, parameter, actual) in &bound.values {
         let actual = (*actual).clone();
-        if is_dynamic_operation_type(&actual) {
+        if holds_unknown(&actual) {
             continue;
         }
         if let Err(error) = infer(&parameter.value_type, &actual, &mut substitutions, span) {
@@ -8164,7 +8169,7 @@ fn instantiate_candidate(
             continue;
         };
         let argument = argument.widen_literal_record();
-        if !is_dynamic_operation_type(&argument) && !argument.meets_bound(bound) {
+        if !holds_unknown(&argument) && !argument.meets_bound(bound) {
             if report_mismatch {
                 let name = signature
                     .type_parameter_names
@@ -10097,6 +10102,42 @@ mod tests {
     }
 
     #[test]
+    fn an_argument_of_any_type_is_narrowed_first() {
+        // As a binding is, so a parameter is a guarantee, not a check.
+        refuses(
+            "val f = fn(n:num):num { n }\nval v:any|nil = 1\nf(v)\n",
+            "expected num, got any|nil; a value of any type is narrowed first",
+        );
+        // A type argument inferred from one is `any`, as is what it gives.
+        refuses(
+            "val id = fn<T>(x:T):T { x }\nval v:any = 1\nval n:num = id(v)\n",
+            "expected num, got any; a value of any type is narrowed first",
+        );
+    }
+
+    #[test]
+    fn a_declaration_from_an_empty_literal_names_its_element_type() {
+        // Nothing after `[]` gives `rows` an element type, so `rows[0]`
+        // would have none.
+        refuses(
+            "val f = fn():num {\n  var rows = []\n  rows = rows :+ 1\n  rows[0]\n}\n",
+            "`rows` starts as an empty list, which gives it no element type",
+        );
+        compiles(
+            "val f = fn():num {\n  var rows:list<num> = []\n  rows = rows :+ 1\n  rows[0]\n}\n",
+        );
+    }
+
+    #[test]
+    fn an_empty_map_is_a_record_only_of_nilable_fields() {
+        refuses(
+            "val f = fn(r:{x: num}):num { r.x }\nf({})\n",
+            "expected {x: num}, got map: the empty map has no field `x`",
+        );
+        compiles("val f = fn(r:{x: num|nil}):num|nil { r.x }\nf({})\n");
+    }
+
+    #[test]
     fn a_computed_import_is_a_map_of_any_value() {
         refuses(
             "val name = \"slug.\" + \"std\"\nval std = import(name)\nval z:bool = std\n",
@@ -10476,11 +10517,12 @@ mod tests {
 
     #[test]
     fn a_call_checks_its_unproven_arguments_where_it_is() {
-        // `f(1, m.k)` proves `1` and not `m.k`: the call checks `m.k`
+        // `f(1, m.k)` proves `1` and not `m.k`, a field `m`'s type does not
+        // list, which the checker could not type: the call checks `m.k`
         // against `str`, at line 3, before it enters past `f`'s own checks.
         let checks = recorded_checks(
             "val f = fn(n:num, s:str):str { s }\n\
-             val g = fn(m:map) {\n\
+             val g = fn(m:{a: num}) {\n\
                f(1, m.k)\n\
              }\n",
         );

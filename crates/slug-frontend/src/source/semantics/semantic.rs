@@ -1140,6 +1140,9 @@ impl Type {
                     None if *map && Self::Nil.is_assignable_to(expected) => return None,
                     None => return Some(format!("field `{shown}` is missing")),
                 },
+                Self::Map(None) if !Self::Nil.is_assignable_to(expected) => {
+                    return Some(format!("the empty map has no field `{shown}`"));
+                }
                 Self::Map(Some((_, value))) => {
                     let value = Self::union([value.as_ref().clone(), Self::Nil]);
                     if value.is_assignable_to(expected) {
@@ -1188,9 +1191,16 @@ impl Type {
                     }
                 })
             }
-            // A map or struct whose contents the checker does not know, which
-            // only a runtime check can show conforms.
-            Self::Map(None) => !proving() || accept_every_value(expected),
+            // An empty map, which strict typing leaves as the only map of no
+            // key or value type, reads `nil` for every field.
+            Self::Map(None) => {
+                (!exact || expected.is_empty())
+                    && expected
+                        .iter()
+                        .all(|(_, expected)| Self::Nil.is_assignable_to(expected))
+            }
+            // A struct whose schema the checker does not know, which only a
+            // runtime check can show conforms.
             Self::Struct(None, _) => !exact && (!proving() || accept_every_value(expected)),
             // A map may lack any key, which then reads `nil`.
             Self::Map(Some((_, value))) => {
@@ -1252,13 +1262,12 @@ fn optional_argument_assignable(actual: Option<&Type>, expected: Option<&Type>) 
 
 /// Lists, maps, and tasks only give their elements out, so one whose elements
 /// fit the expected element type fits; a channel, which also takes them in,
-/// matches exactly.
+/// matches exactly. One of no element type is empty, as strict typing reports
+/// any other where it starts, so fits any.
 fn optional_covariant_assignable(actual: Option<&Type>, expected: Option<&Type>) -> bool {
     match (actual, expected) {
-        (_, None) => true,
-        (None | Some(Type::Unknown), Some(expected)) => {
-            !proving() || expected.accepts_every_value()
-        }
+        (_, None) | (None, Some(_)) => true,
+        (Some(Type::Unknown), Some(expected)) => !proving() || expected.accepts_every_value(),
         (Some(actual), Some(expected)) => actual.is_assignable_to(expected),
     }
 }
@@ -1268,10 +1277,8 @@ fn optional_pair_assignable(
     expected: Option<&(Box<Type>, Box<Type>)>,
 ) -> bool {
     match (actual, expected) {
-        (_, None) => true,
-        (None, Some((key, value))) => {
-            !proving() || (key.accepts_every_value() && value.accepts_every_value())
-        }
+        // One of no key or value type is empty, as an element-less list is.
+        (_, None) | (None, Some(_)) => true,
         (Some(actual), Some(expected)) => {
             actual.0.is_assignable_to(&expected.0) && actual.1.is_assignable_to(&expected.1)
         }

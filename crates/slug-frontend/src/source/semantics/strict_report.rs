@@ -225,6 +225,14 @@ fn untyped_message(detail: &str) -> String {
              give that value a type that does, or convert what it gives with `as`"
         );
     }
+    if let Some(name) = named("starts empty `") {
+        let example = detail.split('`').nth(3).unwrap_or_default();
+        let keyword = detail.rsplit(' ').next().unwrap_or("list");
+        return format!(
+            "`{name}` starts as an empty {keyword}, which gives it no element type: annotate \
+             it with the type of what it will hold, as `{example}`"
+        );
+    }
     if let Some(name) = named("module value `") {
         if detail.ends_with("read before it is declared") {
             return format!(
@@ -404,6 +412,13 @@ impl Survey<'_> {
                     self.note(expression, "bare", bare.to_string());
                 }
             }
+            ExprKind::Declare {
+                annotation: None,
+                mutable,
+                pattern: super::ast::Pattern::Binding(name),
+                value,
+                ..
+            } => self.empty_start(expression, *mutable, name, value),
             // A conversion gives the value it converts its type, so that
             // value may have none, as what a host function returns: only
             // what it is made of is surveyed.
@@ -444,6 +459,30 @@ impl Survey<'_> {
         self.origin(expression);
         self.any_operation(expression);
         expression.for_each_child(|child| self.visit(child));
+    }
+
+    /// An unannotated declaration from an empty literal: it gives what it
+    /// declares no element type, which nothing after it adds, so what is
+    /// read from it is unknown.
+    fn empty_start(&mut self, expression: &Expr, mutable: bool, name: &str, value: &Expr) {
+        if !is_empty_literal(value)
+            || !matches!(
+                self.type_of(value),
+                Some(Type::List(None) | Type::Map(None))
+            )
+        {
+            return;
+        }
+        let (keyword, example) = match &value.kind {
+            ExprKind::List(_) => ("list", "list<num> = []"),
+            _ => ("map", "map<str, num> = {}"),
+        };
+        let declaration = if mutable { "var" } else { "val" };
+        self.note(
+            expression,
+            "unknown",
+            format!("starts empty `{name}` `{declaration} {name}:{example}` {keyword}"),
+        );
     }
 
     fn annotations(

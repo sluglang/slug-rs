@@ -372,7 +372,7 @@ export val landShare = fn(world:num, cx:num, cy:num, size:num):num {
 val regions = fn(rows:list<str>, passable:fn<bool, str>):list<list<num>> {
     val ok = fn(x:num, y:num):bool { x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT && passable(rows[y][x]) }
     val steps = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]
-    var seen = {}
+    var seen:map<num, bool> = {}
     val fill = fn(queue:list<num>, head:num):list<num> {
         if (head == len(queue)) { return queue }
         val c = queue[head]
@@ -509,7 +509,7 @@ val surface = fn(world:num, cx:num, cy:num, size:num):Chunk {
 // them or on the squares in `blocked`.
 val stockSurface = fn(lv:{map: list<str>}, keep:list<Thing>, blocked:list<Spot>, n:num):{items: list<Thing>, monsters: list<Monster>} {
     var items = keep
-    var monsters = []
+    var monsters:list<Monster> = []
     val taken = fn(list:list<Spot>, x:num, y:num):bool {
         val go = fn(i:num):bool {
             if (i == len(list)) { false } else if (list[i].x == x && list[i].y == y) { true } else { recur(i + 1) }
@@ -575,7 +575,7 @@ val outdoorSpot = fn(lv:Chunk):Spot {
 // The dungeon.
 
 val build = fn(world:num, cx:num, cy:num, depth:num, size:num):Chunk {
-    var rows = []
+    var rows:list<str> = []
     val blank = fn(i:num) {
         if (i < HEIGHT) {
             rows = rows :+ (BLANK * WIDTH)
@@ -583,9 +583,9 @@ val build = fn(world:num, cx:num, cy:num, depth:num, size:num):Chunk {
         }
     }
     blank(0)
-    var items = []
-    var monsters = []
-    var rooms = []
+    var items:list<Thing> = []
+    var monsters:list<Monster> = []
+    var rooms:list<Room> = []
 
     val at = fn(x:num, y:num):str { rows[y][x] }
     val occupied = fn(list:list<Spot>, x:num, y:num):bool {
@@ -743,7 +743,7 @@ val build = fn(world:num, cx:num, cy:num, depth:num, size:num):Chunk {
             route(s, exit(rooms[b], "north"), false)
         }
     }
-    var joined = []
+    var joined:list<[num, num]> = []
     val join = fn(a:num, b:num):nil {
         if (a < b) { connect(a, b) } else { connect(b, a) }
         joined = joined :+ [a, b] :+ [b, a]

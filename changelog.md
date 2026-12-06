@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Breaking:** a value of type `any` is narrowed before it is passed as an
+  argument, as before it is bound or returned (the switch to strict typing,
+  step 2): `f(v)` with `v:any` and `f` taking a `num` is a compile error,
+  where it was checked when it ran, and a generic call infers `any` for a
+  type parameter given one, so `val n:num = id(v)` is an error too, where it
+  ran and held a string. An unannotated declaration from an empty literal,
+  `var seen = []`, is an `untyped_value` error that asks for the element
+  type, `var seen:list<num> = []`: nothing after it gave it one, so what was
+  read from it had no type. `{}` is a record only of fields that may be
+  `nil`, so `f({})` where `f` takes `{x: num}` is a compile error, where it
+  failed when it ran. A type argument no field of a construction determines
+  is `never`, so `Result.Ok {value: 1}` is proven a `Result<num, str>`. An
+  empty literal is proven of any list or map type wanted of it, so it, and
+  a case or generic struct construction, is no longer checked when it runs;
+  across the repository, what is still checked is a function's parameters on
+  entry, a call's result through a function value, a `foreign` function's
+  result, a conversion, and a `cfg` read.
 - The gradual machinery goes (the switch to strict typing, step 2): the
   checker's gradual branches, and inferred overload alternatives, the
   correlated schemes a function whose body applies `+`, `-`, or `*` to two

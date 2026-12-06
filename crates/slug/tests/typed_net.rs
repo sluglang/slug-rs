@@ -567,7 +567,7 @@ fn serves_200_concurrent_clients_each_their_own_data() {
              echo()\n\
              send(done, true)\n\
          }\n\
-         val acceptAll = fn(tasks:list):list {\n\
+         val acceptAll = fn(tasks:list<task>):list<task> {\n\
              match tcp.accept(listener) {\n\
                  nil => tasks\n\
                  connection => recur(tasks :+ spawn { serve(connection) })\n\

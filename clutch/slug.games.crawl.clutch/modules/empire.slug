@@ -367,7 +367,7 @@ export val create = fn(seed:num, size:num, settlements:list<{kind: str, name: st
     val towns = filter(settlements, fn(s) { s.kind == "town" })
     val seats = [towns[0], if (len(towns) > 1) { towns[len(towns) - 1] } else { towns[0] }]
     val trait = fn():num { rng.below(5) - 2 }
-    var holds = {}
+    var holds:map<str, num> = {}
     var humans = 0
     val factions = map(FOUNDING, fn(folk) {
         val seat = if (folk == "humans") {
