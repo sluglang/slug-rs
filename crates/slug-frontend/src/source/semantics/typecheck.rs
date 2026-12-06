@@ -643,8 +643,13 @@ impl ParameterConstraints {
                         self.collect(subject)?;
                     }
                     let mut paths = Vec::new();
-                    for case in cases {
+                    for (index, case) in cases.iter().enumerate() {
                         let mut path = self.path(|constraints| {
+                            // An earlier case whose patterns always match ran
+                            // its guard, and it failed, before this case.
+                            for guard in always_tried_guards(&cases[..index]) {
+                                constraints.collect(guard)?;
+                            }
                             for pattern in &case.patterns {
                                 constraints.collect_pattern(&pattern.pattern)?;
                             }
@@ -910,8 +915,11 @@ impl ParameterConstraints {
                     self.collect_known_calls(subject, environment)?;
                 }
                 let mut paths = Vec::new();
-                for case in cases {
+                for (index, case) in cases.iter().enumerate() {
                     let mut path = self.path(|constraints| {
+                        for guard in always_tried_guards(&cases[..index]) {
+                            constraints.collect_known_calls(guard, environment)?;
+                        }
                         if let Some(guard) = &case.guard {
                             constraints.collect_known_calls(guard, environment)?;
                         }
@@ -1185,6 +1193,18 @@ fn assume_short_circuit(
 }
 
 /// A case's guard shows what its equalities do on the case's path.
+/// The guards of `earlier` cases that every value reaching a later case has
+/// run: those of cases whose patterns all match whatever they are given.
+fn always_tried_guards(earlier: &[MatchCase]) -> impl Iterator<Item = &Expr> {
+    earlier.iter().filter_map(|case| {
+        case.patterns
+            .iter()
+            .all(|pattern| is_irrefutable_pattern(&pattern.pattern))
+            .then_some(case.guard.as_ref())
+            .flatten()
+    })
+}
+
 fn assume_match_case(path: &mut ConstraintPath, case: &MatchCase) {
     if let Some(guard) = &case.guard {
         assume(path, guard, true);
@@ -1565,6 +1585,62 @@ impl ModuleOrder {
         self.state[index] = CheckState::Checked;
         Ok(())
     }
+}
+
+/// How many times a recursive function's body is checked to find its result.
+const MAX_RECURSIVE_RESULT_ROUNDS: usize = 4;
+
+/// The result of the function literal `value`, declared as `name` with
+/// `signature`, when it calls itself and declares no result: a trial assumes
+/// its calls to itself give nothing, so the paths that do not recurse give a
+/// first result, and each next trial assumes the result the last one found
+/// until the body gives no more than that. As a declared result would be, the
+/// assumption is then proven, since the body gives only what it assumes its
+/// calls do. `None` when a trial fails, its result is unknown, or the rounds
+/// run out, and the function is checked as it would be otherwise.
+fn recursive_result(
+    name: &str,
+    signature: &CallableSignature,
+    value: &Expr,
+    span: &SourceSpan,
+    environment: &Environment,
+    type_parameters: &[String],
+) -> Option<Type> {
+    let ExprKind::Function {
+        return_annotation: None,
+        ..
+    } = &value.kind
+    else {
+        return None;
+    };
+    let mut named = Vec::new();
+    let itself = HashMap::from([(name.to_string(), Vec::new())]);
+    named_functions(value, &itself, &[], &mut named);
+    if named.is_empty() {
+        return None;
+    }
+    let mut assumed = Type::Never;
+    for _ in 0..MAX_RECURSIVE_RESULT_ROUNDS {
+        let mut trial = environment.speculative();
+        let mut assuming = signature.clone();
+        assuming.result = assumed.clone();
+        trial
+            .declare_callable(name.to_string(), assuming, span)
+            .ok()?;
+        let Ok(Type::Function(Some(types))) = check_expression(value, &mut trial, type_parameters)
+        else {
+            return None;
+        };
+        let found = types.first()?.clone();
+        if found == Type::Never || found.clone().widen_unknown() != found {
+            return None;
+        }
+        if assumed != Type::Never && found.is_assignable_to(&assumed) {
+            return Some(assumed);
+        }
+        assumed = Type::union([assumed, found]);
+    }
+    None
 }
 
 /// The names of `functions` that `expression` mentions anywhere in it,
@@ -2614,12 +2690,26 @@ fn check_expression_inner(
                 {
                     expect_down(value, &expected, environment);
                 }
-                let callable = if let Pattern::Binding(name) = pattern {
+                let mut callable = if let Pattern::Binding(name) = pattern {
                     callable_signature(value, &expression.span, environment, type_parameters)?
                         .map(|signature| (name.clone(), signature))
                 } else {
                     None
                 };
+                // A function that calls itself, its result not declared, is
+                // checked as declared to give what its body is found to.
+                if let Some((name, signature)) = &mut callable
+                    && let Some(result) = recursive_result(
+                        name,
+                        signature,
+                        value,
+                        &expression.span,
+                        environment,
+                        type_parameters,
+                    )
+                {
+                    signature.result = result;
+                }
                 if let Some((name, signature)) = &callable {
                     environment.declare_callable(
                         name.clone(),
@@ -11047,6 +11137,51 @@ mod tests {
         let constraints = parameter_constraints(&parameters, &body(None), &Environment::new())
             .expect("numeric body requirements collect");
         assert_eq!(constraints.requirements["value"].value_type, Type::Unknown);
+    }
+
+    #[test]
+    fn a_guard_every_later_case_passes_constrains_their_paths() {
+        // `_` always matches, so `n < 2` runs before the second case too:
+        // both paths compare `n` with a number.
+        compiles("val f = fn(n):num match {\n  _ if n < 2 => n\n  _ => n - 1\n}\nprintln(f(3))\n");
+        // A guard after a pattern that may fail does not run on every path.
+        refuses(
+            "val f = fn(n) match {\n  0 if n < 2 => 1\n  _ => n\n}\nprintln(f(3))\n",
+            "parameter `n` has no type",
+        );
+    }
+
+    #[test]
+    fn a_recursive_function_gives_what_its_other_paths_do() {
+        // The paths that do not recurse give `num`, and assuming the calls
+        // do too, so does the body.
+        compiles(
+            "var fib = fn(n) match {\n  _ if n < 2 => n\n  _ => return fib(n - 2) + fib(n - 1)\n}\nval out:num = fib(10)\n",
+        );
+        compiles(
+            "val fact = fn(n) { if (n < 2) { 1 } else { n * fact(n - 1) } }\nval out:num = fact(5)\n",
+        );
+        // A loop that ends with `nil` gives `nil`.
+        compiles("val loop = fn(i:num) { if (i < 3) { loop(i + 1) } }\nloop(0)\n");
+        // A function local to another, using its parameter.
+        compiles(
+            "val outer = fn(k:num) {\n  val go = fn(i) { if (i <= 0) { 0 } else { k + go(i - 1) } }\n  go(3)\n}\nval out:num = outer(2)\n",
+        );
+        // A result that widens as it recurs: the second round assumes `num`
+        // and finds `num|str`, which the third round proves.
+        compiles(
+            "val f = fn(n:num) { if (n == 0) { 1 } else { if (n > 5) { \"big\" } else { f(n - 1) } } }\nval out:num|str = f(3)\n",
+        );
+        // The inferred result is checked where it is used.
+        refuses(
+            "val fact = fn(n) { if (n < 2) { 1 } else { n * fact(n - 1) } }\nval s:str = fact(3)\n",
+            "expected str, got num",
+        );
+        // A function that only calls itself gives nothing it can be typed by.
+        refuses(
+            "val f = fn(n:num) { f(n + 1) }\nval out = f(1)\n",
+            "what `f` returns has no type",
+        );
     }
 
     #[test]

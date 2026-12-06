@@ -40,7 +40,15 @@ value.
 Slug is strictly typed: every value has a static type, inferred or annotated,
 or the program does not compile. Annotate a parameter whose uses do not show
 its type (`untyped_parameter`): `fn(x) { x / 2 }` is inferred as `num`, but
-`fn(a, b) { a + b }` needs `a:num, b:num` or the like. Annotate a declaration
+`fn(a, b) { a + b }` needs `a:num, b:num` or the like. A function literal
+written where a function type is expected (an argument, an annotated binding,
+a typed field or element, or a declared result) takes its parameter types from
+it, so leave those unannotated: with `entries:list<{path: str}>`,
+`each(entries, fn(entry) { entry.path })` makes `entry` a `{path: str}`, and
+`val f:fn<num, str> = fn(s) { len(s) }` makes `s` a `str`. A recursive
+function's result comes from the paths that do not recurse:
+`val fib = fn(n) { if (n < 2) { n } else { fib(n - 2) + fib(n - 1) } }` gives
+`num`, unannotated. Annotate a declaration
 from an empty literal, `var seen:list<str> = []`. A value of type `any|nil`,
 as an element of a bare `list` or `map`, a caught error, or parsed JSON, is
 narrowed with `match`, a nil test, or `as` before it is used, passed to a
