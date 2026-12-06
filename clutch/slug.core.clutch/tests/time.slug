@@ -9,8 +9,11 @@ val nowIsAfter2026 = fn() {
 
 @test
 val clocksAreWholeMilliseconds = fn() {
-    assertTrue(time.nowMs() == int(time.nowMs()))
-    assertTrue(time.monotonicMs() == int(time.monotonicMs()))
+    // One read each: two reads can straddle a millisecond.
+    val now = time.nowMs()
+    val monotonic = time.monotonicMs()
+    assertTrue(now == int(now))
+    assertTrue(monotonic == int(monotonic))
 }
 
 // sleepMs waits on select timers, which a slim runtime leaves out. There

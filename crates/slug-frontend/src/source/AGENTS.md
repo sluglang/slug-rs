@@ -14,7 +14,7 @@ semantic snapshots; `semantics/typecheck/` is the type checker, whose
 `mod.rs` lists its modules by concern. Add checker code to the module whose
 concern it is, not to `mod.rs`, which keeps the entry points and
 `check_expression`'s dispatch.
-`lowering/{compiler,state}.rs` lower analyzed syntax to bytecode.
+`lowering/compiler/` (its `mod.rs` maps the modules) and `lowering/state.rs` lower analyzed syntax to bytecode.
 
 Do not make syntax depend on semantic state, semantic analysis depend on
 bytecode encoding or VM execution, or lowering re-decide semantic rules. Keep

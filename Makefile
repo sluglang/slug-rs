@@ -6,8 +6,11 @@ fmt:
 fmt-check:
 	cargo fmt --all -- --check
 
+# slug-vm alone with its default features: in the workspace, the native tier
+# turns on native-hooks, which hides code only that feature uses.
 lint:
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
+	cargo clippy -p slug-vm --all-targets -- -D warnings
 
 # The interpreter alone: the native tier, on by default, stays off.
 test:

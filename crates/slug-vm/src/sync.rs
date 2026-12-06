@@ -423,6 +423,7 @@ impl<T> Sendable<T> {
     }
 
     /// The wrapped value, on whichever thread holds it.
+    #[cfg(feature = "native-hooks")]
     pub(crate) fn get(&self) -> &T {
         &self.0
     }

@@ -13,7 +13,7 @@ pub use slug_vm::{
 mod assets;
 #[path = "syntax/ast.rs"]
 mod ast;
-#[path = "lowering/compiler.rs"]
+#[path = "lowering/compiler/mod.rs"]
 mod compiler;
 #[path = "syntax/copy_removal.rs"]
 mod copy_removal;
