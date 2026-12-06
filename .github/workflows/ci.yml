@@ -1,14 +1,37 @@
 name: CI
 
+# CI runs when a pull request is opened or updated, and on demand: from the
+# Actions tab or `gh workflow run CI --ref <branch> -f suite=windows`, which
+# runs only the jobs a suite names. Pushes run nothing by themselves, since a
+# branch's pull request is checked, and the merge was checked as that.
 on:
-  push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which jobs to run
+        type: choice
+        default: all
+        options:
+          - all
+          - check
+          - native
+          - windows
+          - thread-sanitizer
+          - embedded
 
 permissions:
   contents: read
 
+# A newer push to a pull request, or another run on demand for the same
+# branch and suite, replaces a run still under way.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.suite || 'all' }}
+  cancel-in-progress: true
+
 jobs:
   check:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'check'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -22,11 +45,13 @@ jobs:
       - run: make ci
 
   native:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'native' || inputs.suite == 'windows'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # The windows suite runs only the Windows leg.
+        os: ${{ fromJSON(inputs.suite == 'windows' && '["windows-latest"]' || '["macos-latest", "ubuntu-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -42,6 +67,7 @@ jobs:
   # compiled at its first entry. Each step runs even when an earlier one
   # fails, so a failure shows which layer breaks.
   native-tier-windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'windows'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -73,6 +99,7 @@ jobs:
 
   # The fork fixtures under ThreadSanitizer, with std rebuilt for it.
   thread-sanitizer:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'thread-sanitizer'
     runs-on: ubuntu-latest
     env:
       SLUG_TSAN_TOOLCHAIN: nightly-2026-11-07
@@ -88,6 +115,7 @@ jobs:
       - run: python3 -I scripts/tsan-forks.py --runs 3
 
   embedded-check:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'embedded'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

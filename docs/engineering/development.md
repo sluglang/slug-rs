@@ -16,6 +16,12 @@ and the clutches' Slug tests. CI runs the same target, and also builds the
 ESP32-S3 firmware: check a `slug-vm` change by running `cargo +esp check` in
 `firmware/slug-esp32-s3` before committing, since the VM is `no_std` there.
 
+CI runs when a pull request is opened or updated, not on every push; a newer
+push to a pull request cancels its run under way. To check a branch without a
+pull request, or only one platform, run it on demand:
+`gh workflow run CI --ref <branch> -f suite=windows`, where `suite` is `all`,
+`check`, `native`, `windows`, `thread-sanitizer`, or `embedded`.
+
 ## Toolchain policy
 
 [`../../rust-toolchain.toml`](../../rust-toolchain.toml) pins the Rust compiler
