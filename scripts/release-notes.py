@@ -23,7 +23,7 @@ LIMIT = 120_000
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("tag")
-    parser.add_argument("--repository", default="babyman/slug-rs")
+    parser.add_argument("--repository", default="sluglang/slug-rs")
     options = parser.parse_args()
 
     match = re.fullmatch(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", options.tag)
