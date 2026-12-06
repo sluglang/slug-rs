@@ -46,7 +46,8 @@ fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
         module_values: module_values(expressions),
         caught: Vec::new(),
         callees: HashSet::new(),
-        namespaces: HashSet::new(),
+        shadowed: HashSet::new(),
+        discarded: HashSet::new(),
         parameters: Vec::new(),
         findings: Vec::new(),
         seen: HashSet::new(),
@@ -219,6 +220,16 @@ fn untyped_message(detail: &str) -> String {
              declares it, annotating its parameters and result"
         );
     }
+    if let Some(callee) = named("undetermined `") {
+        let parameter = detail.split('`').nth(3).unwrap_or("T");
+        let arguments = detail.split('`').nth(5).unwrap_or("num");
+        let plural = if arguments.contains(',') { "s" } else { "" };
+        return format!(
+            "nothing in this call of `{callee}` determines its type parameter `{parameter}`, so \
+             its result has no type: give the call its type argument{plural}, as \
+             `{callee}<{arguments}>(...)`, or annotate what its result is bound to"
+        );
+    }
     if let Some(field) = named("unannotated field `") {
         return format!(
             "field `{field}` has no type: its schema declares it with neither an annotation \
@@ -264,11 +275,16 @@ struct Survey<'a> {
     /// The names called, which name functions: a function's name has no
     /// value type, as the call does.
     callees: HashSet<(u32, u32)>,
-    /// The reads of an imported module's member that name one of its cases,
-    /// as `store.StoreError` in `store.StoreError.Missing`: an enum, which
-    /// has no value type, as its cases do. Kept by identity, as such a read
-    /// starts where the read of its case does.
-    namespaces: HashSet<*const Expr>,
+    /// The reads of an imported module's member whose recorded type is
+    /// another expression's that starts where they do, kept by identity:
+    /// one that names an enum of the module, as `store.StoreError` in
+    /// `store.StoreError.Missing`, which has no value type, as its cases
+    /// do; and one called with an argument of unknown type, as
+    /// `channel.recv` in `channel.recv(chan(1))`, whose call is unknown
+    /// from that argument, which is reported.
+    shadowed: HashSet<*const Expr>,
+    /// The calls whose results are discarded, which need no type.
+    discarded: HashSet<*const Expr>,
     /// The module's own top-level names, with where each is declared.
     module_values: std::collections::HashMap<String, (u32, u32)>,
     /// The names `onerror` handlers bind around where the survey is.
@@ -354,6 +370,9 @@ impl Survey<'_> {
             return;
         };
         for statement in discarded {
+            if matches!(statement.kind, ExprKind::Call { .. }) {
+                self.discarded.insert(std::ptr::from_ref(statement));
+            }
             if let ExprKind::Call { callee, .. } = &statement.kind
                 && matches!(callee.kind, ExprKind::Name(_))
             {
@@ -373,6 +392,7 @@ impl Survey<'_> {
     }
 
     fn visit_one(&mut self, expression: &Expr) {
+        self.undetermined(expression);
         match &expression.kind {
             ExprKind::Block(statements) => {
                 self.origin(expression);
@@ -450,13 +470,18 @@ impl Survey<'_> {
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Name(_)) => {
                 self.callees.insert((callee.span.line, callee.span.column));
             }
+            ExprKind::Call { callee, arguments }
+                if matches!(&callee.kind, ExprKind::Index { .. }) =>
+            {
+                self.shadow_member(callee, arguments);
+            }
             ExprKind::Index { collection, .. } => {
                 if let ExprKind::Index {
                     collection: module, ..
                 } = &collection.kind
                     && matches!(&module.kind, ExprKind::Name(name) if self.modules.contains::<str>(name))
                 {
-                    self.namespaces
+                    self.shadowed
                         .insert(std::ptr::from_ref(collection.as_ref()));
                 }
             }
@@ -491,6 +516,43 @@ impl Survey<'_> {
         );
     }
 
+    /// Marks a module member called with an argument of unknown type as
+    /// shadowed: its call starts where it does, and is unknown from that
+    /// argument, which is reported.
+    fn shadow_member(&mut self, callee: &Expr, arguments: &[super::ast::CallArgument]) {
+        let ExprKind::Index { collection, .. } = &callee.kind else {
+            return;
+        };
+        if matches!(&collection.kind, ExprKind::Name(name) if self.modules.contains(name))
+            && arguments.iter().any(|argument| match argument {
+                super::ast::CallArgument::Positional(value)
+                | super::ast::CallArgument::Named { value, .. }
+                | super::ast::CallArgument::Spread(value) => self.unknown(value),
+            })
+        {
+            self.shadowed.insert(std::ptr::from_ref(callee));
+        }
+    }
+
+    /// A generic call whose arguments leave a type parameter of its result
+    /// open, where that part of its result loses its type, rather than the
+    /// callee or what the result is bound to. A discarded one needs none.
+    fn undetermined(&mut self, expression: &Expr) {
+        if matches!(expression.kind, ExprKind::Call { .. })
+            && !self.discarded.contains(&std::ptr::from_ref(expression))
+            && self.unknown(expression)
+            && let Some((callee, parameter, arity)) =
+                self.analysis.undetermined_calls.get(&expression.span)
+        {
+            let arguments = vec!["num"; (*arity).max(1)].join(", ");
+            self.note(
+                expression,
+                "unknown",
+                format!("undetermined `{callee}` `{parameter}` `{arguments}`"),
+            );
+        }
+    }
+
     fn annotations(
         &mut self,
         expression: &Expr,
@@ -516,7 +578,7 @@ impl Survey<'_> {
     fn origin(&mut self, expression: &Expr) {
         if !self.wholly_unknown(expression)
             || is_empty_literal(expression)
-            || self.namespaces.contains(&std::ptr::from_ref(expression))
+            || self.shadowed.contains(&std::ptr::from_ref(expression))
         {
             return;
         }

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Breaking:** a generic call whose arguments leave a type parameter of its
+  result open, as `chan(1)` leaves `chan`'s `T`, is an `untyped_value` error
+  at the call, which asks for its type argument, `chan<num>(1)`, or an
+  annotation where its result goes. The error was reported at the binding
+  the result reached, or for `channel.recv(chan(1))` at `channel.recv`, as
+  if the callee had no type; and an unused `val c = chan(1)` compiled. A
+  discarded call's result still needs no type. Seven channels in the
+  repository's Slug sources are annotated, and in the Rust tests' programs
+  channels and the rows of SQLite queries, which were passed only where any
+  value is taken.
+- The typed halves of the in-place update tests, whose gradual halves went
+  with the switch, are tests of their own: a bytes, captured, module, and
+  module field variable keep value semantics, and an update that fails, by a
+  byte out of range, a field the struct lacks, or an operand that throws,
+  leaves the variable as it was.
+
 - **Breaking:** a `recur` argument must be of its parameter's type, as a
   call's must: `recur("x")` for a `num` parameter is a compile error, where
   it failed when it ran. A literal argument is what its parameter wants of

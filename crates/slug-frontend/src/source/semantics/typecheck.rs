@@ -7094,6 +7094,16 @@ fn check_call(
             environment
                 .record_selected_call(expression.span.clone(), most_specific[0].identity.clone());
         }
+        environment.record_undetermined(
+            &expression.span,
+            most_specific[0].undetermined.as_ref().map(|parameter| {
+                (
+                    name.clone(),
+                    parameter.clone(),
+                    most_specific[0].generic_arity,
+                )
+            }),
+        );
         if let ([signature], 0) = (callables.as_slice(), piped_count)
             && names_function(callee, environment)
             && binding.declared.is_none()
@@ -8097,6 +8107,9 @@ fn check_argument(
 #[derive(Clone)]
 struct InstantiatedCandidate {
     bound_types: Vec<Type>,
+    /// The name of a type parameter the result has that nothing in the call
+    /// determined, which leaves that part of the result untyped.
+    undetermined: Option<String>,
     generic_arity: usize,
     non_variadic: bool,
     uses_empty_variadic: bool,
@@ -8217,8 +8230,23 @@ fn instantiate_candidate(
         .iter()
         .map(|(_, parameter, _)| substitute(&parameter.value_type, &substitutions).widen_unknown())
         .collect();
+    let undetermined = (0..signature.generic_arity)
+        .find(|index| {
+            !substitutions.contains_key(index)
+                && signature
+                    .result
+                    .contains_part(&|part| matches!(part, Type::Generic(i) if i == index))
+        })
+        .map(|index| {
+            signature
+                .type_parameter_names
+                .get(index)
+                .cloned()
+                .unwrap_or_else(|| format!("T{index}"))
+        });
     Ok(Some(InstantiatedCandidate {
         bound_types,
+        undetermined,
         generic_arity: signature.generic_arity,
         non_variadic: !signature
             .parameters
@@ -10210,6 +10238,18 @@ mod tests {
     }
 
     #[test]
+    fn a_generic_call_that_leaves_its_result_open_is_where_the_type_is_lost() {
+        let open = "nothing in this call of `chan` determines its type parameter `T`";
+        refuses("val c = chan(1)\n", open);
+        // Not the binding the result reaches, nor a callee given it.
+        refuses(
+            "val first = fn<T>(c:chan<T>):T|nil { nil }\nval v = first(chan(1))\nval n:num|nil = v\n",
+            open,
+        );
+        compiles("val c = chan<num>(1)\nval d:chan<str> = chan(1)\n");
+    }
+
+    #[test]
     fn a_read_of_an_unannotated_field_asks_for_its_annotation() {
         refuses(
             "val P = struct { name }\nval p = P { name: 1 }\nval n:num = p.name\n",
@@ -10843,6 +10883,7 @@ mod tests {
     fn candidate(bound_types: Vec<Type>) -> InstantiatedCandidate {
         InstantiatedCandidate {
             bound_types,
+            undetermined: None,
             generic_arity: 0,
             non_variadic: true,
             uses_empty_variadic: false,

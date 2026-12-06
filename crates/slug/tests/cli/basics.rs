@@ -267,7 +267,7 @@ fn exposes_channel_close_as_a_builtin() {
     let path = fixture_path("builtin-channel-close");
     fs::write(
         &path,
-        "val channel = chan()\nclose(channel)\nprintln(channel)\n",
+        "val channel = chan<num>()\nclose(channel)\nprintln(channel)\n",
     )
     .expect("write close source");
     let output = slug().arg(&path).output().expect("run close lookup source");
@@ -315,7 +315,7 @@ fn builtins_are_predeclared_and_not_importable() {
     let path = fixture_path("builtin-module");
     fs::write(
         &path,
-        "val implicit = chan(1)\nclose(implicit)\nprint(len([1, 2]))\nprintln(Error { msg: \"ready\" }.type)\nprintln(implicit == chan(1))\n",
+        "val implicit = chan<num>(1)\nclose(implicit)\nprint(len([1, 2]))\nprintln(Error { msg: \"ready\" }.type)\nprintln(implicit == chan<num>(1))\n",
     )
     .expect("write builtin source");
     let output = slug().arg(&path).output().expect("run builtin source");

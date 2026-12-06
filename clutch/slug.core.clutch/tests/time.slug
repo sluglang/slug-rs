@@ -34,7 +34,7 @@ val sleepAdvancesTheMonotonicClock = fn() {
 @test
 val sleepParksOnlyItsTask = fn() {
     defer onerror(err) { unlessWithoutTimers(err) }
-    val events = chan(2)
+    val events = chan<str>(2)
     nursery {
         spawn { time.sleepMs(100); select { send events, "slept" } }
         // Lets the sleeper start; a sleep that blocked the scheduler would

@@ -459,6 +459,10 @@ pub(super) struct SemanticAnalysis {
     pub(super) snapshot: ModuleSnapshot,
     pub(super) session_snapshot: SessionSnapshot,
     pub(super) selected_calls: HashMap<SourceSpan, CallableIdentity>,
+    /// The generic calls whose result has a type parameter nothing in the
+    /// call determined, by the callee's name, the parameter's, and how many
+    /// type parameters the callee has.
+    pub(super) undetermined_calls: HashMap<SourceSpan, (String, String, usize)>,
     /// The calls of a function a `val` names that give every argument
     /// positionally: such a call checks the arguments the checker cannot
     /// prove where it is, and enters past the function's entry checks.
@@ -508,6 +512,7 @@ struct SemanticRecords {
     /// list literal to the tuple it makes.
     expected_literal_results: HashMap<SourceSpan, Type>,
     selected_calls: HashMap<SourceSpan, CallableIdentity>,
+    undetermined_calls: HashMap<SourceSpan, (String, String, usize)>,
     /// Whether each call that may skip its callee's entry checks was found
     /// proven every time it was checked: a trial, or a body checked again,
     /// that finds it unproven makes it unproven for good.
@@ -1394,6 +1399,28 @@ impl Environment {
         *entry &= proven;
     }
 
+    /// Records whether the generic call at `span` leaves a type parameter of
+    /// its result undetermined, as `chan(1)` does `chan`'s `T`. A body
+    /// checked again decides, as it knows more.
+    pub(super) fn record_undetermined(
+        &self,
+        span: &SourceSpan,
+        undetermined: Option<(String, String, usize)>,
+    ) {
+        if self.in_trial() {
+            return;
+        }
+        let mut records = self.records.borrow_mut();
+        match undetermined {
+            Some(found) => {
+                records.undetermined_calls.insert(span.clone(), found);
+            }
+            None => {
+                records.undetermined_calls.remove(span);
+            }
+        }
+    }
+
     pub(super) fn record_selected_call(&self, span: SourceSpan, identity: CallableIdentity) {
         self.records
             .borrow_mut()
@@ -1579,6 +1606,7 @@ impl Environment {
             snapshot,
             session_snapshot: self.session_snapshot(),
             selected_calls: records.selected_calls.clone(),
+            undetermined_calls: records.undetermined_calls.clone(),
             proven_calls: records
                 .proven_calls
                 .iter()

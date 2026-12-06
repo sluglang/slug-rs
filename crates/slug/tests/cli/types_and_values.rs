@@ -1927,7 +1927,7 @@ fn lists_structs_and_channels_are_map_keys() {
          val fill = fn(i:num, m:map):map { if (i == 100) { m } else { recur(i + 1, m + {[[i, \"x\"]]: i}) } }\n\
          val large = fill(0, {})\n\
          println(grid[[0, 0]], grid[[1.0, 2]], grid[[2, 1]], lookup(Point {x: 1, y: 2}), lookup(Other {x: 1, y: 2}))\n\
-         println(channels[ready], channels[chan(1)], large[[42, \"x\"]], len(large - [3, \"x\"]))\n",
+         println(channels[ready], channels[chan<num>(1)], large[[42, \"x\"]], len(large - [3, \"x\"]))\n",
     )
     .expect("write composite key source");
     let output = slug()
@@ -2211,7 +2211,7 @@ fn keys_is_an_implicit_builtin_and_not_a_slug_std_export() {
         "val std = import(\"slug.std\")\n\
          val mixed = {name: \"Slug\", [7]: \"seven\", [true]: \"yes\"}\n\
          val pair = fn(values:list<any|nil>) { match values { [\"a\", \"b\"] => \"a and b\"; [\"b\", \"a\"] => \"a and b\"; _ => \"other\" } }\n\
-         println(len(keys(mixed)), keys({}), pair(keys({b: 2, a: 1})))\n\
+         println(len(keys(mixed)), keys<str, num>({}), pair(keys({b: 2, a: 1})))\n\
          println(keys({k: 1}), true)\n\
          val shadow = fn(keys:str) { keys }\n\
          println(shadow(\"local wins\"))\n",
@@ -2997,7 +2997,7 @@ fn a_declaration_replaces_an_implicit_builtin_of_the_same_name() {
          var file = nil\n\
          file = fs.openWrite(\"builtin-shadowing.txt\")\n\
          if (file != nil) { closeFile(file) }\n\
-         val ch = chan(1)\n\
+         val ch = chan<num>(1)\n\
          close(ch)\n\
          println(\"closed\")\n");
     let _ = fs::remove_file(path.with_file_name("builtin-shadowing.txt"));

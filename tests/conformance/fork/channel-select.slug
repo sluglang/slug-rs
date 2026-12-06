@@ -9,7 +9,7 @@ val main = fn() {
     }
     val idle = fork {
         select {
-            recv chan(1) /> fn(v:any|nil):any|nil { v }
+            recv chan<str>(1) /> fn(v:str|nil):str|nil { v }
             after 10 /> fn(_):str { "timed out" }
         }
     }

@@ -159,7 +159,7 @@ val waitingOnTheDiskLetsOtherTasksRun = fn() {
         val chunk = double(0x"00", 16)
         // Closed when the writer finishes. A spawned task snapshots its
         // local bindings, so a `var` could not carry this.
-        val done = chan(1)
+        val done = chan<nil>(1)
         val writer = spawn {
             val write = fn(n:num) {
                 if (n > 0) {

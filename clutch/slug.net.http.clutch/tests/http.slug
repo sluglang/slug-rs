@@ -106,7 +106,7 @@ val mediaTypesComeFromExtensions = fn() {
 @test
 val streamsAChannelBodyUntilItCloses = fn() {
     val handler = fn(request:http.Request) {
-        val body = chan(4)
+        val body = chan<str|bytes>(4)
         spawn {
             send(body, "data: one\n\n")
             send(body, toBytes("data: two\n\n"))
@@ -120,7 +120,7 @@ val streamsAChannelBodyUntilItCloses = fn() {
 
 @test
 val closesAStreamWhoseClientLeaves = fn() {
-    val body = chan(1)
+    val body = chan<str|bytes>(1)
     // Should the server not close the channel, closing it and the listener
     // here ends the stream and the server, so a failure cannot leave the
     // server waiting.

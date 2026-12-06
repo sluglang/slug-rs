@@ -1281,6 +1281,235 @@ fn a_dynamic_import_of_slug_builtin_explains_the_builtins() {
 }
 
 #[test]
+fn bytes_variables_updated_in_place_keep_value_semantics() {
+    let root = std::env::temp_dir().join(format!(
+        "slug-cli-bytes-variable-updates-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).expect("create update fixture directory");
+    let program = root.join("main.slug");
+    // A module-level and a captured bytes variable, appended to and
+    // concatenated in place: values read before keep what they were, and
+    // an append that fails (a number that is not a byte) leaves the
+    // variable as it was.
+    fs::write(
+        &program,
+        "var g = 0x\"01\"\n\
+         val main = fn() {\n\
+             var c = 0x\"0a\"\n\
+             val before = [g, c]\n\
+             val grow = fn(i:num) { if (i < 3) { g = g :+ i; c = c :+ (i + 16); recur(i + 1) } }\n\
+             grow(0)\n\
+             val join = fn() { g = g + 0x\"ff\"; c = c + 0x\"ee\" }\n\
+             join()\n\
+             println(before)\n\
+             println([g, c])\n\
+             val fail = fn(change:fn<nil>) {\n\
+                 defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
+                 change()\n\
+             }\n\
+             val big = fn(n:num):nil { g = g :+ n; nil }\n\
+             val half = fn(n:num):nil { c = c :+ n; nil }\n\
+             fail(fn() { big(300) })\n\
+             fail(fn() { half(1.5) })\n\
+             println([g, c])\n\
+         }\n",
+    )
+    .expect("write update program");
+    for output in run_as_source_and_artifact(&program) {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "[0x\"01\", 0x\"0a\"]\n[0x\"01000102ff\", 0x\"0a101112ee\"]\nvalue for :+ on bytes must be an integer from 0 through 255\nvalue for :+ on bytes must be an integer from 0 through 255 or one byte\n[0x\"01000102ff\", 0x\"0a101112ee\"]\n"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove update fixture");
+}
+
+#[test]
+fn a_captured_variable_updated_in_place_keeps_value_semantics() {
+    let root = std::env::temp_dir().join(format!(
+        "slug-cli-captured-variable-updates-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).expect("create update fixture directory");
+    let program = root.join("main.slug");
+    // Closures update `var`s they capture from `main`. A value read before
+    // keeps what it was, another closure sharing the variable sees each
+    // update, a call in the right operand that assigns the variable is
+    // overwritten as before, and an update whose operand throws leaves it
+    // as it was.
+    fs::write(
+        &program,
+        "val boom = fn():never { throw Error { type: \"boom\", msg: \"boom\" } }\n\
+         val main = fn() {\n\
+             var m:map<str, num|bool> = {a: 1}\n\
+             var l:list<num> = [1]\n\
+             var s = \"x\"\n\
+             val before = [m, l]\n\
+             val bump = fn():map<str, num> { m = m + {bumped: true}; {c: 3} }\n\
+             val read = fn() { [m, l, s] }\n\
+             val update = fn() {\n\
+                 val go = fn(i:num) { if (i < 3) { m = m + {[\"k\" + i]: i}; l = l :+ i; recur(i + 1) } }\n\
+                 go(0)\n\
+                 val calls = [bump]\n\
+                 m = m + calls[0]()\n\
+                 m = m - \"a\"\n\
+                 l = l + [9]\n\
+                 s = s + \"y\" + 5\n\
+             }\n\
+             update()\n\
+             println(before)\n\
+             println(read())\n\
+             val fail = fn(change:fn<nil>) {\n\
+                 defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
+                 change()\n\
+             }\n\
+             fail(fn() { l = l + [boom()]; nil })\n\
+             fail(fn() { m = m + {late: boom()}; nil })\n\
+             println(read())\n\
+         }\n",
+    )
+    .expect("write update program");
+    for output in run_as_source_and_artifact(&program) {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "[{\"a\": 1}, [1]]\n[{\"c\": 3, \"k0\": 0, \"k1\": 1, \"k2\": 2}, [1, 0, 1, 2, 9], \"xy5\"]\nboom\nboom\n[{\"c\": 3, \"k0\": 0, \"k1\": 1, \"k2\": 2}, [1, 0, 1, 2, 9], \"xy5\"]\n"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove update fixture");
+}
+
+#[test]
+fn a_module_variable_updated_in_place_keeps_value_semantics() {
+    let root = std::env::temp_dir().join(format!(
+        "slug-cli-module-variable-updates-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).expect("create update fixture directory");
+    let program = root.join("main.slug");
+    // Each assignment updates the collection its module-level variable
+    // holds. A value read from it before keeps what it was, a call in the
+    // right operand that assigns the variable is overwritten as before, and
+    // an update that fails, by a key the struct lacks or an operand that
+    // throws, leaves the variable as it was.
+    fs::write(
+        &program,
+        "var m:map<str, num|bool> = {a: 1}\n\
+         var l:list<num> = [1]\n\
+         var s = \"x\"\n\
+         val S = struct { x:num, y:num }\n\
+         var r = S { x: 1, y: 2 }\n\
+         var c = {hp: 3}\n\
+         val boom = fn():never { throw Error { type: \"boom\", msg: \"boom\" } }\n\
+         val bump = fn():map<str, num> { m = m + {bumped: true}; {c: 3} }\n\
+         val main = fn() {\n\
+             val before = [m, l, r, c]\n\
+             m = m + {b: 2}\n\
+             val calls = [bump]\n\
+             m = m + calls[0]()\n\
+             m = m - \"a\"\n\
+             l = l :+ 2\n\
+             l = l + [3]\n\
+             s = s + \"y\" + 5\n\
+             r = r + {y: 9}\n\
+             c = c + {hp: c.hp - 1}\n\
+             println(before)\n\
+             println(m, l, s, r, c)\n\
+             val fail = fn(update:fn<nil>) {\n\
+                 defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
+                 update()\n\
+             }\n\
+             val field = fn(name:str) { r = r + {[name]: 1}; nil }\n\
+             fail(fn() { field(\"z\") })\n\
+             fail(fn() { l = l :+ boom(); nil })\n\
+             fail(fn() { c = c + {hp: boom()}; nil })\n\
+             println(m, l, r, c)\n\
+         }\n",
+    )
+    .expect("write update program");
+    for output in run_as_source_and_artifact(&program) {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "[{\"a\": 1}, [1], struct {\"x\": 1, \"y\": 2}, {\"hp\": 3}]\n{\"c\": 3, \"b\": 2} [1, 2, 3] xy5 struct {\"x\": 1, \"y\": 9} {\"hp\": 2}\nstruct has no field 'z'\nboom\nboom\n{\"c\": 3, \"b\": 2} [1, 2, 3] struct {\"x\": 1, \"y\": 9} {\"hp\": 2}\n"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove update fixture");
+}
+
+#[test]
+fn a_module_variable_field_updated_in_place_keeps_value_semantics() {
+    let root = std::env::temp_dir().join(format!(
+        "slug-cli-module-field-updates-{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).expect("create update fixture directory");
+    let program = root.join("main.slug");
+    // Each copy's last field updates that field of the variable, which the
+    // copy then holds alone. Values read before keep what they were, an
+    // update that throws in its last field or an earlier one leaves the
+    // variable as it was, and a copy of another value reads the variable's
+    // field without changing it.
+    fs::write(
+        &program,
+        "val P = struct { name:str, memory:map<str, num>, log:list<str> }\n\
+         var p = P { name: \"a\", memory: {}, log: [] }\n\
+         var d:{players: map<str, bool>, levels: map<str, num>, n: num} = {players: {}, levels: {\"zz\": 0}, n: 0}\n\
+         val boom = fn():never { throw Error { type: \"boom\", msg: \"boom\" } }\n\
+         val main = fn() {\n\
+             p = p + {memory: p.memory + {k1: 1}}\n\
+             val keepP = p\n\
+             val keepMemory = p.memory\n\
+             p = p + {memory: p.memory + {k2: 2}}\n\
+             p = p + {name: \"b\", log: p.log :+ \"x\"}\n\
+             p = p + {log: p.log + [\"y\"]}\n\
+             println(keepP, keepMemory, p)\n\
+             d = d + {players: d.players + {a: true}}\n\
+             d = d + {n: d.n + 1, levels: d.levels - \"zz\"}\n\
+             val keepD = d\n\
+             d = d + {levels: d.levels + {\"0,0\": 1}}\n\
+             println(keepD, d)\n\
+             val fail = fn(update:fn<nil>) {\n\
+                 defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
+                 update()\n\
+             }\n\
+             fail(fn() { p = p + {memory: p.memory + {k3: boom()}}; nil })\n\
+             fail(fn() { p = p + {name: boom(), memory: p.memory + {k3: 3}}; nil })\n\
+             fail(fn() { d = d + {players: d.players + {b: boom()}}; nil })\n\
+             fail(fn() { p = P { name: \"c\", memory: {}, log: [] } + {memory: p.memory + {k4: 4}}; nil })\n\
+             println(p, d)\n\
+         }\n",
+    )
+    .expect("write update program");
+    for output in run_as_source_and_artifact(&program) {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "struct {\"name\": \"a\", \"memory\": {\"k1\": 1}, \"log\": []} {\"k1\": 1} struct {\"name\": \"b\", \"memory\": {\"k1\": 1, \"k2\": 2}, \"log\": [\"x\", \"y\"]}\n{\"players\": {\"a\": true}, \"levels\": {}, \"n\": 1} {\"players\": {\"a\": true}, \"levels\": {\"0,0\": 1}, \"n\": 1}\nboom\nboom\nboom\nstruct {\"name\": \"c\", \"memory\": {\"k1\": 1, \"k2\": 2, \"k4\": 4}, \"log\": []} {\"players\": {\"a\": true}, \"levels\": {\"0,0\": 1}, \"n\": 1}\n"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove update fixture");
+}
+
+#[test]
 fn an_import_in_a_function_resolves_from_the_module_that_made_it() {
     let root = std::env::temp_dir().join(format!(
         "slug-cli-import-in-function-{}",

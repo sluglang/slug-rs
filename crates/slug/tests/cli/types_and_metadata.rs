@@ -1650,7 +1650,7 @@ fn discards_function_parameters_without_introducing_bindings() {
     let path = fixture_path("discard-parameters");
     fs::write(
         &path,
-        channel_source("val channel = channel(1)\nprintln(0 /> fn(_) { channel })\nprintln(fn(_, _) { 7 }(1, 2))\n"),
+        channel_source("val channel:chan<num> = channel(1)\nprintln(0 /> fn(_) { channel })\nprintln(fn(_, _) { 7 }(1, 2))\n"),
     )
     .expect("write discard parameter source");
     let output = slug()

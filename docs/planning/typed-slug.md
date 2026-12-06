@@ -1478,7 +1478,13 @@ preconditions above as the condition for switching; its path is:
   specification drops the inferred alternatives and what "remains dynamic";
   the annotation checks page, the language pages, and the agent guides
   describe strict typing; the decision is marked implemented; the untyped
-  benchmark twins go.
+  benchmark twins go. Step 4's follow-ups (2026-12-05): the in-place update tests' typed
+  halves are tests again, failing their updates in ways typed code can (a
+  byte out of range, a field the struct lacks, an operand that throws); and
+  a generic call that leaves a type parameter of its result open is
+  reported at the call, naming the parameter, where the strict report
+  blamed the binding or the callee. That found seven untyped channels,
+  `chan(n)` with nothing to say what they carry.
 
 ## Risks
 

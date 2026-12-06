@@ -71,7 +71,7 @@ fn channels_rendezvous_between_cooperatively_scheduled_tasks() {
     let path = fixture_path("channel-rendezvous");
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nval sender = spawn { send(inbox, 42) }\nval receiver = spawn { recv(inbox) }\nprintln(await(receiver))\nawait(sender)\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nval sender = spawn { send(inbox, 42) }\nval receiver = spawn { recv(inbox) }\nprintln(await(receiver))\nawait(sender)\n"),
     )
     .expect("write channel source");
     let output = slug().arg(&path).output().expect("run channel source");
@@ -90,7 +90,7 @@ fn root_evaluation_suspends_for_channel_messages_and_task_completion() {
     let path = fixture_path("channel-root-suspension");
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nspawn { send(inbox, 42) }\nprintln(recv(inbox))\nval child = spawn { 6 * 7 }\nprintln(await(child))\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nspawn { send(inbox, 42) }\nprintln(recv(inbox))\nval child = spawn { 6 * 7 }\nprintln(await(child))\n"),
     )
     .expect("write root-suspension source");
     let output = slug()
@@ -206,7 +206,7 @@ fn channels_preserve_buffered_fifo_messages_and_resume_blocked_senders() {
     let path = fixture_path("channel-buffer");
     fs::write(
         &path,
-        channel_source("val inbox = channel(1)\nval sender = spawn { send(inbox, 1); send(inbox, 2) }\nval receiver = spawn { println(recv(inbox)); println(recv(inbox)) }\nawait(receiver)\nawait(sender)\n"),
+        channel_source("val inbox:chan<num> = channel(1)\nval sender = spawn { send(inbox, 1); send(inbox, 2) }\nval receiver = spawn { println(recv(inbox)); println(recv(inbox)) }\nawait(receiver)\nawait(sender)\n"),
     )
     .expect("write channel source");
     let output = slug().arg(&path).output().expect("run channel source");
@@ -225,7 +225,7 @@ fn closing_a_channel_wakes_receivers_and_rejects_sends() {
     let path = fixture_path("channel-close");
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nval receiver = spawn { recv(inbox) }\nval closer = spawn { close(inbox) }\nprintln(await(receiver))\nawait(closer)\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nval receiver = spawn { recv(inbox) }\nval closer = spawn { close(inbox) }\nprintln(await(receiver))\nawait(closer)\n"),
     )
     .expect("write channel source");
     let output = slug().arg(&path).output().expect("run channel source");
@@ -240,7 +240,7 @@ fn closing_a_channel_wakes_receivers_and_rejects_sends() {
 
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nclose(inbox)\nsend(inbox, 1)\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nclose(inbox)\nsend(inbox, 1)\n"),
     )
     .expect("write closed-send source");
     let output = slug().arg(&path).output().expect("run closed-send source");
@@ -251,7 +251,7 @@ fn closing_a_channel_wakes_receivers_and_rejects_sends() {
 
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nval sender = spawn { defer { println(\"cleaned\") }; send(inbox, 1) }\nval closer = spawn { close(inbox) }\nawait(closer)\nawait(sender)\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nval sender = spawn { defer { println(\"cleaned\") }; send(inbox, 1) }\nval closer = spawn { close(inbox) }\nawait(closer)\nawait(sender)\n"),
     )
     .expect("write blocked-send source");
     let output = slug().arg(&path).output().expect("run blocked-send source");
@@ -267,7 +267,7 @@ fn reports_a_checked_error_for_a_channel_task_with_no_possible_progress() {
     let path = fixture_path("channel-blocked");
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nspawn { recv(inbox) }\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nspawn { recv(inbox) }\n"),
     )
     .expect("write blocked channel source");
     let output = slug()
@@ -288,7 +288,7 @@ fn fail_fast_cancellation_removes_parked_channel_waiters() {
     let path = fixture_path("channel-cancelled-waiter");
     fs::write(
         &path,
-        channel_source("val inbox = channel(0)\nval attempt = fn() {\n  defer onerror(err) { nil }\n  nursery {\n    spawn { recv(inbox) }\n    spawn { throw \"fail\" }\n  }\n}\nattempt()\nval sender = spawn { send(inbox, 42) }\nawait(sender)\n"),
+        channel_source("val inbox:chan<num> = channel(0)\nval attempt = fn() {\n  defer onerror(err) { nil }\n  nursery {\n    spawn { recv(inbox) }\n    spawn { throw \"fail\" }\n  }\n}\nattempt()\nval sender = spawn { send(inbox, 42) }\nawait(sender)\n"),
     )
     .expect("write cancellation source");
     let output = slug().arg(&path).output().expect("run cancellation source");
@@ -659,7 +659,7 @@ fn a_fork_beyond_the_running_fork_limit_fails_with_a_fork_error() {
     let path = fixture_path("fork-limit");
     fs::write(
         &path,
-        "val main = fn() {\n    val gate = chan(0)\n    val first = fork { select { recv gate } }\n    val second = fork { select { recv gate } }\n    val third = fork { 3 }\n    select { await third }\n}\n",
+        "val main = fn() {\n    val gate = chan<nil>(0)\n    val first = fork { select { recv gate } }\n    val second = fork { select { recv gate } }\n    val third = fork { 3 }\n    select { await third }\n}\n",
     )
     .expect("write fork limit source");
     let output = slug()

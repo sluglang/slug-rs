@@ -174,7 +174,7 @@ fn binds_slug_values_and_returns_rows() {
              statement.exec(insert, \"Bob\")\n\
              val query = statement.prepare(db, \"select id, name from person where id > ? order by id\")\n\
              defer { statement.close(query) }\n\
-             export val rows = statement.query(query, 0)\n",
+             export val rows:list<sqlite.Row> = statement.query(query, 0)\n",
         ),
         "{\"rows\": [{\"id\": 1, \"name\": \"Alice\"}, {\"id\": 2, \"name\": \"Bob\"}]}"
     );
@@ -224,7 +224,7 @@ fn transaction_module_commits_successful_work() {
                  \"committed\"\n\
              })\n\
              export val outcome = result\n\
-             export val rows = sqlite.query(db, \"select name from person\")\n",
+             export val rows:list<sqlite.Row> = sqlite.query(db, \"select name from person\")\n",
         ),
         "{\"outcome\": \"committed\", \"rows\": [{\"name\": \"Alice\"}]}"
     );
@@ -247,7 +247,7 @@ fn transaction_module_rolls_back_and_rethrows_work_errors() {
                  })\n\
              }\n\
              export val error = attempt()\n\
-             export val rows = sqlite.query(db, \"select name from person\")\n",
+             export val rows:list<sqlite.Row> = sqlite.query(db, \"select name from person\")\n",
         ),
         "{\"error\": \"transaction failed\", \"rows\": []}"
     );
@@ -271,9 +271,9 @@ fn statement_failures_clear_partial_bindings_before_reuse() {
              val query = statement.prepare(db, \"select ? as left_value, ? as right_value\")\n\
              defer { statement.close(query) }\n\
              statement.query(query, \"old\", \"stale\")\n\
-             recover(fn() { statement.query(query, \"discard\", []) })\n\
-             export val rows = sqlite.query(db, \"select left_value, right_value from pair order by rowid\")\n\
-             export val query_rows = statement.query(query, \"fresh\")\n",
+             recover(fn() { statement.query<sqlite.Row>(query, \"discard\", []) })\n\
+             export val rows:list<sqlite.Row> = sqlite.query(db, \"select left_value, right_value from pair order by rowid\")\n\
+             export val query_rows:list<sqlite.Row> = statement.query(query, \"fresh\")\n",
         ),
         "{\"rows\": [{\"left_value\": \"old\", \"right_value\": \"stale\"}, {\"left_value\": \"fresh\", \"right_value\": nil}], \"query_rows\": [{\"left_value\": \"fresh\", \"right_value\": nil}]}"
     );
@@ -286,7 +286,7 @@ fn round_trips_text_with_nul_blobs_reals_and_empty_values() {
             "val sqlite = import(\"slug.db.sqlite\")\n\
              val db = sqlite.open(\":memory:\")\n\
              defer { sqlite.close(db) }\n\
-             export val rows = sqlite.query(db, \
+             export val rows:list<sqlite.Row> = sqlite.query(db, \
              \"select ? as text, ? as empty_text, ? as blob, ? as empty_blob, ? as real, ? as whole, ? as large, ? as missing\", \
              \"a\\0b\", \"\", 0x\"cafe\", 0x\"\", 2.5, 2.0, 9223372036854775807, nil)\n",
         ),
@@ -306,11 +306,11 @@ fn failures_throw_errors_with_sqlite_types() {
              }\n\
              val db = sqlite.open(\":memory:\")\n\
              export val syntax = report(fn() { sqlite.exec(db, \"selekt 1\") })\n\
-             export val parameter = report(fn() { sqlite.query(db, \"select ?\", [1]) })\n\
-             export val table = report(fn() { sqlite.query(db, \"select * from missing\") })\n\
+             export val parameter = report(fn() { sqlite.query<sqlite.Row>(db, \"select ?\", [1]) })\n\
+             export val table = report(fn() { sqlite.query<sqlite.Row>(db, \"select * from missing\") })\n\
              val open = statement.prepare(db, \"select 1\")\n\
              export val busy = report(fn() { sqlite.close(db) })\n\
-             export val stillOpen = sqlite.query(db, \"select 7 as seven\")\n\
+             export val stillOpen:list<sqlite.Row> = sqlite.query(db, \"select 7 as seven\")\n\
              statement.close(open)\n\
              export val closed = sqlite.close(db)\n",
         ),
@@ -332,7 +332,7 @@ fn the_statement_module_can_be_imported_first() {
              defer { sqlite.close(db) }\n\
              val one = statement.prepare(db, \"select 1 as one\")\n\
              defer { statement.close(one) }\n\
-             export val rows = statement.query(one)\n",
+             export val rows:list<sqlite.Row> = statement.query(one)\n",
         ),
         "{\"rows\": [{\"one\": 1}]}"
     );
