@@ -1389,7 +1389,26 @@ record = {kind: "number", value: 1}
 
 An unannotated parameter derives its type from constraints in its declaring
 function body; callers validate the completed signature but never contribute to
-its inference. A direct call in that body may use an already-known, uniquely
+its inference. The one exception is a function literal written where a function
+type is expected: as an argument, positional or named, to a parameter of
+function type, including a generic one such as `each`'s `fn<any|nil, T>` once
+`T` is bound; as the initializer of an annotated binding; as a field or element
+of a value whose annotation gives that position a function type; or as the
+result of a function with a declared result. Each unannotated parameter of the
+literal then takes the expected parameter type in its position, so it needs no
+annotation, and its body is checked against that type:
+
+```slug
+val {each} = import("slug.std")
+val total = fn(entries:list<{path: str, size: num}>):num {
+  var sum = 0
+  each(entries, fn(entry) { sum = sum + entry.size }) // entry: {path: str, size: num}
+  sum
+}
+val measure:fn<num, str> = fn(text) { len(text) }  // text: str
+```
+
+A direct call in that body may use an already-known, uniquely
 resolved callee signature to constrain a parameter passed to one of its bound
 argument positions. This is still body-derived inference: the call does not
 derive or alter the callee's signature. Calls through function values,
@@ -1421,6 +1440,11 @@ val half = fn(n, fallback:num) {
   n / 2                                   // so n has no type: annotate it
 }
 ```
+
+A `match` case's guard is on the path of every later case too when the case's
+patterns match any value, as `_` does, since the guard ran, and failed, before
+a later case is tried: in `fn(n) match { _ if n < 2 => n; _ => n - 1 }`, `n`
+is a `num` on both paths.
 
 On the path where a parameter equals a literal, such as the `then` branch of
 `if (n == 0)` or the right operand of `n != 0 && ...`, the parameter has the
@@ -1455,7 +1479,13 @@ the compile error `untyped_parameter`, which asks for its annotation:
 annotated, as `fn(a:num, b:num) { a + b }`, or passed where its parameters'
 types are known, as a callback is. An unannotated binding is inferred from
 its initializer, and an unannotated function result from all reachable
-result expressions; a value the checker cannot type is the compile error
+result expressions. A function bound by name that calls itself is checked
+first as if each such call gave nothing, so its other paths give its result,
+then as if each call gave the result the last check found, until a check finds
+no more than it assumed; that result is proven as a declared one would be. So
+`val fact = fn(n) { if (n < 2) { 1 } else { n * fact(n - 1) } }` gives `num`.
+A function whose every path calls itself, or whose result is not settled after
+four checks, is annotated. A value the checker cannot type is the compile error
 `untyped_value`, at the place its type is lost, as a read of a field a
 record does not list. An explicit annotation remains the declaration's
 public type even when its value is inferred more narrowly:

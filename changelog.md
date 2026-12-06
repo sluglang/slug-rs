@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A recursive function's result is inferred: the paths that do not recurse
+  give a first result, and the body is checked again assuming its calls to
+  itself give that, until it gives no more than it assumes.
+  `val fact = fn(n) { if (n < 2) { 1 } else { n * fact(n - 1) } }` is a
+  `fn<num, num>` where it was an `untyped_value` error asking for `:num`.
+- A `match` case's guard constrains a parameter on the paths of the cases
+  after it when the case's patterns match any value: in
+  `fn(n) match { _ if n < 2 => n; _ => n - 1 }`, `n` is a `num`, where it was
+  an `untyped_parameter` error.
+- The language specification and agent guide say that a function literal
+  given where a function type is expected, as `each(entries, fn(entry) {...})`,
+  takes its parameters' types from it; the specification said callers never
+  contribute to a parameter's type, and agents annotated such parameters.
+
 - An unavailable import no longer hides unrelated strict typing errors.
   Executing the import still reports the original module failure.
 - If initialization fails in an import cycle, existing live exports are

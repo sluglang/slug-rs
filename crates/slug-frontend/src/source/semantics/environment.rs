@@ -571,7 +571,7 @@ pub(super) struct NilStart {
 /// A `nil`-started `var`, by the span of its declaration and its name.
 pub(super) type NilStartSite = (SourceSpan, String);
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct NilStarts {
     /// Present during a trial check: the assignments seen to each `var`.
     trial: Option<HashMap<NilStartSite, Vec<(SourceSpan, Type)>>>,
@@ -667,6 +667,21 @@ impl Environment {
             inferred: seed,
         }));
         trial
+    }
+
+    /// A copy for checking code on an assumption that may not hold, as a
+    /// recursive function's result: it records into copies of what this
+    /// environment records into, so nothing it finds remains, and is
+    /// otherwise checked as this one is.
+    pub(super) fn speculative(&self) -> Self {
+        let mut copy = self.clone();
+        copy.records = Rc::new(RefCell::new(self.records.borrow().clone()));
+        copy.function = self
+            .function
+            .as_ref()
+            .map(|function| Rc::new(RefCell::new(function.borrow().clone())));
+        copy.nil_starts = Rc::new(RefCell::new(self.nil_starts.borrow().clone()));
+        copy
     }
 
     pub(super) fn in_trial(&self) -> bool {
