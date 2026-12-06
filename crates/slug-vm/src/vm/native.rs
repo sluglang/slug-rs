@@ -686,6 +686,7 @@ impl Vm {
 
     /// `list :+ value` or, unless `append`, `value +: list`, of `operands`
     /// in that order, unless it can fail.
+    #[cfg_attr(not(feature = "metrics"), allow(clippy::unused_self))]
     fn native_append(&self, append: bool, operands: Vec<Value>) -> Result<Value, Vec<Value>> {
         let [first, second] = <[Value; 2]>::try_from(operands)?;
         let (list, value) = if append {
@@ -714,6 +715,7 @@ impl Vm {
 
     /// A map of the `count` key and value pairs in `operands`, as `Map`
     /// makes it, unless a key is not one or repeats.
+    #[cfg_attr(not(feature = "metrics"), allow(clippy::unused_self))]
     fn native_map(&self, count: usize, operands: Vec<Value>) -> Result<Value, Vec<Value>> {
         if operands.len() != count.saturating_mul(2)
             || operands.chunks_exact(2).any(|pair| !is_map_key(&pair[0]))
@@ -849,6 +851,7 @@ impl Vm {
 
     /// `operands[0]` sliced by the start, end, and step that follow it,
     /// those `present`.
+    #[cfg_attr(not(feature = "metrics"), allow(clippy::unused_self))]
     fn native_slice(&self, present: [bool; 3], operands: Vec<Value>) -> Result<Value, Vec<Value>> {
         if operands.is_empty() {
             return Err(operands);
