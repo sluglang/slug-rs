@@ -95,7 +95,6 @@ impl CallableIdentity {
         Self(Rc::new(canonical_input.into()))
     }
 
-    #[allow(dead_code)] // Consumed by the in-progress `.cslug` encoder.
     pub(crate) fn cslug_text(&self) -> &str {
         &self.0
     }
@@ -148,7 +147,6 @@ impl ForeignResourceSignature {
             .map(|(module, name)| (module.as_deref(), name.as_str()))
     }
 
-    #[allow(dead_code)] // Consumed by the in-progress `.cslug` encoder.
     pub(crate) fn cslug_parameter_count(&self) -> usize {
         self.parameters.len()
     }
