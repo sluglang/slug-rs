@@ -272,6 +272,8 @@ struct ArtifactHostState {
     /// Modules whose code is running: their `instances` entries are
     /// provisional, there so an import cycle back to one finds it.
     initializing: RefCell<HashSet<String>>,
+    /// Cells observed by a cyclic importer, kept across failed attempts.
+    observed_exports: RefCell<HashMap<String, Value>>,
     native_globals: RefCell<HashMap<String, Value>>,
     foreign_functions: RefCell<HashMap<(String, String), NativeFunction>>,
     native_resources: NativeResourceRegistry,
@@ -314,6 +316,7 @@ impl ArtifactHost {
                 configuration,
                 instances: RefCell::new(HashMap::new()),
                 initializing: RefCell::new(HashSet::new()),
+                observed_exports: RefCell::new(HashMap::new()),
                 native_globals: RefCell::new(HashMap::new()),
                 foreign_functions: RefCell::new(HashMap::new()),
                 native_resources: native_resource_registry(),
@@ -457,11 +460,20 @@ impl ArtifactHost {
     fn initialize(&self, index: usize) -> Result<Value, VmHostError> {
         let module = &self.state.artifact.modules[index];
         if let Some(exports) = self.state.instances.borrow().get(&module.key) {
+            if self.state.initializing.borrow().contains(&module.key) {
+                self.state
+                    .observed_exports
+                    .borrow_mut()
+                    .insert(module.key.clone(), exports.clone());
+            }
             return Ok(exports.clone());
         }
         let host: Rc<dyn VmHost> = Rc::new(self.clone());
         let mut vm = Vm::with_module_bindings(&host, module.program.bindings());
         self.prepare(&mut vm);
+        if let Some(exports) = self.state.observed_exports.borrow().get(&module.key) {
+            vm.reuse_module_exports(&module.program, exports);
+        }
         let program = vm
             .install_named(module.program.clone(), "main")
             .map_err(|error| VmHostError::new(error.to_string()))?;
@@ -478,6 +490,15 @@ impl ArtifactHost {
         self.state.initializing.borrow_mut().remove(&module.key);
         if let Err(error) = ran {
             self.state.instances.borrow_mut().remove(&module.key);
+            let observed = self
+                .state
+                .observed_exports
+                .borrow()
+                .get(&module.key)
+                .cloned();
+            if let Some(exports) = observed {
+                Vm::reset_module_exports(&exports);
+            }
             let failure = crate::InitializationFailure::from_runtime(&error);
             return Err(VmHostError::initialization(
                 format!(
@@ -492,6 +513,7 @@ impl ArtifactHost {
             .instances
             .borrow_mut()
             .insert(module.key.clone(), exports.clone());
+        self.state.observed_exports.borrow_mut().remove(&module.key);
         Ok(exports)
     }
 

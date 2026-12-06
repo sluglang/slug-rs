@@ -1569,6 +1569,32 @@ impl Vm {
         ))
     }
 
+    /// Reuses export cells that escaped during an earlier initialization
+    /// attempt. The retry keeps its own environment and private bindings.
+    #[doc(hidden)]
+    pub fn reuse_module_exports(&mut self, program: &Program, exports: &Value) {
+        let Value::Map(exports) = exports else { return };
+        let mut globals = self.globals.borrow_mut();
+        for name in program.exports() {
+            if let Some(binding @ Value::Binding { .. }) =
+                exports.get(&Value::string(name.as_str()))
+            {
+                globals.insert(name.clone(), binding.clone());
+            }
+        }
+    }
+
+    /// Invalidates exports of an initialization attempt that failed after
+    /// exposing its binding cells to another module.
+    #[doc(hidden)]
+    pub fn reset_module_exports(exports: &Value) {
+        if let Value::Map(exports) = exports {
+            for (_, binding) in exports.iter() {
+                binding.replace_binding(Value::Uninitialized);
+            }
+        }
+    }
+
     /// Installs one validated native descriptor as a local VM global.
     ///
     /// # Errors

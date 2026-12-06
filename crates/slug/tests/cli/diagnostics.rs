@@ -1378,6 +1378,66 @@ fn strict_typing_accepts_a_converted_or_discarded_value_of_no_type() {
 }
 
 #[test]
+fn an_unavailable_import_does_not_hide_unrelated_typing_errors() {
+    for (kind, source) in [
+        (
+            "unavailable-import-before-error",
+            "if (false) { import(\"missing_strict_fixture\") }\nval f = fn(x) { x }\n",
+        ),
+        (
+            "unavailable-import-after-error",
+            "val f = fn(x) { x }\nif (false) { import(\"missing_strict_fixture\") }\n",
+        ),
+        (
+            "unavailable-import-used",
+            "val missing = import(\"missing_strict_fixture\")\nprintln(missing.run())\nval f = fn(x) { x }\n",
+        ),
+        (
+            "unavailable-import-shadowed",
+            "val missing = import(\"missing_strict_fixture\")\nval f = fn(missing) { missing }\n",
+        ),
+        (
+            "unavailable-import-destructured",
+            "val {run} = import(\"missing_strict_fixture\")\nprintln(run())\nval f = fn(x) { x }\n",
+        ),
+    ] {
+        assert_eq!(
+            run_strict(kind, source),
+            (Some(1), "untyped_parameter".into()),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn expressions_depending_on_an_unavailable_import_preserve_its_error() {
+    for (kind, source) in [
+        (
+            "unavailable-import-in-map",
+            "val missing = import(\"missing_strict_fixture\")\nval m = {run: missing.run}\nprintln(m.run())\n",
+        ),
+        (
+            "unavailable-import-in-function",
+            "val missing = import(\"missing_strict_fixture\")\nval run = fn() { missing.run() }\nprintln(run())\n",
+        ),
+        (
+            "unavailable-import-in-return",
+            "val missing = import(\"missing_strict_fixture\")\nval run = fn() { return missing.run() }\nprintln(run())\n",
+        ),
+        (
+            "unavailable-import-glob",
+            "val {*} = import(\"missing_strict_fixture\")\nprintln(run())\n",
+        ),
+    ] {
+        assert_eq!(
+            run_strict(kind, source),
+            (Some(1), "module_not_found".into()),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn strict_typing_reports_a_broken_import_where_it_is_imported() {
     let directory =
         std::env::temp_dir().join(format!("slug-cli-strict-import-{}", std::process::id()));
