@@ -2527,8 +2527,63 @@ fn check_expression(
             .map_err(|error| error.claimed_by(expression))?
             .unfolded();
         environment.record_expression_type(expression.span.clone(), value_type.clone());
+        if environment.has_unavailable_imports() {
+            let dependency = deferred_import_value(expression, &value_type, environment);
+            environment.record_deferred_import_value(expression, dependency);
+        }
         Ok(value_type)
     })
+}
+
+fn deferred_import_value(
+    expression: &Expr,
+    value_type: &Type,
+    environment: &Environment,
+) -> Option<String> {
+    let direct = match &expression.kind {
+        ExprKind::Name(name) => environment.lookup(name).map_or_else(
+            || environment.deferred_glob.clone(),
+            |binding| binding.unavailable_module.clone(),
+        ),
+        ExprKind::Call { callee, arguments } => {
+            unavailable_import_name(callee, arguments, environment).map(str::to_string)
+        }
+        ExprKind::Index { collection, index } => {
+            if let ExprKind::Value(Value::Str(name)) = &index.kind {
+                expression_binding(collection, environment).and_then(|binding| {
+                    binding
+                        .members
+                        .get(name.as_ref())?
+                        .unavailable_module
+                        .clone()
+                })
+            } else {
+                None
+            }
+        }
+        ExprKind::Return { value } => return environment.deferred_import_value(value),
+        ExprKind::Function { body, .. } if matches!(value_type, Type::Function(Some(types)) if types.first() == Some(&Type::Unknown)) =>
+        {
+            return environment.deferred_import_value(result_expression(body));
+        }
+        _ => None,
+    };
+    if let Some(name) = direct
+        && environment
+            .unavailable_import(&name)
+            .is_some_and(super::environment::deferred_import_failure)
+    {
+        return Some(name);
+    }
+    let mut dependency = None;
+    if value_type == &Type::Unknown {
+        expression.for_each_child(|child| {
+            if dependency.is_none() {
+                dependency = environment.deferred_import_value(child);
+            }
+        });
+    }
+    dependency
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2584,6 +2639,11 @@ fn check_expression_inner(
                         environment.has_unproven_result(&value.span),
                         environment.is_parametric(&value.span),
                     );
+                    if let Some(module) = environment.deferred_import_value(value)
+                        && let Some(binding) = environment.lookup_mut(name)
+                    {
+                        binding.unavailable_module = Some(module);
+                    }
                 }
                 let declared = annotation
                     .as_ref()
@@ -4112,7 +4172,7 @@ fn bind_imports(expressions: &[Expr], environment: &mut Environment) {
             && let ExprKind::Call { callee, arguments } = &value.kind
             && matches!(&callee.kind, ExprKind::Name(callee) if callee == "import")
             && let Some(binding) = expression_binding(value, environment)
-                .or_else(|| unavailable_import(callee, arguments))
+                .or_else(|| unavailable_import(callee, arguments, environment))
         {
             environment.declare(name.clone(), binding);
         }
@@ -4122,22 +4182,43 @@ fn bind_imports(expressions: &[Expr], environment: &mut Environment) {
 /// The binding of `import(module)` when `module` has no snapshot, as one
 /// that cannot be loaded or does not compile: it has no types, and naming
 /// one through it says which module it is and why.
-fn unavailable_import(callee: &Expr, arguments: &[CallArgument]) -> Option<SemanticBinding> {
-    if !matches!(&callee.kind, ExprKind::Name(callee) if callee == "import") {
-        return None;
-    }
-    let [
-        CallArgument::Positional(Expr {
-            kind: ExprKind::Value(Value::Str(module)),
-            ..
-        }),
-    ] = arguments
-    else {
-        return None;
-    };
+fn unavailable_import(
+    callee: &Expr,
+    arguments: &[CallArgument],
+    environment: &Environment,
+) -> Option<SemanticBinding> {
+    let module = unavailable_import_name(callee, arguments, environment)?;
     let mut binding = SemanticBinding::value(Type::Unknown);
     binding.unavailable_module = Some(module.to_string());
     Some(binding)
+}
+
+fn unavailable_import_name<'a>(
+    callee: &Expr,
+    arguments: &'a [CallArgument],
+    environment: &Environment,
+) -> Option<&'a str> {
+    if !matches!(&callee.kind, ExprKind::Name(callee) if callee == "import")
+        || environment
+            .lookup("import")
+            .is_some_and(|binding| !binding.implicit)
+    {
+        return None;
+    }
+    let mut unavailable = None;
+    for argument in arguments {
+        let CallArgument::Positional(Expr {
+            kind: ExprKind::Value(Value::Str(module)),
+            ..
+        }) = argument
+        else {
+            return None;
+        };
+        if unavailable.is_none() && environment.unavailable_import(module.as_ref()).is_some() {
+            unavailable = Some(module.as_ref());
+        }
+    }
+    unavailable
 }
 
 /// Declares each of a module's annotated values and `var`s, but functions,
@@ -5943,7 +6024,7 @@ fn value_binding(
         // `bind_imports` declared it, so a type named through it in a
         // function body says why, as one in an alias does.
         if let ExprKind::Call { callee, arguments } = &expression.kind
-            && let Some(binding) = unavailable_import(callee, arguments)
+            && let Some(binding) = unavailable_import(callee, arguments, environment)
         {
             return Ok(binding);
         }
@@ -5964,7 +6045,9 @@ fn value_binding(
             binding.members = schema.members;
             return Ok(binding);
         }
-        Ok(SemanticBinding::value(value_type.clone()))
+        let mut binding = SemanticBinding::value(value_type.clone());
+        binding.unavailable_module = environment.deferred_import_value(expression);
+        Ok(binding)
     })
 }
 
@@ -5982,7 +6065,11 @@ fn static_map_member_binding(
             ExprKind::Map(_) => {
                 value_binding(expression, &Type::Map(None), environment, type_parameters)
             }
-            _ => Ok(SemanticBinding::value(Type::Unknown)),
+            _ => {
+                let mut member = SemanticBinding::value(Type::Unknown);
+                member.unavailable_module = environment.deferred_import_value(expression);
+                Ok(member)
+            }
         }
     })
 }
@@ -6366,6 +6453,13 @@ fn bind_semantic_pattern(
                             .cloned()
                             .map(SemanticBinding::value)
                     })
+                    .or_else(|| {
+                        binding.unavailable_module.as_ref().map(|module| {
+                            let mut member = SemanticBinding::value(Type::Unknown);
+                            member.unavailable_module = Some(module.clone());
+                            member
+                        })
+                    })
                 {
                     bind_semantic_pattern(pattern, &member, environment);
                 }
@@ -6380,6 +6474,9 @@ fn bind_semantic_pattern(
                 binding.members.clone()
             };
             environment.record_selection((!members.is_empty()).then(|| members.keys()));
+            if let Some(module) = &binding.unavailable_module {
+                environment.deferred_glob = Some(module.clone());
+            }
             for (name, member) in members {
                 environment.declare(name, member);
             }

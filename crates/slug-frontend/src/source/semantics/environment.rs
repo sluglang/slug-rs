@@ -4,9 +4,16 @@ use std::{
     rc::Rc,
 };
 
-use slug_vm::{CallableIdentity, ForeignResourceSignature, SourceSpan};
+use slug_vm::{CallableIdentity, ForeignResourceSignature, SourcePosition, SourceSpan};
 
-use super::semantic::{EnumIdentity, ResourceIdentity, SchemaIdentity, Type};
+use super::{
+    ast::Expr,
+    semantic::{EnumIdentity, ResourceIdentity, SchemaIdentity, Type},
+};
+
+pub(super) fn deferred_import_failure(reason: &str) -> bool {
+    reason.starts_with("it cannot be loaded") || reason.starts_with("it does not compile")
+}
 
 #[derive(Clone)]
 pub(super) struct CallableParameter {
@@ -495,6 +502,8 @@ pub(super) struct SemanticAnalysis {
     /// Each module the module imports that could not be loaded, as one that
     /// does not compile, with why.
     pub(super) unavailable_imports: HashMap<String, String>,
+    /// Source ranges whose unknown types originate in an import that fails at runtime.
+    pub(super) deferred_import_values: HashMap<(SourceSpan, SourcePosition), String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -535,6 +544,7 @@ struct SemanticRecords {
     match_constraints: HashMap<SourceSpan, Vec<Option<Type>>>,
     pattern_constraints: HashMap<SourceSpan, Type>,
     expression_types: HashMap<SourceSpan, Type>,
+    deferred_import_values: HashMap<(SourceSpan, SourcePosition), String>,
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
     /// The function literals whose result a value the checker could not
     /// prove may reach at a type parameter.
@@ -578,6 +588,8 @@ pub(super) struct Environment {
     scopes: Vec<Rc<Scope>>,
     type_scopes: Vec<Rc<HashMap<String, TypeMember>>>,
     imports: Rc<ImportSnapshots>,
+    /// An unavailable `{*}` import may supply names absent from this scope.
+    pub(super) deferred_glob: Option<String>,
     records: Rc<RefCell<SemanticRecords>>,
     /// The function body being checked, shared by every environment cloned
     /// within it, such as a match case's, and replaced inside a nested
@@ -632,6 +644,7 @@ impl Environment {
             )],
             type_scopes: vec![Rc::new(session.types.clone())],
             imports: Rc::new(imports),
+            deferred_glob: None,
             records: Rc::new(RefCell::new(SemanticRecords::default())),
             function: None,
             nil_starts: Rc::new(RefCell::new(NilStarts::default())),
@@ -1543,6 +1556,28 @@ impl Environment {
             .insert(span, value_type);
     }
 
+    pub(super) fn has_unavailable_imports(&self) -> bool {
+        !self.imports.unavailable.is_empty()
+    }
+
+    pub(super) fn deferred_import_value(&self, expression: &Expr) -> Option<String> {
+        self.records
+            .borrow()
+            .deferred_import_values
+            .get(&(expression.span.clone(), expression.end))
+            .cloned()
+    }
+
+    pub(super) fn record_deferred_import_value(&self, expression: &Expr, module: Option<String>) {
+        let mut records = self.records.borrow_mut();
+        let key = (expression.span.clone(), expression.end);
+        if let Some(module) = module {
+            records.deferred_import_values.insert(key, module);
+        } else {
+            records.deferred_import_values.remove(&key);
+        }
+    }
+
     /// Records that the site at `site` checks its value, of type `actual`,
     /// against `expected` when it runs, unless the checker proved it
     /// conforms. A trial check records nothing: the check that follows it
@@ -1634,6 +1669,7 @@ impl Environment {
             selected_globals: (!records.unknown_selection)
                 .then(|| records.selected_globals.clone()),
             unavailable_imports: self.imports.unavailable.clone(),
+            deferred_import_values: records.deferred_import_values.clone(),
         }
     }
 

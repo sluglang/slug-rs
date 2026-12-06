@@ -21,7 +21,7 @@ use slug_vm::Value;
 use super::{
     SourceError, SourceErrorCode,
     ast::{Binary, Expr, ExprKind, Parameter, TypeAnnotation},
-    environment::SemanticAnalysis,
+    environment::{SemanticAnalysis, deferred_import_failure},
     semantic::Type,
 };
 
@@ -63,14 +63,8 @@ pub(super) fn enforce(
     expressions: &[Expr],
     analysis: &SemanticAnalysis,
 ) -> Result<(), SourceError> {
-    // A module that imports one that does not compile has no types for what
-    // it uses of it: that module's own error is the one to fix.
+    // Imports deferred until execution report their own failure there.
     if let Some((import, module, reason)) = first_unavailable_import(expressions, analysis) {
-        // One that cannot be loaded, or does not compile, fails when it is
-        // loaded, with its own error as the cause, as without strict typing.
-        if reason.starts_with("it cannot be loaded") || reason.starts_with("it does not compile") {
-            return Ok(());
-        }
         return Err(SourceError::semantic(
             SourceErrorCode::UntypedValue,
             format!("module `{module}` has no types here, because {reason}"),
@@ -127,6 +121,7 @@ fn first_unavailable_import(
                     ..
                 }) = argument
                     && let Some(reason) = analysis.unavailable_imports.get(module.as_ref())
+                    && !deferred_import_failure(reason)
                     && found.as_ref().is_none_or(|(span, ..)| {
                         (expression.span.line, expression.span.column) < (span.line, span.column)
                     })
@@ -336,11 +331,18 @@ impl Survey<'_> {
         self.analysis.expression_types.get(&expression.span)
     }
 
-    /// Whether `expression` is of unknown type: not a module, nor an
-    /// `import`, which have none.
+    fn deferred_import_value(&self, expression: &Expr) -> bool {
+        !self.analysis.deferred_import_values.is_empty()
+            && self
+                .analysis
+                .deferred_import_values
+                .contains_key(&(expression.span.clone(), expression.end))
+    }
+
+    /// Whether `expression` is of unknown type. An import itself reports
+    /// its own failure.
     fn unknown(&self, expression: &Expr) -> bool {
         match &expression.kind {
-            ExprKind::Name(name) if self.modules.contains(name) => false,
             ExprKind::Call { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if name == "import") => {
                 false
             }
@@ -577,6 +579,7 @@ impl Survey<'_> {
     /// recorded apart from it, are known.
     fn origin(&mut self, expression: &Expr) {
         if !self.wholly_unknown(expression)
+            || self.deferred_import_value(expression)
             || is_empty_literal(expression)
             || self.shadowed.contains(&std::ptr::from_ref(expression))
         {

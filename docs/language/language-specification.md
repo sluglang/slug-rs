@@ -825,7 +825,17 @@ Imports are live bindings, rather than snapshots. Reading an imported
 non-function export observes its current binding in the defining module.
 Modules are cached before top-level execution, so cyclic imports are allowed.
 Statically knowable top-level bindings are declared before execution; using one
-before it has initialized is a runtime error. A local declaration may shadow an
+before it has initialized is a runtime error. If initialization fails, the
+module's provisional exports become uninitialized again. A later import may
+retry initialization. Existing live bindings to those exports observe the
+retry, and modules that already initialized keep their state.
+
+When an import cannot load its module or the imported source fails to compile,
+executing the import reports that failure. The unavailable type information
+from that import does not suppress type errors elsewhere in the importing
+source.
+
+A local declaration may shadow an
 imported name, with a warning. When multiple imported modules provide the same
 non-function name, the first loaded binding is retained with a warning. Callable
 imports with the same name and signature likewise retain the first loaded

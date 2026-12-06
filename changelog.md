@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- An unavailable import no longer hides unrelated strict typing errors.
+  Executing the import still reports the original module failure.
+- If initialization fails in an import cycle, existing live exports are
+  cleared and update when the module is retried, in source and compiled
+  programs.
+
 - Every `|` written between a match case's patterns, as other languages
   write alternatives, is reported by one `expected_syntax` diagnostic at the
   first, whose fix replaces each with the `,` Slug uses: the parse reads

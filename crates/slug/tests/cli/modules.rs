@@ -1136,6 +1136,85 @@ fn error_is_defined_by_the_runtime_without_a_library() {
 }
 
 #[test]
+fn a_retried_module_updates_live_exports_in_an_import_cycle() {
+    let root = fixture_path("cycle-retry");
+    fs::create_dir_all(&root).expect("create cycle fixture");
+    fs::write(
+        root.join("cycle_a.slug"),
+        r#"export val early:num = 3
+val b = import("cycle_b")
+if (b.shouldFail()) { throw "first attempt" }
+export val result = fn():num { early + 4 }
+"#,
+    )
+    .expect("write first module");
+    fs::write(
+        root.join("cycle_b.slug"),
+        r#"val a = import("cycle_a")
+var fail:bool = true
+export val shouldFail = fn():bool { fail }
+export val allowRetry = fn() { fail = false }
+export val readEarly = fn():num { a.early }
+export val readResult = fn():num { a.result() }
+"#,
+    )
+    .expect("write second module");
+    let entry = root.join("main.slug");
+    fs::write(
+        &entry,
+        r#"val attempt = fn() {
+    defer onerror(err) { println("caught") }
+    import("cycle_a")
+    nil
+}
+attempt()
+val b = import("cycle_b")
+val readBeforeRetry = fn() {
+    defer onerror(err) { println("uninitialized") }
+    println(b.readEarly())
+}
+readBeforeRetry()
+attempt()
+readBeforeRetry()
+b.allowRetry()
+val a = import("cycle_a")
+println(a.result(), b.readResult())
+"#,
+    )
+    .expect("write entry");
+    let artifact = entry.with_extension("cslug");
+    let source = slug().arg(&entry).output().expect("run source");
+    let compile = slug()
+        .arg("compile")
+        .arg(&entry)
+        .arg(&artifact)
+        .output()
+        .expect("compile cycle fixture");
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+    let compiled = slug()
+        .arg("run")
+        .arg(&artifact)
+        .output()
+        .expect("run artifact");
+    fs::remove_dir_all(root).expect("remove cycle fixture");
+    for output in [source, compiled] {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout,
+            b"caught\nuninitialized\ncaught\nuninitialized\n7 7\n"
+        );
+    }
+}
+
+#[test]
 fn a_case_constrains_its_subject_to_the_builtin_error() {
     let root = std::env::temp_dir().join(format!("slug-error-constraint-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

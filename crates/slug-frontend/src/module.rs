@@ -88,6 +88,8 @@ struct ModuleGraphState {
     /// back to each: a cycle through these too has no snapshot.
     interfacing: RefCell<HashSet<ModuleKey>>,
     instances: RefCell<HashMap<ModuleKey, ModuleInstance>>,
+    /// Cells observed by a cyclic importer, kept across failed attempts.
+    observed_exports: RefCell<HashMap<ModuleKey, Value>>,
 }
 
 /// The non-resolution services module initialization needs from its host.
@@ -161,6 +163,7 @@ impl ModuleGraph {
                 interfacing: RefCell::new(HashSet::new()),
                 cycle_cut: Cell::new(false),
                 instances: RefCell::new(HashMap::new()),
+                observed_exports: RefCell::new(HashMap::new()),
             }),
         }
     }
@@ -542,8 +545,8 @@ impl ModuleGraph {
         request: ModuleRequest<'_>,
     ) -> Result<ModuleInstance, ModuleLoadError> {
         let source = resolve_module(host, request)?;
-        if let Some(instance) = self.state.instances.borrow().get(&source.key) {
-            return Ok(instance.clone());
+        if let Some(instance) = self.cached_for_import(&source.key) {
+            return Ok(instance);
         }
 
         let mut activation = host.stage_activation(&source)?;
@@ -571,6 +574,9 @@ impl ModuleGraph {
         }
 
         let mut vm = host.module_vm(program.bindings());
+        if let Some(exports) = self.state.observed_exports.borrow().get(&source.key) {
+            vm.reuse_module_exports(&program, exports);
+        }
         let program = match vm.install_named(program, "main") {
             Ok(program) => program,
             Err(error) => {
@@ -598,7 +604,7 @@ impl ModuleGraph {
         };
         self.record(&source.key, &instance);
         if let Err(error) = vm.run_module(&program) {
-            self.state.instances.borrow_mut().remove(&source.key);
+            self.rollback_instance(&source.key);
             if let Some(staged) = activation.as_ref() {
                 staged.rollback();
             }
@@ -631,10 +637,31 @@ impl ModuleGraph {
             ..instance
         };
         self.record(&source.key, &instance);
+        self.state.observed_exports.borrow_mut().remove(&source.key);
         if let Some(activation) = activation {
             activation.retain();
         }
         Ok(instance)
+    }
+
+    fn cached_for_import(&self, key: &ModuleKey) -> Option<ModuleInstance> {
+        let instances = self.state.instances.borrow();
+        let instance = instances.get(key)?;
+        if !instance.initialized {
+            self.state
+                .observed_exports
+                .borrow_mut()
+                .insert(key.clone(), instance.live_exports.clone());
+        }
+        Some(instance.clone())
+    }
+
+    fn rollback_instance(&self, key: &ModuleKey) {
+        self.state.instances.borrow_mut().remove(key);
+        let observed = self.state.observed_exports.borrow().get(key).cloned();
+        if let Some(exports) = observed {
+            Vm::reset_module_exports(&exports);
+        }
     }
 
     /// Caches `instance` as the module `key`'s, provisional or initialized.

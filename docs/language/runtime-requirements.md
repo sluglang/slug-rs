@@ -198,6 +198,12 @@ storage access in order to execute an import. A host may use paths as private
 cache keys or diagnostic labels when it has a filesystem, but that choice must
 not alter the module-resolution and error behavior required above.
 
+An import whose module fails initialization MUST report a checked module error.
+Live export bindings already exposed through a cycle MUST become uninitialized
+on that failure and observe the values defined by a later retry. A module that
+finished initialization keeps its instance when another module in the cycle
+fails.
+
 Foreign functions are not required for the portable fixture set unless a
 fixture imports a library that declares one. A declared function resolves by
 its module name and local declaration name, not by an ambient host-global name.
