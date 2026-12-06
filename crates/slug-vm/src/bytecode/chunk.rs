@@ -242,7 +242,6 @@ impl PackedInstruction {
         }
     }
 
-    #[allow(dead_code)] // Consumed by the in-progress `.cslug` encoder.
     pub(crate) const fn cslug_parts(self) -> (PackedOpcode, u32, u32, u32, Option<SpanId>) {
         (self.opcode, self.a, self.b, self.c, self.span)
     }
@@ -422,7 +421,7 @@ impl CompiledChunk {
         }
     }
 
-    #[allow(clippy::type_complexity, dead_code)] // Consumed by the in-progress `.cslug` encoder.
+    #[allow(clippy::type_complexity)]
     pub(crate) fn cslug_parts(
         &self,
     ) -> (
