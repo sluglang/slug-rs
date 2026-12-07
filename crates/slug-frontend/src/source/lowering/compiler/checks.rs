@@ -350,6 +350,36 @@ impl Compiler {
         }
     }
 
+    /// The value constant naming the deep check of `value_type`, in the
+    /// canonical form a function's result signature and a
+    /// `CallPositionalResult` compare: the lowered check's structure, which
+    /// equal checks share. `None` when the check is not a deep one, or
+    /// needs operands, as a schema named by a value does.
+    pub(super) fn signature_constant(
+        &mut self,
+        state: &mut State,
+        value_type: &super::super::semantic::Type,
+    ) -> Option<usize> {
+        let mut operands = Vec::new();
+        let mut reachable = |name: &str| {
+            let first = name.split('.').next().unwrap_or(name);
+            state.lookup(first).is_some()
+                || self.globals.contains_key(first)
+                || self.is_builtin(first)
+        };
+        let constraint = lower_check_type(value_type, &mut operands, &mut reachable)?;
+        if !operands.is_empty() || check_kinds(&constraint).is_some() {
+            return None;
+        }
+        let text = format!("{constraint:?}");
+        let value = self
+            .signatures
+            .entry(text)
+            .or_insert_with_key(|text| Value::string(text.clone()))
+            .clone();
+        Some(state.constant(value))
+    }
+
     /// Emits one check of the value on the stack: a match against
     /// `_: expected`, leaving the value, whose failure is a runtime error
     /// naming the place.

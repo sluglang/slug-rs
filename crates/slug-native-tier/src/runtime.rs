@@ -1075,6 +1075,26 @@ pub(crate) const NOT_MATCHED: u32 = 1;
 /// Runs the function's match `site` on the values in the frame at `base`,
 /// writing the value and what the pattern binds to the slots from `out`
 /// when it matches.
+/// Whether the callee at `callee`, called by a `CallPositionalResult` that
+/// names the running function's constant `signature`, proves the result the
+/// next instructions check: 1 if so, else 0.
+pub(crate) extern "C" fn native_result_proven(
+    context: *mut Context,
+    signature: u32,
+    callee: *const Value,
+) -> u32 {
+    // SAFETY: generated code passes its own context and the callee's slot,
+    // initialized.
+    unsafe {
+        let context = &*context;
+        u32::from(Vm::native_result_proven(
+            &*context.closure,
+            &*callee,
+            signature as usize,
+        ))
+    }
+}
+
 pub(crate) extern "C" fn native_match(
     context: *mut Context,
     site: u32,

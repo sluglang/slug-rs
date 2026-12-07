@@ -3319,3 +3319,30 @@ shapes and a per-site cache, not a static offset.
 4. Small: proving cross-module calls (inside the 2-5% bound), tuple reads
    by constant index (cheap already), typed arithmetic (trusted bytecode
    measured 1.00x in 2026-11).
+
+### Function signatures decide result checks (2026-12-06)
+
+Candidate 1, as [decided](../decisions/2026-12-06-function-signatures-decide-result-checks.md):
+a function literal with a result annotation records it in its chunk, as
+the canonical form of its lowered check, and a call through a function
+value whose only check is its result's (`CallPositionalResult`) returns
+past the check when the callee's form is the same. Native code asks before
+the call and branches past the match. Nothing a program sees changes.
+
+In `tiny-interpreter` the comparison runs about 600,000 times a run and
+holds for 465,000, the scopes' `find`. The other 135,000 are `must(...)`,
+a generic call whose result is a type parameter, which this does not
+cover: its check, the "generic call" row of the annotation-checks page,
+remains.
+
+A first build skipped only in the interpreter, and measured 1.00x on
+`tiny-interpreter`: its hot callers run as native code, which ran the
+check after the call. With the native tier off it ran 0.699 s to 0.541 s.
+
+| workload | ratio |
+|---|---:|
+| tiny-interpreter | **0.78x** |
+| everything else | 0.97-1.02x, inside spread |
+
+7 padded PGO rounds against `ac94de41`: tuned 0.99x, hold-outs 1.00x.
+The no-check ceiling was 0.64x; the rest is the `must` check.

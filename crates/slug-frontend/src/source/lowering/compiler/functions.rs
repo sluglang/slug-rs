@@ -262,9 +262,18 @@ impl Compiler {
                 matches!(place, CheckPlace::Result)
             })?;
             state.emit(Op::Return, &body.span);
+            // What the function returns is of its annotated result type, so
+            // a call through a function value expecting that type need not
+            // check it.
+            let result_signature = self
+                .declared_results
+                .get(span)
+                .cloned()
+                .and_then(|result| self.signature_constant(&mut state, &result));
             let captures = parent.resolve_child_captures(state.captures());
             let mut chunk = state.finish("<fn>", parameters.len());
             chunk.recur_entry = recur_entry;
+            chunk.result_signature = result_signature;
             Ok((chunk, captures))
         })
     }

@@ -329,3 +329,38 @@ fn every_chunk_of_the_repository_sources_lifts_and_checks() {
         sources.len()
     );
 }
+
+#[test]
+fn a_call_through_a_function_value_can_skip_a_result_its_signature_proves() {
+    let program = compile(
+        "type Box = {find: fn<list<num>|nil, str>}\n\
+         val make = fn():Box { {find: fn(name:str):list<num>|nil { if (name == \"a\") { [1] } else { nil } }} }\n\
+         val main = fn() { println(make().find(\"a\"))\n nil }\n",
+    );
+    let chunks = (0..program.chunk_count())
+        .map(|chunk| program.verified_chunk(chunk).expect("chunk verifies"))
+        .collect::<Vec<_>>();
+    // The call compares the callee's signature with the one it checks.
+    let expected = chunks
+        .iter()
+        .find_map(|chunk| {
+            chunk
+                .instructions
+                .iter()
+                .find_map(|instruction| match instruction.op {
+                    Op::CallPositionalResult { signature, .. } => Some(&chunk.constants[signature]),
+                    _ => None,
+                })
+        })
+        .expect("the call through `find` checks its result by signature");
+    // The literal's annotated result is that signature.
+    assert!(
+        (0..program.chunk_count()).any(|index| {
+            program
+                .chunk(index)
+                .and_then(|chunk| chunk.result_signature())
+                .is_some_and(|signature| format!("{signature:?}") == format!("{expected:?}"))
+        }),
+        "no function declares the signature {expected:?}"
+    );
+}

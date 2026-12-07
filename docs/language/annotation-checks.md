@@ -50,7 +50,10 @@ exceptions, where the runtime checks it at the value's source instead:
 | A generic call with an argument that is, or holds, a function value other than a function literal or a declared function | The value was only checked to be a function, and a type argument may come from its type | The result, at the call, against the type the call instantiates |
 
 A function type's result, `T`, or a payload, that is a type parameter or
-`any|nil` is not checked: nothing relies on it.
+`any|nil` is not checked: nothing relies on it. A call through a function
+value skips its result's check when the function it calls is a literal
+whose result annotation is the same type, since that function returns only
+such values ([function signatures decide result checks](../decisions/2026-12-06-function-signatures-decide-result-checks.md)).
 
 So `val n:num = assertType<num>(v)` checks `n`'s value at the call. And
 `map(xs, g)`, where `g` is a parameter of type

@@ -1231,3 +1231,63 @@ impl Vm {
         ProvidedArguments::Bitmap(provided)
     }
 }
+
+/// Whether `callee` is a closure whose chunk's result signature is the
+/// value constant `signature` of `constants`, a caller's: then every value
+/// it returns passed the function's own result check, or was proven to, so
+/// a check of it against that type would pass. Signatures are canonical
+/// forms of the lowered check, so equal types compare equal however they
+/// were spelled.
+fn signature_proves(constants: &[crate::Constant], callee: &Value, signature: usize) -> bool {
+    let Value::Closure(closure) = callee else {
+        return false;
+    };
+    let Some(chunk) = closure.program.chunk(closure.chunk) else {
+        return false;
+    };
+    let Some(own) = chunk.result_signature else {
+        return false;
+    };
+    matches!(
+        (chunk.constants.get(own), constants.get(signature)),
+        (
+            Some(crate::Constant::Value(Value::Str(own))),
+            Some(crate::Constant::Value(Value::Str(expected))),
+        ) if own == expected
+    )
+}
+
+impl Vm {
+    /// Whether the callee of a `CallPositionalResult` of `count` arguments,
+    /// whose expected result type `chunk`'s constant `signature` names,
+    /// proves its result (see [`signature_proves`]).
+    #[inline(never)]
+    pub(super) fn result_proven(
+        &self,
+        chunk: &crate::bytecode::CompiledChunk,
+        signature: usize,
+        count: usize,
+    ) -> bool {
+        self.stack
+            .len()
+            .checked_sub(count + 1)
+            .and_then(|index| self.stack.get(index))
+            .is_some_and(|callee| signature_proves(&chunk.constants, callee, signature))
+    }
+
+    /// For native code: whether `called`, called by a `CallPositionalResult`
+    /// of the running closure `running` naming its constant `signature`,
+    /// proves the result the next instructions check.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_result_proven(running: &Value, called: &Value, signature: usize) -> bool {
+        let Value::Closure(running) = running else {
+            return false;
+        };
+        running
+            .program
+            .chunk(running.chunk)
+            .is_some_and(|chunk| signature_proves(&chunk.constants, called, signature))
+    }
+}

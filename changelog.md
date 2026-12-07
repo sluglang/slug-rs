@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Breaking:** `.cslug` artifacts are format version 2: each function
+  records its annotated result's signature. Version-1 artifacts are
+  rejected; compile them again from source.
+- A call through a function value skips its result's check when the
+  function called is a literal whose result annotation is the type the call
+  checks: the function returns only such values. The interpreter and native
+  code both skip it, and nothing a program sees changes
+  ([function signatures decide result checks](docs/decisions/2026-12-06-function-signatures-decide-result-checks.md)).
+  `tiny-interpreter`, whose scopes' `find` returned a deeply checked
+  `[Value]|nil` about 465,000 times a run, takes 0.78x as long (7 padded
+  PGO rounds against `ac94de41`; tuned 0.99x, hold-outs 1.00x, the rest
+  inside their spread).
+
 ## 0.6.0 (2026-12-06)
 
 - **Breaking:** a generic call whose arguments leave a type parameter of its

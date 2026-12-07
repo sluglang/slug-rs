@@ -60,6 +60,11 @@ pub(super) struct Compiler {
     match_constraints: HashMap<SourceSpan, Vec<Option<super::semantic::Type>>>,
     pattern_constraints: HashMap<SourceSpan, super::semantic::Type>,
     expression_types: HashMap<SourceSpan, super::semantic::Type>,
+    /// Each function literal's resolved result annotation, by its span.
+    declared_results: HashMap<SourceSpan, super::semantic::Type>,
+    /// Canonical forms of checked types already made constants, so equal
+    /// signatures share one string and compare by address.
+    signatures: HashMap<String, Value>,
     /// The runtime checks the checker recorded, by the site that makes them.
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
     callable_identities: Vec<CallableIdentity>,
@@ -149,6 +154,8 @@ impl Compiler {
             match_constraints: analysis.match_constraints.clone(),
             pattern_constraints: analysis.pattern_constraints.clone(),
             expression_types: analysis.expression_types.clone(),
+            declared_results: analysis.declared_results.clone(),
+            signatures: HashMap::new(),
             boundary_checks: analysis.boundary_checks.clone(),
             callable_identities: Vec::new(),
             guard_comparisons: false,
@@ -477,6 +484,20 @@ impl Compiler {
                 let conversion = matches!(&callee.kind,
                     ExprKind::TypeApply { callee, .. }
                         if matches!(&callee.kind, ExprKind::Name(name) if name == "as"));
+                // A call whose only check is its result's can skip it when
+                // the callee's result annotation is the type checked.
+                let call = state.chunk_len().checked_sub(1);
+                let result_check = (!conversion)
+                    .then(|| self.boundary_checks.get(&expression.span))
+                    .flatten()
+                    .and_then(|checks| match checks.as_slice() {
+                        [check] if check.place == CheckPlace::CallResult => {
+                            Some(check.runtime.clone())
+                        }
+                        _ => None,
+                    });
+                let signature =
+                    result_check.and_then(|expected| self.signature_constant(state, &expected));
                 self.emit_checks(state, &expression.span, |place| {
                     if conversion {
                         matches!(place, CheckPlace::Conversion)
@@ -484,6 +505,9 @@ impl Compiler {
                         matches!(place, CheckPlace::CallResult | CheckPlace::Configuration)
                     }
                 })?;
+                if let (Some(call), Some(signature)) = (call, signature) {
+                    state.mark_result_check(call, signature);
+                }
             }
             Ok(())
         })

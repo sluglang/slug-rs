@@ -267,6 +267,10 @@ pub struct CompiledChunk {
     /// or past the entry checks, which the compiler checked its arguments
     /// against instead.
     pub(crate) recur_entry: usize,
+    /// The value constant naming the type of every value the function
+    /// returns, in the canonical form a `CallPositionalResult` compares,
+    /// when its result is annotated with a type a check can test.
+    pub(crate) result_signature: Option<usize>,
     pub(crate) constants: Vec<Constant>,
     #[doc(hidden)]
     pub code: Vec<PackedInstruction>,
@@ -377,6 +381,15 @@ impl CompiledChunk {
         }
     }
 
+    /// The value constant naming the type of every value the function
+    /// returns, when its result is annotated with a type a deep check tests.
+    #[cfg(feature = "native-hooks")]
+    #[must_use]
+    #[doc(hidden)]
+    pub fn result_signature(&self) -> Option<&Constant> {
+        self.constants.get(self.result_signature?)
+    }
+
     /// The chunk's function name, for the native tier's reports.
     #[cfg(feature = "native-hooks")]
     #[must_use]
@@ -393,12 +406,14 @@ impl CompiledChunk {
         callable_identity: Option<usize>,
         locals: usize,
         recur_entry: usize,
+        result_signature: Option<usize>,
         constants: Vec<Constant>,
         code: Vec<PackedInstruction>,
         captures: Vec<super::metadata::CaptureDetail>,
     ) -> Self {
         Self {
             recur_entry,
+            result_signature,
             captures,
             name,
             arity,
@@ -431,6 +446,7 @@ impl CompiledChunk {
         Option<usize>,
         usize,
         usize,
+        Option<usize>,
         &[Constant],
         &[PackedInstruction],
         &[super::metadata::CaptureDetail],
@@ -442,6 +458,7 @@ impl CompiledChunk {
             self.callable_identity,
             self.locals,
             self.recur_entry,
+            self.result_signature,
             &self.constants,
             &self.code,
             &self.captures,
@@ -467,6 +484,9 @@ pub struct Chunk {
     /// past the entry checks, which the compiler checked its arguments
     /// against instead. `None` restarts at the first instruction.
     pub recur_entry: Option<usize>,
+    /// The value constant naming the type of every value the function
+    /// returns, as `CompiledChunk::result_signature`.
+    pub result_signature: Option<usize>,
     pub(crate) spans: Vec<SourceSpan>,
     pub(crate) span_ids: HashMap<SourceSpan, SpanId>,
 }
@@ -484,6 +504,7 @@ impl Chunk {
             code: Vec::new(),
             captures: Vec::new(),
             recur_entry: None,
+            result_signature: None,
             spans: Vec::new(),
             span_ids: HashMap::new(),
         }

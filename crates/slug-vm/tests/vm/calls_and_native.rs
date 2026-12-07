@@ -709,3 +709,61 @@ fn reports_function_names_and_call_sites_in_frames() {
     assert_eq!(error.frames[2].function, "main");
     assert_eq!(error.frames[2].span, None);
 }
+
+/// A program whose `main` calls a closure through `CallPositionalResult`
+/// expecting a `str` (signature constant `expected`), checked by the next
+/// three instructions. The closure returns 1, and declares the result
+/// signature `declared`, which the VM takes as the compiler's promise.
+fn result_checked_call(declared: &str, expected: &str) -> Program {
+    let mut callee = Chunk::new("callee", 0);
+    let one = callee.constant(Value::Int(1));
+    callee.result_signature = Some(callee.constant(Value::string(declared)));
+    callee.emit(Op::Constant(one)).emit(Op::Return);
+
+    let mut main = Chunk::new("main", 0);
+    let signature = main.constant(Value::string(expected));
+    let message = main.constant(Value::string("str\0the call's result"));
+    main.emit(Op::MakeClosure {
+        chunk: 0,
+        captures: vec![],
+    })
+    .emit(Op::CallPositionalResult {
+        count: 0,
+        signature,
+    })
+    .emit(Op::MatchCase {
+        pattern: slug_vm::MatchPattern::Constrained {
+            pattern: Box::new(slug_vm::MatchPattern::Wildcard),
+            constraint: slug_vm::MatchType::Str,
+        },
+        operands: 0,
+        target: 4,
+    })
+    .emit(Op::Jump(5))
+    .emit(Op::CheckFailed(message))
+    .emit(Op::Return);
+
+    let mut program = Program::new();
+    program.add_chunk(callee);
+    program.add_chunk(main);
+    program
+}
+
+#[test]
+fn a_call_returns_past_its_result_check_when_the_signatures_match() {
+    // The check would fail: the call skipping it is what lets 1 through.
+    assert_eq!(
+        Vm::new()
+            .run_named(&result_checked_call("Str", "Str"), "main")
+            .unwrap(),
+        Value::Int(1)
+    );
+}
+
+#[test]
+fn a_call_checks_its_result_when_the_signatures_differ() {
+    let error = Vm::new()
+        .run_named(&result_checked_call("Num", "Str"), "main")
+        .expect_err("a result of another signature is checked");
+    assert_eq!(error.kind, RuntimeErrorKind::AnnotationMismatch);
+}
