@@ -896,6 +896,7 @@ impl Vm {
                 Ok(Value::string(render_stacktrace(&active)))
             }
             Builtin::Describe => self.describe(arguments, span),
+            Builtin::ImportInterface => self.interface_import(program, arguments, span),
             Builtin::As => match arguments {
                 [value] => Ok(value.clone()),
                 _ => Err(self.error(

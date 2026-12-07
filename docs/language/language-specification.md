@@ -774,11 +774,29 @@ A missing or malformed module is a language error.
 
 An import whose module names are all string literals is typed from the
 modules it names. One whose names are computed, as `import(prefix + "std")`,
-loads modules the checker cannot know: it is a `map<str, any|nil>`, and a
-member is converted with `as` where it is used, as `std.map as
-fn<list<num>, list<num>, fn<num, num>>`. A conversion to a function type
-checks only that the value is a function; the function checks its own
-parameters when called, and the call checks its result.
+loads modules the checker cannot know, so it names the exports it uses as a
+type argument, a record type, which is the import's type:
+
+```slug
+type Plugin = {transform: fn<list<num>, list<num>>, name: str}
+val plugin = import<Plugin>(pluginName)
+val {map} = import<{map: fn<list<num>, list<num>, fn<num, num>>}>(prefix + "std")
+```
+
+When it runs, before any of its modules' code does, each field of the type
+must be an export of the modules, merged as `import` merges them, whose
+static type conforms to the field's, as `val x:T = export` would; a declared
+function conforms through its signatures (see "Type annotations, unions, and
+generic parameters"), so the generic `map` above does. A module that does
+not conform is an `annotation_mismatch` at the import, naming the export and
+the module. The value holds the
+fields' exports only, and they are proven: a call of one checks nothing the
+checker proved. The type argument names no type parameter. A computed import
+without one is the compile error `untyped_import`. With its names written
+out, `import<I>(...)` is checked when it compiles, and its value is the same.
+A host that runs compiled `.cslug` artifacts has no modules' types, and
+rejects a computed interface import with a checked module error
+([computed imports are checked against an interface](../decisions/2026-12-06-interface-checked-computed-imports.md)).
 
 Modules may import one another in a cycle, as `slug.db.sqlite` and
 `slug.db.sqlite.statement` do. A module checked while another in its cycle

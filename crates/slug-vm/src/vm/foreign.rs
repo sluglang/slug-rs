@@ -280,6 +280,10 @@ impl Vm {
         // `value as Type`: the value, whose check the call site makes.
         globals.insert("as".into(), Value::Builtin(Builtin::As));
         globals.insert(
+            crate::INTERFACE_IMPORT.into(),
+            Value::Builtin(Builtin::ImportInterface),
+        );
+        globals.insert(
             "Error".into(),
             Value::StructSchema(Rc::new(crate::StructSchema::error())),
         );

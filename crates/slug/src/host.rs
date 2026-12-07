@@ -431,6 +431,17 @@ impl VmHost for DesktopLoader {
         Ok(instance.description())
     }
 
+    fn check_import_interface(
+        &self,
+        importer: Option<&str>,
+        names: &[String],
+        interface: usize,
+    ) -> Result<Option<String>, VmHostError> {
+        self.state
+            .graph
+            .check_import_interface(self, importer, names, interface)
+    }
+
     fn permits(&self, permission: &str) -> bool {
         self.state.permissions.borrow().contains(permission)
     }

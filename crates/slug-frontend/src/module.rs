@@ -79,6 +79,9 @@ pub struct ModuleGraph {
 struct ModuleGraphState {
     compiled: RefCell<HashMap<ModuleKey, Program>>,
     semantic_snapshots: RefCell<HashMap<ModuleKey, ModuleSnapshot>>,
+    /// The interfaces each compiled module's `import<I>(...)`s name, for
+    /// checking one whose module names were computed when it runs.
+    interfaces: RefCell<HashMap<ModuleKey, crate::source::ImportInterfaces>>,
     resolving_snapshots: RefCell<HashSet<ModuleKey>>,
     /// Whether the compilation of the module whose snapshot is being made
     /// found an import already being resolved, an import cycle, and so
@@ -159,6 +162,7 @@ impl ModuleGraph {
             state: Rc::new(ModuleGraphState {
                 compiled: RefCell::new(HashMap::new()),
                 semantic_snapshots: RefCell::new(HashMap::new()),
+                interfaces: RefCell::new(HashMap::new()),
                 resolving_snapshots: RefCell::new(HashSet::new()),
                 interfacing: RefCell::new(HashSet::new()),
                 cycle_cut: Cell::new(false),
@@ -391,13 +395,55 @@ impl ModuleGraph {
         source: &str,
         module_name: Option<&str>,
     ) -> Result<crate::source::CompiledSource, SourceError> {
-        compile_with_resolver(
+        let compilation = compile_with_resolver(
             diagnostic_name,
             source,
             module_name,
             |name| self.semantic_snapshot(resolver, ModuleRequest::new(Some(key), name)),
             |name| resolver.asset(key, name),
-        )
+        )?;
+        self.state
+            .interfaces
+            .borrow_mut()
+            .insert(key.clone(), compilation.interfaces.clone());
+        Ok(compilation)
+    }
+
+    /// Checks that the modules `names`, imported by `importer`, conform to
+    /// the importer's interface `interface`, compiling them if they are not
+    /// yet, without running any: an interface import whose names were
+    /// computed. `Ok(Some(mismatch))` says what does not conform.
+    ///
+    /// # Errors
+    ///
+    /// Returns a checked host failure when a module cannot be loaded or does
+    /// not compile, or the importer has no such interface.
+    pub fn check_import_interface(
+        &self,
+        resolver: &dyn ModuleResolver,
+        importer: Option<&str>,
+        names: &[String],
+        interface: usize,
+    ) -> Result<Option<String>, VmHostError> {
+        let importer = importer.map(ModuleKey::new);
+        let interfaces = importer
+            .as_ref()
+            .and_then(|key| self.state.interfaces.borrow().get(key).cloned())
+            .ok_or_else(|| {
+                VmHostError::new("the importing module's interfaces are not known to this host")
+            })?;
+        let mut modules = Vec::with_capacity(names.len());
+        for name in names {
+            let request = ModuleRequest::new(importer.as_ref(), name);
+            resolve_module(resolver, request).map_err(VmHostError::from)?;
+            let snapshot = self
+                .semantic_snapshot(resolver, request)
+                .map_err(|reason| VmHostError::new(format!("cannot import `{name}`: {reason}")))?;
+            modules.push((name.clone(), snapshot));
+        }
+        interfaces
+            .mismatch(interface, modules)
+            .map_err(VmHostError::new)
     }
 
     /// The semantic snapshot of the module `request` imports, or why it has
@@ -1112,6 +1158,20 @@ impl VmHost for ModuleHost {
         Ok(instance.description())
     }
 
+    fn check_import_interface(
+        &self,
+        importer: Option<&str>,
+        names: &[String],
+        interface: usize,
+    ) -> Result<Option<String>, VmHostError> {
+        self.state.graph.check_import_interface(
+            self.state.resolver.as_ref(),
+            importer,
+            names,
+            interface,
+        )
+    }
+
     fn builtin_globals(&self) -> HashMap<String, Value> {
         self.builtin_globals()
     }
@@ -1215,13 +1275,18 @@ mod tests {
         let artifact = host()
             .compile_artifact(
                 "entry.slug",
-                "val name = \"missing\"\nval main = fn() { import(name) }\n",
+                "val name = \"missing\"\nval main = fn() { import<{x: num}>(name) }\n",
             )
             .expect("compile artifact");
         let error = ArtifactHost::new(artifact, slug_vm::Shared::new(EmptyVmConfiguration))
             .expect("valid artifact")
             .run()
             .expect_err("missing artifact edge");
-        assert!(error.to_string().contains("compiled artifact"));
+        assert!(
+            error
+                .to_string()
+                .contains("cannot check the interface of a computed import"),
+            "{error}"
+        );
     }
 }

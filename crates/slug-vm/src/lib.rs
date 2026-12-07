@@ -82,7 +82,8 @@ pub use value::check_kinds;
 #[doc(hidden)]
 pub use value::drop_with_work_list;
 pub use value::{
-    Builtin, Channel, Closure, EnumValue, StructField, StructSchema, StructValue, Value, ValueKind,
+    Builtin, Channel, Closure, EnumValue, INTERFACE_IMPORT, StructField, StructSchema, StructValue,
+    Value, ValueKind,
 };
 #[doc(hidden)]
 pub use variables::{BindingKind, BindingName};

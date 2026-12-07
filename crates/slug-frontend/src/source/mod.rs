@@ -124,6 +124,7 @@ pub enum SourceErrorCode {
     InvalidImport,
     UntypedParameter,
     UntypedValue,
+    UntypedImport,
     UnnarrowedAny,
     BareCollectionType,
     Internal,
@@ -171,6 +172,7 @@ impl SourceErrorCode {
         Self::InvalidImport,
         Self::UntypedParameter,
         Self::UntypedValue,
+        Self::UntypedImport,
         Self::UnnarrowedAny,
         Self::BareCollectionType,
         Self::Internal,
@@ -219,6 +221,7 @@ impl SourceErrorCode {
             Self::InvalidImport => "invalid_import",
             Self::UntypedParameter => "untyped_parameter",
             Self::UntypedValue => "untyped_value",
+            Self::UntypedImport => "untyped_import",
             Self::UnnarrowedAny => "unnarrowed_any",
             Self::BareCollectionType => "bare_collection_type",
             Self::Internal => "internal",
@@ -813,6 +816,32 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
 pub(crate) struct CompiledSource {
     pub(crate) program: Program,
     pub(crate) snapshot: ModuleSnapshot,
+    pub(crate) interfaces: ImportInterfaces,
+}
+
+/// The interfaces a module's `import<I>(...)`s name, by index, kept so an
+/// import whose module names were computed can be checked when it runs.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ImportInterfaces(std::rc::Rc<Vec<semantic::Type>>);
+
+impl ImportInterfaces {
+    /// Why the modules `modules`, by the names they were imported by, do
+    /// not conform to the interface at `index`, or `None` when they do.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the check cannot be made, when there is no such interface.
+    pub(crate) fn mismatch(
+        &self,
+        index: usize,
+        modules: Vec<(String, ModuleSnapshot)>,
+    ) -> Result<Option<String>, String> {
+        let interface = self
+            .0
+            .get(index)
+            .ok_or_else(|| format!("the importing module has no interface {index}"))?;
+        Ok(typecheck::modules_interface_mismatch(interface, modules))
+    }
 }
 
 fn compile_expressions(
@@ -842,6 +871,7 @@ fn compile_expressions(
         Ok(CompiledSource {
             program,
             snapshot: analysis.snapshot,
+            interfaces: ImportInterfaces(std::rc::Rc::new(analysis.interfaces)),
         })
     })
 }

@@ -66,7 +66,15 @@ pub enum Builtin {
     /// `value as Type`, the checked conversion: the value itself, which the
     /// call site checks against the type.
     As,
+    /// `import<I>(names)`, an interface import, called with the exports
+    /// `I` names, the interface's index among its module's, whether the
+    /// checker checked the modules against it, and the module names.
+    ImportInterface,
 }
+
+/// The global an interface import calls, [`Builtin::ImportInterface`]: a
+/// name no source can write.
+pub const INTERFACE_IMPORT: &str = "import<>";
 
 impl Builtin {
     /// The names a call may give the builtin's parameters, in order.
@@ -77,6 +85,7 @@ impl Builtin {
             Self::Int | Self::As => &["value"],
             Self::Stacktrace => &["error"],
             Self::Describe => &["module", "unexported"],
+            Self::ImportInterface => &["exports", "interface", "checked"],
         }
     }
 }

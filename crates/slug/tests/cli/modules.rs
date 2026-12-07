@@ -1341,7 +1341,7 @@ fn a_dynamic_import_of_slug_builtin_explains_the_builtins() {
     let path = root.join("main.slug");
     fs::write(
         &path,
-        "val name = \"slug.\" + \"builtin\"\nval main = fn() { import(name) }\n",
+        "val name = \"slug.\" + \"builtin\"\nval main = fn() { import<{println: fn<nil, str>}>(name) }\n",
     )
     .expect("write program");
     let output = slug().arg(&path).output().expect("run program");
@@ -1741,4 +1741,76 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+/// Runs `main` beside the plugins `upper`, whose exports fit `Plugin`, and
+/// `bad`, whose `transform` does not; each says when it initializes.
+fn run_with_plugins(kind: &str, main: &str) -> (Option<i32>, String, String) {
+    let root = project_fixture(kind);
+    fs::write(
+        root.join("upper.slug"),
+        "println(\"upper initialized\")\nexport val transform = fn(xs:list<num>):list<num> { xs }\nexport val name = \"upper\"\nexport val secret = 42\n",
+    )
+    .expect("write upper");
+    fs::write(
+        root.join("bad.slug"),
+        "println(\"bad initialized\")\nexport val transform = fn(s:str):str { s }\nexport val name = \"bad\"\n",
+    )
+    .expect("write bad");
+    let path = root.join("main.slug");
+    fs::write(&path, main).expect("write program");
+    let output = slug().arg(&path).output().expect("run program");
+    fs::remove_dir_all(root).expect("remove fixture");
+    output_text(&output)
+}
+
+const PLUGIN: &str = "type Plugin = {transform: fn<list<num>, list<num>>, name: str}\n";
+
+#[test]
+fn a_computed_interface_import_holds_the_exports_it_names() {
+    let (code, stdout, stderr) = run_with_plugins(
+        "interface-import",
+        &format!(
+            "{PLUGIN}val which = \"up\" + \"per\"\nval plugin = import<Plugin>(which)\n\
+             println(plugin.name, plugin.transform([1, 2]))\nprintln(keys(plugin as map<str, any|nil>))\n"
+        ),
+    );
+    assert_eq!(
+        (code, stdout.as_str(), stderr.as_str()),
+        (
+            Some(0),
+            "upper initialized\nupper [1, 2]\n[\"name\", \"transform\"]\n",
+            ""
+        )
+    );
+}
+
+#[test]
+fn a_computed_interface_import_is_checked_before_its_modules_run() {
+    let (code, stdout, stderr) = run_with_plugins(
+        "interface-mismatch",
+        &format!("{PLUGIN}val which = \"b\" + \"ad\"\nval plugin = import<Plugin>(which)\n"),
+    );
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    assert!(
+        stderr.contains(
+            "expected fn<list<num>, list<num>>, got fn<str, str>: the export `transform` of `bad`"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("annotation_mismatch"), "{stderr}");
+}
+
+#[test]
+fn an_interface_import_with_its_names_written_out_is_checked_when_it_compiles() {
+    let (code, stdout, stderr) = run_with_plugins(
+        "interface-static",
+        &format!("{PLUGIN}val plugin = import<Plugin>(\"bad\")\n"),
+    );
+    assert_eq!((code, stdout.as_str()), (Some(1), ""));
+    assert!(stderr.contains("semantic error"), "{stderr}");
+    assert!(
+        stderr.contains("the export `transform` of `bad`"),
+        "{stderr}"
+    );
 }

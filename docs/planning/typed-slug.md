@@ -1275,9 +1275,12 @@ preconditions above as the condition for switching; its path is:
     which still passes the same 66 of 70; the review fixtures (15 to one),
     whose answers are unchanged. The one left was 05's dynamic import:
     `import(library)` with a computed name has no static types. Decided
-    with the user (docs/decisions/2026-12-04-computed-imports-under-strict-typing.md):
+    with the user (docs/decisions/2026-12-04-computed-imports-under-strict-typing-superseded.md):
     a computed import is a `map<str, any|nil>`, its members converted with
     `as`; static imports only stays open, as nothing uses the feature.
+    Superseded 2026-12-06: a computed import names the exports it uses,
+    `import<{map: fn<...>}>(library)`, checked by their static types when it
+    runs (docs/decisions/2026-12-06-interface-checked-computed-imports.md).
   - [ ] Later, if a user-written function needs to narrow by a predicate:
     type guards, as TypeScript's `x is S`. A function type would say what
     its predicate narrows to, `filter = fn<T, S:T>(xs:list<T>, f:fn<is S,

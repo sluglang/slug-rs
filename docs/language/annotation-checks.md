@@ -84,6 +84,7 @@ is made.
 | A field of a struct whose schema the checker does not know, as `s { name: v }` for `s` of type `schema`, or `p + { name: v }` for `p` of type `struct` | The value's kind against the schema's annotation for the field, which the schema carries | At construction or the update, by the schema itself |
 | An `as` conversion, `value as T` | `value` against `T` | Where it is written |
 | A `cfg` read | The configured value against its fallback's type | Where it is read |
+| `import<I>(names)`, its names computed | Each export `I` names, by its static type, against the field's: no value is checked | When the import runs, before its modules' code does |
 | The sources in the table above | As described there | At the source |
 
 **What the checker relied on is checked, annotated or not.** A `var`'s type

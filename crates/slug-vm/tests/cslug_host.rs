@@ -180,7 +180,7 @@ fn artifact_host_rejects_imports_absent_from_its_graph() {
     let artifact = host([])
         .compile_artifact(
             "entry.slug",
-            "val name = \"missing\"\nval main = fn() { import(name) }\n",
+            "val name = \"missing\"\nval main = fn() { import<{x: num}>(name) }\n",
         )
         .expect("compile artifact with dynamic import");
 
@@ -188,7 +188,12 @@ fn artifact_host_rejects_imports_absent_from_its_graph() {
         .expect("valid artifact")
         .run()
         .expect_err("missing artifact edge is checked");
-    assert!(error.to_string().contains("compiled artifact"));
+    assert!(
+        error
+            .to_string()
+            .contains("cannot check the interface of a computed import"),
+        "{error}"
+    );
 }
 
 #[test]

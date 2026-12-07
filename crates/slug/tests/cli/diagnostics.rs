@@ -1362,7 +1362,7 @@ fn strict_typing_accepts_a_converted_or_discarded_value_of_no_type() {
     assert_eq!(
         run_strict(
             "strict-converted",
-            "val loose = fn(x:any|nil):any|nil { x }\nval host = import(\"slug.\" + \"math\")\n\
+            "val loose = fn(x:any|nil):any|nil { x }\nval host = import<{max: fn<num, num, num>}>(\"slug.\" + \"math\")\n\
              val n:num = loose(2) as num\nprintln(n + 1)\n"
         ),
         (Some(0), String::new())

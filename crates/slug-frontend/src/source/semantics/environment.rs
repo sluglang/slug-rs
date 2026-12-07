@@ -461,6 +461,16 @@ pub(super) struct BoundaryCheck {
     pub(super) runtime: Type,
 }
 
+/// An `import<I>(...)`: the interface's index among the module's, the
+/// exports it names, and whether the checker checked them, so the import
+/// does not when it runs.
+#[derive(Clone, Debug)]
+pub(super) struct InterfaceImport {
+    pub(super) id: usize,
+    pub(super) fields: Vec<String>,
+    pub(super) checked: bool,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct SemanticAnalysis {
     pub(super) snapshot: ModuleSnapshot,
@@ -474,6 +484,10 @@ pub(super) struct SemanticAnalysis {
     /// positionally: such a call checks the arguments the checker cannot
     /// prove where it is, and enters past the function's entry checks.
     pub(super) proven_calls: HashSet<SourceSpan>,
+    /// Each `import<I>(...)`, by its span, and the interfaces they name, in
+    /// the order of their spans.
+    pub(super) interface_imports: HashMap<SourceSpan, InterfaceImport>,
+    pub(crate) interfaces: Vec<Type>,
     /// The function literals given to a parametric function with proven
     /// arguments and a proven result: they do not check their parameters,
     /// whose values the function passes them only from those.
@@ -517,6 +531,10 @@ struct SemanticRecords {
     /// For a name or module member where a function type is expected, that
     /// type, which a declared function may fit through its signatures.
     expected_functions: HashMap<SourceSpan, Type>,
+    /// Each `import<I>(...)`, by its span: the interface `I`, and whether
+    /// the checker checked the modules' exports against it, their names
+    /// being written out.
+    interface_imports: HashMap<SourceSpan, (Type, bool)>,
     /// For a function body that is a `match` without a subject, the type of
     /// the arguments it matches.
     implicit_subjects: HashMap<SourceSpan, Type>,
@@ -1536,6 +1554,15 @@ impl Environment {
         self.records.borrow().expected_results.get(span).cloned()
     }
 
+    /// Records the import at `span` of the interface `interface`, which
+    /// the checker checked when `checked`.
+    pub(super) fn record_interface_import(&self, span: SourceSpan, interface: Type, checked: bool) {
+        self.records
+            .borrow_mut()
+            .interface_imports
+            .insert(span, (interface, checked));
+    }
+
     /// Records the type, with function members, expected of the name or
     /// module member at `span`.
     pub(super) fn expect_function(&self, span: SourceSpan, value_type: Type) {
@@ -1682,9 +1709,33 @@ impl Environment {
                 }
             }
         }
+        let mut interface_spans = records.interface_imports.keys().collect::<Vec<_>>();
+        interface_spans.sort_by_key(|span| (span.path.clone(), span.line, span.column));
+        let mut interfaces = Vec::new();
+        let mut interface_imports = HashMap::new();
+        for span in interface_spans {
+            let (interface, checked) = &records.interface_imports[span];
+            let fields = match interface.unfolded() {
+                Type::Record { fields, .. } => {
+                    fields.iter().map(|(name, _)| name.clone()).collect()
+                }
+                _ => Vec::new(),
+            };
+            interface_imports.insert(
+                span.clone(),
+                InterfaceImport {
+                    id: interfaces.len(),
+                    fields,
+                    checked: *checked,
+                },
+            );
+            interfaces.push(interface.clone());
+        }
         SemanticAnalysis {
             snapshot,
             session_snapshot: self.session_snapshot(),
+            interface_imports,
+            interfaces,
             selected_calls: records.selected_calls.clone(),
             undetermined_calls: records.undetermined_calls.clone(),
             proven_calls: records

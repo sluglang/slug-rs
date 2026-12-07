@@ -61,6 +61,7 @@ mod declarations;
 mod expectation;
 mod functions;
 mod generics;
+mod interfaces;
 mod matches;
 mod module;
 mod narrowing;
@@ -76,6 +77,8 @@ use self::calls::{check_call, note_generic_result};
 use self::declarations::expression_binding;
 use self::expectation::{as_expected_tuple, literal_type};
 use self::functions::result_expression;
+pub(in crate::source) use self::interfaces::modules_interface_mismatch;
+pub(in crate::source) use self::module::is_import_callee;
 use self::module::{
     analyze_expressions, collect_imports, predeclare_functions, unavailable_import_name,
 };
@@ -136,9 +139,7 @@ pub(super) fn top_level_import_names(expressions: &[Expr]) -> Vec<String> {
         .iter()
         .filter_map(|expression| match &expression.kind {
             ExprKind::Declare { value, .. } => match &value.kind {
-                ExprKind::Call { callee, arguments }
-                    if matches!(&callee.kind, ExprKind::Name(name) if name == "import") =>
-                {
+                ExprKind::Call { callee, arguments } if is_import_callee(callee) => {
                     Some(arguments.iter().filter_map(|argument| match argument {
                         CallArgument::Positional(Expr {
                             kind: ExprKind::Value(Value::Str(name)),

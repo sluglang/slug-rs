@@ -2,8 +2,12 @@
 
 ## Status
 
-Accepted on 2026-12-04, and implemented. Part of the path of [strict typing
-only](2026-11-28-strict-typing-only.md).
+Superseded
+
+## Superseded by
+
+[Computed imports are checked against an
+interface](2026-12-06-interface-checked-computed-imports.md).
 
 ## Context
 

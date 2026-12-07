@@ -13,6 +13,7 @@ use super::generics::{
     ArgumentShape, InstantiatedCandidate, first_generic_parameter, infer, instantiate_candidate,
     more_specific,
 };
+use super::interfaces::{check_interface_import, interface_import_arguments, names_written_out};
 use super::module::imported_modules;
 use super::parametricity::{
     check_generic_result, enters_past_checks, names_function, note_key_parameters,
@@ -48,35 +49,32 @@ pub(super) fn check_call(
         if crate::source::assets::is_asset(callee) {
             return Ok(Type::Bytes);
         }
+        // `import<I>(name)`: the modules' exports conform to the record
+        // type `I`, checked here when the names are written out and when
+        // the import runs when they are not.
+        if let Some(type_arguments) = interface_import_arguments(callee, environment) {
+            return check_interface_import(
+                type_arguments,
+                arguments,
+                expression,
+                environment,
+                type_parameters,
+            );
+        }
         // An import whose module names are not all written out loads modules
-        // the checker cannot know, so what it gives is a map of their
-        // exports' values, of no type known here: each is converted with
-        // `as` where it is used.
+        // the checker cannot know, so it must say what it uses of them.
         if matches!(&callee.kind, ExprKind::Name(name) if name == "import")
             && environment
                 .lookup("import")
                 .is_none_or(|binding| binding.implicit)
-            && !arguments.iter().all(|argument| {
-                matches!(
-                    argument,
-                    CallArgument::Positional(Expr {
-                        kind: ExprKind::Value(Value::Str(_)),
-                        ..
-                    })
-                )
-            })
+            && !names_written_out(arguments)
         {
-            for argument in arguments {
-                let (CallArgument::Positional(value)
-                | CallArgument::Named { value, .. }
-                | CallArgument::Spread(value)) = argument;
-                let name = check_expression(value, environment, type_parameters)?;
-                require(&Type::Str, &name, &value.span)?;
-            }
-            return Ok(Type::Map(Some((
-                Box::new(Type::Str),
-                Box::new(Type::universal()),
-            ))));
+            return Err(SourceError::semantic(
+                SourceErrorCode::UntypedImport,
+                "this import's modules are computed, so their exports have no type: name the exports it uses as a record type, as `import<{map: fn<list<num>, list<num>, fn<num, num>>}>(name)`",
+                expression.span.clone(),
+            )
+            .with_extent(expression));
         }
         // A static import used as a value, as `me = import("selfref")`, is
         // the map of the module's exports, as its binding is.

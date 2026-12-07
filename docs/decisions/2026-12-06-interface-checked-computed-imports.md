@@ -6,7 +6,7 @@ Accepted on 2026-12-06; not yet implemented. Amended on 2026-12-06, before
 implementation: candidate imports are deferred, and conformance is the rule
 of [declared functions fit function types through their
 signatures](2026-12-06-declared-functions-fit-function-types.md). Supersedes
-[computed imports under strict typing](2026-12-04-computed-imports-under-strict-typing.md)
+[computed imports under strict typing](2026-12-04-computed-imports-under-strict-typing-superseded.md)
 once implemented: that record is then renamed `-superseded`.
 
 ## Context
@@ -157,20 +157,22 @@ imports.
   some later call.
 - The interface states what a program can reach through a computed import,
   which a reader or reviewer otherwise cannot see.
-- `VmHost` gains a way to import against an interface, defaulting to the
-  rejection above; the compiled program refers to the interface by an id that
-  the frontend host maps to the checker's type.
+- `VmHost` gains a way to import against an interface,
+  `check_import_interface`, defaulting to the rejection above; the compiled
+  program refers to the interface by an index that the frontend host maps to
+  the checker's type. As implemented, an interface import lowers to a call of
+  a VM builtin under a name no source can write, `import<>`, given the
+  exports, the index, and whether the checker checked it: no new opcode, and
+  no `.cslug` format change.
 
 ## Migration
 
-- `import(computed)` without an interface becomes the
-  source error `untyped_import`: **Breaking** in the changelog. Nothing in the
+- `import(computed)` without an interface becomes the source error `untyped_import`: **Breaking** in the changelog. Nothing in the
   repository or in Orble computes an import name except the agent evaluation's
   review fixture `eval/agent/review/05-dynamic-import`, which becomes
   `import<{map: fn<list<num>, list<num>, fn<num, num>>}>(library)`; its answer
   is unchanged.
-- The language specification's imports section, the "Proven values" table in
-  `docs/language/annotation-checks.md`, and the agent docs describe the new
-  forms; `docs/planning/typed-slug.md` links this record.
-- The interface id adds an import form to private bytecode; `.cslug` does not encode it,
-  since closed hosts reject interface imports.
+- The language specification's imports section and the agent docs describe
+  the new forms; `docs/planning/typed-slug.md` links this record.
+- No bytecode or `.cslug` format change: an interface import is a call of a
+  builtin global, which artifacts encode by name.

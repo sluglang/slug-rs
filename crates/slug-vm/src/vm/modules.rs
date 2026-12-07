@@ -154,6 +154,19 @@ impl Vm {
                 "import expects at least one module name".into(),
             ));
         }
+        let exports = self.import_exports(program, names)?;
+        self.stack.push(Value::Map(Map::new(exports)));
+        Ok(())
+    }
+
+    /// The exports of the modules `names` names, merged in order: a later
+    /// module's callable of another signature joins an earlier one's as an
+    /// overload; anything else it repeats is ignored, with a warning.
+    pub(super) fn import_exports(
+        &mut self,
+        program: &Program,
+        names: Vec<Value>,
+    ) -> VmResult<Vec<(Value, Value)>> {
         let host = self.host.clone().ok_or_else(|| {
             self.error_at(
                 RuntimeErrorKind::Module,
@@ -226,8 +239,107 @@ impl Vm {
                 }
             }
         }
-        self.stack.push(Value::Map(Map::new(exports)));
-        Ok(())
+        Ok(exports)
+    }
+
+    /// `import<I>(names)`: `arguments` are the exports `I` names, the
+    /// interface's index among the importer's, whether the checker checked
+    /// the modules against it, and the names. An unchecked import asks the
+    /// host to check the modules' types before any of them runs. The value
+    /// holds the exports `I` names, only.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn interface_import(
+        &mut self,
+        program: &Program,
+        arguments: &[Value],
+        span: Option<SourceSpan>,
+    ) -> VmResult<Value> {
+        let [
+            Value::List(fields),
+            Value::Int(interface),
+            Value::Bool(checked),
+            names @ ..,
+        ] = arguments
+        else {
+            return Err(self.error(
+                RuntimeErrorKind::InvalidBytecode,
+                "an interface import expects its exports, interface, and whether it was checked"
+                    .into(),
+                span,
+            ));
+        };
+        let interface = usize::try_from(*interface).map_err(|_| {
+            self.error(
+                RuntimeErrorKind::InvalidBytecode,
+                "an interface import's interface is not an index".into(),
+                span.clone(),
+            )
+        })?;
+        if names.is_empty() {
+            return Err(self.error(
+                RuntimeErrorKind::Arity,
+                "import expects at least one module name".into(),
+                span,
+            ));
+        }
+        let mut module_names = Vec::with_capacity(names.len());
+        for name in names {
+            let Value::Str(name) = name else {
+                return Err(self.error(
+                    RuntimeErrorKind::Type,
+                    format!(
+                        "import expects string module names, got {}",
+                        name.type_name()
+                    ),
+                    span,
+                ));
+            };
+            module_names.push(String::from(name.as_ref()));
+        }
+        if !checked {
+            let host = self.host.clone().ok_or_else(|| {
+                self.error(
+                    RuntimeErrorKind::Module,
+                    "module loader is not configured".into(),
+                    span.clone(),
+                )
+            })?;
+            let importer = program.module_key().or_else(|| {
+                self.module_program
+                    .as_ref()
+                    .and_then(|program| program.module_key())
+            });
+            match host.check_import_interface(importer, &module_names, interface) {
+                Ok(None) => {}
+                Ok(Some(mismatch)) => {
+                    let modules = module_names
+                        .iter()
+                        .map(|name| format!("`{name}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(self.error(
+                        RuntimeErrorKind::AnnotationMismatch,
+                        format!("{mismatch} of {modules}"),
+                        span,
+                    ));
+                }
+                Err(error) => return Err(self.import_error(&error, span)),
+            }
+        }
+        let exports = self.import_exports(program, names.to_vec())?;
+        let mut held = Vec::with_capacity(fields.len());
+        for field in fields.iter() {
+            let Some((key, value)) = exports.iter().find(|(key, _)| key == field) else {
+                return Err(self.error(
+                    RuntimeErrorKind::AnnotationMismatch,
+                    format!("the import's modules have no export {field}"),
+                    span,
+                ));
+            };
+            held.push((key.clone(), value.clone()));
+        }
+        Ok(Value::Map(Map::new(held)))
     }
 
     /// The key of the module whose code is running, which `describe`

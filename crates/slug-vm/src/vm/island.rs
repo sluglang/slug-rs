@@ -1091,6 +1091,18 @@ impl VmHost for ForkHost {
             .unwrap_or_else(|| Some(Err(cancelled_call())))
     }
 
+    fn check_import_interface(
+        &self,
+        importer: Option<&str>,
+        names: &[String],
+        interface: usize,
+    ) -> Result<Option<String>, VmHostError> {
+        let (importer, names) = (importer.map(String::from), names.to_vec());
+        self.remote
+            .call(move |host| host.check_import_interface(importer.as_deref(), &names, interface))
+            .unwrap_or_else(|| Err(cancelled_call()))
+    }
+
     fn module_variables(&self) -> crate::ModuleVariables {
         self.variables.clone()
     }

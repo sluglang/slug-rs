@@ -1,10 +1,10 @@
 //! Calls: pipeline calls and the callable identities calls are selected by.
 
-use slug_vm::{CallArgumentKind, CallableIdentity, Op, SourceSpan};
+use slug_vm::{CallArgumentKind, CallableIdentity, Op, SourceSpan, Value};
 
 use super::super::SourceError;
 use super::super::ast::{CallArgument, Expr, ExprKind, ForeignSignature};
-use super::super::environment::CheckPlace;
+use super::super::environment::{CheckPlace, InterfaceImport};
 use super::super::state::State;
 use super::Compiler;
 use super::branches::runs_no_code;
@@ -107,6 +107,9 @@ impl Compiler {
         let ExprKind::Call { callee, arguments } = &expression.kind else {
             unreachable!("compile_call compiles a `Call` expression");
         };
+        if let Some(interface) = self.interface_imports.get(&expression.span).cloned() {
+            return self.compile_interface_import(state, expression, arguments, &interface);
+        }
         let import = matches!(&callee.kind, ExprKind::Name(name) if name == "import");
         if import {
             reject_builtin_import(arguments)?;
@@ -175,6 +178,46 @@ impl Compiler {
             Op::CallSpread(kinds)
         };
         state.emit(op, &expression.span);
+        Ok(())
+    }
+
+    /// `import<I>(names)`: a call of the VM's interface import with the
+    /// exports `I` names, its index among the module's interfaces, whether
+    /// the checker checked the modules against it, and the names.
+    fn compile_interface_import(
+        &mut self,
+        state: &mut State,
+        expression: &Expr,
+        arguments: &[CallArgument],
+        interface: &InterfaceImport,
+    ) -> Result<(), SourceError> {
+        reject_builtin_import(arguments)?;
+        let span = &expression.span;
+        state.emit(Op::GetGlobal(slug_vm::INTERFACE_IMPORT.into()), span);
+        for field in &interface.fields {
+            let constant = state.constant(Value::string(field.clone()));
+            state.emit(Op::Constant(constant), span);
+        }
+        state.emit(Op::List(interface.fields.len()), span);
+        let id = state.constant(Value::Int(
+            i64::try_from(interface.id).expect("a module has fewer interfaces than i64::MAX"),
+        ));
+        state.emit(Op::Constant(id), span);
+        state.emit(
+            if interface.checked {
+                Op::True
+            } else {
+                Op::False
+            },
+            span,
+        );
+        for argument in arguments {
+            let CallArgument::Positional(argument) = argument else {
+                unreachable!("the checker allows only positional module names");
+            };
+            self.expression(state, argument)?;
+        }
+        state.emit(Op::CallPositional(3 + arguments.len()), span);
         Ok(())
     }
 }

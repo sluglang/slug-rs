@@ -21,7 +21,7 @@ use slug_vm::{
 };
 
 use super::ast::{Binary, CallArgument, Expr, ExprKind, ListElement, Pattern, Prefix, StringPart};
-use super::environment::{BoundaryCheck, CheckPlace, SemanticAnalysis};
+use super::environment::{BoundaryCheck, CheckPlace, InterfaceImport, SemanticAnalysis};
 use super::state::{Binding, State};
 use super::{SourceEdit, SourceError, SourceErrorCode, SourceRange};
 
@@ -52,6 +52,7 @@ pub(super) struct Compiler {
     declarations: Vec<ModuleDeclaration>,
     selected_calls: HashMap<SourceSpan, CallableIdentity>,
     proven_calls: HashSet<SourceSpan>,
+    interface_imports: HashMap<SourceSpan, InterfaceImport>,
     trusted_closures: HashSet<SourceSpan>,
     trusted_references: HashMap<SourceSpan, usize>,
     function_identities: HashMap<SourceSpan, CallableIdentity>,
@@ -105,7 +106,15 @@ fn reject_builtin_import(arguments: &[CallArgument]) -> Result<(), SourceError> 
 }
 
 /// The VM's own builtins, which it installs in every module's globals.
-const VM_BUILTINS: [&str; 6] = ["cfg", "int", "stacktrace", "describe", "as", "Error"];
+const VM_BUILTINS: [&str; 7] = [
+    "cfg",
+    "int",
+    "stacktrace",
+    "describe",
+    "as",
+    "Error",
+    slug_vm::INTERFACE_IMPORT,
+];
 
 pub(super) struct CompiledProgram {
     pub(super) program: Program,
@@ -146,6 +155,7 @@ impl Compiler {
             declarations: Vec::new(),
             selected_calls: analysis.selected_calls.clone(),
             proven_calls: analysis.proven_calls.clone(),
+            interface_imports: analysis.interface_imports.clone(),
             trusted_closures: analysis.trusted_closures.clone(),
             trusted_references: analysis.trusted_references.clone(),
             function_identities: analysis.function_identities.clone(),

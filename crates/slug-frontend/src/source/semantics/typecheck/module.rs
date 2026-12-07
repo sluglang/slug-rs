@@ -28,7 +28,7 @@ use crate::source::{
 pub(super) fn collect_imports(expression: &Expr, scan: &mut ImportScan) {
     crate::source::stack::grow(|| {
         if let ExprKind::Call { callee, arguments } = &expression.kind
-            && matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+            && is_import_callee(callee)
         {
             let mut dynamic = false;
             for argument in arguments {
@@ -48,6 +48,15 @@ pub(super) fn collect_imports(expression: &Expr, scan: &mut ImportScan) {
         }
         expression.for_each_child(|child| collect_imports(child, scan));
     });
+}
+
+/// Whether `callee` names `import`, given type arguments or not.
+pub(in crate::source) fn is_import_callee(callee: &Expr) -> bool {
+    let callee = match &callee.kind {
+        ExprKind::TypeApply { callee, .. } => callee,
+        _ => callee,
+    };
+    matches!(&callee.kind, ExprKind::Name(name) if name == "import")
 }
 
 pub(super) fn analyze_expressions(

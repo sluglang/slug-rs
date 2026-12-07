@@ -2,7 +2,7 @@ use super::*;
 
 const NATIVE_MODULE: &str = "@native(\"demo\")\nexport resource Handle\n\n@stable\nexport foreign open = fn(path:str, mode:str = \"r\"):Handle\nforeign log = fn(...values)\n";
 
-const ENTRY: &str = "val n = import(\"report_native\")\nval which = \"slug.\" + \"std\"\nval other = import(which)\nprintln(cfg(\"port\", 8080), n.open)\n";
+const ENTRY: &str = "val n = import(\"report_native\")\nval which = \"slug.\" + \"std\"\nval other = import<{map: fn<list<num>, list<num>, fn<num, num>>}>(which)\nprintln(cfg(\"port\", 8080), n.open)\n";
 
 fn report_dir(kind: &str) -> std::path::PathBuf {
     let directory =
