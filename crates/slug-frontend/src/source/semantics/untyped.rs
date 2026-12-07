@@ -114,7 +114,7 @@ fn first_unavailable_import(
     let mut found: Option<(slug_vm::SourceSpan, String, String)> = None;
     let mut visit = |expression: &Expr| {
         if let ExprKind::Call { callee, arguments } = &expression.kind
-            && matches!(&callee.kind, ExprKind::Name(name) if name == "import")
+            && super::typecheck::is_import_callee(callee)
         {
             for argument in arguments {
                 if let super::ast::CallArgument::Positional(Expr {

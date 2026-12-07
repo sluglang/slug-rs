@@ -63,6 +63,7 @@ The runtime also supplies these operations, described in the
 | `stacktrace(error)` | A string for the active error; use inside its error handler. |
 | `describe(module, unexported = false)` | List of declarations, each `{name: str, exported: bool, mutable: bool, task: bool, documentation: str\|nil, tags: list<{name: str, arguments: list<any\|nil>}>, value: any\|nil}`; initializes the named module. Unexported inspection requires permission. |
 | `import("module.name")` | Module exports; module names and resolution are host-controlled. |
+| `import<{name: Type, ...}>(moduleName)` | A computed module name: the record type names the exports used, checked against the modules' types before they run (`annotation_mismatch` if one does not fit). `import(computed)` without it is the compile error `untyped_import`. |
 | `asset("name")` | Compile-time embedded bytes from the owning project's or clutch's assets; requires a literal name. |
 
 ## Collections — `slug.std`

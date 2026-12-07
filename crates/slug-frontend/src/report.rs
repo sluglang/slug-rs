@@ -171,6 +171,8 @@ fn module_capabilities(
         .global_references()
         .iter()
         .filter(|name| !program.bindings().contains(name))
+        // An interface import's call, which `dynamic_imports` reports.
+        .filter(|name| name.as_str() != slug_vm::INTERFACE_IMPORT)
         .cloned()
         .collect::<Vec<_>>();
     builtins.sort();

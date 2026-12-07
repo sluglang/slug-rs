@@ -546,6 +546,13 @@ pub(super) fn check_declaration(
             binding.members.clear();
         }
         if let Some(declared) = declared {
+            // A declared function that fits the annotation only through its
+            // signatures, instantiated or with defaults left out, is called
+            // as the annotation says: `val k: fn<num, num> = inc` takes one
+            // argument.
+            if !binding.callables.is_empty() && !binding.value_type.is_assignable_to(&declared) {
+                binding.callables.clear();
+            }
             binding.value_type = declared;
         }
         // A `val` read from a `var` holds its value, not its

@@ -614,3 +614,97 @@ fn a_function_value_matters_only_to_a_callee_that_can_call_for_its_type_paramete
     assert!(results.contains(&(8, "num")), "{checks:?}");
     assert!(results.contains(&(11, "num|nil")), "{checks:?}");
 }
+
+#[test]
+fn a_declared_function_fits_a_function_type_through_its_signature() {
+    compiles(concat!(
+        "val ident = fn<T>(x:T):T { x }\n",
+        "val inc = fn(x:num, step:num = 1):num { x + step }\n",
+        "val sum = fn(...xs:num):num { len(xs) }\n",
+        "val make = fn<T>():list<T> { [] }\n",
+        // An annotated declaration: instantiated, a default left out, a
+        // rest parameter binding what is left, a type parameter only the
+        // result determines.
+        "val h:fn<num, num> = ident\n",
+        "val k:fn<num, num> = inc\n",
+        "val s:fn<num, num, num> = sum\n",
+        "val m:fn<list<num>> = make\n",
+        "val n:list<num> = m()\n",
+        // An argument, a record field, a list element, a union member, and
+        // a result.
+        "val apply = fn(f:fn<num, num>):num { f(1) }\n",
+        "val a:num = apply(ident)\n",
+        "val r:{f: fn<num, num>} = {f: inc}\n",
+        "val fs:list<fn<num, num>> = [ident, inc]\n",
+        "val maybe:fn<num, num>|nil = ident\n",
+        "val get = fn():fn<num, num> { ident }\n",
+        // A module member through a record.
+        "val lib = {ident: ident}\n",
+        "val b:num = apply(lib.ident)\n",
+    ));
+}
+
+#[test]
+fn a_declared_function_fits_only_types_its_calls_would_be_well_typed_at() {
+    // A parameter conforms to its own, so parameters stay contravariant.
+    refuses(
+        "val f = fn<T>(x:T, y:num):T { x }\nval g:fn<str, str, num|str> = f\n",
+        "expected fn<str, str, num|str>",
+    );
+    // The result conforms to the one wanted.
+    refuses(
+        "val ident = fn<T>(x:T):T { x }\nval h:fn<str, num> = ident\n",
+        "expected fn<str, num>",
+    );
+    // A parameter without a default cannot be left out.
+    refuses(
+        "val add = fn(x:num, y:num):num { x + y }\nval k:fn<num, num> = add\n",
+        "expected fn<num, num>",
+    );
+    // Too many parameters for the function.
+    refuses(
+        "val one = fn(x:num):num { x }\nval k:fn<num, num, num> = one\n",
+        "expected fn<num, num, num>",
+    );
+}
+
+#[test]
+fn a_fitted_declaration_is_called_as_its_annotation_says() {
+    refuses(
+        concat!(
+            "val inc = fn(x:num, step:num = 1):num { x + step }\n",
+            "val k:fn<num, num> = inc\n",
+            "val n = k(3, 4)\n",
+        ),
+        "`k` is a fn<num, num>, which takes 1 argument, but this call gives 2",
+    );
+}
+
+#[test]
+fn a_function_value_held_in_a_parameter_is_not_generic() {
+    refuses(
+        "val use = fn<T>(f:fn<T, T>, x:T):T {\n  val g:fn<num, num> = f\n  x\n}\n",
+        "expected fn<num, num>",
+    );
+}
+
+#[test]
+fn a_call_through_a_function_value_gives_exactly_its_types_parameters() {
+    // Even where the result is discarded, which needs no type.
+    refuses(
+        "val t = fn(f:fn<nil, num>) {\n  f(1, 2)\n  nil\n}\n",
+        "`f` is a fn<nil, num>, which takes 1 argument, but this call gives 2",
+    );
+    refuses(
+        "val t = fn(f:fn<num, num>):num { f() }\n",
+        "which takes 1 argument, but this call gives 0",
+    );
+    refuses(
+        "val t = fn(f:fn<num, num>):num { f(x = 3) }\n",
+        "`f` is a fn<num, num>, whose parameters have no names: give its arguments positionally",
+    );
+    refuses(
+        "val make = fn():fn<num, num> { fn(x:num):num { x } }\nval n = make()(1, 2)\n",
+        "this function value is a fn<num, num>, which takes 1 argument, but this call gives 2",
+    );
+}

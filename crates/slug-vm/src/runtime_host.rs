@@ -221,6 +221,29 @@ pub trait VmHost {
         )))
     }
 
+    /// Checks, for an interface import whose module names were computed,
+    /// that the modules `names`, imported by `importer`, export what the
+    /// importer's interface `interface` names, each of a type that conforms
+    /// to it. It runs no module's code. `Ok(Some(mismatch))` says what does
+    /// not conform. A host without the modules' static types keeps the
+    /// default, which rejects the import.
+    ///
+    /// # Errors
+    ///
+    /// Returns a checked host failure when a module is unavailable or does
+    /// not compile, or the host cannot check interfaces.
+    fn check_import_interface(
+        &self,
+        importer: Option<&str>,
+        names: &[String],
+        interface: usize,
+    ) -> Result<Option<String>, VmHostError> {
+        let _ = (importer, names, interface);
+        Err(VmHostError::new(
+            "this host cannot check the interface of a computed import: it runs compiled code without the types of the modules it would load",
+        ))
+    }
+
     /// Whether the host's user granted `permission`, such as
     /// [`DESCRIBE_UNEXPORTED`]. Hosts grant nothing by default.
     fn permits(&self, permission: &str) -> bool {

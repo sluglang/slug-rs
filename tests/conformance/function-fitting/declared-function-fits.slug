@@ -1,0 +1,20 @@
+// A declared function fits a function type through its signature: a
+// generic one instantiated, a trailing defaulted parameter left out, a rest
+// parameter taking what is left. The value is the function itself.
+val map = fn<T, U>(vs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U> {
+    if (len(vs) == 0) { acc } else { recur(vs[1:], f, acc :+ f(vs[0])) }
+}
+val ident = fn<T>(x:T):T { x }
+val inc = fn(x:num, step:num = 1):num { x + step }
+val count = fn(...xs:num):num { len(xs) }
+val h:fn<num, num> = ident
+val k:fn<num, num> = inc
+val c:fn<num, num, num> = count
+println(h(1), k(1), c(1, 2))
+val apply = fn(f:fn<list<num>, list<num>, fn<num, num>>):list<num> {
+    f([1, 2], inc)
+}
+println(apply(map))
+val ops:{double: fn<list<num>, list<num>, fn<num, num>>} = {double: map}
+println(ops.double([3], fn(n:num):num { n * 2 }))
+println(k == inc)

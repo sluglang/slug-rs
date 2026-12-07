@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "1 2 2\n[2, 3]\n[6]\ntrue\n"
+stderr = ""

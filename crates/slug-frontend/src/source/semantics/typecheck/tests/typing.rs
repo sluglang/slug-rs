@@ -242,12 +242,29 @@ fn an_empty_map_is_a_record_only_of_nilable_fields() {
 }
 
 #[test]
-fn a_computed_import_is_a_map_of_any_value() {
+fn a_computed_import_names_the_exports_it_uses() {
     refuses(
-        "val name = \"slug.\" + \"std\"\nval std = import(name)\nval z:bool = std\n",
-        "got map<str, any|nil>",
+        "val name = \"slug.\" + \"std\"\nval std = import(name)\n",
+        "this import's modules are computed",
     );
-    refuses("val std = import(1)\n", "expected str, got num");
+    // Its value is of the interface's type.
+    refuses(
+        "val name = \"slug.\" + \"std\"\nval std = import<{len: fn<num, str>}>(name)\nval z:bool = std\n",
+        "got {len: fn<num, str>}",
+    );
+    refuses("val std = import<{x: num}>(1)\n", "expected str, got num");
+    refuses(
+        "val std = import<list<num>>(\"a\" + \"b\")\n",
+        "the record type of the exports it uses",
+    );
+    refuses(
+        "val f = fn<T>(n:str):T { import<{x: T}>(n).x }\n",
+        "names no type parameter",
+    );
+    refuses(
+        "val std = import<{x: num}>(name = \"a\" + \"b\")\n",
+        "positionally",
+    );
 }
 
 #[test]

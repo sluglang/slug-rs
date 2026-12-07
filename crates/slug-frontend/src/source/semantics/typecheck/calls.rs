@@ -13,6 +13,7 @@ use super::generics::{
     ArgumentShape, InstantiatedCandidate, first_generic_parameter, infer, instantiate_candidate,
     more_specific,
 };
+use super::interfaces::{check_interface_import, interface_import_arguments, names_written_out};
 use super::module::imported_modules;
 use super::parametricity::{
     check_generic_result, enters_past_checks, names_function, note_key_parameters,
@@ -48,35 +49,32 @@ pub(super) fn check_call(
         if crate::source::assets::is_asset(callee) {
             return Ok(Type::Bytes);
         }
+        // `import<I>(name)`: the modules' exports conform to the record
+        // type `I`, checked here when the names are written out and when
+        // the import runs when they are not.
+        if let Some(type_arguments) = interface_import_arguments(callee, environment) {
+            return check_interface_import(
+                type_arguments,
+                arguments,
+                expression,
+                environment,
+                type_parameters,
+            );
+        }
         // An import whose module names are not all written out loads modules
-        // the checker cannot know, so what it gives is a map of their
-        // exports' values, of no type known here: each is converted with
-        // `as` where it is used.
+        // the checker cannot know, so it must say what it uses of them.
         if matches!(&callee.kind, ExprKind::Name(name) if name == "import")
             && environment
                 .lookup("import")
                 .is_none_or(|binding| binding.implicit)
-            && !arguments.iter().all(|argument| {
-                matches!(
-                    argument,
-                    CallArgument::Positional(Expr {
-                        kind: ExprKind::Value(Value::Str(_)),
-                        ..
-                    })
-                )
-            })
+            && !names_written_out(arguments)
         {
-            for argument in arguments {
-                let (CallArgument::Positional(value)
-                | CallArgument::Named { value, .. }
-                | CallArgument::Spread(value)) = argument;
-                let name = check_expression(value, environment, type_parameters)?;
-                require(&Type::Str, &name, &value.span)?;
-            }
-            return Ok(Type::Map(Some((
-                Box::new(Type::Str),
-                Box::new(Type::universal()),
-            ))));
+            return Err(SourceError::semantic(
+                SourceErrorCode::UntypedImport,
+                "this import's modules are computed, so their exports have no type: name the exports it uses as a record type, as `import<{map: fn<list<num>, list<num>, fn<num, num>>}>(name)`",
+                expression.span.clone(),
+            )
+            .with_extent(expression));
         }
         // A static import used as a value, as `me = import("selfref")`, is
         // the map of the module's exports, as its binding is.
@@ -115,9 +113,22 @@ pub(super) fn check_call(
                 )
             })
         });
+        // A function value's parameter types, which are not its own type
+        // parameters: a declared function given to one may fit them.
+        let value_parameters = match (&sole_signature, &callee_type) {
+            (None, Type::Function(Some(types))) => types.get(1..).map(<[Type]>::to_vec),
+            _ => None,
+        };
         let mut actuals = piped.into_iter().collect::<Vec<_>>();
         let piped_count = actuals.len();
         for (position, argument) in arguments.iter().enumerate() {
+            if let Some(parameters) = &value_parameters
+                && let CallArgument::Positional(value) = argument
+                && matches!(value.kind, ExprKind::Name(_) | ExprKind::Index { .. })
+                && let Some(parameter) = parameters.get(piped_count + position)
+            {
+                expect_down(value, parameter, environment);
+            }
             if let Some(signature) = &sole_signature {
                 expect_function_argument(
                     signature,
@@ -130,7 +141,13 @@ pub(super) fn check_call(
                 // A parameter's type known before inference reaches what
                 // makes the argument.
                 if let CallArgument::Positional(value) = argument
-                    && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_))
+                    && matches!(
+                        value.kind,
+                        ExprKind::Map(_)
+                            | ExprKind::List(_)
+                            | ExprKind::Name(_)
+                            | ExprKind::Index { .. }
+                    )
                     && let Some(parameter) = signature.parameters.get(piped_count + position)
                     && !parameter.variadic
                     && first_generic_parameter(&parameter.value_type).is_none()
@@ -206,6 +223,7 @@ pub(super) fn check_call(
         };
         if binding.callables.is_empty() {
             let result = check_function_value_call(
+                &name,
                 &binding.value_type,
                 &shapes,
                 &actuals,
@@ -429,6 +447,7 @@ pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expe
 }
 
 pub(super) fn check_function_value_call(
+    name: &str,
     value_type: &Type,
     shapes: &[ArgumentShape<'_>],
     actuals: &[Type],
@@ -442,17 +461,48 @@ pub(super) fn check_function_value_call(
     let Some((result, parameters)) = signature.split_first() else {
         return Ok(Type::Unknown);
     };
+    // A function type lists its parameters' types, in order, and nothing
+    // else: no names, defaults, or rest parameter. A call through a value of
+    // one gives exactly those, positionally.
+    let callee = if name.starts_with('<') {
+        "this function value".to_string()
+    } else {
+        format!("`{name}`")
+    };
+    let named = shapes
+        .iter()
+        .any(|shape| matches!(shape, ArgumentShape::Named(_)));
+    if named {
+        return Err(SourceError::semantic(
+            SourceErrorCode::TypeMismatch,
+            format!(
+                "{callee} is a {}, whose parameters have no names: give its arguments positionally",
+                value_type.diagnostic_display()
+            ),
+            span.clone(),
+        ));
+    }
     if shapes
         .iter()
-        .any(|shape| !matches!(shape, ArgumentShape::Positional))
+        .any(|shape| matches!(shape, ArgumentShape::Spread))
     {
         return Ok(Type::Unknown);
     }
-    // Structural function types retain only a result and positional parameter
-    // types. They cannot prove whether omitted inputs have defaults or whether
-    // a variadic parameter accepts extras, so an arity mismatch stays dynamic.
     if actuals.len() != parameters.len() {
-        return Ok(Type::Unknown);
+        let count = |n: usize| match n {
+            1 => "1 argument".to_string(),
+            n => format!("{n} arguments"),
+        };
+        return Err(SourceError::semantic(
+            SourceErrorCode::TypeMismatch,
+            format!(
+                "{callee} is a {}, which takes {}, but this call gives {}",
+                value_type.diagnostic_display(),
+                count(parameters.len()),
+                actuals.len()
+            ),
+            span.clone(),
+        ));
     }
     for (expected, actual) in parameters.iter().zip(actuals) {
         require(expected, &actual.clone().widen_unknown(), span)?;
@@ -703,7 +753,12 @@ pub(super) fn check_recur(
         // As a call's argument, a literal is what its parameter
         // wants of it, where that is known.
         let known = first_generic_parameter(&expected).is_none();
-        if known && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_)) {
+        if known
+            && matches!(
+                value.kind,
+                ExprKind::Map(_) | ExprKind::List(_) | ExprKind::Name(_) | ExprKind::Index { .. }
+            )
+        {
             expect_down(value, &expected, environment);
         }
         let actual = check_argument(argument, environment, type_parameters)?;

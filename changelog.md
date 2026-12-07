@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Breaking:** a call through a value of a function type gives exactly its
+  type's parameters, positionally. One with another number of arguments, or
+  a named argument, is a compile error saying so, as ``"`f` is a fn<num,
+  num>, which takes 1 argument, but this call gives 2"``. It was left to run
+  time: a call whose result was used reported the misleading "what `f`
+  returns has no type", and one whose result was discarded compiled and
+  failed with `arity` when it ran, or ran when the function held accepted
+  more.
+
+- **Breaking:** an `import` whose module names are not all string literals
+  names the exports it uses as a record type, `import<{map: fn<list<num>,
+  list<num>, fn<num, num>>}>(prefix + "std")`, and its value is of that
+  type, holding those exports only. When it runs, before any of its modules'
+  code does, the host checks the modules' exports' static types against it,
+  a declared function through its signatures; one that does not fit is an
+  `annotation_mismatch` at the import. Its functions are then proven, where
+  a member converted with `as` was checked only to be a function. A computed
+  import without one, which was a `map<str, any|nil>`, is the compile error
+  `untyped_import`. With its names written out, `import<I>(...)` is checked
+  when it compiles. A host running `.cslug` artifacts, which has no modules'
+  types, rejects a computed interface import with a module error
+  ([computed imports are checked against an interface](docs/decisions/2026-12-06-interface-checked-computed-imports.md)).
+  The agent evaluation's review fixture 05 is the one source changed.
+
+- A declared function named where a function type is expected fits it
+  through its signature: generic ones are instantiated, a trailing defaulted
+  parameter may be left out, and a rest parameter takes what is left. `val
+  h:fn<num, num> = ident`, for `ident = fn<T>(x:T):T`, and `apply(std.map)`,
+  for an `apply` taking a `fn<list<num>, list<num>, fn<num, num>>`, were
+  rejected; a binding so declared is called as its annotation says
+  ([declared functions fit function types](docs/decisions/2026-12-06-declared-functions-fit-function-types.md)).
+
 - A generic call whose argument holds a function value checks its result
   only when the callee could call such a function for a value of a type
   parameter: when its parameters give a function type, or a generic struct

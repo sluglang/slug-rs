@@ -774,11 +774,29 @@ A missing or malformed module is a language error.
 
 An import whose module names are all string literals is typed from the
 modules it names. One whose names are computed, as `import(prefix + "std")`,
-loads modules the checker cannot know: it is a `map<str, any|nil>`, and a
-member is converted with `as` where it is used, as `std.map as
-fn<list<num>, list<num>, fn<num, num>>`. A conversion to a function type
-checks only that the value is a function; the function checks its own
-parameters when called, and the call checks its result.
+loads modules the checker cannot know, so it names the exports it uses as a
+type argument, a record type, which is the import's type:
+
+```slug
+type Plugin = {transform: fn<list<num>, list<num>>, name: str}
+val plugin = import<Plugin>(pluginName)
+val {map} = import<{map: fn<list<num>, list<num>, fn<num, num>>}>(prefix + "std")
+```
+
+When it runs, before any of its modules' code does, each field of the type
+must be an export of the modules, merged as `import` merges them, whose
+static type conforms to the field's, as `val x:T = export` would; a declared
+function conforms through its signatures (see "Type annotations, unions, and
+generic parameters"), so the generic `map` above does. A module that does
+not conform is an `annotation_mismatch` at the import, naming the export and
+the module. The value holds the
+fields' exports only, and they are proven: a call of one checks nothing the
+checker proved. The type argument names no type parameter. A computed import
+without one is the compile error `untyped_import`. With its names written
+out, `import<I>(...)` is checked when it compiles, and its value is the same.
+A host that runs compiled `.cslug` artifacts has no modules' types, and
+rejects a computed interface import with a checked module error
+([computed imports are checked against an interface](../decisions/2026-12-06-interface-checked-computed-imports.md)).
 
 Modules may import one another in a cycle, as `slug.db.sqlite` and
 `slug.db.sqlite.statement` do. A module checked while another in its cycle
@@ -1544,7 +1562,11 @@ part in every other list operation as that list. A `var` initialized with a
 tuple holds a list, since its later values need not have that length. A function type is written `fn<R, P1, P2, ...>`,
 where the first argument is the return type and the remaining arguments are
 the parameter types. For example, `fn<num, num, num>` denotes a function that
-returns `num` and accepts two `num` parameters. Two function types match when
+returns `num` and accepts two `num` parameters. A function type has no
+parameter names, defaults, or rest parameter, so a call through a value of
+one gives exactly its parameters, positionally: one with another number of
+arguments, or with a named argument, is a compile error, whatever the
+function the value holds would accept. Two function types match when
 they have the same number of arguments and each pair is equal, or one of the
 pair is a result or parameter the checker could not infer, such as a
 recursive function's own result, which matches any type.
@@ -1610,6 +1632,24 @@ fn<T, U>(xs:list<T>, f:fn<U, T>):list<U>`, `n` is a `num` and the result a
 `list<num>`, and `val inc:fn<num, num> = fn(x) { x + 1 }` types `x` as a
 `num`. These types replace what the body alone would imply, so a body that
 needs something else is a source error. An overloaded callee gives none.
+
+A declared function named where a function type is expected has that type
+when one of its signatures fits it: when a call of it with positional
+arguments of the type's parameter types, where a result of the type's result
+type is wanted, would be well typed. Its type arguments are inferred as a
+call's are, a trailing parameter with a default may be left out, and a rest
+parameter takes what is left. So, for `ident = fn<T>(x:T):T` and `inc =
+fn(x:num, step:num = 1):num`, `val h:fn<num, num> = ident` and `val
+k:fn<num, num> = inc` are well typed, and `k` takes one argument, as its
+annotation says. The name may be a module member, as `std.map`, and the
+place an annotated binding, an argument of a callee with one signature
+whose parameter type does not depend on the callee's type parameters, a
+field of a record literal or an element of a list literal so annotated, or
+a function's result. The value is the function itself. A parameter or
+variable of a function type holds a function of that one type, so it fits
+another function type only by conforming to it; so does an overloaded
+function
+([declared functions fit function types](../decisions/2026-12-06-declared-functions-fit-function-types.md)).
 
 An annotation on a call's result fills in the type arguments its arguments
 leave open: in `val names:list<str> = reduce(xs, [], f)`, the empty `[]`
