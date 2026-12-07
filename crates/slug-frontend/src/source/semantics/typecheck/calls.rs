@@ -223,6 +223,7 @@ pub(super) fn check_call(
         };
         if binding.callables.is_empty() {
             let result = check_function_value_call(
+                &name,
                 &binding.value_type,
                 &shapes,
                 &actuals,
@@ -446,6 +447,7 @@ pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expe
 }
 
 pub(super) fn check_function_value_call(
+    name: &str,
     value_type: &Type,
     shapes: &[ArgumentShape<'_>],
     actuals: &[Type],
@@ -459,17 +461,48 @@ pub(super) fn check_function_value_call(
     let Some((result, parameters)) = signature.split_first() else {
         return Ok(Type::Unknown);
     };
+    // A function type lists its parameters' types, in order, and nothing
+    // else: no names, defaults, or rest parameter. A call through a value of
+    // one gives exactly those, positionally.
+    let callee = if name.starts_with('<') {
+        "this function value".to_string()
+    } else {
+        format!("`{name}`")
+    };
+    let named = shapes
+        .iter()
+        .any(|shape| matches!(shape, ArgumentShape::Named(_)));
+    if named {
+        return Err(SourceError::semantic(
+            SourceErrorCode::TypeMismatch,
+            format!(
+                "{callee} is a {}, whose parameters have no names: give its arguments positionally",
+                value_type.diagnostic_display()
+            ),
+            span.clone(),
+        ));
+    }
     if shapes
         .iter()
-        .any(|shape| !matches!(shape, ArgumentShape::Positional))
+        .any(|shape| matches!(shape, ArgumentShape::Spread))
     {
         return Ok(Type::Unknown);
     }
-    // Structural function types retain only a result and positional parameter
-    // types. They cannot prove whether omitted inputs have defaults or whether
-    // a variadic parameter accepts extras, so an arity mismatch stays dynamic.
     if actuals.len() != parameters.len() {
-        return Ok(Type::Unknown);
+        let count = |n: usize| match n {
+            1 => "1 argument".to_string(),
+            n => format!("{n} arguments"),
+        };
+        return Err(SourceError::semantic(
+            SourceErrorCode::TypeMismatch,
+            format!(
+                "{callee} is a {}, which takes {}, but this call gives {}",
+                value_type.diagnostic_display(),
+                count(parameters.len()),
+                actuals.len()
+            ),
+            span.clone(),
+        ));
     }
     for (expected, actual) in parameters.iter().zip(actuals) {
         require(expected, &actual.clone().widen_unknown(), span)?;

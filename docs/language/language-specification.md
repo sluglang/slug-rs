@@ -1562,7 +1562,11 @@ part in every other list operation as that list. A `var` initialized with a
 tuple holds a list, since its later values need not have that length. A function type is written `fn<R, P1, P2, ...>`,
 where the first argument is the return type and the remaining arguments are
 the parameter types. For example, `fn<num, num, num>` denotes a function that
-returns `num` and accepts two `num` parameters. Two function types match when
+returns `num` and accepts two `num` parameters. A function type has no
+parameter names, defaults, or rest parameter, so a call through a value of
+one gives exactly its parameters, positionally: one with another number of
+arguments, or with a named argument, is a compile error, whatever the
+function the value holds would accept. Two function types match when
 they have the same number of arguments and each pair is equal, or one of the
 pair is a result or parameter the checker could not infer, such as a
 recursive function's own result, which matches any type.

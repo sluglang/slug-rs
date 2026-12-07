@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** a call through a value of a function type gives exactly its
+  type's parameters, positionally. One with another number of arguments, or
+  a named argument, is a compile error saying so, as ``"`f` is a fn<num,
+  num>, which takes 1 argument, but this call gives 2"``. It was left to run
+  time: a call whose result was used reported the misleading "what `f`
+  returns has no type", and one whose result was discarded compiled and
+  failed with `arity` when it ran, or ran when the function held accepted
+  more.
+
 - **Breaking:** an `import` whose module names are not all string literals
   names the exports it uses as a record type, `import<{map: fn<list<num>,
   list<num>, fn<num, num>>}>(prefix + "std")`, and its value is of that
