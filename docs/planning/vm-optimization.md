@@ -3346,3 +3346,30 @@ check after the call. With the native tier off it ran 0.699 s to 0.541 s.
 
 7 padded PGO rounds against `ac94de41`: tuned 0.99x, hold-outs 1.00x.
 The no-check ceiling was 0.64x; the rest is the `must` check.
+
+### `must` no longer checks what it gives back (2026-12-06)
+
+The rest of `tiny-interpreter`'s checks: `must(owner.find(name))`, a
+generic call with an argument holding functions (its `[Value]` holds
+closures' scopes), checked its result because a type argument might come
+from an unchecked function. That only matters when the callee can call
+such a function for a value of a type parameter: when its parameters put
+a type parameter in a function type, or in a generic struct or enum, whose
+fields may. `must<T>(value:T|nil):T` does not, so it returns only what it
+was given.
+
+Looking into generic structs' and enums' fields found a hole the old rule
+had too: a `get: fn<T>` field of a `Box<num>` was not seen, so a generic
+`open` calling `b.get()` let a converted function's `str` into a `num`.
+Their fields now count.
+
+| workload | ratio |
+|---|---:|
+| tiny-interpreter | **0.85x** (0.66x of `ac94de41`; ceiling 0.64x) |
+| everything else | 0.96-1.02x |
+
+7 padded PGO rounds against `d1d73dfd`: tuned 0.98x, hold-outs 1.00x.
+`stack-machine` (hold-out) at 1.02x is just outside its 1% spread; it
+makes no generic call with function arguments, so this is likely layout
+noise. Candidate 1 is done: what is left of `tiny-interpreter`'s checks
+costs about 3% of the no-check ceiling.

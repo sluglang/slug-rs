@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A generic call whose argument holds a function value checks its result
+  only when the callee could call such a function for a value of a type
+  parameter: when its parameters give a function type, or a generic struct
+  or enum, a type parameter. `must(owner.find(name))` in `tiny-interpreter`
+  no longer deep-checks the `[Value]` it returns. A function held in a
+  generic struct's field or an enum case's, as `get: fn<T>` in a
+  `Box<num>`, now counts as one: `open(b)` for a generic `open` that calls
+  `b.get()` let a converted function's `str` into a `num` unchecked.
+  `tiny-interpreter` takes 0.85x as long (7 padded PGO rounds against
+  `d1d73dfd`; tuned 0.98x, hold-outs 1.00x), 0.66x of `ac94de41` with
+  function signatures deciding result checks.
+
 - **Breaking:** `.cslug` artifacts are format version 2: each function
   records its annotated result's signature. Version-1 artifacts are
   rejected; compile them again from source.

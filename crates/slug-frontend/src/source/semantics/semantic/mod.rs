@@ -237,6 +237,35 @@ pub(super) fn schema_fields(
     Some(instantiate_fields(arity, fields, arguments))
 }
 
+/// The field types of every schema a value of the generic nominal type
+/// `identity` applied to `arguments` may be: a struct's own schema, or each
+/// payload case of an enum, with the arguments for its type parameters.
+/// `None` when the checker has seen none of them.
+pub(super) fn nominal_field_types(
+    identity: &NominalIdentity,
+    arguments: &[Type],
+) -> Option<Vec<Type>> {
+    let schemas = SCHEMA_FIELDS.with(|schemas| {
+        schemas
+            .borrow()
+            .iter()
+            .filter(|(schema, _)| {
+                *schema == identity || schema.case_enum().as_ref() == Some(identity)
+            })
+            .map(|(_, fields)| fields.clone())
+            .collect::<Vec<_>>()
+    });
+    if schemas.is_empty() {
+        return None;
+    }
+    Some(
+        schemas
+            .into_iter()
+            .flat_map(|(arity, fields)| instantiate_fields(arity, fields, arguments).into_values())
+            .collect(),
+    )
+}
+
 /// The fields of a struct of the schema `identity` whose declared types use
 /// a type parameter, each with `arguments` for the parameters and sorted by
 /// name: what a check of `S<A>` tests beyond the struct's schema. None when
