@@ -68,8 +68,10 @@ signature proves it.
 - The comparison is equality of the lowered checks, so the lowering of a
   check must stay deterministic: two equal types must lower to the same
   structure in caller and callee. A difference only costs the skip.
-- The native tier treats `CallPositionalResult` as a plain call and runs the
-  check after it, which is correct and gains nothing there yet.
+- The native tier asks the same question before the call and branches past
+  the check when the callee's signature proves it. It has to: the
+  interpreter-only skip measured 1.00x on `tiny-interpreter`, whose hot
+  callers run as native code.
 - The signatures are what checking at the boundary would need. That remains
   open as its own decision, worth taking when the native tier needs result
   types it can rely on without a check.

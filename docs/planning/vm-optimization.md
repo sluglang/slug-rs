@@ -3410,3 +3410,41 @@ So record reads are not worth shapes for speed. If records get a fixed
 layout, the case would be building and merging them (13% of the gate-0
 function's native time, 2026-11-17) or memory, not reads; neither is
 measured yet.
+
+### Static types for the native tier: little to gain now (2026-12-06)
+
+Candidate 3, priced before building. What static types could give native
+code, and where it stands:
+
+- **Numeric kernels already form.** `typed-n-body` and
+  `typed-spectral-norm` compile to arithmetic on unboxed numbers from their
+  entry checks alone; types add nothing there.
+- **Exits are calls, not guards.** About half of native activations
+  finish in the interpreter (`invaders-game` 34k of 71k, `crawl-game` 20k
+  of 31k). Counting exits by site (branch `experiment/exit-sites`) found
+  every counted site a call: to a function without native code yet, and
+  the callers leaving with it. That is tiering, not types.
+- **Where types would matter:** callee result types, for calls between
+  compiled functions passing numbers in registers (`fib(35)` 0.19 s against
+  Rust's 0.04 s, but no real program here is recursive numeric code); and
+  element and field types, for kernels with list and record reads, which no
+  benchmark has in a hot loop (Invaders' byte reads are already known to
+  give numbers).
+
+Native modes, best of 3 PGO runs:
+
+| workload | off | on | `all` (compile every function at first entry) |
+|---|---:|---:|---:|
+| invaders-game | 0.346 s | 0.232 s | 0.304 s |
+| crawl-game | 0.392 s | 0.307 s | 0.410 s (129 ms compiling, 0 exits) |
+| crawl-crowd | | 0.867 s | 1.261 s |
+
+`crawl-game` with no exits and the compiling taken out would run about
+0.28 s: better tiering, calling a function without native code without
+leaving, is worth about 9% there. That is a comparison across modes, not
+an A/B, and a tiering item rather than a typed one.
+
+So the typed line closes here: candidate 1 took `tiny-interpreter` to
+0.66x; candidates 2 and 3 measured too small to build. Left open: checking
+function values at the boundary (1b, its own decision), pricing record
+construction and merging, and the tiering item above.
