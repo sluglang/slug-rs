@@ -3373,3 +3373,40 @@ Their fields now count.
 makes no generic call with function arguments, so this is likely layout
 noise. Candidate 1 is done: what is left of `tiny-interpreter`'s checks
 costs about 3% of the no-check ceiling.
+
+### Record reads cost 2-3 ns each (2026-12-06)
+
+Candidate 2, record shapes for constant-key reads, priced before any
+design. Two builds:
+
+- **Doubled lookups** (`experiment/read-double`): every constant-key map
+  or struct lookup runs twice, the extra one kept by `black_box`. Against
+  `0a95cb94`, 7 padded PGO rounds: tuned 1.01x, hold-outs 1.00x.
+- **Counts** (the site-survey build, native tier off): hinted map reads
+  that hit their remembered position, misses, and constant-key struct
+  reads.
+
+| workload | lookups | hint hits | added | per lookup | share of run |
+|---|---:|---:|---:|---:|---:|
+| crawl-game | 3.96M | 99.99% | 11.9 ms | 3.0 ns | 4.2% |
+| crawl-crowd | 3.76M | 99.9% | 12.0 ms | 3.2 ns | 1.4% |
+| crawl-history | 3.05M | 99.9% | 6.9 ms | 2.3 ns | 0.6% |
+| crawl-ticks | 1.63M | 99.7% | 4.5 ms | 2.8 ns | 1.4% |
+| crawl-pages (hold-out) | 1.13M | 99.9% | 2.6 ms | 2.3 ns | 0.5% |
+| tiny-interpreter | 1.86M | 99.99% | 0.4 ms | 0.2 ns | 0.1% |
+| http-server | 0.19M | 82% | 4.2 ms | 22 ns | 1.5% |
+| invaders-game | 0.17M (60% struct) | 99.9% | 1.8 ms | 10 ns | 0.9% |
+
+The remembered position already does what a shape would: a hit is one
+key compare at a known index, about 2-3 ns, so all constant-key lookups
+together are 0.5-4% of a run, and record-typed ones about two thirds of
+that. A shape check plus a load would still cost something, so shapes
+would save at most 1-3% on Crawl, less elsewhere. `tiny-interpreter`'s
+0.2 ns is below what the doubling can resolve; its reads are cheap or
+mostly in native code. `http-server` misses its hints on 18% of reads,
+maps of varying shape, at 22 ns each: still 1.5%.
+
+So record reads are not worth shapes for speed. If records get a fixed
+layout, the case would be building and merging them (13% of the gate-0
+function's native time, 2026-11-17) or memory, not reads; neither is
+measured yet.
