@@ -1754,6 +1754,14 @@ impl Vm {
                     }
                     (count, proven)
                 } else {
+                    // A call whose result is checked next returns past the
+                    // check when the callee's signature proves it.
+                    if instruction.c != 0
+                        && self.result_proven(chunk, instruction.c as usize - 1, operand)
+                    {
+                        *ip += 3;
+                        self.frames.last_mut().expect("active frame was checked").ip = *ip;
+                    }
                     (operand, instruction.b != 0)
                 };
                 self.call_positional(program, count, proven)?;

@@ -533,6 +533,11 @@ pub(super) fn check_function_literal(
     signature.generic_arity = own_type_parameters.len();
     signature.bounds = resolve_type_bounds(own_type_bounds, &expression.span, environment)?;
     environment.record_function(expression.span.clone(), signature.identity());
+    // An annotated result is a guarantee, proven or checked on return, so
+    // the compiler may tell callers through function values it holds.
+    if return_annotation.is_some() {
+        environment.record_declared_result(expression.span.clone(), signature.result.clone());
+    }
     let actual = check_function_body(
         &expression.span,
         parameters,

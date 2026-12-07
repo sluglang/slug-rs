@@ -3250,3 +3250,201 @@ and 340 ms running, so its 1.14x is likely checker time. The others compile
 in 20-35 ms. Checking these two is the obvious next target.
 `stack-machine` and `queens-knapsack` are new hold-outs since 2026-11-14,
 and these are their first recorded times.
+
+## What strict typing opens up (2026-12-06)
+
+Slug has been strictly typed only since 2026-12-05: every value has a
+static type, and the runtime checks left are entry checks, results of calls
+through function values, schema fields, `foreign` results, conversions, and
+`cfg` reads. Two measurements bound what more use of the types could gain
+before anything is built.
+
+### Removing every check: 0.97x
+
+A build whose compiler emits no runtime checks at all
+(`experiment/no-checks`, `emit_check` returns at once), against `ac94de41`,
+7 padded PGO rounds. Every workload printed its expected output.
+
+| workload | ratio | workload | ratio |
+|---|---:|---|---:|
+| crawl-game | 1.02x | crawl-pages (hold-out) | 0.95x |
+| crawl-ticks | 0.98x | crawl-crowd | 0.97x |
+| crawl-history | 0.96x | tiny-interpreter | **0.64x** |
+| expression-evaluator (hold-out) | 0.97x | everything else | 0.97-1.03x |
+
+Geomean: tuned 0.97x, hold-out 0.98x. Calls by name to a module's own
+functions already enter past their checks (proven calls), and most checks
+left test only a value's kind, in place. The one costly kind is
+`tiny-interpreter`'s deep `CallResult` checks of `[Value]|nil` and
+`[Value]` through function values (about 600k a run), as diagnosed when
+the benchmarks were retyped. Crawl's peak RSS also fell 8-13% without
+checks, which is not yet explained.
+
+### Index reads by the receiver's static type
+
+A counting build (`experiment/site-types`) wrote each index site's
+receiver type and key kind at compile time and counted the reads each site
+made at run time, with the native tier off. Shares of all index reads:
+
+| workload | record, constant key | map, constant key | other large shares |
+|---|---:|---:|---|
+| crawl-game | 39% | 20% | list 13%, str 11%, bytes 9% |
+| crawl-history | 27% | 8% | map by computed key 24%, list by constant 17% |
+| crawl-crowd | 23% | 17% | list 17%, str 12% |
+| crawl-ticks | 13% | 22% | list 20%, map by computed key 16% |
+| crawl-pages (hold-out) | 16% | 10% | str 23%, list 15%, bytes 13% |
+| tiny-interpreter | 72% | - | map by computed key 18% |
+| queens-knapsack (hold-out) | - | - | struct 60%, list 40% |
+| invaders-game | - | 2% | bytes 57%, tuple 26% |
+| http-server | 6% | 2% | bytes 41%, str 18% |
+
+Struct reads, which made compile-time struct positions look irrelevant in
+2026-11, are still rare outside `queens-knapsack`; but typed Crawl now
+reads records with constant keys, 13-39% of its reads. Width subtyping
+means a record type does not fix a field's position, so a layout needs
+shapes and a per-site cache, not a static offset.
+
+### Candidates
+
+1. **Function values carry their signature,** so a call through one need
+   not check its result: the check moves to where a function of unknown
+   signature (a host's, a conversion's) gets a function type. Bound:
+   `tiny-interpreter` 0.64x, the rest about 1.00x.
+2. **Record shapes with per-site caches** for constant-key record reads.
+   Next step: price one read with a perturbation build before designing.
+3. **Static types in chunk metadata for the native tier,** which today
+   learns kinds only from entry checks: numeric kernels with list and
+   record reads, and unboxed calls (`fib(35)` 0.19 s against Rust's
+   0.04 s).
+4. Small: proving cross-module calls (inside the 2-5% bound), tuple reads
+   by constant index (cheap already), typed arithmetic (trusted bytecode
+   measured 1.00x in 2026-11).
+
+### Function signatures decide result checks (2026-12-06)
+
+Candidate 1, as [decided](../decisions/2026-12-06-function-signatures-decide-result-checks.md):
+a function literal with a result annotation records it in its chunk, as
+the canonical form of its lowered check, and a call through a function
+value whose only check is its result's (`CallPositionalResult`) returns
+past the check when the callee's form is the same. Native code asks before
+the call and branches past the match. Nothing a program sees changes.
+
+In `tiny-interpreter` the comparison runs about 600,000 times a run and
+holds for 465,000, the scopes' `find`. The other 135,000 are `must(...)`,
+a generic call whose result is a type parameter, which this does not
+cover: its check, the "generic call" row of the annotation-checks page,
+remains.
+
+A first build skipped only in the interpreter, and measured 1.00x on
+`tiny-interpreter`: its hot callers run as native code, which ran the
+check after the call. With the native tier off it ran 0.699 s to 0.541 s.
+
+| workload | ratio |
+|---|---:|
+| tiny-interpreter | **0.78x** |
+| everything else | 0.97-1.02x, inside spread |
+
+7 padded PGO rounds against `ac94de41`: tuned 0.99x, hold-outs 1.00x.
+The no-check ceiling was 0.64x; the rest is the `must` check.
+
+### `must` no longer checks what it gives back (2026-12-06)
+
+The rest of `tiny-interpreter`'s checks: `must(owner.find(name))`, a
+generic call with an argument holding functions (its `[Value]` holds
+closures' scopes), checked its result because a type argument might come
+from an unchecked function. That only matters when the callee can call
+such a function for a value of a type parameter: when its parameters put
+a type parameter in a function type, or in a generic struct or enum, whose
+fields may. `must<T>(value:T|nil):T` does not, so it returns only what it
+was given.
+
+Looking into generic structs' and enums' fields found a hole the old rule
+had too: a `get: fn<T>` field of a `Box<num>` was not seen, so a generic
+`open` calling `b.get()` let a converted function's `str` into a `num`.
+Their fields now count.
+
+| workload | ratio |
+|---|---:|
+| tiny-interpreter | **0.85x** (0.66x of `ac94de41`; ceiling 0.64x) |
+| everything else | 0.96-1.02x |
+
+7 padded PGO rounds against `d1d73dfd`: tuned 0.98x, hold-outs 1.00x.
+`stack-machine` (hold-out) at 1.02x is just outside its 1% spread; it
+makes no generic call with function arguments, so this is likely layout
+noise. Candidate 1 is done: what is left of `tiny-interpreter`'s checks
+costs about 3% of the no-check ceiling.
+
+### Record reads cost 2-3 ns each (2026-12-06)
+
+Candidate 2, record shapes for constant-key reads, priced before any
+design. Two builds:
+
+- **Doubled lookups** (`experiment/read-double`): every constant-key map
+  or struct lookup runs twice, the extra one kept by `black_box`. Against
+  `0a95cb94`, 7 padded PGO rounds: tuned 1.01x, hold-outs 1.00x.
+- **Counts** (the site-survey build, native tier off): hinted map reads
+  that hit their remembered position, misses, and constant-key struct
+  reads.
+
+| workload | lookups | hint hits | added | per lookup | share of run |
+|---|---:|---:|---:|---:|---:|
+| crawl-game | 3.96M | 99.99% | 11.9 ms | 3.0 ns | 4.2% |
+| crawl-crowd | 3.76M | 99.9% | 12.0 ms | 3.2 ns | 1.4% |
+| crawl-history | 3.05M | 99.9% | 6.9 ms | 2.3 ns | 0.6% |
+| crawl-ticks | 1.63M | 99.7% | 4.5 ms | 2.8 ns | 1.4% |
+| crawl-pages (hold-out) | 1.13M | 99.9% | 2.6 ms | 2.3 ns | 0.5% |
+| tiny-interpreter | 1.86M | 99.99% | 0.4 ms | 0.2 ns | 0.1% |
+| http-server | 0.19M | 82% | 4.2 ms | 22 ns | 1.5% |
+| invaders-game | 0.17M (60% struct) | 99.9% | 1.8 ms | 10 ns | 0.9% |
+
+The remembered position already does what a shape would: a hit is one
+key compare at a known index, about 2-3 ns, so all constant-key lookups
+together are 0.5-4% of a run, and record-typed ones about two thirds of
+that. A shape check plus a load would still cost something, so shapes
+would save at most 1-3% on Crawl, less elsewhere. `tiny-interpreter`'s
+0.2 ns is below what the doubling can resolve; its reads are cheap or
+mostly in native code. `http-server` misses its hints on 18% of reads,
+maps of varying shape, at 22 ns each: still 1.5%.
+
+So record reads are not worth shapes for speed. If records get a fixed
+layout, the case would be building and merging them (13% of the gate-0
+function's native time, 2026-11-17) or memory, not reads; neither is
+measured yet.
+
+### Static types for the native tier: little to gain now (2026-12-06)
+
+Candidate 3, priced before building. What static types could give native
+code, and where it stands:
+
+- **Numeric kernels already form.** `typed-n-body` and
+  `typed-spectral-norm` compile to arithmetic on unboxed numbers from their
+  entry checks alone; types add nothing there.
+- **Exits are calls, not guards.** About half of native activations
+  finish in the interpreter (`invaders-game` 34k of 71k, `crawl-game` 20k
+  of 31k). Counting exits by site (branch `experiment/exit-sites`) found
+  every counted site a call: to a function without native code yet, and
+  the callers leaving with it. That is tiering, not types.
+- **Where types would matter:** callee result types, for calls between
+  compiled functions passing numbers in registers (`fib(35)` 0.19 s against
+  Rust's 0.04 s, but no real program here is recursive numeric code); and
+  element and field types, for kernels with list and record reads, which no
+  benchmark has in a hot loop (Invaders' byte reads are already known to
+  give numbers).
+
+Native modes, best of 3 PGO runs:
+
+| workload | off | on | `all` (compile every function at first entry) |
+|---|---:|---:|---:|
+| invaders-game | 0.346 s | 0.232 s | 0.304 s |
+| crawl-game | 0.392 s | 0.307 s | 0.410 s (129 ms compiling, 0 exits) |
+| crawl-crowd | | 0.867 s | 1.261 s |
+
+`crawl-game` with no exits and the compiling taken out would run about
+0.28 s: better tiering, calling a function without native code without
+leaving, is worth about 9% there. That is a comparison across modes, not
+an A/B, and a tiering item rather than a typed one.
+
+So the typed line closes here: candidate 1 took `tiny-interpreter` to
+0.66x; candidates 2 and 3 measured too small to build. Left open: checking
+function values at the boundary (1b, its own decision), pricing record
+construction and merging, and the tiering item above.

@@ -64,6 +64,7 @@ fn main_chunk(output: &mut Vec<u8>) {
     output.push(0); // callable identity
     uleb(0, output); // locals
     uleb(0, output); // recur entry
+    output.push(0); // no result signature
     uleb(0, output); // constants
     uleb(2, output); // instructions
     output.push(PackedOpcode::Nil as u8);
@@ -73,13 +74,13 @@ fn main_chunk(output: &mut Vec<u8>) {
 }
 
 #[test]
-fn encodes_and_decodes_the_version_one_header() {
+fn encodes_and_decodes_the_current_header() {
     let mut encoded = Vec::new();
     encode_header(&mut encoded);
 
     assert_eq!(encoded.len(), HEADER_LENGTH);
-    assert_eq!(encoded, b"CSLG\x01\0\x01\0\0\0\0\0");
-    assert_eq!(Header::decode(&encoded), Ok(Header::version_1()));
+    assert_eq!(encoded, b"CSLG\x02\0\x01\0\0\0\0\0");
+    assert_eq!(Header::decode(&encoded), Ok(Header::current()));
 }
 
 #[test]
@@ -157,28 +158,29 @@ fn rejects_every_header_mismatch_as_a_checked_error() {
         Err(Error::Truncated { context: "header" })
     );
 
-    let mut wrong_magic = Header::version_1().encode();
+    let mut wrong_magic = Header::current().encode();
     wrong_magic[0] = b'X';
     assert_eq!(
         Header::decode(&wrong_magic),
         Err(Error::BadHeader("expected CSLG magic".into()))
     );
 
-    let mut wrong_format = Header::version_1().encode();
-    wrong_format[4] = 2;
+    let mut wrong_format = Header::current().encode();
+    // Version 1 chunks lack a result signature.
+    wrong_format[4] = 1;
     assert_eq!(
         Header::decode(&wrong_format),
-        Err(Error::UnsupportedFormatVersion(2))
+        Err(Error::UnsupportedFormatVersion(1))
     );
 
-    let mut wrong_vm = Header::version_1().encode();
+    let mut wrong_vm = Header::current().encode();
     wrong_vm[6] = 2;
     assert_eq!(
         Header::decode(&wrong_vm),
         Err(Error::UnsupportedVmCompatibility(2))
     );
 
-    let mut flags = Header::version_1().encode();
+    let mut flags = Header::current().encode();
     flags[8] = 1;
     assert_eq!(Header::decode(&flags), Err(Error::UnsupportedFlags(1)));
 }
@@ -218,7 +220,7 @@ fn decoder_handles_bounded_generated_byte_streams_without_panicking() {
     for case in 0..1_024 {
         let mut bytes = Vec::new();
         if case % 2 == 0 {
-            bytes.extend(Header::version_1().encode());
+            bytes.extend(Header::current().encode());
         }
         let length =
             usize::try_from(next_fuzz_word(&mut state) % 2_037).expect("bounded generated length");
@@ -478,6 +480,7 @@ fn decodes_packed_chunks_and_source_constants() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(1, &mut record); // constants
     record.push(0); // source literal constant
     record.push(3); // integer value
@@ -493,6 +496,7 @@ fn decodes_packed_chunks_and_source_constants() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(2, &mut record); // instructions
     record.push(PackedOpcode::Nil as u8);
@@ -530,6 +534,7 @@ fn enforces_the_chunk_limit_before_allocating_program_chunks() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(0, &mut record); // instructions
 
@@ -567,6 +572,7 @@ fn main_artifact(arity: usize, locals: usize, code: &[(PackedOpcode, usize)]) ->
     record.push(0); // callable identity
     uleb(locals, &mut record);
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(code.len(), &mut record);
     for (opcode, a) in code {
@@ -689,6 +695,7 @@ fn rejects_invalid_control_flow_before_returning_a_program() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(1, &mut record); // instructions
     record.push(PackedOpcode::Jump as u8);
@@ -722,6 +729,7 @@ fn rejects_missing_chunk_callable_identities() {
     uleb(0, &mut record); // missing callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(0, &mut record); // instructions
 
@@ -752,6 +760,7 @@ fn rejects_missing_instruction_source_spans() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(2, &mut record); // instructions
     record.push(PackedOpcode::Nil as u8);
@@ -786,6 +795,7 @@ fn rejects_programs_without_a_main_entry_chunk() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
+    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(2, &mut record); // instructions
     record.push(PackedOpcode::Nil as u8);

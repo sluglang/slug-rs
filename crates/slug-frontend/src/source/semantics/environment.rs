@@ -491,6 +491,10 @@ pub(super) struct SemanticAnalysis {
     /// the span of its colon.
     pub(super) pattern_constraints: HashMap<SourceSpan, Type>,
     pub(super) expression_types: HashMap<SourceSpan, Type>,
+    /// The resolved result annotation of each function literal that has
+    /// one, by the literal's span: every value the function returns is of
+    /// this type, proven or checked when it returns.
+    pub(super) declared_results: HashMap<SourceSpan, Type>,
     /// The runtime checks each site makes: a declaration, an assignment, a
     /// `return`, a `defer`, a function literal for its parameters and its
     /// body's result, a struct construction or copy for its fields, or a
@@ -544,6 +548,7 @@ struct SemanticRecords {
     match_constraints: HashMap<SourceSpan, Vec<Option<Type>>>,
     pattern_constraints: HashMap<SourceSpan, Type>,
     expression_types: HashMap<SourceSpan, Type>,
+    declared_results: HashMap<SourceSpan, Type>,
     deferred_import_values: HashMap<(SourceSpan, SourcePosition), String>,
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
     /// The function literals whose result a value the checker could not
@@ -1564,6 +1569,13 @@ impl Environment {
         self.records.borrow().expression_types.get(span).cloned()
     }
 
+    pub(super) fn record_declared_result(&self, span: SourceSpan, value_type: Type) {
+        self.records
+            .borrow_mut()
+            .declared_results
+            .insert(span, value_type);
+    }
+
     pub(super) fn record_expression_type(&self, span: SourceSpan, value_type: Type) {
         self.records
             .borrow_mut()
@@ -1680,6 +1692,7 @@ impl Environment {
             match_constraints: records.match_constraints.clone(),
             pattern_constraints: records.pattern_constraints.clone(),
             expression_types: records.expression_types.clone(),
+            declared_results: records.declared_results.clone(),
             boundary_checks,
             selected_globals: (!records.unknown_selection)
                 .then(|| records.selected_globals.clone()),

@@ -140,6 +140,15 @@ pub enum Op {
     /// marks where those checks end is entered there, as a full positional
     /// `recur` re-enters it.
     CallPositionalProven(usize),
+    /// A `CallPositional` of a function value whose result the next three
+    /// instructions check (`MatchCase`, `Jump`, `CheckFailed`) against the
+    /// type the value constant `signature` names, a string of its canonical
+    /// form. A closure whose chunk's `result_signature` names the same type
+    /// returns only values of it, so the call returns past the check.
+    CallPositionalResult {
+        count: usize,
+        signature: usize,
+    },
     /// A positional call of a module-level name, whose `count` arguments are
     /// on the stack without the callee: it reads the name itself.
     CallGlobal {

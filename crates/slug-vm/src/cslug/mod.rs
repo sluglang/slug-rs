@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 pub const HEADER_LENGTH: usize = 12;
 
 const MAGIC: [u8; 4] = *b"CSLG";
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
 const VM_COMPATIBILITY_VERSION: u16 = 1;
 const DEFAULT_STRING_BYTES: usize = 1024 * 1024;
 
@@ -43,9 +43,9 @@ pub struct Header {
 }
 
 impl Header {
-    /// Returns the version-1 header accepted by this VM.
+    /// Returns the header of the format this VM reads and writes.
     #[must_use]
-    pub const fn version_1() -> Self {
+    pub const fn current() -> Self {
         Self {
             format_version: FORMAT_VERSION,
             vm_compatibility_version: VM_COMPATIBILITY_VERSION,
@@ -183,7 +183,7 @@ impl std::error::Error for Error {}
 
 /// Writes the canonical version-1 header to an artifact buffer.
 pub fn encode_header(output: &mut Vec<u8>) {
-    output.extend(Header::version_1().encode());
+    output.extend(Header::current().encode());
 }
 
 /// An owned closed module graph suitable for `.cslug` persistence.

@@ -26,12 +26,18 @@ artifact will run on later incompatible VM revisions. A host must reject an
 unknown or unsupported version; it must not guess, silently reinterpret, or
 partially execute an artifact.
 
+Format version 2 added each chunk's optional result signature, the index of
+a string constant naming its annotated result's check
+([function signatures decide result checks](../decisions/2026-12-06-function-signatures-decide-result-checks.md));
+a version-1 artifact is rejected and must be compiled again. The rest of
+this document calls the schema version 1 where version 2 did not change it.
+
 Version 1 begins with this fixed 12-byte header:
 
 | Offset | Size | Field | Version-1 rule |
 |---|---:|---|---|
 | 0 | 4 | magic | ASCII `CSLG` |
-| 4 | 2 | format version | unsigned little-endian integer, `1` |
+| 4 | 2 | format version | unsigned little-endian integer, `2` |
 | 6 | 2 | VM/bytecode compatibility | unsigned little-endian integer, `1` |
 | 8 | 4 | flags | unsigned little-endian integer; all bits are zero in version 1 |
 
@@ -155,7 +161,8 @@ each table is encoded in its listed order:
    interpolation, list-spread, call-argument, selected-call, and select-case
    metadata tables; and
 5. chunks, each with its name, arity, parameters, optional callable identity,
-   local count, constants, and packed instructions.
+   local count, `recur` entry, optional result signature, constants, and
+   packed instructions.
 
 Every optional field is one `present:u8` byte (`0` absent, `1` present),
 followed by its value only when present. Every boolean is one byte (`0` false,

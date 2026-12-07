@@ -584,3 +584,33 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
     };
     assert!(error.message.contains("generic T0 was inferred as str"));
 }
+
+#[test]
+fn a_function_value_matters_only_to_a_callee_that_can_call_for_its_type_parameters() {
+    // `keep` gives back what it was given, so the functions `s` holds make
+    // nothing it returns unproven. `run` calls one for its `T`, and `open`
+    // and `unwrap` may, through a generic struct's field and an enum case's,
+    // so their results are checked.
+    let checks = recorded_checks(
+        "type Scope = {find: fn<num, str>}\n\
+         val keep = fn<T>(value:T|nil):T { if (value == nil) { throw(\"none\") } else { value } }\n\
+         val kept = fn(s:Scope):Scope { keep(s) }\n\
+         val run = fn<T>(f:fn<T>):T { f() }\n\
+         val ran = fn(g:fn<num>):num { run(g) }\n\
+         val Box = struct<T> { get: fn<T> }\n\
+         val open = fn<T>(b:struct<Box<T>>):T { b.get() }\n\
+         val opened = fn(b:struct<Box<num>>):num { open(b) }\n\
+         enum Maybe<T> { Got { get: fn<T> }, Empty }\n\
+         val unwrap = fn<T>(m:Maybe<T>):T|nil { match m { {get}: Maybe.Got => get(); _ => nil } }\n\
+         val unwrapped = fn(m:Maybe<num>):num|nil { unwrap(m) }\n",
+    );
+    let results = checks
+        .iter()
+        .filter(|(_, place, _)| matches!(place, CheckPlace::CallResult))
+        .map(|(line, _, expected)| (*line, expected.as_str()))
+        .collect::<Vec<_>>();
+    assert!(!results.iter().any(|(line, _)| *line == 3), "{checks:?}");
+    assert!(results.contains(&(5, "num")), "{checks:?}");
+    assert!(results.contains(&(8, "num")), "{checks:?}");
+    assert!(results.contains(&(11, "num|nil")), "{checks:?}");
+}

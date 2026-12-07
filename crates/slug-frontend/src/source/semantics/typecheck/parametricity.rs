@@ -547,13 +547,14 @@ pub(super) fn check_generic_result(
     if first_generic_parameter(&signature.result).is_none() {
         return;
     }
-    let unproven_function = piped.iter().any(holds_function_signature)
-        || arguments.iter().any(|argument| match argument {
-            CallArgument::Positional(value) | CallArgument::Named { value, .. } => {
-                is_unproven_function_value(value, environment)
-            }
-            CallArgument::Spread(_) => false,
-        });
+    let unproven_function = calls_for_type_parameters(signature)
+        && (piped.iter().any(holds_function_signature)
+            || arguments.iter().any(|argument| match argument {
+                CallArgument::Positional(value) | CallArgument::Named { value, .. } => {
+                    is_unproven_function_value(value, environment)
+                }
+                CallArgument::Spread(_) => false,
+            }));
     let unproven = unproven_function || signature.result_unproven == Some(true);
     // A check here tests nothing of the enclosing function's own type
     // parameters, so where they appear in an unproven result, the enclosing
@@ -582,6 +583,28 @@ pub(super) fn check_generic_result(
     environment.record_boundary_check(&expression.span, &Type::Unknown, &selected.result, place);
 }
 
+/// Whether a call of `signature` may get values of its type parameters by
+/// calling a function it is given: a parameter's type holds a function type
+/// that mentions one. Only then can a function value whose type nothing
+/// enforced, among the arguments, put an unchecked value where the result
+/// has a type parameter; `must<T>(value:T|nil):T` gives back only what it
+/// was given. A generic struct, enum, or alias applied to a type parameter
+/// may hold such a function in a field or case the walk does not see, so it
+/// counts as one.
+fn calls_for_type_parameters(signature: &CallableSignature) -> bool {
+    let mentions_parameter =
+        |value_type: &Type| value_type.contains_part(&|part| matches!(part, Type::Generic(_)));
+    signature.parameters.iter().any(|parameter| {
+        parameter.value_type.contains_part(&|part| match part {
+            Type::Function(Some(types))
+            | Type::Struct(_, types)
+            | Type::Enum(_, types)
+            | Type::AliasApplication(_, types) => types.iter().any(mentions_parameter),
+            _ => false,
+        })
+    })
+}
+
 /// Whether `value` may hold a function whose type the checker has but
 /// nothing enforced: one that is neither a function literal nor a declared
 /// function, which are checked as they are defined, but has a function type,
@@ -600,24 +623,47 @@ pub(super) fn is_unproven_function_value(value: &Expr, environment: &Environment
 
 /// Whether a value of `value_type` is, or holds, a function of known type.
 pub(super) fn holds_function_signature(value_type: &Type) -> bool {
+    holds_function_signature_in(value_type, &mut Vec::new())
+}
+
+/// [`holds_function_signature`], inside the generic structs and enums
+/// `entered` names, whose fields are not walked again.
+fn holds_function_signature_in(value_type: &Type, entered: &mut Vec<Type>) -> bool {
+    let mut holds = |value_type: &Type| holds_function_signature_in(value_type, entered);
     match value_type {
         Type::Function(signature) => signature.is_some(),
         Type::List(Some(value)) | Type::Task(Some(value)) | Type::Channel(Some(value)) => {
-            holds_function_signature(value)
+            holds(value)
         }
-        Type::Map(Some((key, value))) => {
-            holds_function_signature(key) || holds_function_signature(value)
+        Type::Map(Some((key, value))) => holds(key) || holds(value),
+        Type::Tuple(values) | Type::Union(values) => values.iter().any(holds),
+        Type::Record { fields, .. } => fields.iter().any(|(_, value)| holds(value)),
+        Type::Struct(_, arguments) | Type::Enum(_, arguments) if arguments.is_empty() => false,
+        // A generic struct or enum holds one when an argument does, or when
+        // a field does once the arguments are given, as `get: fn<T>` in
+        // `Box<num>`: a callee may call that field for its `T`. One the
+        // checker has not seen may hold anything.
+        Type::Struct(Some(identity), arguments) | Type::Enum(identity, arguments) => {
+            if arguments.iter().any(&mut holds) {
+                return true;
+            }
+            if entered.contains(value_type) {
+                return false;
+            }
+            entered.push(value_type.clone());
+            let fields = crate::source::semantic::nominal_field_types(identity, arguments);
+            let held = fields.is_none_or(|fields| {
+                fields
+                    .iter()
+                    .any(|field| holds_function_signature_in(field, entered))
+            });
+            entered.pop();
+            held
         }
-        Type::Tuple(values) | Type::Union(values) => values.iter().any(holds_function_signature),
-        Type::Record { fields, .. } => fields
-            .iter()
-            .any(|(_, value)| holds_function_signature(value)),
-        Type::Struct(_, arguments) | Type::Enum(_, arguments) => {
-            arguments.iter().any(holds_function_signature)
-        }
+        Type::Struct(None, arguments) => arguments.iter().any(holds),
         // A recursive type holds one when its body does: a reference to
         // itself there adds nothing, and unfolding it would never end.
-        Type::Recursive { body, .. } => holds_function_signature(body),
+        Type::Recursive { body, .. } => holds(body),
         _ => false,
     }
 }

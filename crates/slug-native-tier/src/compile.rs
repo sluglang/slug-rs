@@ -67,6 +67,17 @@ mod numeric;
 const MAX_VALUES: usize = runtime::STACK_BUDGET / 4 / layout::SIZE as usize;
 
 /// Whether native code runs `op` as it is, with no further condition.
+/// Whether `op` is a call `lower_call_op` lowers.
+fn is_call(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::CallGlobalPooled { .. }
+            | Op::CallPositional(_)
+            | Op::CallPositionalProven(_)
+            | Op::CallPositionalResult { .. }
+    )
+}
+
 fn supported(op: &Op) -> bool {
     matches!(
         op,
@@ -76,6 +87,7 @@ fn supported(op: &Op) -> bool {
             | Op::CallGlobalPooled { .. }
             | Op::CallPositional(_)
             | Op::CallPositionalProven(_)
+            | Op::CallPositionalResult { .. }
             | Op::GetGlobalPooled(_)
             | Op::SetGlobalPooled(_)
             | Op::GetCapture(_)
@@ -425,6 +437,9 @@ struct Lowering<'a> {
     /// How the block being lowered chooses its path, when it ends in a
     /// choice.
     choice: Option<Choice>,
+    /// After a `CallPositionalResult`: its instruction, and whether the
+    /// callee proved the result, which the check that follows it skips.
+    proven_result: Option<(usize, cranelift_codegen::ir::Value)>,
     /// Blocks made while another was being filled, filled at the end.
     pending: Vec<Pending>,
     /// The address of the function's call-site records, and the next
@@ -474,6 +489,7 @@ impl<'a> Lowering<'a> {
                 Op::CallGlobalPooled { count, .. }
                 | Op::CallPositional(count)
                 | Op::CallPositionalProven(count)
+                | Op::CallPositionalResult { count, .. }
                 | Op::List(count) => Some(count),
                 _ => None,
             })
@@ -521,6 +537,7 @@ impl<'a> Lowering<'a> {
             operations: Vec::new(),
             matches: Vec::new(),
             choice: None,
+            proven_result: None,
             pending: Vec::new(),
             sites,
             next_site: 0,
@@ -752,9 +769,7 @@ impl<'a> Lowering<'a> {
             | Op::MatchFailure { .. }
             | Op::CheckFailed(_)
             | Op::NotImplemented => {}
-            Op::CallGlobalPooled { .. } | Op::CallPositional(_) | Op::CallPositionalProven(_) => {
-                self.lower_call_op(inst, position)?;
-            }
+            op if is_call(op) => self.lower_call_op(inst, position)?,
             Op::CheckKinds { kinds, .. } => self.lower_check_kinds(inst, *kinds, position),
             op => self.lower_operator(inst, op, position)?,
         }
@@ -1363,6 +1378,30 @@ impl<'a> Lowering<'a> {
             ),
             Match::Case | Match::Try => (slots(&inst.args), None),
         };
+        // The check right after a call whose callee proved its result
+        // passes: the value goes through as a match writes it.
+        let proven = self
+            .proven_result
+            .take()
+            .filter(|(call, _)| matches!(kind, Match::Case) && call + 1 == inst.ip)
+            .map(|(_, proven)| proven);
+        let joined = if let Some(proven) = proven {
+            let skip = self.builder.create_block();
+            let run = self.builder.create_block();
+            let join = self.builder.create_block();
+            self.builder.append_block_param(join, types::I8);
+            self.builder.ins().brif(proven, skip, &[], run, &[]);
+            self.builder.switch_to_block(skip);
+            let value = self.slot(inst.args[0].index());
+            let out = self.slot(inst.results[0].index());
+            self.clone_into(value, out);
+            let matched = self.builder.ins().iconst(types::I8, 1);
+            self.builder.ins().jump(join, &[matched]);
+            self.builder.switch_to_block(run);
+            Some(join)
+        } else {
+            None
+        };
         let site = self.matches.len();
         self.matches.push(runtime::MatchSite {
             pattern,
@@ -1395,10 +1434,15 @@ impl<'a> Lowering<'a> {
         self.builder.ins().brif(settled, next, &[], exit, &[]);
         self.builder.switch_to_block(next);
         if !matches!(kind, Match::Try) {
-            let matched =
+            let mut matched =
                 self.builder
                     .ins()
                     .icmp_imm(IntCC::Equal, status, i64::from(runtime::MATCHED));
+            if let Some(join) = joined {
+                self.builder.ins().jump(join, &[matched]);
+                self.builder.switch_to_block(join);
+                matched = self.builder.block_params(join)[0];
+            }
             self.choice = Some(Choice::Fallthrough(matched));
         }
         Ok(())
@@ -1678,6 +1722,26 @@ impl<'a> Lowering<'a> {
             ),
             Op::CallPositional(count) => {
                 self.lower_call(inst, Callee::Value, (*count, false), position)
+            }
+            // Whether the callee proves its result is asked before the
+            // call, while the callee is in its slot; the check after it
+            // reads the answer.
+            Op::CallPositionalResult { count, signature } => {
+                let signature = self.builder.ins().iconst(
+                    types::I32,
+                    i64::try_from(*signature).expect("constant fits"),
+                );
+                let callee = inst.args.first().ok_or("a call with no callee")?;
+                let callee = self.slot(callee.index());
+                let callee = self.address(callee);
+                let proven = self.call(
+                    self.runtime.operand,
+                    runtime::native_result_proven as *const () as usize,
+                    &[self.context, signature, callee],
+                )[0];
+                self.lower_call(inst, Callee::Value, (*count, false), position)?;
+                self.proven_result = Some((inst.ip, proven));
+                Ok(())
             }
             Op::CallPositionalProven(count) => {
                 self.lower_call(inst, Callee::Value, (*count, true), position)
@@ -2713,6 +2777,7 @@ fn owning_values(function: &Function) -> Vec<bool> {
                     Op::CallGlobalPooled { .. }
                     | Op::CallPositional(_)
                     | Op::CallPositionalProven(_)
+                    | Op::CallPositionalResult { .. }
                     | Op::GetGlobalPooled(_)
                     | Op::GetCapture(_)
                     | Op::GetLocal(_)
