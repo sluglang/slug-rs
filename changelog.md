@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A declared function named where a function type is expected fits it
+  through its signature: generic ones are instantiated, a trailing defaulted
+  parameter may be left out, and a rest parameter takes what is left. `val
+  h:fn<num, num> = ident`, for `ident = fn<T>(x:T):T`, and `apply(std.map)`,
+  for an `apply` taking a `fn<list<num>, list<num>, fn<num, num>>`, were
+  rejected; a binding so declared is called as its annotation says
+  ([declared functions fit function types](docs/decisions/2026-12-06-declared-functions-fit-function-types.md)).
+
 - A generic call whose argument holds a function value checks its result
   only when the callee could call such a function for a value of a type
   parameter: when its parameters give a function type, or a generic struct

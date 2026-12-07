@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted on 2026-12-06; not yet implemented. Supersedes
+Accepted on 2026-12-06; not yet implemented. Amended on 2026-12-06, before
+implementation: candidate imports are deferred, and conformance is the rule
+of [declared functions fit function types through their
+signatures](2026-12-06-declared-functions-fit-function-types.md). Supersedes
 [computed imports under strict typing](2026-12-04-computed-imports-under-strict-typing.md)
 once implemented: that record is then renamed `-superseded`.
 
@@ -59,8 +62,10 @@ plugin.transform([1, 2, 3])
 - The import is checked when it runs, by type and not by value: each field of
   `I` must be an export of the named modules, merged in argument order as
   `import` merges them, whose **static type** conforms to the field's type, by
-  the rule that makes `val x:T = export` well typed. A generic export
-  conforms when an instantiation of it does, as `slug.std`'s `map` conforms to
+  the rule that makes `val x:T = export` well typed. A declared function
+  conforms through its signatures, by [declared functions fit function types
+  through their signatures](2026-12-06-declared-functions-fit-function-types.md):
+  `slug.std`'s generic `map`, with its defaulted `acc`, conforms to
   `fn<list<num>, list<num>, fn<num, num>>`.
 - The check runs after the modules compile and before any of them is
   initialized, so a module that does not conform runs none of its code. A
@@ -77,44 +82,37 @@ plugin.transform([1, 2, 3])
   statically imported function does. No wrapper is made, and identity and
   equality are unchanged.
 
-### Candidate imports: names typed as a union of string literals
+### Candidate imports: deferred
 
-An import name whose static type is a string literal or a union of them is
-resolved by the checker, for each candidate, when the program is compiled:
+An import name whose static type is a union of string literals, as
+`backend:"slug.store.sqlite"|"slug.store.memory"`, could be resolved by the
+checker for each candidate when the program is compiled, with no run-time
+check, on every host. It is deferred: the frontend learns a module's
+dependencies from a syntactic scan before checking (`collect_imports`), which
+also builds the artifact module graph, the REPL's imports, and the untyped
+report. Candidate names are known only from a type, so supporting them moves
+part of dependency discovery into the checker: a separate change.
 
-```slug
-val backend:"slug.store.sqlite"|"slug.store.memory" = chooseStore()
-val store = import<Store>(backend)
-```
-
-- With an interface, every candidate is checked against `I` at compile time,
-  by the rule above; one that does not conform is a source error naming it.
-  Nothing is checked when the import runs.
-- Without one, `import(backend)` is typed from the candidates: an export every
-  candidate has, of the union of its types in each, where those differ. An
-  export only some candidates have is not part of the type. A union of
-  function types is not callable, so an interface is the way to state a
-  common callable shape.
-- An argument of type `str` is not a candidate name: it needs an interface.
+Until then a name of such a type is a `str`, and the import needs an
+interface.
 
 ### What else changes
 
-- A computed import whose names are neither all candidates nor given an
+- A computed import whose names are not all string literals and that gives no
   interface is the source error `untyped_import`. Its fix suggests
   `import<{...}>(...)` with the members the program reads.
 - `map<str, any|nil>` is no longer the type of any import.
 - An import whose names are all string literals is typed from its modules as
   before. `import<I>(...)` with literal names is allowed and checked at
-  compile time, as a candidate import is.
+  compile time, by the same rule.
 
 ### Hosts without the checker
 
 A host that runs closed `.cslug` artifacts (`cslug/host.rs`,
 `slug-static-host`) has no export types, and rejects an interface import
-whose names are not candidates with a checked module error, as it rejects an
+whose names are not all literals with a checked module error, as it rejects an
 unavailable module: `this host cannot check the interface of a computed
-import`. A candidate import needs no run-time check and works on every host;
-an artifact's closure includes every candidate module.
+import`.
 
 Carrying export signatures in `.cslug`, with a subtype check the VM can run,
 would lift this restriction. It is left until a closed host needs computed
@@ -137,6 +135,11 @@ imports.
   that exists.
 - **Static imports only.** Simplest, and it loses selection by configuration
   and plugins.
+- **Interface conformance by today's assignability.** The checker gave a
+  declared function only its flattened function type, so no generic export,
+  and no function with a defaulted parameter the interface leaves out, could
+  conform. Extending assignability for declared functions, language-wide,
+  was preferred to a rule of the interface check's own.
 
 ## Consequences
 
@@ -160,7 +163,7 @@ imports.
 
 ## Migration
 
-- `import(computed)` without an interface or candidate names becomes the
+- `import(computed)` without an interface becomes the
   source error `untyped_import`: **Breaking** in the changelog. Nothing in the
   repository or in Orble computes an import name except the agent evaluation's
   review fixture `eval/agent/review/05-dynamic-import`, which becomes
@@ -169,6 +172,5 @@ imports.
 - The language specification's imports section, the "Proven values" table in
   `docs/language/annotation-checks.md`, and the agent docs describe the new
   forms; `docs/planning/typed-slug.md` links this record.
-- No bytecode or `.cslug` format change for candidate imports. The interface
-  id adds an import form to private bytecode; `.cslug` does not encode it,
+- The interface id adds an import form to private bytecode; `.cslug` does not encode it,
   since closed hosts reject interface imports.

@@ -115,9 +115,22 @@ pub(super) fn check_call(
                 )
             })
         });
+        // A function value's parameter types, which are not its own type
+        // parameters: a declared function given to one may fit them.
+        let value_parameters = match (&sole_signature, &callee_type) {
+            (None, Type::Function(Some(types))) => types.get(1..).map(<[Type]>::to_vec),
+            _ => None,
+        };
         let mut actuals = piped.into_iter().collect::<Vec<_>>();
         let piped_count = actuals.len();
         for (position, argument) in arguments.iter().enumerate() {
+            if let Some(parameters) = &value_parameters
+                && let CallArgument::Positional(value) = argument
+                && matches!(value.kind, ExprKind::Name(_) | ExprKind::Index { .. })
+                && let Some(parameter) = parameters.get(piped_count + position)
+            {
+                expect_down(value, parameter, environment);
+            }
             if let Some(signature) = &sole_signature {
                 expect_function_argument(
                     signature,
@@ -130,7 +143,13 @@ pub(super) fn check_call(
                 // A parameter's type known before inference reaches what
                 // makes the argument.
                 if let CallArgument::Positional(value) = argument
-                    && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_))
+                    && matches!(
+                        value.kind,
+                        ExprKind::Map(_)
+                            | ExprKind::List(_)
+                            | ExprKind::Name(_)
+                            | ExprKind::Index { .. }
+                    )
                     && let Some(parameter) = signature.parameters.get(piped_count + position)
                     && !parameter.variadic
                     && first_generic_parameter(&parameter.value_type).is_none()
@@ -703,7 +722,12 @@ pub(super) fn check_recur(
         // As a call's argument, a literal is what its parameter
         // wants of it, where that is known.
         let known = first_generic_parameter(&expected).is_none();
-        if known && matches!(value.kind, ExprKind::Map(_) | ExprKind::List(_)) {
+        if known
+            && matches!(
+                value.kind,
+                ExprKind::Map(_) | ExprKind::List(_) | ExprKind::Name(_) | ExprKind::Index { .. }
+            )
+        {
             expect_down(value, &expected, environment);
         }
         let actual = check_argument(argument, environment, type_parameters)?;

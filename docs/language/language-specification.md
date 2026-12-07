@@ -1611,6 +1611,24 @@ fn<T, U>(xs:list<T>, f:fn<U, T>):list<U>`, `n` is a `num` and the result a
 `num`. These types replace what the body alone would imply, so a body that
 needs something else is a source error. An overloaded callee gives none.
 
+A declared function named where a function type is expected has that type
+when one of its signatures fits it: when a call of it with positional
+arguments of the type's parameter types, where a result of the type's result
+type is wanted, would be well typed. Its type arguments are inferred as a
+call's are, a trailing parameter with a default may be left out, and a rest
+parameter takes what is left. So, for `ident = fn<T>(x:T):T` and `inc =
+fn(x:num, step:num = 1):num`, `val h:fn<num, num> = ident` and `val
+k:fn<num, num> = inc` are well typed, and `k` takes one argument, as its
+annotation says. The name may be a module member, as `std.map`, and the
+place an annotated binding, an argument of a callee with one signature
+whose parameter type does not depend on the callee's type parameters, a
+field of a record literal or an element of a list literal so annotated, or
+a function's result. The value is the function itself. A parameter or
+variable of a function type holds a function of that one type, so it fits
+another function type only by conforming to it; so does an overloaded
+function
+([declared functions fit function types](../decisions/2026-12-06-declared-functions-fit-function-types.md)).
+
 An annotation on a call's result fills in the type arguments its arguments
 leave open: in `val names:list<str> = reduce(xs, [], f)`, the empty `[]`
 says nothing of the accumulator's elements, so the annotation makes it a

@@ -232,6 +232,7 @@ fn check_expression(
         let value_type = check_expression_inner(expression, environment, type_parameters)
             .map_err(|error| error.claimed_by(expression))?
             .unfolded();
+        let value_type = fitted_declared_function(expression, value_type, environment);
         environment.record_expression_type(expression.span.clone(), value_type.clone());
         if environment.has_unavailable_imports() {
             let dependency = deferred_import_value(expression, &value_type, environment);
@@ -239,6 +240,35 @@ fn check_expression(
         }
         Ok(value_type)
     })
+}
+
+/// A declared function named where a function type is expected, as `ident`
+/// in `val h: fn<num, num> = ident`, has that type when one of its
+/// signatures fits it: instantiated, its trailing defaults left out.
+fn fitted_declared_function(
+    expression: &Expr,
+    value_type: Type,
+    environment: &Environment,
+) -> Type {
+    if !matches!(expression.kind, ExprKind::Name(_) | ExprKind::Index { .. }) {
+        return value_type;
+    }
+    let Some(expected) = environment.expected_function(&expression.span) else {
+        return value_type;
+    };
+    if value_type.is_assignable_to(&expected) {
+        return value_type;
+    }
+    expression_binding(expression, environment)
+        .and_then(|binding| {
+            generics::fitted_function_type(
+                &binding.callables,
+                &expected,
+                &expression.span,
+                environment,
+            )
+        })
+        .unwrap_or(value_type)
 }
 
 fn deferred_import_value(

@@ -50,6 +50,11 @@ pub(super) fn expect_down(value: &Expr, expected: &Type, environment: &Environme
             right,
             ..
         } if precise => environment.expect_result(right.span.clone(), expected.clone()),
+        // A declared function named here may fit a function type through
+        // its signatures.
+        ExprKind::Name(_) | ExprKind::Index { .. } if expects_function(expected) => {
+            environment.expect_function(value.span.clone(), expected.clone());
+        }
         ExprKind::Function { .. } => {
             if let Type::Function(Some(types)) = expected.unfolded()
                 && let Some((result, parameters)) = types.split_first()
@@ -113,6 +118,17 @@ pub(super) fn expect_down(value: &Expr, expected: &Type, environment: &Environme
         }
         _ => {}
     });
+}
+
+/// Whether `expected` is a function type, or a union with one.
+fn expects_function(expected: &Type) -> bool {
+    match expected.unfolded() {
+        Type::Function(Some(_)) => true,
+        Type::Union(members) => members
+            .iter()
+            .any(|member| matches!(member.unfolded(), Type::Function(Some(_)))),
+        _ => false,
+    }
 }
 
 /// An empty literal where a list or map is expected, as that type: it has

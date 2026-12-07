@@ -555,3 +555,67 @@ pub(super) fn infer_payload(
     substitutions.insert(*index, actual.clone());
     Ok(())
 }
+
+/// The member of `expected`, a function type or a union with function
+/// members, that the declared function with `signatures` fits: one its
+/// signature could be called as, with positional arguments of the
+/// function type's parameter types where a result of its result type is
+/// wanted. A generic signature is instantiated, a trailing defaulted
+/// parameter may be left out, and a rest parameter binds what is left. An
+/// overload set, with several signatures, fits nothing here.
+pub(super) fn fitted_function_type(
+    signatures: &[CallableSignature],
+    expected: &Type,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Option<Type> {
+    let [signature] = signatures else {
+        return None;
+    };
+    let members = match expected.unfolded() {
+        Type::Union(members) => members,
+        other => vec![other],
+    };
+    members.into_iter().find(|member| {
+        let Type::Function(Some(types)) = member.unfolded() else {
+            return false;
+        };
+        let Some((result, parameters)) = types.split_first() else {
+            return false;
+        };
+        signature_fits(signature, result, parameters, span, environment)
+    })
+}
+
+fn signature_fits(
+    signature: &CallableSignature,
+    result: &Type,
+    parameters: &[Type],
+    span: &SourceSpan,
+    environment: &Environment,
+) -> bool {
+    if holds_unknown(result) || parameters.iter().any(holds_unknown) {
+        return false;
+    }
+    let shapes = vec![ArgumentShape::Positional; parameters.len()];
+    let Ok(Some(candidate)) = instantiate_candidate(
+        signature,
+        &shapes,
+        parameters,
+        None,
+        &[],
+        span,
+        environment,
+        false,
+        Some(result),
+    ) else {
+        return false;
+    };
+    candidate.undetermined.is_none()
+        && candidate.bound_types.len() == parameters.len()
+        && parameters
+            .iter()
+            .zip(&candidate.bound_types)
+            .all(|(given, parameter)| given.is_assignable_to(parameter))
+        && candidate.result.is_assignable_to(result)
+}

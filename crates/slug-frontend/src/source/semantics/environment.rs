@@ -514,6 +514,9 @@ pub(super) struct SemanticAnalysis {
 struct SemanticRecords {
     /// For a call whose result an annotation describes, that type.
     expected_results: HashMap<SourceSpan, Type>,
+    /// For a name or module member where a function type is expected, that
+    /// type, which a declared function may fit through its signatures.
+    expected_functions: HashMap<SourceSpan, Type>,
     /// For a function body that is a `match` without a subject, the type of
     /// the arguments it matches.
     implicit_subjects: HashMap<SourceSpan, Type>,
@@ -1531,6 +1534,21 @@ impl Environment {
     /// The type an annotation gives the result of the call at `span`.
     pub(super) fn expected_result(&self, span: &SourceSpan) -> Option<Type> {
         self.records.borrow().expected_results.get(span).cloned()
+    }
+
+    /// Records the type, with function members, expected of the name or
+    /// module member at `span`.
+    pub(super) fn expect_function(&self, span: SourceSpan, value_type: Type) {
+        self.records
+            .borrow_mut()
+            .expected_functions
+            .insert(span, value_type);
+    }
+
+    /// The type, with function members, expected of the name or module
+    /// member at `span`.
+    pub(super) fn expected_function(&self, span: &SourceSpan) -> Option<Type> {
+        self.records.borrow().expected_functions.get(span).cloned()
     }
 
     /// Records the parameter types expected of the function literal at
