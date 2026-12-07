@@ -1281,6 +1281,12 @@ preconditions above as the condition for switching; its path is:
     Superseded 2026-12-06: a computed import names the exports it uses,
     `import<{map: fn<...>}>(library)`, checked by their static types when it
     runs (docs/decisions/2026-12-06-interface-checked-computed-imports.md).
+  - [ ] Conversions only to checkable types
+    (docs/decisions/2026-12-06-conversions-only-to-checkable-types.md): `as`
+    refuses types holding `fn<...>`, `chan<T>`, or `task<T>`; bare `chan` is
+    receive-only; host channel sends are checked at the producer; then the
+    result, receive, and await checks and the function-value parametricity
+    analysis go. Bare `fn` stays callable, so the checked entry stays.
   - [ ] Later, if a user-written function needs to narrow by a predicate:
     type guards, as TypeScript's `x is S`. A function type would say what
     its predicate narrows to, `filter = fn<T, S:T>(xs:list<T>, f:fn<is S,
