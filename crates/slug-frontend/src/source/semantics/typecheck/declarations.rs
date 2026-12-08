@@ -1,5 +1,6 @@
 //! Bindings for declared values, enums, schemas, and the VM's builtins.
 
+use super::call_facts::keys_source;
 use super::expectation::as_expected_tuple;
 use super::expectation::expect_down;
 use super::functions::callable_signature;
@@ -8,7 +9,6 @@ use super::functions::recursive_result;
 use super::nil_starts::explain_nil_start;
 use super::nil_starts::explain_nil_start_assignment;
 use super::nil_starts::explain_possible_nil;
-use super::parametricity::keys_source;
 use super::patterns::bind_semantic_pattern;
 use super::patterns::check_pattern;
 use super::patterns::pattern_binding_names;
@@ -194,8 +194,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
                 type_parameter_names: Vec::new(),
                 parameters,
                 result,
-                result_unproven: Some(false),
-                parametric: false,
+                result_unproven: false,
                 bounds: Vec::new(),
             });
             binding.implicit = true;
@@ -211,8 +210,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
             type_parameter_names: vec!["T".into()],
             parameters: vec![parameter("value", Type::universal(), false)],
             result: Type::Generic(0),
-            result_unproven: Some(true),
-            parametric: false,
+            result_unproven: true,
             bounds: Vec::new(),
         });
         binding.implicit = true;
@@ -231,8 +229,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
                 parameter("fallback", Type::Generic(0), false),
             ],
             result: Type::Generic(0),
-            result_unproven: Some(true),
-            parametric: false,
+            result_unproven: true,
             bounds: Vec::new(),
         });
         binding.implicit = true;
@@ -493,13 +490,7 @@ pub(super) fn check_declaration(
         && let Type::Function(Some(types)) = &actual
         && let Some(result) = types.first()
     {
-        environment.update_callable_result(
-            name,
-            &signature.identity(),
-            result.clone(),
-            environment.has_unproven_result(&value.span),
-            environment.is_parametric(&value.span),
-        );
+        environment.update_callable_result(name, &signature.identity(), result.clone());
         if let Some(module) = environment.deferred_import_value(value)
             && let Some(binding) = environment.lookup_mut(name)
         {
@@ -658,7 +649,7 @@ pub(super) fn check_foreign(
         ));
     }
     // Its result is checked when the host function returns.
-    callable.result_unproven = Some(false);
+    callable.result_unproven = false;
     environment.record_foreign(
         expression.span.clone(),
         callable.identity(),

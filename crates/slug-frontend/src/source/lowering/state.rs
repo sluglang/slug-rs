@@ -320,30 +320,6 @@ impl State {
             .emit_at(Op::ConstantBinary { constant, operator }, span.clone());
         true
     }
-    /// Makes the positional call at `call` a `CallPositionalResult` whose
-    /// expected result the value constant `signature` names, when the
-    /// instructions after it are exactly its result's check, which a closure
-    /// of that result type then returns past.
-    pub(super) fn mark_result_check(&mut self, call: usize, signature: usize) {
-        let code = &self.chunk.code;
-        if code.len() != call + 4 {
-            return;
-        }
-        let shaped = matches!(
-            (&code[call + 1].op, &code[call + 2].op, &code[call + 3].op),
-            (
-                Op::MatchCase { operands: 0, target, .. },
-                Op::Jump(end),
-                Op::CheckFailed(_),
-            ) if *target == call + 3 && *end == call + 4
-        );
-        if let (true, Op::CallPositional(count)) = (shaped, &code[call].op) {
-            self.chunk.code[call].op = Op::CallPositionalResult {
-                count: *count,
-                signature,
-            };
-        }
-    }
 
     pub(super) fn constant(&mut self, value: Value) -> usize {
         self.chunk.constant(value)

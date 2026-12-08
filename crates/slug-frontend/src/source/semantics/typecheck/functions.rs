@@ -7,11 +7,10 @@ use std::{collections::HashMap, rc::Rc};
 
 use slug_vm::{SourceSpan, Value};
 
-use super::calls::note_generic_result;
+use super::calls::require_generic_result;
 use super::constraints::{parameter_constraints, solved_parameter_types};
 use super::expectation::{as_expected_tuple, expect_down};
 use super::module::named_functions;
-use super::parametricity::{record_parametricity, watched_parameters};
 use super::type_relations::is_dynamic_operation_type;
 use super::{check_expression, check_expression_with_flow, require};
 use crate::source::{
@@ -129,8 +128,7 @@ pub(super) fn function_type(
             })
             .transpose()?
             .unwrap_or(Type::Unknown),
-        result_unproven: None,
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     })
 }
@@ -375,16 +373,6 @@ pub(super) fn check_function_body_in_scope(
         {
             expect_down(result_expression(body), &wanted, &scoped);
         }
-        // A generic function's calls through its function-typed parameters
-        // are watched: passing them only what they take, and never letting
-        // them escape, makes it parametric.
-        let through = watched_parameters(parameters, signature, type_parameters);
-        scoped.watch_function_parameters(
-            through
-                .iter()
-                .map(|(name, _, types)| (name.clone(), types.clone()))
-                .collect(),
-        );
         if let ExprKind::Match { subject: None, .. } = &body.kind {
             scoped.record_implicit_subject(body.span.clone(), Type::Tuple(arguments));
         }
@@ -400,12 +388,6 @@ pub(super) fn check_function_body_in_scope(
             }
             _ => completed,
         };
-        if scoped.result_unproven() {
-            scoped.record_unproven_result(span.clone());
-        }
-        if !type_parameters.is_empty() {
-            record_parametricity(&scoped, span, body, &through);
-        }
         // The function produces its body's value or any `return`'s, which were
         // each checked against `expected` where they occur.
         Ok(Type::union(
@@ -491,7 +473,7 @@ pub(super) fn check_declared_result(
         }
     })?;
     environment.record_boundary_check(span, &completed, expected, CheckPlace::Result);
-    note_generic_result(environment, &completed, expected);
+    require_generic_result(&completed, expected, &result.span)?;
     Ok(())
 }
 
@@ -530,11 +512,6 @@ pub(super) fn check_function_literal(
     signature.generic_arity = own_type_parameters.len();
     signature.bounds = resolve_type_bounds(own_type_bounds, &expression.span, environment)?;
     environment.record_function(expression.span.clone(), signature.identity());
-    // An annotated result is a guarantee, proven or checked on return, so
-    // the compiler may tell callers through function values it holds.
-    if return_annotation.is_some() {
-        environment.record_declared_result(expression.span.clone(), signature.result.clone());
-    }
     let actual = check_function_body(
         &expression.span,
         parameters,

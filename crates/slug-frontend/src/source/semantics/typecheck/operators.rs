@@ -1,13 +1,13 @@
 //! Operators and indexing: the result types of binary and prefix
 //! operators, record merges and field updates, and indexes and slices.
 
+use super::call_facts::is_key_of;
+use super::call_facts::stable_path;
 use super::calls::check_call;
 use super::declarations::expression_binding;
 use super::declarations::known_struct_field_type;
 use super::narrowing::apply_flow_facts;
 use super::narrowing::condition_facts;
-use super::parametricity::is_key_of;
-use super::parametricity::stable_path;
 
 use std::collections::HashSet;
 

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Calls through a value of a function type check no result and enter past
+  the function's entry checks, as a direct call does; receives and
+  `await`s check nothing; generic calls check no result. Every such value
+  is proven, so the parametricity analysis, which let function literals
+  given to `map` and its kin skip their entry checks, is gone, and with it
+  `CallPositionalResult` and chunk result signatures.
+- **Breaking:** a function whose result at a type parameter the checker
+  cannot prove, as one giving back what an untyped helper returns, is a
+  type mismatch; its callers used to check the result.
+
 - **Breaking:** a bare `fn` no longer serves where a function type is
   expected: `val g:fn<num, num> = f` for an `f:fn`, or passing it to a
   `fn<...>` parameter, is a type mismatch, since no check can establish what

@@ -59,16 +59,11 @@ pub(super) struct CallableSignature {
     pub(super) type_parameter_names: Vec<String>,
     pub(super) parameters: Vec<CallableParameter>,
     pub(super) result: Type,
-    /// Whether a value the checker could not prove may reach a type
-    /// parameter in the result, where the function cannot check it: a
-    /// caller then checks the result it instantiates. `None` until the
-    /// function's body is checked, for a call that precedes it.
-    pub(super) result_unproven: Option<bool>,
-    /// Whether a generic function only ever passes its function-typed
-    /// parameters values of the types its own parameters give, and never lets
-    /// them escape: then a function literal given to it, whose other
-    /// arguments are proven, need not check its own parameters.
-    pub(super) parametric: bool,
+    /// Whether the result, at a type parameter, is what the function makes
+    /// of a value it could not prove, so each call checks it against the type
+    /// it instantiates: only `as` and `cfg`. Every other function's result
+    /// is proven.
+    pub(super) result_unproven: bool,
     /// Each type parameter's bound, a record type it must conform to, or
     /// none; empty when none has one.
     pub(super) bounds: Vec<Option<Type>>,
@@ -437,10 +432,6 @@ pub(super) enum CheckPlace {
     },
     /// The field `name` of a struct being constructed or copied.
     Field(String),
-    /// What a call returns where nothing enforced its type: a call through
-    /// a function value, whose type describes it, or a generic call whose
-    /// instantiated result the callee could not prove.
-    CallResult,
     /// The value an `as` conversion converts.
     Conversion,
     /// The value `cfg` reads, which must be of its fallback's type.
@@ -500,15 +491,6 @@ pub(super) struct SemanticAnalysis {
     /// the order of their spans.
     pub(super) interface_imports: HashMap<SourceSpan, InterfaceImport>,
     pub(crate) interfaces: Vec<Type>,
-    /// The function literals given to a parametric function with proven
-    /// arguments and a proven result: they do not check their parameters,
-    /// whose values the function passes them only from those.
-    pub(super) trusted_closures: HashSet<SourceSpan>,
-    /// The named functions given to a parametric function as function
-    /// literals would be trusted, by how many parameters it passes them:
-    /// each is called through a literal that calls it by name, past its
-    /// checks.
-    pub(super) trusted_references: HashMap<SourceSpan, usize>,
     pub(super) function_identities: HashMap<SourceSpan, CallableIdentity>,
     pub(super) foreign_identities: HashMap<SourceSpan, CallableIdentity>,
     pub(crate) foreign_resource_signatures: HashMap<SourceSpan, ForeignResourceSignature>,
@@ -517,10 +499,6 @@ pub(super) struct SemanticAnalysis {
     /// the span of its colon.
     pub(super) pattern_constraints: HashMap<SourceSpan, Type>,
     pub(super) expression_types: HashMap<SourceSpan, Type>,
-    /// The resolved result annotation of each function literal that has
-    /// one, by the literal's span: every value the function returns is of
-    /// this type, proven or checked when it returns.
-    pub(super) declared_results: HashMap<SourceSpan, Type>,
     /// The runtime checks each site makes: a declaration, an assignment, a
     /// `return`, a `defer`, a function literal for its parameters and its
     /// body's result, a struct construction or copy for its fields, or a
@@ -565,35 +543,17 @@ struct SemanticRecords {
     proven_calls: HashMap<SourceSpan, bool>,
     uncheckable_parameters: HashMap<SourceSpan, HashMap<usize, Type>>,
     unchecked_calls: HashSet<SourceSpan>,
-    /// Whether each generic function literal was found parametric every time
-    /// it was checked.
-    parametric: HashMap<SourceSpan, bool>,
     /// For a function literal given with `keys(m)`, which of its parameters
     /// range over `m`'s keys, by position.
     key_parameters: HashMap<SourceSpan, Vec<(usize, KeyPath)>>,
-    /// Whether each function literal given to a parametric function was
-    /// found to need no checks of its parameters every time it was checked.
-    trusted_closures: HashMap<SourceSpan, bool>,
-    /// Whether each named function given to a parametric function was found
-    /// trusted, with the number of parameters passed it, every time.
-    trusted_references: HashMap<SourceSpan, Option<usize>>,
     function_identities: HashMap<SourceSpan, CallableIdentity>,
     foreign_identities: HashMap<SourceSpan, CallableIdentity>,
     foreign_resource_signatures: HashMap<SourceSpan, ForeignResourceSignature>,
     match_constraints: HashMap<SourceSpan, Vec<Option<Type>>>,
     pattern_constraints: HashMap<SourceSpan, Type>,
     expression_types: HashMap<SourceSpan, Type>,
-    declared_results: HashMap<SourceSpan, Type>,
     deferred_import_values: HashMap<(SourceSpan, SourcePosition), String>,
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
-    /// The function literals whose result a value the checker could not
-    /// prove may reach at a type parameter.
-    unproven_results: HashSet<SourceSpan>,
-    /// Generic calls whose result is checked if their callee, by identity,
-    /// turns out to be one of `unproven_results`, which a callee declared
-    /// later in the module is not yet known to be: each as the call, its
-    /// instantiated result, and the callee.
-    conditional_results: Vec<(SourceSpan, Type, CallableIdentity)>,
     selected_globals: HashSet<String>,
     unknown_selection: bool,
 }
@@ -656,15 +616,6 @@ struct FunctionReturns {
     /// checked against, and whether that type was inferred. A `recur`
     /// checks its arguments against them, so it need not re-enter them.
     parameters: Vec<Option<(String, Type, bool)>>,
-    /// Whether a value the checker could not prove may reach a type
-    /// parameter in the result.
-    result_unproven: bool,
-    /// A generic function's function-typed parameters, by name, with the
-    /// types of their parameters, which each call through one must pass
-    /// exactly for the function to be parametric.
-    through: Vec<(String, Vec<Type>)>,
-    /// Whether a call through one of `through` passed something else.
-    unparametric: bool,
 }
 
 impl Environment {
@@ -788,47 +739,7 @@ impl Environment {
             expected,
             returned: Vec::new(),
             parameters,
-            result_unproven: false,
-            through: Vec::new(),
-            unparametric: false,
         })));
-    }
-
-    /// Watches the calls through the function-typed parameters of the
-    /// generic function being checked: `parameters`, by name, with the types
-    /// each takes.
-    pub(super) fn watch_function_parameters(&self, parameters: Vec<(String, Vec<Type>)>) {
-        if let Some(function) = &self.function {
-            function.borrow_mut().through = parameters;
-        }
-    }
-
-    /// The types the function-typed parameter `name` of the generic function
-    /// being checked takes, when it is one.
-    pub(super) fn through_parameter(&self, name: &str) -> Option<Vec<Type>> {
-        let function = self.function.as_ref()?;
-        let function = function.borrow();
-        function
-            .through
-            .iter()
-            .find(|(parameter, _)| parameter == name)
-            .map(|(_, types)| types.clone())
-    }
-
-    /// Notes that the function being checked passed one of its
-    /// function-typed parameters a value not exactly of the type it takes.
-    pub(super) fn note_unparametric(&self) {
-        if let Some(function) = &self.function {
-            function.borrow_mut().unparametric = true;
-        }
-    }
-
-    /// Whether the function being checked passed a function-typed parameter
-    /// anything but what it takes.
-    pub(super) fn unparametric(&self) -> bool {
-        self.function
-            .as_ref()
-            .is_some_and(|function| function.borrow().unparametric)
     }
 
     /// The entry check of the parameter at `index` of the function being
@@ -844,63 +755,6 @@ impl Environment {
         self.function
             .as_ref()
             .and_then(|function| function.borrow().expected.clone())
-    }
-
-    /// Notes that the function being checked may complete with a value of
-    /// type `actual`, where its declared result is `expected`: when a part
-    /// of it the checker could not prove reaches a type parameter, which a
-    /// runtime check cannot test, the result is unproven.
-    pub(super) fn note_result(&self, actual: &Type, expected: &Type) {
-        if let Some(function) = &self.function
-            && !actual.is_exactly_assignable_to(expected)
-        {
-            function.borrow_mut().result_unproven = true;
-        }
-    }
-
-    /// Marks the result of the function being checked unproven: a value the
-    /// checker could not prove, of a type that mentions its type
-    /// parameters, may reach it.
-    pub(super) fn mark_result_unproven(&self) {
-        if let Some(function) = &self.function {
-            function.borrow_mut().result_unproven = true;
-        }
-    }
-
-    /// Whether the function being checked has an unproven result.
-    pub(super) fn result_unproven(&self) -> bool {
-        self.function
-            .as_ref()
-            .is_some_and(|function| function.borrow().result_unproven)
-    }
-
-    /// Records that the function literal at `span` has an unproven result.
-    pub(super) fn record_unproven_result(&self, span: SourceSpan) {
-        if !self.in_trial() {
-            self.records.borrow_mut().unproven_results.insert(span);
-        }
-    }
-
-    /// Whether the function literal at `span` has an unproven result.
-    pub(super) fn has_unproven_result(&self, span: &SourceSpan) -> bool {
-        self.records.borrow().unproven_results.contains(span)
-    }
-
-    /// Records that the generic call at `site`, of the callee `identity`,
-    /// checks its result against `result` if the callee's result is
-    /// unproven, which may be known only once the module is checked.
-    pub(super) fn record_conditional_result(
-        &self,
-        site: SourceSpan,
-        result: Type,
-        identity: CallableIdentity,
-    ) {
-        if !self.in_trial() {
-            self.records
-                .borrow_mut()
-                .conditional_results
-                .push((site, result, identity));
-        }
     }
 
     /// `expected` as a runtime check tests it, with each enum that has
@@ -1064,8 +918,6 @@ impl Environment {
         name: &str,
         identity: &CallableIdentity,
         result: Type,
-        result_unproven: bool,
-        parametric: bool,
     ) {
         let Some(binding) = self.innermost_binding_mut(name) else {
             return;
@@ -1076,8 +928,6 @@ impl Environment {
             .find(|signature| signature.identity() == *identity)
         {
             signature.result = result;
-            signature.result_unproven = Some(result_unproven);
-            signature.parametric = parametric;
             binding.value_type = function_value_type(signature);
         }
     }
@@ -1427,44 +1277,6 @@ impl Environment {
             .map(|(_, path)| path.clone())
     }
 
-    /// Notes whether the generic function literal at `span` was found
-    /// parametric this time it was checked.
-    pub(super) fn record_parametric(&self, span: SourceSpan, parametric: bool) {
-        let mut records = self.records.borrow_mut();
-        let entry = records.parametric.entry(span).or_insert(true);
-        *entry &= parametric;
-    }
-
-    /// Whether the function literal at `span` was found parametric each
-    /// time it was checked.
-    pub(super) fn is_parametric(&self, span: &SourceSpan) -> bool {
-        self.records
-            .borrow()
-            .parametric
-            .get(span)
-            .copied()
-            .unwrap_or(false)
-    }
-
-    /// Notes whether the function literal at `span`, given to a parametric
-    /// function, needs no checks of its parameters this time it is checked.
-    pub(super) fn record_trusted_closure(&self, span: SourceSpan, trusted: bool) {
-        let mut records = self.records.borrow_mut();
-        let entry = records.trusted_closures.entry(span).or_insert(true);
-        *entry &= trusted;
-    }
-
-    /// Notes whether the named function at `span`, given to a parametric
-    /// function that passes it `arity` values, would be trusted as a literal
-    /// is, this time it is checked; `None` when not.
-    pub(super) fn record_trusted_reference(&self, span: SourceSpan, arity: Option<usize>) {
-        let mut records = self.records.borrow_mut();
-        let entry = records.trusted_references.entry(span).or_insert(arity);
-        if *entry != arity {
-            *entry = None;
-        }
-    }
-
     /// Notes whether the call at `span` was proven, this time it is checked,
     /// to pass every one of its callee's entry checks.
     /// Records that the parameter at `index` of the function literal at
@@ -1664,13 +1476,6 @@ impl Environment {
         self.records.borrow().expression_types.get(span).cloned()
     }
 
-    pub(super) fn record_declared_result(&self, span: SourceSpan, value_type: Type) {
-        self.records
-            .borrow_mut()
-            .declared_results
-            .insert(span, value_type);
-    }
-
     pub(super) fn record_expression_type(&self, span: SourceSpan, value_type: Type) {
         self.records
             .borrow_mut()
@@ -1738,27 +1543,7 @@ impl Environment {
 
     pub(super) fn analysis(&self, snapshot: ModuleSnapshot) -> SemanticAnalysis {
         let records = self.records.borrow();
-        // A generic call checks its result when its callee, declared here,
-        // turned out to have an unproven result.
-        let unproven = records
-            .unproven_results
-            .iter()
-            .filter_map(|span| records.function_identities.get(span))
-            .collect::<Vec<_>>();
-        let mut boundary_checks = records.boundary_checks.clone();
-        for (site, result, identity) in &records.conditional_results {
-            if unproven.contains(&identity) {
-                let check = BoundaryCheck {
-                    expected: result.clone(),
-                    place: CheckPlace::CallResult,
-                    runtime: result.clone(),
-                };
-                let checks = boundary_checks.entry(site.clone()).or_default();
-                if !checks.contains(&check) {
-                    checks.push(check);
-                }
-            }
-        }
+        let boundary_checks = records.boundary_checks.clone();
         let mut interface_spans = records.interface_imports.keys().collect::<Vec<_>>();
         interface_spans.sort_by_key(|span| (span.path.clone(), span.line, span.column));
         let mut interfaces = Vec::new();
@@ -1796,24 +1581,12 @@ impl Environment {
                 .collect(),
             uncheckable_parameters: records.uncheckable_parameters.clone(),
             unchecked_calls: records.unchecked_calls.clone(),
-            trusted_closures: records
-                .trusted_closures
-                .iter()
-                .filter(|(_, trusted)| **trusted)
-                .map(|(span, _)| span.clone())
-                .collect(),
-            trusted_references: records
-                .trusted_references
-                .iter()
-                .filter_map(|(span, arity)| arity.map(|arity| (span.clone(), arity)))
-                .collect(),
             function_identities: records.function_identities.clone(),
             foreign_identities: records.foreign_identities.clone(),
             foreign_resource_signatures: records.foreign_resource_signatures.clone(),
             match_constraints: records.match_constraints.clone(),
             pattern_constraints: records.pattern_constraints.clone(),
             expression_types: records.expression_types.clone(),
-            declared_results: records.declared_results.clone(),
             boundary_checks,
             selected_globals: (!records.unknown_selection)
                 .then(|| records.selected_globals.clone()),
@@ -1877,8 +1650,7 @@ mod tests {
                 inferred: false,
             }],
             result,
-            result_unproven: Some(false),
-            parametric: false,
+            result_unproven: false,
             bounds: Vec::new(),
         }
     }

@@ -113,17 +113,6 @@ impl Program {
                     chunk.arity
                 ));
             }
-            if let Some(signature) = chunk.result_signature
-                && !matches!(
-                    chunk.constants.get(signature),
-                    Some(Constant::Value(crate::Value::Str(_)))
-                )
-            {
-                return Err(format!(
-                    "function `{}` references missing result signature constant {signature}",
-                    chunk.name
-                ));
-            }
             for constant in &chunk.constants {
                 if let Constant::Function(target) = constant
                     && self.chunk(*target).is_none()
@@ -203,41 +192,6 @@ impl Program {
             {
                 Err(format!(
                     "{} references missing check message constant {index}",
-                    location()
-                ))
-            }
-            Op::CallPositionalResult { signature, .. }
-                if !matches!(
-                    chunk.constants.get(*signature),
-                    Some(Constant::Value(crate::Value::Str(_)))
-                ) =>
-            {
-                Err(format!(
-                    "{} references missing result signature constant {signature}",
-                    location()
-                ))
-            }
-            // The call may return past the next three instructions, so they
-            // must be the result's check, which leaves the stack as it was.
-            Op::CallPositionalResult { .. }
-                if !matches!(
-                    (
-                        chunk.code.get(instruction_index + 1).map(|next| &next.op),
-                        chunk.code.get(instruction_index + 2).map(|next| &next.op),
-                        chunk.code.get(instruction_index + 3).map(|next| &next.op),
-                    ),
-                    (
-                        Some(
-                            Op::MatchCase { operands: 0, target, .. }
-                                | Op::MatchCasePooled { operands: 0, target, .. }
-                        ),
-                        Some(Op::Jump(end)),
-                        Some(Op::CheckFailed(_)),
-                    ) if *target == instruction_index + 3 && *end == instruction_index + 4
-                ) =>
-            {
-                Err(format!(
-                    "{} is not followed by its result's check",
                     location()
                 ))
             }
@@ -1005,10 +959,9 @@ impl Program {
             | Op::CheckFailed(_)
             | Op::CheckKinds { .. }
             | Op::NotImplemented => (0, 0),
-            Op::Call(count)
-            | Op::CallPositional(count)
-            | Op::CallPositionalProven(count)
-            | Op::CallPositionalResult { count, .. } => (count.checked_add(1).unwrap_or(0), 1),
+            Op::Call(count) | Op::CallPositional(count) | Op::CallPositionalProven(count) => {
+                (count.checked_add(1).unwrap_or(0), 1)
+            }
             Op::CallSpread(kinds) | Op::CallSelected { kinds, .. } => (kinds.len() + 1, 1),
             Op::CallSpreadPooled(id) => (
                 self.call_arguments(*id)

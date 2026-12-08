@@ -1,7 +1,7 @@
 //! Control flow beyond branches: `defer` and `onerror`, and `select`.
 
 use super::calls::callable_result_type;
-use super::calls::note_generic_result;
+use super::calls::require_generic_result;
 use super::check_expression;
 use super::require;
 use crate::source::SourceError;
@@ -49,7 +49,7 @@ pub(super) fn check_defer(
                 &expected,
                 CheckPlace::Result,
             );
-            note_generic_result(environment, &handled, &expected);
+            require_generic_result(&handled, &expected, &value.span)?;
         }
         environment.record_return(handled);
     }

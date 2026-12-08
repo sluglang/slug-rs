@@ -3,8 +3,10 @@
 An annotation is a guarantee: a value held in an annotated place has the
 annotated type. Slug is strictly typed, so the checker gives every value a
 static type and proves almost every annotation; a runtime check verifies one
-only where a value comes from a source the checker cannot vouch for, as a
-function value converted with `as`, host code, or a `cfg` read. The rationale
+only where a value comes from a source the checker cannot vouch for: an `as`
+conversion, host code, or a `cfg` read. A type is trusted only when the checker
+proved it or a check established it ([trusted types are proven or
+checked](../decisions/2026-12-07-trusted-types-proven-or-checked.md)). The rationale
 is in [Annotations are guarantees](../decisions/2026-11-22-annotations-are-guarantees.md),
 [the transient soundness model](../decisions/2026-11-22-transient-soundness-model.md),
 and [strict typing only](../decisions/2026-11-28-strict-typing-only.md).
@@ -16,11 +18,10 @@ typed-Slug plan](../planning/typed-slug.md#6-sound-boundaries) has the
 details.
 
 ```slug
-val echo = fn(text:str):str { text }
-val parse = echo as fn<num, str>      // checked to be a function, no more
-val port:num = parse("80")            // checked here: "80" is a str
+val text:any|nil = "80"
+val port = text as num                // checked here: "80" is a str
 
-// runtime error: expected num, got str: the call's result
+// runtime error: expected num, got str: the converted value
 ```
 
 ## The static rule
@@ -42,26 +43,16 @@ exceptions, where the runtime checks it at the value's source instead:
 
 | Source | Why the type is not enforced already | Checked |
 | --- | --- | --- |
-| A call through a function value, such as a parameter `f:fn<bool, T>` | The value was only checked to be a function | The result, at the call, against the function type's result |
-| A receive from a `source<T>`, or a `select` receive case | The source was only checked to be a source | The received value, against `T` |
-| An `await` of a `task<T>` | The task was only checked to be a task | The task's result, against `T` |
-| A call to a `foreign` function with a result annotation | Host code is not typed | The result, when the host function returns |
-| A generic call whose callee may return, at a type parameter, a value it could not prove | A type parameter's check is erased, so the callee cannot check it | The result, at the call, against the type the call instantiates |
-| A generic call with an argument that is, or holds, a function value other than a function literal or a declared function, to a callee whose parameters give a function type, or a generic struct or enum, a type parameter | The value was only checked to be a function, and the callee may call it for a value of a type parameter, which it cannot check | The result, at the call, against the type the call instantiates |
+| A call to a `foreign` function with a result annotation | Host code is not typed | The result, in full, when the host function returns |
+| A value host code sends into a `sink<T>` a `foreign` function is given | Host code is not typed | The value, against `T`, before it enters the channel |
 
-A function type's result, `T`, or a payload, that is a type parameter or
-`any|nil` is not checked: nothing relies on it. A call through a function
-value skips its result's check when the function it calls is a literal
-whose result annotation is the same type, since that function returns only
-such values ([function signatures decide result checks](../decisions/2026-12-06-function-signatures-decide-result-checks.md)).
-
-So `map(xs, g)`, where `g` is a parameter of type
-`fn<num, str>`, checks that its result is a `list<num>`, since nothing made
-`g` return numbers; `map(xs, fn(s) { len(s) })` checks nothing there, as the
-literal's result is proven. `must(scope)`, for a `scope` that holds
-functions, checks nothing: `must<T>(value:T|nil):T` takes no function that
-gives a `T`, so it returns only what it was given. A function a generic
-struct or enum holds counts, as `get: fn<T>` in a `Box<num>` does.
+Every other value is proven, and nothing checks it again. A function, task,
+or channel end of a type such as `fn<num, str>` was made with that type, as
+no conversion or host result can give one: a call through it checks no
+result, a receive checks no value, an `await` no result. A value at a type
+parameter is one the generic function was given or made from them: a
+function whose result at a type parameter the checker cannot prove is a
+type mismatch, and a generic call checks no result.
 
 A builtin's result is proven: the runtime provides the builtins and their
 signatures together.
@@ -114,22 +105,18 @@ function's entry checks. A proven `list<str>` accumulator passed from one
 helper to another is then not scanned again on each call. It is an
 optimization, not a change of meaning: an unproven argument fails as the
 entry check would, naming the same parameter. A call through a function
-value, of an overload set, of a generic function, or with named, spread, or
-defaulted arguments enters at the start, checks included.
+value of a function type does the same, as the value is proven to be such a
+function: it checks where it is any argument the checker cannot prove of
+the type the function type gives it. A call of an overload set, of a
+generic function, or with named, spread, or defaulted arguments enters at
+the start, checks included.
 
-**A function literal given to a parametric function checks nothing on
-entry.** A generic function is parametric when it calls each of its
-function-typed parameters only with exactly the types they take, lets none
-of them escape, being only called, piped into, or given to its own `recur`,
-and proves its result. Such a function passes a function literal only
-values that came from its own arguments or from the literal's results. So a
-literal given to it, when the other arguments are proven and the literal's
-result is too, as `reduce(xs, state, fn(s, x) { step(s, x) })` for a proven
-`state`, has no entry checks: its parameters are proven by the call.
-`slug.std`'s `map`, `filter`, `reduce`, and `each` are parametric. So is a
-named function given to one in its place, as `reduce(xs, state, step)`, when
-one of its parameters is checked deeply: it is called through a literal that
-calls it by name, past its checks.
+**A call through a bare `fn`, or with a spread argument, enters at the
+start.** Its values are not proven, and the function checks them on entry.
+An entry check cannot establish a parameter of a type that holds a
+`fn<...>`, `sink<T>`, `source<T>`, or `task<T>`, or of a generic struct or
+enum whose fields do, so such a call first checks that the function has no
+such parameter, and fails with `annotation_mismatch`, naming it, if it does.
 
 **A fold from an empty start is of what it builds.** In
 `reduce(xs, [], fn(acc, x) { acc :+ x })` the accumulator, and the result,
@@ -170,11 +157,12 @@ constraints cannot yet go.
   against the same type costs no scan. A collection built in typed code from
   values of proven types is checked by construction.
 - **Functions, tasks, and channels:** the value's tag is checked, as
-  `function`, `task`, or `channel`. What it returns, completes with, or
-  carries is checked at the sources above.
+  `function`, `task`, `sink`, or `source`. What it returns, completes with,
+  or carries no check can see, so `as` converts only to the bare kinds, and
+  a value of a type such as `fn<num, str>` is always proven.
 - **Type parameters** are not checked. In `fn<T>(x:T):T`, `T` checks
-  nothing; at a call, the type arguments the checker inferred are checked
-  where the value reaches a concrete type.
+  nothing, and `as` cannot convert to one: what a generic function gives
+  at a type parameter is proven.
 - **Aliases** are checked as what they stand for; a recursive alias is
   checked by unfolding it as the value is walked, which ends, as a value is
   finite.
@@ -201,7 +189,9 @@ place is one of:
 | A parameter | the argument `name`, with "whose type the function's body relies on" for an inferred type |
 | A result or `return` | the function's result |
 | A struct field | the field `name` |
-| A call's result | the call's result |
+| An argument of a call through a function value | argument `n` |
+| A call through a bare `fn` or with a spread, to a function with a parameter no check can establish | a call through a bare `fn` or with a spread, then the parameter |
+| A value host code sends into a sink | refused at the send, as `invalid` |
 | A conversion | the converted value |
 | A `foreign` result | the result of foreign `module.name` |
 

@@ -53,6 +53,7 @@ use super::{
 };
 
 mod aliases;
+mod call_facts;
 mod calls;
 mod constraints;
 mod control;
@@ -67,13 +68,12 @@ mod module;
 mod narrowing;
 mod nil_starts;
 mod operators;
-mod parametricity;
 mod patterns;
 mod structs;
 mod type_relations;
 mod validate;
 
-use self::calls::{check_call, note_generic_result};
+use self::calls::{check_call, require_generic_result};
 use self::declarations::expression_binding;
 use self::expectation::{as_expected_tuple, literal_type};
 use self::functions::result_expression;
@@ -514,7 +514,7 @@ fn check_expression_inner(
                         &expected,
                         CheckPlace::Result,
                     );
-                    note_generic_result(environment, &actual, &expected);
+                    require_generic_result(&actual, &expected, &value.span)?;
                 }
                 environment.record_return(actual);
                 // It leaves the function, so where it is written it gives

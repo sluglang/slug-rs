@@ -471,11 +471,6 @@ impl<'a> Reader<'a> {
         };
         let locals = self.count("chunk local count")?;
         let recur_entry = self.usize("chunk recur entry")?;
-        let result_signature = match self.byte("chunk result signature")? {
-            0 => None,
-            1 => Some(self.usize("chunk result signature")?),
-            _ => return Err(Error::InvalidStructure("chunk result signature".into())),
-        };
         let constant_count = self.count("constant count")?;
         let mut constants = Vec::with_capacity(constant_count);
         for _ in 0..constant_count {
@@ -508,7 +503,6 @@ impl<'a> Reader<'a> {
             callable_identity,
             locals,
             recur_entry,
-            result_signature,
             constants,
             code,
             Vec::new(),

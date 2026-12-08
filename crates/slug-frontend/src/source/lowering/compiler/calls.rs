@@ -33,6 +33,9 @@ impl Compiler {
         super::super::stack::grow(|| {
             if let ExprKind::Call { callee, arguments } = &expression.kind {
                 self.expression(state, callee)?;
+                if self.unchecked_calls.contains(&expression.span) {
+                    Self::emit_unchecked_call_guard(state, &expression.span);
+                }
                 let mut kinds = Vec::with_capacity(arguments.len());
                 for argument in arguments {
                     let argument = match argument {

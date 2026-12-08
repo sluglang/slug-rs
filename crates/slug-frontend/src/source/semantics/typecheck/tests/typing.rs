@@ -69,7 +69,9 @@ fn a_function_is_checked_when_first_needed() {
              }\n\
              val f = fn():list<num> { reduce([1, 2], [], fn(acc, x) { acc :+ x }) }\n"
         ),
-        0
+        // The literal's entry check of `acc`, which the call through `f`
+        // enters past.
+        1
     );
 }
 

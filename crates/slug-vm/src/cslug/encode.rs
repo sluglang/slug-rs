@@ -563,7 +563,6 @@ pub(super) fn encode_chunk(chunk: &CompiledChunk, output: &mut Vec<u8>) -> Resul
         callable_identity,
         locals,
         recur_entry,
-        result_signature,
         constants,
         code,
         captures,
@@ -593,7 +592,6 @@ pub(super) fn encode_chunk(chunk: &CompiledChunk, output: &mut Vec<u8>) -> Resul
     optional_usize(callable_identity, output);
     uleb(locals, output);
     uleb(recur_entry, output);
-    optional_usize(result_signature, output);
     uleb(constants.len(), output);
     for constant in constants {
         match constant {

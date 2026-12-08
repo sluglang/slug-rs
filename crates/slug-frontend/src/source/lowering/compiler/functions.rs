@@ -234,17 +234,12 @@ impl Compiler {
             // re-enters past these checks, its arguments checked where it
             // is; any other `recur` restarts at the first instruction.
             let mut checked = false;
-            // A function literal given to a parametric function is passed
-            // only values its parameters' types describe, and checks none.
-            let trusted = self.trusted_closures.contains(span);
             for slot in 0..parameter_metadata.len() {
-                if !trusted
-                    && self.boundary_checks.get(span).is_some_and(|checks| {
-                        checks.iter().any(|check| {
+                if self.boundary_checks.get(span).is_some_and(|checks| {
+                    checks.iter().any(|check| {
                         matches!(check.place, CheckPlace::Parameter { index, .. } if index == slot)
                     })
-                    })
-                {
+                }) {
                     state.emit(Op::GetLocal(slot), span);
                     self.emit_checks(&mut state, span, |place| {
                         matches!(place, CheckPlace::Parameter { index, .. } if *index == slot)
@@ -262,18 +257,9 @@ impl Compiler {
                 matches!(place, CheckPlace::Result)
             })?;
             state.emit(Op::Return, &body.span);
-            // What the function returns is of its annotated result type, so
-            // a call through a function value expecting that type need not
-            // check it.
-            let result_signature = self
-                .declared_results
-                .get(span)
-                .cloned()
-                .and_then(|result| self.signature_constant(&mut state, &result));
             let captures = parent.resolve_child_captures(state.captures());
             let mut chunk = state.finish("<fn>", parameters.len());
             chunk.recur_entry = recur_entry;
-            chunk.result_signature = result_signature;
             Ok((chunk, captures))
         })
     }

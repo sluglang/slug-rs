@@ -267,40 +267,29 @@ fn a_generic_call_takes_a_recursive_type() {
 }
 
 #[test]
-fn a_generic_call_checks_a_result_its_callee_could_not_prove() {
-    let checks = recorded_checks(
-        "val dynamic = fn(x) { x }\n\
-         val launder = fn<T>(x:T):T { dynamic(x) }\n\
-         val n:num = launder(1)\n\
-         val early = fn():num { later(1) }\n\
-         val later = fn<T>(x:T):T { dynamic(x) }\n\
-         val identity = fn<T>(x:T):T { x }\n\
-         val m:num = identity(1)\n\
-         val outer = fn():num {\n\
-           val first = fn():num { second(1) }\n\
-           val second = fn<T>(x:T):T { dynamic(x) }\n\
-           first()\n\
-         }\n",
+fn a_generic_result_is_proven_where_the_function_gives_it() {
+    // No check at run time can see a type parameter, so a function giving a
+    // value the checker cannot prove at one is refused, not checked by
+    // its callers.
+    let error = compile_with_builtins(
+        "val dynamic = fn(x) { x }\nval launder = fn<T>(x:T):T { dynamic(x) }\n",
+    )
+    .expect_err("an unproven generic result");
+    assert_eq!(error.code, SourceErrorCode::TypeMismatch);
+    assert!(
+        error
+            .message
+            .contains("cannot prove is of the type parameter"),
+        "{}",
+        error.message
     );
-    assert_eq!(
-        checks,
-        vec![
-            (3, CheckPlace::CallResult, "num".into()),
-            // A call before its callee is checked takes its declared
-            // result, which the callee turns out not to prove: the
-            // call checks it, as any other.
-            (4, CheckPlace::CallResult, "num".into()),
-            (9, CheckPlace::CallResult, "num".into()),
-        ]
-    );
-}
-
-#[test]
-fn a_type_argument_from_an_unchecked_function_value_leaves_the_result_unproven() {
+    // A generic call checks no result: a function value it is given is
+    // proven of its type, so whatever it gives back at a type parameter is.
     let checks = recorded_checks(
         "val apply = fn<T, U>(x:T, f:fn<U, T>):U { f(x) }\n\
          val viaValue = fn(g:fn<str, num>):str { apply(1, g) }\n\
-         val viaLiteral = fn():str { apply(1, fn(n) { \"s\" }) }\n",
+         val identity = fn<T>(x:T):T { x }\n\
+         val m:num = identity(1)\n",
     );
     let parameter = |name: &str, index| CheckPlace::Parameter {
         name: name.into(),
@@ -311,17 +300,7 @@ fn a_type_argument_from_an_unchecked_function_value_leaves_the_result_unproven()
         checks,
         vec![
             (1, parameter("f", 1), "fn<T1, T0>".into()),
-            (2, CheckPlace::CallResult, "str".into()),
             (2, parameter("g", 0), "fn<str, num>".into()),
-            (
-                3,
-                CheckPlace::Parameter {
-                    name: "n".into(),
-                    index: 0,
-                    inferred: true,
-                },
-                "num".into()
-            ),
         ]
     );
 }
@@ -364,8 +343,7 @@ fn generic_list_element_inference_preserves_known_result_types() {
             inferred: false,
         }],
         result: Type::union([Type::Generic(0), Type::Nil]),
-        result_unproven: Some(false),
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     };
     let database = Type::Resource(ResourceIdentity::declared("db.slug", "Database"));
@@ -541,8 +519,7 @@ fn explicit_generic_arguments_match_inferred_substitutions() {
             inferred: false,
         }],
         result: Type::union([Type::Generic(0), Type::Nil]),
-        result_unproven: Some(false),
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     };
     let actual = Type::List(Some(Box::new(Type::Str)));
@@ -669,8 +646,7 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
             },
         ],
         result: Type::Generic(0),
-        result_unproven: Some(false),
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     };
     let result = instantiate_candidate(
@@ -688,36 +664,6 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
         panic!("incompatible generic arguments must fail");
     };
     assert!(error.message.contains("generic T0 was inferred as str"));
-}
-
-#[test]
-fn a_function_value_matters_only_to_a_callee_that_can_call_for_its_type_parameters() {
-    // `keep` gives back what it was given, so the functions `s` holds make
-    // nothing it returns unproven. `run` calls one for its `T`, and `open`
-    // and `unwrap` may, through a generic struct's field and an enum case's,
-    // so their results are checked.
-    let checks = recorded_checks(
-        "type Scope = {find: fn<num, str>}\n\
-         val keep = fn<T>(value:T|nil):T { if (value == nil) { throw(\"none\") } else { value } }\n\
-         val kept = fn(s:Scope):Scope { keep(s) }\n\
-         val run = fn<T>(f:fn<T>):T { f() }\n\
-         val ran = fn(g:fn<num>):num { run(g) }\n\
-         val Box = struct<T> { get: fn<T> }\n\
-         val open = fn<T>(b:struct<Box<T>>):T { b.get() }\n\
-         val opened = fn(b:struct<Box<num>>):num { open(b) }\n\
-         enum Maybe<T> { Got { get: fn<T> }, Empty }\n\
-         val unwrap = fn<T>(m:Maybe<T>):T|nil { match m { {get}: Maybe.Got => get(); _ => nil } }\n\
-         val unwrapped = fn(m:Maybe<num>):num|nil { unwrap(m) }\n",
-    );
-    let results = checks
-        .iter()
-        .filter(|(_, place, _)| matches!(place, CheckPlace::CallResult))
-        .map(|(line, _, expected)| (*line, expected.as_str()))
-        .collect::<Vec<_>>();
-    assert!(!results.iter().any(|(line, _)| *line == 3), "{checks:?}");
-    assert!(results.contains(&(5, "num")), "{checks:?}");
-    assert!(results.contains(&(8, "num")), "{checks:?}");
-    assert!(results.contains(&(11, "num|nil")), "{checks:?}");
 }
 
 #[test]

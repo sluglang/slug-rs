@@ -30,7 +30,10 @@ Format version 2 added each chunk's optional result signature, the index of
 a string constant naming its annotated result's check
 ([function signatures decide result checks](../decisions/2026-12-06-function-signatures-decide-result-checks.md));
 a version-1 artifact is rejected and must be compiled again. Format version
-3 replaced the channel match type with two, a channel's sink and its source
+3 replaced the channel match type with two, a channel's sink and its source,
+removed the chunk result signature again, gave each parameter the type no
+entry check can establish, when it has one, and each `foreign` signature a
+full result check and the types its sinks take
 ([trusted types are proven or checked](../decisions/2026-12-07-trusted-types-proven-or-checked.md));
 earlier artifacts are rejected. The rest of this document calls the schema
 version 1 where later versions did not change it.
@@ -164,8 +167,7 @@ each table is encoded in its listed order:
    interpolation, list-spread, call-argument, selected-call, and select-case
    metadata tables; and
 5. chunks, each with its name, arity, parameters, optional callable identity,
-   local count, `recur` entry, optional result signature, constants, and
-   packed instructions.
+   local count, `recur` entry, constants, and packed instructions.
 
 Every optional field is one `present:u8` byte (`0` absent, `1` present),
 followed by its value only when present. Every boolean is one byte (`0` false,

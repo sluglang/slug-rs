@@ -154,13 +154,6 @@ impl Program {
             Op::CallPositional(v) => (PackedOpcode::CallPositional, operand(*v), 0, 0),
             // `b` marks a proven call, which older artifacts never have.
             Op::CallPositionalProven(v) => (PackedOpcode::CallPositional, operand(*v), 1, 0),
-            // `c` holds the signature constant plus one, so zero is none.
-            Op::CallPositionalResult { count, signature } => (
-                PackedOpcode::CallPositional,
-                operand(*count),
-                0,
-                operand(signature + 1),
-            ),
             Op::CallGlobalPooled {
                 name,
                 count,
@@ -379,10 +372,6 @@ impl Program {
             PackedOpcode::CallPositional if instruction.b != 0 => {
                 Op::CallPositionalProven(n(instruction.a))
             }
-            PackedOpcode::CallPositional if instruction.c != 0 => Op::CallPositionalResult {
-                count: n(instruction.a),
-                signature: n(instruction.c - 1),
-            },
             PackedOpcode::CallPositional => Op::CallPositional(n(instruction.a)),
             PackedOpcode::CallGlobal => Op::CallGlobalPooled {
                 name: GlobalNameId(instruction.a),
@@ -462,7 +451,6 @@ impl Program {
                 .collect::<Result<_, _>>()?,
             captures: chunk.captures.clone(),
             recur_entry: (chunk.recur_entry != 0).then_some(chunk.recur_entry),
-            result_signature: chunk.result_signature,
             spans: Vec::new(),
             span_ids: HashMap::new(),
         })

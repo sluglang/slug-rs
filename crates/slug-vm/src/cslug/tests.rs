@@ -64,7 +64,6 @@ fn main_chunk(output: &mut Vec<u8>) {
     output.push(0); // callable identity
     uleb(0, output); // locals
     uleb(0, output); // recur entry
-    output.push(0); // no result signature
     uleb(0, output); // constants
     uleb(2, output); // instructions
     output.push(PackedOpcode::Nil as u8);
@@ -166,7 +165,7 @@ fn rejects_every_header_mismatch_as_a_checked_error() {
     );
 
     let mut wrong_format = Header::current().encode();
-    // Version 1 chunks lack a result signature.
+    // An earlier format is not read.
     wrong_format[4] = 1;
     assert_eq!(
         Header::decode(&wrong_format),
@@ -480,7 +479,6 @@ fn decodes_packed_chunks_and_source_constants() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(1, &mut record); // constants
     record.push(0); // source literal constant
     record.push(3); // integer value
@@ -496,7 +494,6 @@ fn decodes_packed_chunks_and_source_constants() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(2, &mut record); // instructions
     record.push(PackedOpcode::Nil as u8);
@@ -534,7 +531,6 @@ fn enforces_the_chunk_limit_before_allocating_program_chunks() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(0, &mut record); // instructions
 
@@ -572,7 +568,6 @@ fn main_artifact(arity: usize, locals: usize, code: &[(PackedOpcode, usize)]) ->
     record.push(0); // callable identity
     uleb(locals, &mut record);
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(code.len(), &mut record);
     for (opcode, a) in code {
@@ -695,7 +690,6 @@ fn rejects_invalid_control_flow_before_returning_a_program() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(1, &mut record); // instructions
     record.push(PackedOpcode::Jump as u8);
@@ -729,7 +723,6 @@ fn rejects_missing_chunk_callable_identities() {
     uleb(0, &mut record); // missing callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(0, &mut record); // instructions
 
@@ -760,7 +753,6 @@ fn rejects_missing_instruction_source_spans() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(2, &mut record); // instructions
     record.push(PackedOpcode::Nil as u8);
@@ -795,7 +787,6 @@ fn rejects_programs_without_a_main_entry_chunk() {
     record.push(0); // callable identity
     uleb(0, &mut record); // locals
     uleb(0, &mut record); // recur entry
-    record.push(0); // no result signature
     uleb(0, &mut record); // constants
     uleb(2, &mut record); // instructions
     record.push(PackedOpcode::Nil as u8);

@@ -18,3 +18,12 @@ val spread = fn():str {
     "called"
 }
 println(spread())
+// A piped call is the same call, the piped value first.
+val piped = fn(spreads:bool):str {
+    defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
+    val rest = [1] as list
+    if (spreads) { fn(y:num):num { y } /> apply(...rest) } else { fn(y:num):num { y } /> (apply as fn)(1) }
+    "called"
+}
+println(piped(true))
+println(piped(false))

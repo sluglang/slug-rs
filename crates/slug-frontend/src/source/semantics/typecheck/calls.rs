@@ -7,6 +7,10 @@ use std::collections::HashMap;
 
 use slug_vm::{SourceSpan, Value};
 
+use super::call_facts::{
+    check_generic_result, enters_past_checks, names_function, note_key_parameters,
+    selected_by_predicate,
+};
 use super::declarations::expression_binding;
 use super::expectation::{as_expected_tuple, expect_down};
 use super::generics::{
@@ -15,10 +19,6 @@ use super::generics::{
 };
 use super::interfaces::{check_interface_import, interface_import_arguments, names_written_out};
 use super::module::imported_modules;
-use super::parametricity::{
-    check_generic_result, enters_past_checks, names_function, note_key_parameters,
-    selected_by_predicate, trust_closures,
-};
 use super::type_relations::{holds_unknown, is_dynamic_operation_type};
 use super::{check_expression, require};
 use crate::source::{
@@ -175,23 +175,6 @@ pub(super) fn check_call(
             };
             actuals.push(actual);
         }
-        // A call through a generic function's function-typed parameter must
-        // pass exactly what it takes, for the function to be parametric.
-        if let ExprKind::Name(name) = &callee.kind
-            && let Some(takes) = environment.through_parameter(name)
-        {
-            let exact = arguments
-                .iter()
-                .all(|argument| matches!(argument, CallArgument::Positional(_)))
-                && actuals.len() == takes.len()
-                && actuals
-                    .iter()
-                    .zip(&takes)
-                    .all(|(actual, takes)| actual.is_exactly_assignable_to(takes));
-            if !exact {
-                environment.note_unparametric();
-            }
-        }
         // A spread's values reach the parameters unproven, checked only on
         // entry.
         if arguments
@@ -243,18 +226,32 @@ pub(super) fn check_call(
                 &actuals,
                 &expression.span,
             )?;
-            // A function value was checked only to be a function, so what
-            // its type says it returns is checked when it does. Checks are
-            // kept by where an expression starts, so a call of a call's
-            // result, as `seer()(x, y)`, would check the inner call: it is
-            // not checked.
-            if !(callee.span == expression.span && matches!(callee.kind, ExprKind::Call { .. })) {
-                environment.record_boundary_check(
-                    &expression.span,
-                    &Type::Unknown,
-                    &result,
-                    CheckPlace::CallResult,
-                );
+            // A value of a function type is proven to be such a function,
+            // so a positional call through it returns what the type says and
+            // enters past the function's entry checks, checking here each
+            // argument not proven of the type the function type gives it.
+            // Checks are kept by where an expression starts, so a call of a
+            // call's result, as `seer()(x, y)`, which starts where the
+            // inner call does, keeps its entry checks.
+            if let Type::Function(Some(signature)) = binding.value_type.unfolded()
+                && shapes
+                    .iter()
+                    .all(|shape| matches!(shape, ArgumentShape::Positional))
+                && !(callee.span == expression.span && matches!(callee.kind, ExprKind::Call { .. }))
+            {
+                for (index, (expected, actual)) in signature[1..].iter().zip(&actuals).enumerate() {
+                    environment.record_boundary_check(
+                        &expression.span,
+                        actual,
+                        expected,
+                        CheckPlace::Parameter {
+                            name: String::new(),
+                            index,
+                            inferred: false,
+                        },
+                    );
+                }
+                environment.record_proven_call(expression.span.clone(), true);
             }
             return Ok(result);
         }
@@ -374,17 +371,6 @@ pub(super) fn check_call(
             }
             environment.record_proven_call(expression.span.clone(), enters);
         }
-        if let [signature] = callables.as_slice()
-            && signature.parametric
-        {
-            trust_closures(
-                most_specific[0],
-                arguments,
-                &actuals,
-                piped_count,
-                environment,
-            );
-        }
         // A conversion, `value as Type`, is checked where it is written,
         // unless the checker proves its value is of the type already.
         let conversion = matches!(&callee.kind,
@@ -421,16 +407,12 @@ pub(super) fn check_call(
         check_generic_result(
             &callables,
             selected,
-            arguments,
-            &actuals[..piped_count],
             expression,
             environment,
             if conversion {
                 CheckPlace::Conversion
-            } else if configuration {
-                CheckPlace::Configuration
             } else {
-                CheckPlace::CallResult
+                CheckPlace::Configuration
             },
         );
         if configuration {
@@ -547,10 +529,24 @@ pub(super) fn uncheckable_reason(target: &Type) -> Option<String> {
     ))
 }
 
-pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expected: &Type) {
-    if first_generic_parameter(expected).is_some() {
-        environment.note_result(actual, expected);
+/// Requires a function's result of type `actual`, where it declares
+/// `expected`, which has a type parameter, to be proven of it there: no
+/// check at run time can see a type parameter, so callers trust it.
+pub(super) fn require_generic_result(
+    actual: &Type,
+    expected: &Type,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    if first_generic_parameter(expected).is_none() || actual.is_exactly_assignable_to(expected) {
+        return Ok(());
     }
+    Err(SourceError::semantic(
+        SourceErrorCode::TypeMismatch,
+        format!(
+            "expected {expected}, got {actual}, which the checker cannot prove is of the type parameter: no check at run time can see one, so give the result a concrete type, or make the value from what the function was given"
+        ),
+        span.clone(),
+    ))
 }
 
 pub(super) fn check_function_value_call(

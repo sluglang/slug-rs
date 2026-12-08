@@ -2,8 +2,7 @@
 
 ## Status
 
-Accepted on 2026-12-07. The channel pair, the conversion bans, and the host
-checks are implemented; the removals are not yet. Follows [computed imports are
+Accepted on 2026-12-07, and implemented. Follows [computed imports are
 checked against an interface](2026-12-06-interface-checked-computed-imports.md),
 which removed the last need for `as` to a function type, and narrows [checked
 `as` conversion](2026-11-30-checked-as-conversion.md).

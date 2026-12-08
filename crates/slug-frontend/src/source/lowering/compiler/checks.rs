@@ -4,7 +4,6 @@
 use slug_vm::{ForeignResourceSignature, MatchPattern, MatchType, Op, SourceSpan, Value};
 
 use super::super::SourceError;
-use super::super::ast::{CallArgument, Expr, ExprKind, Parameter};
 use super::super::environment::{BoundaryCheck, CheckPlace};
 use super::super::state::State;
 use super::Compiler;
@@ -205,6 +204,11 @@ pub(super) fn check_place_text(place: &CheckPlace) -> String {
         CheckPlace::Binding(None) => "the declared value".into(),
         CheckPlace::Assignment(name) => format!("the value assigned to `{name}`"),
         CheckPlace::Result => "the function's result".into(),
+        // An argument of a call through a function value, whose type names
+        // no parameter.
+        CheckPlace::Parameter { name, index, .. } if name.is_empty() => {
+            format!("argument {}", index + 1)
+        }
         CheckPlace::Parameter {
             name,
             inferred: false,
@@ -214,7 +218,6 @@ pub(super) fn check_place_text(place: &CheckPlace) -> String {
             format!("the argument `{name}`, whose type the function's body relies on")
         }
         CheckPlace::Field(name) => format!("the field `{name}`"),
-        CheckPlace::CallResult => "the call's result".into(),
         CheckPlace::Conversion => "the converted value".into(),
         CheckPlace::Configuration => "the configured value".into(),
         CheckPlace::ForeignResult => "the foreign function's result".into(),
@@ -223,56 +226,6 @@ pub(super) fn check_place_text(place: &CheckPlace) -> String {
 }
 
 impl Compiler {
-    /// A named function given to a parametric function, as a literal that
-    /// calls it by name past its checks, `fn(a, b) { insert(a, b) }`: the
-    /// function passes it only values its other arguments and results prove,
-    /// as it would a literal of its own.
-    pub(super) fn trusted_reference(
-        &mut self,
-        state: &mut State,
-        expression: &Expr,
-        name: &str,
-        arity: usize,
-    ) -> Result<(), SourceError> {
-        let span = expression.span.clone();
-        let names = (0..arity)
-            .map(|index| format!(" {name} {index}"))
-            .collect::<Vec<_>>();
-        let at = |kind: ExprKind| Expr::new(kind, span.clone(), expression.end);
-        let call = at(ExprKind::Call {
-            callee: Box::new(at(ExprKind::Name(name.to_string()))),
-            arguments: names
-                .iter()
-                .map(|parameter| CallArgument::Positional(at(ExprKind::Name(parameter.clone()))))
-                .collect(),
-        });
-        let literal = at(ExprKind::Function {
-            type_parameters: Vec::new(),
-            type_bounds: Vec::new(),
-            parameters: names
-                .into_iter()
-                .map(|parameter| Parameter {
-                    name: parameter,
-                    discard: false,
-                    tags: Vec::new(),
-                    annotation: None,
-                    default: None,
-                    variadic: false,
-                })
-                .collect(),
-            return_annotation: None,
-            body: Box::new(call),
-        });
-        self.trusted_closures.insert(span.clone());
-        self.proven_calls.insert(span.clone());
-        // The literal and its call share the name's place, which the
-        // reference is compiled once for.
-        self.trusted_references.remove(&span);
-        let result = self.expression_inner(state, &literal);
-        self.trusted_references.insert(span, arity);
-        result
-    }
-
     /// Emits a check that the function on the stack, which stays there, may
     /// be entered by the call at `site`, whose values the checker did not
     /// prove: every one of its parameters' entry checks establishes its type.
@@ -407,36 +360,6 @@ impl Compiler {
             }
         }
         signature
-    }
-
-    /// The value constant naming the deep check of `value_type`, in the
-    /// canonical form a function's result signature and a
-    /// `CallPositionalResult` compare: the lowered check's structure, which
-    /// equal checks share. `None` when the check is not a deep one, or
-    /// needs operands, as a schema named by a value does.
-    pub(super) fn signature_constant(
-        &mut self,
-        state: &mut State,
-        value_type: &super::super::semantic::Type,
-    ) -> Option<usize> {
-        let mut operands = Vec::new();
-        let mut reachable = |name: &str| {
-            let first = name.split('.').next().unwrap_or(name);
-            state.lookup(first).is_some()
-                || self.globals.contains_key(first)
-                || self.is_builtin(first)
-        };
-        let constraint = lower_check_type(value_type, &mut operands, &mut reachable)?;
-        if !operands.is_empty() || check_kinds(&constraint).is_some() {
-            return None;
-        }
-        let text = format!("{constraint:?}");
-        let value = self
-            .signatures
-            .entry(text)
-            .or_insert_with_key(|text| Value::string(text.clone()))
-            .clone();
-        Some(state.constant(value))
     }
 
     /// Emits one check of the value on the stack: a match against

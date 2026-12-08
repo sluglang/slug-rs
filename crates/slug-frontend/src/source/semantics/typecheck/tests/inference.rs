@@ -47,10 +47,12 @@ fn a_fold_from_an_empty_start_is_of_what_its_function_makes() {
             "{REDUCE}val f = fn():{result} {{ reduce([1, 2], {start}, fn(acc, x) {{ {body} }}) }}\n"
         )
     };
-    assert_eq!(check_count(&fold("[]", "acc :+ x", "list<num>")), 0);
+    // The one check left is the literal's entry check of `acc`, which
+    // `reduce`'s call through `f`, a proven function, enters past.
+    assert_eq!(check_count(&fold("[]", "acc :+ x", "list<num>")), 1);
     assert_eq!(
         check_count(&fold("{}", "acc + {[\"k\" + x]: x}", "map<str, num>")),
-        0
+        1
     );
     // The type it infers holds where it is used.
     let error = compile_with_builtins(&format!(
