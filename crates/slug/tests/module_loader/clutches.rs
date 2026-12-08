@@ -600,7 +600,7 @@ fn rejects_foreign_bindings_that_cannot_accept_the_declared_arity() {
     fs::create_dir_all(&root).expect("create module directory");
     fs::write(
         root.join("arity.slug"),
-        "export foreign call = fn(capacity:num = 0, foo):chan<any|nil>\n",
+        "export foreign call = fn(capacity:num = 0, foo):nil\n",
     )
     .expect("write foreign module");
     let loader = ModuleLoader::new(&root, None);

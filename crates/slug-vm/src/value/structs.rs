@@ -205,12 +205,13 @@ pub mod check_kinds {
     pub const SCHEMA: u32 = 1 << 7;
     pub const STRUCT: u32 = 1 << 8;
     pub const ENUM: u32 = 1 << 9;
-    pub const CHANNEL: u32 = 1 << 10;
+    pub const SINK: u32 = 1 << 10;
     pub const FUNCTION: u32 = 1 << 11;
     pub const TASK: u32 = 1 << 12;
     pub const RESOURCE: u32 = 1 << 13;
+    pub const SOURCE: u32 = 1 << 14;
     /// Every kind but `nil`: what `any` accepts.
-    pub const ANY: u32 = (1 << 14) - 1 - NIL;
+    pub const ANY: u32 = (1 << 15) - 1 - NIL;
 
     /// Each `Value` tag's kind, by the tag, which is the variant's position
     /// in `Value`'s declaration: 0 for an uninitialized marker and a live
@@ -218,14 +219,14 @@ pub mod check_kinds {
     /// a value's tag word tests it with [`tag_mask`].
     #[cfg(feature = "concurrency")]
     pub const BY_TAG: &[u32] = &[
-        0, NIL, BOOL, NUM, NUM, STR, BYTES, LIST, MAP, SCHEMA, STRUCT, ENUM, CHANNEL, FUNCTION,
-        TASK, FUNCTION, FUNCTION, RESOURCE, FUNCTION, FUNCTION, 0,
+        0, NIL, BOOL, NUM, NUM, STR, BYTES, LIST, MAP, SCHEMA, STRUCT, ENUM, SINK, SOURCE,
+        FUNCTION, TASK, FUNCTION, FUNCTION, RESOURCE, FUNCTION, FUNCTION, 0,
     ];
     /// Each `Value` tag's kind, without the `Task` variant.
     #[cfg(not(feature = "concurrency"))]
     pub const BY_TAG: &[u32] = &[
-        0, NIL, BOOL, NUM, NUM, STR, BYTES, LIST, MAP, SCHEMA, STRUCT, ENUM, CHANNEL, FUNCTION,
-        FUNCTION, FUNCTION, RESOURCE, FUNCTION, FUNCTION, 0,
+        0, NIL, BOOL, NUM, NUM, STR, BYTES, LIST, MAP, SCHEMA, STRUCT, ENUM, SINK, SOURCE,
+        FUNCTION, FUNCTION, FUNCTION, RESOURCE, FUNCTION, FUNCTION, 0,
     ];
 
     /// The tags of the values of one of `kinds`, as bits of a word: a value

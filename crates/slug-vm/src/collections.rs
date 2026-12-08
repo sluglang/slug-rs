@@ -52,7 +52,8 @@ fn is_scalar_key(value: &Value) -> bool {
         | Value::Bytes(_)
         | Value::Enum(_)
         | Value::NativeResource(_)
-        | Value::Channel(_) => true,
+        | Value::Sink(_)
+        | Value::Source(_) => true,
         Value::Float(value) => value.is_finite(),
         _ => false,
     }
@@ -153,7 +154,8 @@ fn hash_scalar_key<H: Hasher>(value: &Value, state: &mut H) -> bool {
         Value::NativeResource(resource) => {
             (6u8, Rc::as_ptr(resource).cast::<()>() as usize).hash(state);
         }
-        Value::Channel(channel) => (9u8, Rc::as_ptr(channel).cast::<()>() as usize).hash(state),
+        Value::Sink(channel) => (9u8, Rc::as_ptr(channel).cast::<()>() as usize).hash(state),
+        Value::Source(channel) => (10u8, Rc::as_ptr(channel).cast::<()>() as usize).hash(state),
         _ => return false,
     }
     true

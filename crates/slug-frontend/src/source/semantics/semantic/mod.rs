@@ -14,7 +14,7 @@ mod display;
 mod resolve;
 
 pub(super) use resolve::{
-    resolve_annotation, resolve_resource_references, resolve_schema_references,
+    CHAN_IS_NOT_A_TYPE, resolve_annotation, resolve_resource_references, resolve_schema_references,
     resolve_static_annotation,
 };
 
@@ -163,7 +163,11 @@ pub(super) enum Type {
     Map(Option<(Box<Type>, Box<Type>)>),
     Function(Option<Vec<Type>>),
     Task(Option<Box<Type>>),
-    Channel(Option<Box<Type>>),
+    /// The end of a channel values are sent into; with no element type, a
+    /// bare `sink`, which can only be closed.
+    Sink(Option<Box<Type>>),
+    /// The end of a channel values are received from.
+    Source(Option<Box<Type>>),
     Schema,
     /// A struct of the schema the identity names, or of any schema; for a
     /// generic schema, with its type arguments, empty when they are unknown.
@@ -300,9 +304,10 @@ pub(super) fn parameterized_fields(
 fn uses_type_parameter(value_type: &Type) -> bool {
     match value_type {
         Type::Generic(_) => true,
-        Type::List(Some(value)) | Type::Task(Some(value)) | Type::Channel(Some(value)) => {
-            uses_type_parameter(value)
-        }
+        Type::List(Some(value))
+        | Type::Task(Some(value))
+        | Type::Sink(Some(value))
+        | Type::Source(Some(value)) => uses_type_parameter(value),
         Type::Map(Some((key, value))) => uses_type_parameter(key) || uses_type_parameter(value),
         Type::Function(Some(values))
         | Type::Tuple(values)
@@ -354,7 +359,8 @@ impl Clone for Type {
             Self::Map(entries) => Self::Map(entries.clone()),
             Self::Function(signature) => Self::Function(signature.clone()),
             Self::Task(result) => Self::Task(result.clone()),
-            Self::Channel(value) => Self::Channel(value.clone()),
+            Self::Sink(value) => Self::Sink(value.clone()),
+            Self::Source(value) => Self::Source(value.clone()),
             Self::Schema => Self::Schema,
             Self::Struct(identity, arguments) => Self::Struct(identity.clone(), arguments.clone()),
             Self::Tuple(elements) => Self::Tuple(elements.clone()),
@@ -561,7 +567,8 @@ fn replaced(body: &Type, name: &str, replacement: &Type) -> Option<Type> {
         },
         Type::Function(Some(types)) => all(types).map(|types| Type::Function(Some(types))),
         Type::Task(Some(result)) => boxed(result).map(|result| Type::Task(Some(result))),
-        Type::Channel(Some(value)) => boxed(value).map(|value| Type::Channel(Some(value))),
+        Type::Sink(Some(value)) => boxed(value).map(|value| Type::Sink(Some(value))),
+        Type::Source(Some(value)) => boxed(value).map(|value| Type::Source(Some(value))),
         Type::Tuple(elements) => all(elements).map(Type::Tuple),
         Type::Record { fields, map } => {
             let values = fields
@@ -621,7 +628,8 @@ impl Type {
             ),
             Self::List(Some(value)) => format!("list<{}>", value.diagnostic_display()),
             Self::Task(Some(value)) => format!("task<{}>", value.diagnostic_display()),
-            Self::Channel(Some(value)) => format!("chan<{}>", value.diagnostic_display()),
+            Self::Sink(Some(value)) => format!("sink<{}>", value.diagnostic_display()),
+            Self::Source(Some(value)) => format!("source<{}>", value.diagnostic_display()),
             Self::Union(values) => values
                 .iter()
                 .map(Self::diagnostic_display)
@@ -644,7 +652,8 @@ impl Type {
             | Self::Resource(_)
             | Self::Function(None)
             | Self::Task(None)
-            | Self::Channel(None)
+            | Self::Sink(None)
+            | Self::Source(None)
             | Self::Schema
             // An alias application is resolved by the environment, and checked
             // again once it is, as an unresolved alias name is.
@@ -668,7 +677,8 @@ impl Type {
             | Self::Unknown
             | Self::Function(Some(_))
             | Self::Task(Some(_))
-            | Self::Channel(Some(_))
+            | Self::Sink(Some(_))
+            | Self::Source(Some(_))
             | Self::Tuple(_)
             | Self::Generic(_)
             // A recursive type needs a recursive runtime check, which match
@@ -864,9 +874,10 @@ impl Type {
             return true;
         }
         match self {
-            Self::List(Some(inner)) | Self::Task(Some(inner)) | Self::Channel(Some(inner)) => {
-                inner.contains_part(test)
-            }
+            Self::List(Some(inner))
+            | Self::Task(Some(inner))
+            | Self::Sink(Some(inner))
+            | Self::Source(Some(inner)) => inner.contains_part(test),
             Self::Recursive { body, .. } => body.contains_part(test),
             Self::Map(Some((key, value))) => key.contains_part(test) || value.contains_part(test),
             Self::Function(Some(types))
@@ -898,9 +909,8 @@ impl Type {
                 signature.map(|types| types.into_iter().map(Self::widen_unknown).collect()),
             ),
             Self::Task(result) => Self::Task(result.map(|result| Box::new(result.widen_unknown()))),
-            Self::Channel(value) => {
-                Self::Channel(value.map(|value| Box::new(value.widen_unknown())))
-            }
+            Self::Sink(value) => Self::Sink(value.map(|value| Box::new(value.widen_unknown()))),
+            Self::Source(value) => Self::Source(value.map(|value| Box::new(value.widen_unknown()))),
             Self::Tuple(elements) => {
                 Self::Tuple(elements.into_iter().map(Self::widen_unknown).collect())
             }
@@ -1032,7 +1042,12 @@ pub(super) fn substitute(value_type: &Type, substitutions: &HashMap<usize, Type>
                 .as_ref()
                 .map(|result| Box::new(substitute(result, substitutions))),
         ),
-        Type::Channel(value) => Type::Channel(
+        Type::Sink(value) => Type::Sink(
+            value
+                .as_ref()
+                .map(|value| Box::new(substitute(value, substitutions))),
+        ),
+        Type::Source(value) => Type::Source(
             value
                 .as_ref()
                 .map(|value| Box::new(substitute(value, substitutions))),
@@ -1158,7 +1173,8 @@ mod tests {
 
         for wrap in [
             Type::List as fn(Option<Box<Type>>) -> Type,
-            Type::Channel,
+            Type::Sink,
+            Type::Source,
             Type::Task,
         ] {
             let files = wrap(Some(Box::new(file.clone())));

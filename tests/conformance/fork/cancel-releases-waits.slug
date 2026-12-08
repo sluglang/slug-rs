@@ -1,7 +1,7 @@
 // A cancelled fork leaves every channel it, its tasks, and its nested forks
 // wait on: a later send reaches a live receiver, not one that will never run.
 val main = fn() {
-    val ch:chan<num> = chan(0)
+    val [into, ch] = chan<num>(0)
     val run = fn():num {
         defer onerror(err) { 0 }
         nursery {
@@ -19,8 +19,8 @@ val main = fn() {
     println(run())
     // A receive gives `nil` once the channel closes, which it does not here.
     val readers = [spawn { select { recv ch } ?? 0 }, spawn { select { recv ch } ?? 0 }, spawn { select { recv ch } ?? 0 }]
-    select { send ch, 1 }
-    select { send ch, 2 }
-    select { send ch, 3 }
+    select { send into, 1 }
+    select { send into, 2 }
+    select { send into, 3 }
     println(select { await readers[0] } + select { await readers[1] } + select { await readers[2] })
 }

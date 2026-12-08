@@ -83,10 +83,10 @@ impl Vm {
             let value = match case {
                 SelectCase::Receive { .. } => {
                     let value = self.pop()?;
-                    let Value::Channel(channel) = value else {
+                    let Value::Source(channel) = value else {
                         return Err(self.error_at(
                             RuntimeErrorKind::Type,
-                            format!("select recv expects chan, got {}", value.type_name()),
+                            format!("select recv expects source, got {}", value.type_name()),
                         ));
                     };
                     #[cfg(feature = "concurrency")]
@@ -98,10 +98,10 @@ impl Vm {
                 SelectCase::Send { .. } => {
                     let value = self.pop()?;
                     let channel = self.pop()?;
-                    let Value::Channel(channel) = channel else {
+                    let Value::Sink(channel) = channel else {
                         return Err(self.error_at(
                             RuntimeErrorKind::Type,
-                            format!("select send expects chan, got {}", channel.type_name()),
+                            format!("select send expects sink, got {}", channel.type_name()),
                         ));
                     };
                     if matches!(value, Value::Nil) {

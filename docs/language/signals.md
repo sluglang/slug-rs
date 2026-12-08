@@ -17,7 +17,8 @@ val main = fn() {
 }
 ```
 
-`notify(names:list):chan<str>` returns a new channel that receives `"int"` for
+`notify(names:list):source<str>` returns the source of a new channel that
+gives `"int"` for
 each interrupt and `"term"` for each request to terminate, of the kinds in
 `names`, in place of their default action, which ends the program. An
 interrupt is SIGINT, sent by Ctrl-C in a terminal; on Windows it is Ctrl-C. A

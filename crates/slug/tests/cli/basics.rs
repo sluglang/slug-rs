@@ -267,14 +267,17 @@ fn exposes_channel_close_as_a_builtin() {
     let path = fixture_path("builtin-channel-close");
     fs::write(
         &path,
-        "val channel = chan<num>()\nclose(channel)\nprintln(channel)\n",
+        "val [sink, source] = chan<num>()\nclose(sink)\nprintln(sink, source)\n",
     )
     .expect("write close source");
     let output = slug().arg(&path).output().expect("run close lookup source");
     fs::remove_file(path).expect("remove close lookup source");
 
     assert!(output.status.success());
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "<chan>\n");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "<sink> <source>\n"
+    );
     assert!(output.stderr.is_empty());
 }
 
@@ -315,7 +318,7 @@ fn builtins_are_predeclared_and_not_importable() {
     let path = fixture_path("builtin-module");
     fs::write(
         &path,
-        "val implicit = chan<num>(1)\nclose(implicit)\nprint(len([1, 2]))\nprintln(Error { msg: \"ready\" }.type)\nprintln(implicit == chan<num>(1))\n",
+        "val [implicit, _] = chan<num>(1)\nclose(implicit)\nprint(len([1, 2]))\nprintln(Error { msg: \"ready\" }.type)\nprintln(implicit == chan<num>(1)[0])\n",
     )
     .expect("write builtin source");
     let output = slug().arg(&path).output().expect("run builtin source");

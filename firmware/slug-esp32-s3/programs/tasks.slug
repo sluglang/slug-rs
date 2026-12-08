@@ -7,7 +7,7 @@ val BLINKERS:list<[num, num]> = [[4, 150], [5, 400], [6, 1000]]
 
 // Blinks `pin` every `period` milliseconds, sending it to `blinks` after
 // each blink.
-val blink = fn(pin:num, period:num, blinks:chan<num>) {
+val blink = fn(pin:num, period:num, blinks:sink<num>) {
     val go = fn(on:bool) {
         gpio.write(pin, on)
         time.sleepMs(period)
@@ -18,7 +18,7 @@ val blink = fn(pin:num, period:num, blinks:chan<num>) {
 }
 
 val main = fn() {
-    val blinks:chan<num> = chan(8)
+    val [blinks, blinked] = chan<num>(8)
     val start = fn(i:num) {
         if (i < len(BLINKERS)) {
             val [pin, period] = BLINKERS[i]
@@ -28,7 +28,7 @@ val main = fn() {
     }
     start(0)
     val count = fn(n:num) {
-        val pin = select { recv blinks }
+        val pin = select { recv blinked }
         if ((n + 1) % 10 == 0) { println("blinks: ", n + 1, " (last on GPIO ", pin, ")") }
         recur(n + 1)
     }

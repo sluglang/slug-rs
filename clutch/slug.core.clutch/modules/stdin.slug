@@ -6,21 +6,22 @@
  */
 
 // Typed native binding, declared in this clutch's manifest. The reader takes a
-// producer for `lines`, sends each line, and closes `lines` at end of input.
-foreign startReaderRaw = fn(lines:chan<str>):num
+// producer for the sink `read`, sends each line into it, and closes it at end
+// of input.
+foreign startReaderRaw = fn(lines:sink<str>):num
 
-val lines:chan<str> = chan(32)
+val [read, lines] = chan<str>(32)
 var started = false
 
 /**
- * Returns the shared process-standard-input line channel.
+ * Returns the source of the shared process-standard-input line channel.
  *
  * Lines exclude their trailing newline. Empty lines and one final line without
  * a newline are preserved. The channel closes when standard input ends.
  */
-export val readLines = fn():chan<str> {
+export val readLines = fn():source<str> {
     if (!started) {
-        match startReaderRaw(lines) {
+        match startReaderRaw(read) {
             0, 1 => started = true
             _ => throw Error {type: "native.io", msg: "cannot start the standard-input reader"}
         }

@@ -666,7 +666,8 @@ pub(crate) fn unsendable_until(
             | Value::Bytes(_)
             | Value::StructSchema(_)
             | Value::Enum(_)
-            | Value::Channel(_)
+            | Value::Sink(_)
+            | Value::Source(_)
             | Value::Native(_)
             | Value::DeclaredNative { .. }
             | Value::Builtin(_) => {}

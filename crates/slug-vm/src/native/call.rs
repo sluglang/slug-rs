@@ -99,19 +99,20 @@ impl<'call> NativeCall<'call> {
         NativeStatus::Error
     }
 
-    /// Creates a channel receiver paired with a thread-safe native producer.
+    /// Creates a channel whose source Slug receives from, paired with a
+    /// thread-safe native producer that sends into it.
     ///
     /// The producer accepts only [`NativeSendValue`] values and must not be
     /// used to access call-scoped values after this callback returns.
     pub fn channel(&mut self, capacity: usize) -> (NativeOwnedValue, NativeChannelProducer) {
         let (channel, producer) = Channel::native(capacity);
         (
-            NativeOwnedValue(Value::Channel(Rc::new(channel)), false),
+            NativeOwnedValue(Value::Source(Rc::new(channel)), false),
             producer,
         )
     }
 
-    /// Mints a native producer capability from a channel argument, attaching a
+    /// Mints a native producer capability from a sink argument, attaching a
     /// producer queue to a Slug-created channel the first time.
     ///
     /// The producer may be used from any thread. It shares the channel's
@@ -119,12 +120,12 @@ impl<'call> NativeCall<'call> {
     ///
     /// # Errors
     ///
-    /// Returns `native.type` when the argument is not a channel or is an
-    /// unbuffered channel, which no native send could ever enter.
+    /// Returns `native.type` when the argument is not a sink or is the sink
+    /// of an unbuffered channel, which no native send could ever enter.
     pub fn producer(&self, index: usize) -> Result<NativeChannelProducer, NativeError> {
         let value = self.argument(index)?;
-        let Value::Channel(channel) = value.value else {
-            return Err(value.type_error("chan"));
+        let Value::Sink(channel) = value.value else {
+            return Err(value.type_error("sink"));
         };
         channel.attach_native_producer().ok_or_else(|| {
             NativeError::new(
@@ -134,21 +135,27 @@ impl<'call> NativeCall<'call> {
         })
     }
 
-    /// Creates an ordinary Slug channel without issuing a native producer capability.
+    /// Creates an ordinary Slug channel, without issuing a native producer
+    /// capability: its ends, `[sink, source]`.
     #[must_use]
     pub fn plain_channel(&mut self, capacity: usize) -> NativeOwnedValue {
-        NativeOwnedValue(Value::Channel(Rc::new(Channel::new(capacity))), false)
+        let channel = Rc::new(Channel::new(capacity));
+        NativeOwnedValue(
+            Value::list(vec![Value::Sink(channel.clone()), Value::Source(channel)]),
+            false,
+        )
     }
 
-    /// Closes a channel argument and wakes blocked Slug senders and receivers.
+    /// Closes a channel by either of its ends, an argument, and wakes blocked
+    /// Slug senders and receivers.
     ///
     /// # Errors
     ///
-    /// Returns `native.type` when the selected argument is not a channel.
+    /// Returns `native.type` when the selected argument is not a channel end.
     pub fn close_channel(&mut self, index: usize) -> Result<(), NativeError> {
         let value = self.argument(index)?;
-        let Value::Channel(channel) = value.value else {
-            return Err(value.type_error("chan"));
+        let (Value::Sink(channel) | Value::Source(channel)) = value.value else {
+            return Err(value.type_error("sink or source"));
         };
         channel.close();
         Ok(())

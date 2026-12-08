@@ -649,7 +649,7 @@ fn a_declaration_replaces_an_implicit_builtin_of_the_same_name() {
          var file = nil\n\
          file = fs.openWrite(\"builtin-shadowing.txt\")\n\
          if (file != nil) { closeFile(file) }\n\
-         val ch = chan<num>(1)\n\
+         val [ch, _] = chan<num>(1)\n\
          close(ch)\n\
          println(\"closed\")\n");
     let _ = fs::remove_file(path.with_file_name("builtin-shadowing.txt"));
@@ -657,7 +657,7 @@ fn a_declaration_replaces_an_implicit_builtin_of_the_same_name() {
     assert_eq!(stdout, "closed\n");
 
     // A module's own `close` replaces the builtin there, as it does at runtime.
-    let (code, _, stderr) = run("val close = fn(x:num) { x }\nclose(chan(1))\n");
+    let (code, _, stderr) = run("val close = fn(x:num) { x }\nclose(chan<num>(1)[0])\n");
     fs::remove_file(&path).expect("remove builtin shadowing source");
     assert_eq!(code, Some(1));
     assert!(stderr.contains("semantic error: expected num"), "{stderr}");

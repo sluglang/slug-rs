@@ -632,9 +632,10 @@ fn holds_function_signature_in(value_type: &Type, entered: &mut Vec<Type>) -> bo
     let mut holds = |value_type: &Type| holds_function_signature_in(value_type, entered);
     match value_type {
         Type::Function(signature) => signature.is_some(),
-        Type::List(Some(value)) | Type::Task(Some(value)) | Type::Channel(Some(value)) => {
-            holds(value)
-        }
+        Type::List(Some(value))
+        | Type::Task(Some(value))
+        | Type::Sink(Some(value))
+        | Type::Source(Some(value)) => holds(value),
         Type::Map(Some((key, value))) => holds(key) || holds(value),
         Type::Tuple(values) | Type::Union(values) => values.iter().any(holds),
         Type::Record { fields, .. } => fields.iter().any(|(_, value)| holds(value)),

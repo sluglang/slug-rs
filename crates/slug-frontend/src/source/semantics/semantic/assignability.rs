@@ -177,13 +177,10 @@ impl Type {
                 }
                 _ => false,
             },
-            Self::Channel(expected) => match self {
-                Self::Channel(actual) => {
-                    proving()
-                        || optional_argument_assignable(actual.as_deref(), expected.as_deref())
-                }
-                _ => false,
-            },
+            Self::Sink(expected) => matches!(self, Self::Sink(actual) if proving()
+                || optional_contravariant_assignable(actual.as_deref(), expected.as_deref())),
+            Self::Source(expected) => matches!(self, Self::Source(actual) if proving()
+                || optional_covariant_assignable(actual.as_deref(), expected.as_deref())),
             Self::Resource(expected) => {
                 matches!(self, Self::Resource(actual) if actual == expected)
             }
@@ -347,16 +344,8 @@ pub(super) fn arguments_assignable(actual: &[Type], expected: &[Type]) -> bool {
             .all(|(actual, expected)| actual.is_assignable_to(expected))
 }
 
-pub(super) fn optional_argument_assignable(actual: Option<&Type>, expected: Option<&Type>) -> bool {
-    match (actual, expected) {
-        (_, None) | (None | Some(Type::Unknown), Some(_)) => true,
-        (Some(actual), Some(expected)) => actual == expected,
-    }
-}
-
-/// Lists, maps, and tasks only give their elements out, so one whose elements
-/// fit the expected element type fits; a channel, which also takes them in,
-/// matches exactly. One of no element type is empty, as strict typing reports
+/// Lists, maps, tasks, and sources only give their elements out, so one
+/// whose elements fit the expected element type fits. One of no element type is empty, as strict typing reports
 /// any other where it starts, so fits any.
 pub(super) fn optional_covariant_assignable(
     actual: Option<&Type>,
@@ -366,6 +355,20 @@ pub(super) fn optional_covariant_assignable(
         (_, None) | (None, Some(_)) => true,
         (Some(Type::Unknown), Some(expected)) => !proving() || expected.accepts_every_value(),
         (Some(actual), Some(expected)) => actual.is_assignable_to(expected),
+    }
+}
+
+/// A sink takes values in, so one that takes every value the expected sink
+/// is given fits it. A bare sink, of no element type, fits only a bare one:
+/// nothing is known that it takes.
+pub(super) fn optional_contravariant_assignable(
+    actual: Option<&Type>,
+    expected: Option<&Type>,
+) -> bool {
+    match (actual, expected) {
+        (_, None) | (Some(Type::Unknown), Some(_)) => true,
+        (None, Some(_)) => false,
+        (Some(actual), Some(expected)) => expected.is_assignable_to(actual),
     }
 }
 

@@ -941,7 +941,7 @@ impl Vm {
         // A producer minted from a channel argument needs progress wakeups,
         // as a native-created channel result does.
         for argument in arguments {
-            if let Value::Channel(channel) = argument
+            if let Value::Sink(channel) | Value::Source(channel) = argument
                 && channel.has_native_producer()
             {
                 self.progress.track_native_channel(channel);
@@ -953,7 +953,7 @@ impl Vm {
     /// Watches a channel a native returned that a native producer feeds,
     /// for progress wakeups.
     pub(crate) fn track_native_result(&mut self, value: &Value) {
-        if let Value::Channel(channel) = value
+        if let Value::Sink(channel) | Value::Source(channel) = value
             && channel.has_native_producer()
         {
             self.progress.track_native_channel(channel);

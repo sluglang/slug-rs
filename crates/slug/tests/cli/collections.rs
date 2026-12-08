@@ -326,12 +326,12 @@ fn lists_structs_and_channels_are_map_keys() {
          val Other = struct { x:num, y:num }\n\
          val points:map<any, str> = {[Point {x: 1, y: 2}]: \"p\"}\n\
          val lookup = fn(key:any):str|nil { points[key] }\n\
-         val ready:chan<num> = chan(1)\n\
+         val [ready, _] = chan<num>(1)\n\
          val channels = {[ready]: \"ready\"}\n\
          val fill = fn(i:num, m:map):map { if (i == 100) { m } else { recur(i + 1, m + {[[i, \"x\"]]: i}) } }\n\
          val large = fill(0, {})\n\
          println(grid[[0, 0]], grid[[1.0, 2]], grid[[2, 1]], lookup(Point {x: 1, y: 2}), lookup(Other {x: 1, y: 2}))\n\
-         println(channels[ready], channels[chan<num>(1)], large[[42, \"x\"]], len(large - [3, \"x\"]))\n",
+         println(channels[ready], channels[chan<num>(1)[0]], large[[42, \"x\"]], len(large - [3, \"x\"]))\n",
     )
     .expect("write composite key source");
     let output = slug()
@@ -457,7 +457,7 @@ fn persistently_copies_maps_with_string_key_updates() {
 }
 
 #[test]
-fn lists_maps_and_tasks_are_covariant_and_channels_are_not() {
+fn lists_maps_tasks_and_sources_are_covariant_and_sinks_contravariant() {
     let path = fixture_path("collection-variance");
     let run = |source: &str| {
         fs::write(&path, source).expect("write collection variance source");
@@ -477,6 +477,9 @@ fn lists_maps_and_tasks_are_covariant_and_channels_are_not() {
          record = {kind: \"number\", value: 1}\n\
          val nested:list<list<num|nil>> = [[1], [2]]\n\
          val widen = fn(pending:task<num>) { val wider:task<num|str> = pending; wider }\n\
+         val [taking, giving] = chan<num|str>(1)\n\
+         val narrower:sink<num> = taking\n\
+         val wider:source<num|str|nil> = giving\n\
          println(mixed, record, nested)\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(
@@ -491,8 +494,8 @@ fn lists_maps_and_tasks_are_covariant_and_channels_are_not() {
             "expected list<num>, got list<num|str>",
         ),
         (
-            "val c:chan<num|str> = chan<num>(1)\n",
-            "expected chan<num|str>, got chan<num>",
+            "val [c, _] = chan<num>(1)\nval wide:sink<num|str> = c\n",
+            "expected sink<num|str>, got sink<num>",
         ),
         (
             "val pick = fn(c) { if (c) { {a: 1} } else { {a: 1, b: nil} } }\nval n:num = pick(true)\n",

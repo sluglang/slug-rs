@@ -638,7 +638,7 @@ recursively checked `list<T>` and `map<K, V>` annotations are runtime-checkable.
 `struct<Name>` constraint requires the exact
 schema identity named by `Name`; the schema binding must resolve, and a
 resolved non-schema value is a checked runtime type error. Function signatures,
-task or channel payload types, tuple types, and generic parameters are not
+task, sink, or source payload types, tuple types, and generic parameters are not
 runtime-checkable and are source errors in a case constraint. The focused
 The [Match and Destructuring](match-and-destructuring.md) supplement defines
 the complete rule.
@@ -903,7 +903,7 @@ placeholder names.
 
 The desktop contract, `lib/slug/builtin.slug`, is built into the `slug`
 executable. It declares `Error`, `print(...values)`, `println(...values)`,
-`len(value)`, `keys(map)`, `chan(capacity)`, and `close(channel)`, and
+`len(value)`, `keys(map)`, `chan(capacity)`, and `close(end)`, and
 documents `cfg(key, default)` and `int(value)`. It is never run. The builtins
 are intentionally limited to primitives and universally shared values. General utilities and channel operations belong
 to ordinary explicit modules such as `slug.channel` and `slug.std`.
@@ -1251,7 +1251,7 @@ arity mismatches, named calls, and spread calls retain ordinary dynamic call
 behavior.
 
 The checker recognizes the built-in value categories `nil`, `any`, `bool`,
-`num`, `str`, `bytes`, `list`, `map`, `fn`, `task`, `chan`, `schema`, and
+`num`, `str`, `bytes`, `list`, `map`, `fn`, `task`, `sink`, `source`, `schema`, and
 `struct`, plus declared resource and enum types, transparent aliases, unions,
 and generic parameters. Its diagnostic precision is an implementation feature
 and does not add runtime coercions or change the language's dynamic value model.
@@ -1275,10 +1275,12 @@ how data from outside the type system, a parsed document, a database row, a
 native reply, becomes typed: `json.parse(text) as Config`. A conversion of a
 value the checker already proves is of the type costs nothing when it runs.
 
-Where the type names the enclosing function's type parameters, as `data as
-list<T>` in `fn<T>(data:any|nil):list<T>`, nothing there can test them: the
-function's result is then checked by its caller, which knows them, as
-`sqlite.query`'s rows are checked against the row type its caller gives. A
+A type is trusted only when the checker proved it or a run-time check
+established it, so `as` converts only to a type a check can establish. A
+type parameter is erased and no check can see it: a conversion to a type
+that holds one, as `data as list<T>` in `fn<T>(data:any|nil):list<T>`, is the
+source error `uncheckable_conversion`. Convert to the concrete type where the
+value is used instead, as `sqlite.query(db, sql) as list<{id: num}>`. A
 conversion that may fail without throwing is a `match`: `match value { c:
 Config => ...; _ => ... }`. `as` is a reserved word.
 
@@ -1388,11 +1390,12 @@ val names:list<str|nil> = ["Ada", nil]
 val scores:map<str, num|nil> = {ada: 10, bob: nil}
 ```
 
-Lists, maps, and tasks only give their elements out, so they are covariant: a
-`list<A>` conforms to `list<B>` when `A` conforms to `B`, a `map<K, V>` to
-`map<J, W>` when `K` conforms to `J` and `V` to `W`, and a `task<A>` to
-`task<B>` when `A` conforms to `B`. A channel also takes values in, so
-`chan<A>` conforms only to `chan<A>`. A function gives its result out and
+Lists, maps, tasks, and sources only give their elements out, so they are
+covariant: a `list<A>` conforms to `list<B>` when `A` conforms to `B`, a
+`map<K, V>` to `map<J, W>` when `K` conforms to `J` and `V` to `W`, and a
+`task<A>` to `task<B>` and a `source<A>` to `source<B>` when `A` conforms to
+`B`. A sink only takes values in, so it is contravariant: a `sink<A>` conforms
+to `sink<B>` when `B` conforms to `A`. A function gives its result out and
 takes its parameters in, so `fn<R, P>` conforms to `fn<S, Q>` when `R`
 conforms to `S` and `Q` to `P`: one that gives a narrower result, or takes a
 wider parameter, serves where another is expected, as a handler `fn(request)
@@ -1538,7 +1541,7 @@ known list spreads. Thus `[1, ...names]` is `list<num|str>` when `names` is
 
 The built-in `schema` type describes schema values and does not accept type
 arguments. The common parameterized forms are `list<T>`, `map<K, V>`,
-`chan<T>`, `task<T>`, and `struct<Name>`. A bracketed type such as `[str, num]` is a
+`sink<T>`, `source<T>`, `task<T>`, and `struct<Name>`. A bracketed type such as `[str, num]` is a
 fixed-length tuple type. A list literal whose elements differ in type, with no
 spread of a list of unknown length, is a tuple, so `[parts, headers]` keeps
 each element's type: a constant index, including a negative one, reads that
@@ -1616,7 +1619,7 @@ for a `{name: str, x: num}` is one. At run time a bounded parameter is
 checked against its bound on entry, as other annotated parameters are.
 Generic type aliases, structs, and enums take no bounds.
 
-Inference descends through parameterized list, map, task, channel, tuple, and
+Inference descends through parameterized list, map, task, sink, source, tuple, and
 function types. For example, passing `task<num>` to a `task<T>` parameter
 infers `T` as `num`. A function argument's parameter types are compared the
 other way round, since the function is given values of the expected type: a
@@ -1746,14 +1749,14 @@ differs is what it sees, which lets the runtime run it on another core:
   own bindings, and closures it makes over them, behave as in any task.
 - **Results by value.** A fork's result, and every value it sends on a
   channel, must be sendable: nil, booleans, numbers, strings, bytes, enum
-  cases, struct schemas, channels, lists, maps, and structs of sendable values,
+  cases, struct schemas, channel ends, lists, maps, and structs of sendable values,
   and closures that capture only sendable values and no `var`. Task handles,
   native resources, and closures over a `var` are not sendable. A fork may
   hold one in its snapshot, but using it there is a runtime error, as is
   returning or sending one; a fork whose result type is a task handle or
   resource is a static error.
-- **Channels cross forks.** A fork can send and receive on any channel it
-  holds, and `select` in a fork waits on channels and timers as in any task.
+- **Channels cross forks.** A fork can send and receive on any channel end
+  it holds, and `select` in a fork waits on channels and timers as in any task.
 - **Natives and modules.** Calling a native function that its clutch does not
   declare thread-safe is a runtime error in a fork. Importing a module that
   has initialized is allowed; importing one that has not is a runtime error,
@@ -1796,13 +1799,14 @@ select {
 }
 ```
 
-A case selects with a value: a receive from a `chan<T>`, the value it takes,
+A case selects with a value: a receive from a `source<T>`, the value it takes,
 a `T`, or `nil` once the channel is closed and drained; an `await` of a
 `task<T>`, its `T`; a send, a timer, and the default, `nil`. A case with no
 handler gives its value, and a function literal handler takes it as its
 parameter, so a `select` is of the union of what its cases give:
 `select { recv c /> fn(x) { x }; after 5 /> fn(_) { "t" } }` for a
-`chan<num>` is a `num|str|nil`.
+`source<num>` is a `num|str|nil`. A `send` case takes a `sink<T>` and a
+value of type `T`.
 
 `after` takes a non-negative integer delay in milliseconds and selects with
 `nil` when that delay has elapsed. A timer case is never immediately ready:
@@ -1824,24 +1828,37 @@ error.
 Closing a channel is idempotent. The selection policy among simultaneously
 ready cases is intentionally unspecified.
 
-`chan(capacity = 0)` and `close(channel)` are implicitly available builtins,
+`chan(capacity = 0)` and `close(end)` are implicitly available builtins,
 declared by the host's `slug.builtin` contract. The public `slug.channel` surface is
-`send(channel, value)`, `recv(channel, timeout = 0)`, `await(handle,
-timeout = 0)`, `trySend(channel, value)`, and `tryRecv(channel)`. These are
+`send(sink, value)`, `recv(source, timeout = 0)`, `await(handle,
+timeout = 0)`, `trySend(sink, value)`, and `tryRecv(source)`. These are
 library bindings, not global Slug bindings. `channel` is an internal runtime
 operation. `capacity` is a non-negative integer. A zero-capacity channel
 performs FIFO rendezvous between blocked senders and receivers; a positive
-capacity retains that many FIFO messages. `send` returns its channel so callers
+capacity retains that many FIFO messages. `send` returns its sink so callers
 can chain sends with pipelines; `close` returns `nil`. A blocked sender that is
 released because its channel closes fails as a normal `send on a closed channel`
 runtime error, so its active deferred cleanup still runs.
 
-`chan<T>()` constructs `chan<T>`. An unparameterized `chan()` has the private
-unknown element type; it may be assigned to an annotated `chan<T>` binding,
-which establishes that binding's contract, but later sends do not retroactively
-infer the constructor's type. `send(channel<T>, value)` requires `value` to
-conform to `T`, and `recv(channel<T>)` and `tryRecv(channel<T>)` return
-`T|nil`.
+`chan<T>(capacity)` returns the channel's two ends, `[sink<T>, source<T>]`:
+
+```slug
+val [jobs, queue] = chan<num>(8)
+spawn { send(jobs, 1); close(jobs) }
+recv(queue)                             // num|nil
+```
+
+Values are sent into the sink and received from the source. Both ends may be
+shared, sent to other tasks and across forks, and closed; they share one
+closed state, so closing either closes the channel. Two ends are equal when
+they are ends of the same channel facing the same way. `T` is given as a type
+argument or inferred from the expected type, as `val pair:[sink<num>,
+source<num>] = chan()`; it is a source error when neither gives it.
+`send(sink<T>, value)` requires `value` to conform to `T`, and
+`recv(source<T>)` and `tryRecv(source<T>)` return `T|nil`. The bare `source`
+is `source<any|nil>`. The bare `sink` takes no value, as what its channel
+holds is not known; it can be closed. `chan` names only the builtin: there is
+no `chan<T>` type.
 
 ## Implementation-independent limits
 

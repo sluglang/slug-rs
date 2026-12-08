@@ -688,7 +688,8 @@ fn matches_type_in(
         MatchType::Task => Ok(matches!(value, Value::Task(_))),
         #[cfg(not(feature = "concurrency"))]
         MatchType::Task => Ok(false),
-        MatchType::Channel => Ok(matches!(value, Value::Channel(_))),
+        MatchType::Sink => Ok(matches!(value, Value::Sink(_))),
+        MatchType::Source => Ok(matches!(value, Value::Source(_))),
         MatchType::Schema => Ok(matches!(value, Value::StructSchema(_))),
         MatchType::Struct(None) => Ok(matches!(value, Value::Struct(_))),
         MatchType::Struct(Some(index)) => {
@@ -915,7 +916,8 @@ fn match_type_text(constraint: &MatchType) -> String {
         }
         MatchType::Function => "fn".into(),
         MatchType::Task => "task".into(),
-        MatchType::Channel => "chan".into(),
+        MatchType::Sink => "sink".into(),
+        MatchType::Source => "source".into(),
         MatchType::Schema => "schema".into(),
         MatchType::Struct(_) | MatchType::DeclaredStruct { .. } => "struct".into(),
         MatchType::Fields(base, _) => match_type_text(base),

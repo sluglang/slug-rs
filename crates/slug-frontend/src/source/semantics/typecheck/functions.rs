@@ -7,7 +7,7 @@ use std::{collections::HashMap, rc::Rc};
 
 use slug_vm::{SourceSpan, Value};
 
-use super::calls::{is_any_value, note_generic_result};
+use super::calls::note_generic_result;
 use super::constraints::{parameter_constraints, solved_parameter_types};
 use super::expectation::{as_expected_tuple, expect_down};
 use super::module::named_functions;
@@ -479,20 +479,14 @@ pub(super) fn check_declared_result(
 ) -> Result<(), SourceError> {
     let result = result_expression(body);
     let completed = as_expected_tuple(expected, result, completed.clone(), environment);
-    // A value of no known kind given back as a type parameter, as
-    // `assertType` does, is narrowed by each caller's check of the result it
-    // instantiates.
-    let narrowed = matches!(expected, Type::Generic(_)) && is_any_value(&completed);
-    if !narrowed {
-        require(expected, &completed, &result.span).map_err(|error| {
-            let error = error.with_extent(result);
-            if *expected == Type::Nil {
-                end_with_nil(error, result)
-            } else {
-                error
-            }
-        })?;
-    }
+    require(expected, &completed, &result.span).map_err(|error| {
+        let error = error.with_extent(result);
+        if *expected == Type::Nil {
+            end_with_nil(error, result)
+        } else {
+            error
+        }
+    })?;
     environment.record_boundary_check(span, &completed, expected, CheckPlace::Result);
     note_generic_result(environment, &completed, expected);
     Ok(())

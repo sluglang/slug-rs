@@ -595,11 +595,11 @@ fn preserves_explicit_and_contextual_channel_element_types() {
     fs::write(
         &path,
         "val { await, recv, send } = import(\"slug.channel\")\n\
-         val inbox = chan<num>()\n\
-         val sender = spawn { send(inbox, 1) }\n\
+         val [toInbox, inbox] = chan<num>()\n\
+         val sender = spawn { send(toInbox, 1) }\n\
          val received:num|nil = recv(inbox)\n\
          await(sender)\n\
-         val contextual:chan<num> = chan()\n\
+         val contextual:[sink<num>, source<num>] = chan()\n\
          println(received)\n",
     )
     .expect("write typed channel source");
@@ -615,8 +615,8 @@ fn preserves_explicit_and_contextual_channel_element_types() {
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "1\n");
 
     for source in [
-        "val { send } = import(\"slug.channel\")\nval inbox = chan<num>()\nsend(inbox, \"wrong\")\n",
-        "val { send } = import(\"slug.channel\")\nval inbox:chan<num> = chan()\nsend(inbox, \"wrong\")\n",
+        "val { send } = import(\"slug.channel\")\nval [inbox, _] = chan<num>()\nsend(inbox, \"wrong\")\n",
+        "val { send } = import(\"slug.channel\")\nval pair:[sink<num>, source<num>] = chan()\nsend(pair[0], \"wrong\")\n",
     ] {
         fs::write(&path, source).expect("write invalid typed channel source");
         let output = slug()
@@ -641,8 +641,8 @@ fn generic_channel_and_task_apis_preserve_payload_types_together() {
     fs::write(
         &path,
         "val { await, recv, send } = import(\"slug.channel\")\n\
-         val inbox = chan<num>()\n\
-         val sender = spawn { send(inbox, 42) }\n\
+         val [toInbox, inbox] = chan<num>()\n\
+         val sender = spawn { send(toInbox, 42) }\n\
          val received:num|nil = recv(inbox)\n\
          val task:task<num> = spawn { 7 }\n\
          val completed:num = await(task)\n\
@@ -1529,7 +1529,7 @@ fn reports_unregistered_documented_foreign_declarations() {
     let path = fixture_path("documented-foreign-declaration");
     fs::write(
         &path,
-        "/**\n * creates a new channel with an optional buffer capacity.\n *\n * An unbuffered channel (capacity 0) blocks the sender until a receiver\n * is ready. A buffered channel allows up to `capacity` messages to be\n * queued before blocking.\n */\nexport foreign chan = fn(capacity:num = 0):chan<any|nil>\n",
+        "/**\n * creates a new channel with an optional buffer capacity.\n *\n * An unbuffered channel (capacity 0) blocks the sender until a receiver\n * is ready. A buffered channel allows up to `capacity` messages to be\n * queued before blocking.\n */\nexport foreign chan = fn(capacity:num = 0):[sink<num>, source<num>]\n",
     )
     .expect("write documented foreign source");
     let output = slug()
@@ -1552,12 +1552,12 @@ fn uses_the_builtin_channel_constructor_with_slug_channel_operations() {
     fs::write(
         &path,
         "val channel = import(\"slug.channel\")\n\
-         val inbox = chan<num>(2)\n\
-         val returned = inbox /> channel.send(7) /> channel.send(42)\n\
-         println(returned == inbox)\n\
+         val [toInbox, inbox] = chan<num>(2)\n\
+         val returned = toInbox /> channel.send(7) /> channel.send(42)\n\
+         println(returned == toInbox)\n\
          println(channel.recv(inbox))\n\
          println(channel.recv(inbox))\n\
-         close(inbox)\n\
+         close(toInbox)\n\
          println(channel.recv(inbox))\n",
     )
     .expect("write slug.channel source");
@@ -1590,11 +1590,11 @@ fn a_slug_channel_receive_times_out_with_a_timeout_error() {
         "val channel = import(\"slug.channel\")\n\
          val wait = fn() {\n    \
              defer onerror(err) { return err }\n    \
-             channel.recv(chan<num>(1), 5)\n\
+             channel.recv(chan<num>(1)[1], 5)\n\
          }\n\
          val slow = fn() {\n    \
              defer onerror(err) { return err }\n    \
-             channel.await(spawn { channel.recv(chan<num>(1)) }, 5)\n\
+             channel.await(spawn { channel.recv(chan<num>(1)[1]) }, 5)\n\
          }\n\
          val err = wait() as {type: str, msg: str, data: {ms: num}}\n\
          println(err.type, err.msg, err.data.ms)\n\
@@ -1650,7 +1650,7 @@ fn discards_function_parameters_without_introducing_bindings() {
     let path = fixture_path("discard-parameters");
     fs::write(
         &path,
-        channel_source("val channel:chan<num> = channel(1)\nprintln(0 /> fn(_) { channel })\nprintln(fn(_, _) { 7 }(1, 2))\n"),
+        channel_source("val [channel, _] = chan<num>(1)\nprintln(0 /> fn(_) { channel })\nprintln(fn(_, _) { 7 }(1, 2))\n"),
     )
     .expect("write discard parameter source");
     let output = slug()
@@ -1664,6 +1664,6 @@ fn discards_function_parameters_without_introducing_bindings() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), "<chan>\n7\n");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "<sink>\n7\n");
     assert!(output.stderr.is_empty());
 }

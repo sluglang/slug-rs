@@ -251,7 +251,7 @@ impl Value {
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
             (Self::StructSchema(a), Self::StructSchema(b)) => StructSchema::same(a, b),
             (Self::Enum(a), Self::Enum(b)) => a == b,
-            (Self::Channel(a), Self::Channel(b)) => Rc::ptr_eq(a, b),
+            (Self::Sink(a), Self::Sink(b)) | (Self::Source(a), Self::Source(b)) => Rc::ptr_eq(a, b),
             (Self::Closure(a), Self::Closure(b)) => crate::sync::Code::ptr_eq(a, b),
             #[cfg(feature = "concurrency")]
             (Self::Task(a), Self::Task(b)) => Rc::ptr_eq(a, b),

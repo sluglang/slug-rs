@@ -5,6 +5,8 @@
  * concurrent tasks, following Slug's structured concurrency model.
  *
  * Channels are created and closed with the `chan()` and `close()` builtins.
+ * `chan<T>(capacity)` gives a channel's two ends, `[sink, source]`: `send`
+ * takes the sink, and `recv` the source.
  * Use `send` and `recv` for blocking operations, or `trySend`/`tryRecv` for
  * non-blocking variants. Use `await` to block until a spawned task completes.
  *
@@ -13,15 +15,15 @@
  * ```slug
  * val { send, recv } = import("slug.channel")
  *
- * val ch = chan()
+ * val [sink, source] = chan<str>()
  *
  * nursery {
- *   spawn { send(ch, "hello") }
- *   val msg = recv(ch)
+ *   spawn { send(sink, "hello") }
+ *   val msg = recv(source)
  *   println(msg)  // => "hello"
  * }
  *
- * close(ch)
+ * close(sink)
  * ```
  *
  * ## Timeouts
@@ -32,26 +34,26 @@
  */
 
 /**
- * sends a value to a channel, blocking until a receiver is ready.
+ * sends a value into a channel's sink, blocking until a receiver is ready.
  *
  * `payload` must not be nil.
  *
- * Returns the channel, allowing chains: `ch /> send("a") /> send("b")`
+ * Returns the sink, allowing chains: `sink /> send("a") /> send("b")`
  */
-export val send = fn<T>(channel:chan<T>, payload:T):chan<T> {
+export val send = fn<T>(channel:sink<T>, payload:T):sink<T> {
 	select {
 		send channel, payload /> fn(_) { channel }
 	}
 }
 
 /**
- * attempts to send a value to a channel without blocking.
+ * attempts to send a value into a channel's sink without blocking.
  *
  * `payload` must not be nil.
  *
- * Returns the channel if the send succeeded, nil if the channel was full.
+ * Returns the sink if the send succeeded, nil if the channel was full.
  */
-export val trySend = fn<T>(channel:chan<T>, payload:T):chan<T>|nil {
+export val trySend = fn<T>(channel:sink<T>, payload:T):sink<T>|nil {
 	select {
 		send channel, payload /> fn(_) { channel }
 		_
@@ -59,12 +61,12 @@ export val trySend = fn<T>(channel:chan<T>, payload:T):chan<T>|nil {
 }
 
 /**
- * receives a value from a channel, blocking until one is available.
+ * receives a value from a channel's source, blocking until one is available.
  *
  * If `timeout` is greater than 0 and no value arrives within that many
  * milliseconds, a `TimeoutError` is thrown.
  */
-export val recv = fn<T>(channel:chan<T>, timeout:num = 0):T|nil {
+export val recv = fn<T>(channel:source<T>, timeout:num = 0):T|nil {
 	if (timeout > 0) {
 		select {
 			recv channel
@@ -76,11 +78,11 @@ export val recv = fn<T>(channel:chan<T>, timeout:num = 0):T|nil {
 }
 
 /**
- * attempts to receive a value from a channel without blocking.
+ * attempts to receive a value from a channel's source without blocking.
  *
  * Returns the next value if one is immediately available, nil otherwise.
  */
-export val tryRecv = fn<T>(channel:chan<T>):T|nil {
+export val tryRecv = fn<T>(channel:source<T>):T|nil {
 	select {
 		recv channel
 		_

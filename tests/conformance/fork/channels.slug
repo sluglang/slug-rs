@@ -1,13 +1,13 @@
 // Channels cross forks both ways.
 val main = fn() {
-    val requests:chan<num> = chan(1)
-    val replies:chan<num> = chan(1)
+    val [request, requests] = chan<num>(1)
+    val [reply, replies] = chan<num>(1)
     val worker = fork {
         val serve = fn(total:num):num {
             match select { recv requests } {
                 nil => total
                 n => {
-                    select { send replies, n * 2 /> fn(_) { nil } }
+                    select { send reply, n * 2 /> fn(_) { nil } }
                     recur(total + n)
                 }
             }
@@ -16,12 +16,12 @@ val main = fn() {
     }
     val ask = fn(n:num) {
         if (n <= 3) {
-            select { send requests, n /> fn(_) { nil } }
+            select { send request, n /> fn(_) { nil } }
             println(select { recv replies })
             recur(n + 1)
         }
     }
     ask(1)
-    close(requests)
+    close(request)
     println(select { await worker })
 }

@@ -1,11 +1,11 @@
 // Forks and the root trade many messages over shared channels, so a send
 // and a receive on different threads often meet while one is parking.
 val main = fn() {
-    val inbox:chan<num> = chan(4)
-    val outbox:chan<num> = chan(0)
+    val [toInbox, inbox] = chan<num>(4)
+    val [toOutbox, outbox] = chan<num>(0)
     val produce = fn(n:num) {
         if (n > 0) {
-            select { send inbox, n /> fn(_) { nil } }
+            select { send toInbox, n /> fn(_) { nil } }
             recur(n - 1)
         }
     }
@@ -22,8 +22,8 @@ val main = fn() {
     val c2 = fork { consume(0) }
     val relay = fn(n:num) {
         if (n > 0) {
-            val v = select { recv inbox }
-            select { send outbox, v /> fn(_) { nil } }
+            val v = select { recv inbox } ?? 0
+            select { send toOutbox, v /> fn(_) { nil } }
             recur(n - 1)
         }
     }
@@ -31,6 +31,6 @@ val main = fn() {
     select { await p1 }
     select { await p2 }
     select { await p3 }
-    close(outbox)
+    close(toOutbox)
     println(select { await c1 } + select { await c2 })
 }

@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted on 2026-12-07; not yet implemented. Follows [computed imports are
+Accepted on 2026-12-07. The channel pair and the ban on `as` to a type
+parameter are implemented; the other conversion bans, the host checks, and
+the removals are not yet. Follows [computed imports are
 checked against an interface](2026-12-06-interface-checked-computed-imports.md),
 which removed the last need for `as` to a function type, and narrows [checked
 `as` conversion](2026-11-30-checked-as-conversion.md).
@@ -222,6 +224,15 @@ changelog.
     `chan` builtin.
 - `assertType`'s callers, about eight, all tests, write `as` with the
   concrete type.
+- `as` to a type holding a type parameter outside tests, found when the ban
+  was implemented: `slug.db.sqlite`'s `query<T>` and `statement.query<T>`
+  return `list<Row>`, and their callers convert, `sqlite.query(db, sql) as
+  list<{id: num}>` (user decision, 2026-12-07: a row decoder argument was
+  considered, and can be added later as a separate function if generic code
+  needs one); Crawl's `rng.shuffle<T>` shuffles its own list rather than
+  converting the generator's.
+- A function body giving back a value of type `any|nil` as a `T` was
+  accepted, with its callers checking the result; it is a type mismatch.
 - No non-builtin `foreign` declaration has a generic result. Native results
   whose elements are wrong now fail where they enter.
 - `.cslug` format 3, for the removal of chunk signatures.

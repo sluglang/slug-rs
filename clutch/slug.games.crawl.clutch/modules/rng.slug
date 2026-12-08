@@ -103,6 +103,19 @@ export val pick = fn(entries:list<{weight: num}>):num {
  * A shuffled copy: for i from len - 1 down to 1, swap entry i with entry
  * below(i + 1).
  */
-// A generator's functions are not generic, so what its `shuffle` gives back is
-// a `list<any|nil>`: as the items' list, which the caller checks.
-export val shuffle = fn<T>(items:list<T>):list<T> { drawing().shuffle(items) as list<T> }
+// The generator's own `shuffle`, which is not generic, done here so the
+// items keep their type; it draws as that one does.
+export val shuffle = fn<T>(items:list<T>):list<T> {
+    val go = fn(i:num, xs:list<T>):list<T> {
+        if (i < 1) { xs } else {
+            val j = below(i + 1)
+            val swapped = if (i == j) { xs } else {
+                val low = if (j < i) { j } else { i }
+                val high = if (j < i) { i } else { j }
+                xs[:low] + [xs[high]] + xs[low + 1:high] + [xs[low]] + xs[high + 1:]
+            }
+            recur(i - 1, swapped)
+        }
+    }
+    go(len(items) - 1, items)
+}

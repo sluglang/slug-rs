@@ -331,7 +331,8 @@ impl<'a> Reader<'a> {
             )),
             10 => Ok(MatchType::Function),
             11 => Ok(MatchType::Task),
-            12 => Ok(MatchType::Channel),
+            12 => Ok(MatchType::Sink),
+            24 => Ok(MatchType::Source),
             13 => Ok(MatchType::Schema),
             14 => Ok(MatchType::Struct(
                 match self.byte("match struct type presence")? {

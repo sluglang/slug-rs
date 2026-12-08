@@ -44,15 +44,17 @@ export foreign len = fn(value:str|bytes|list|map):num
 export foreign keys = fn(m:map):list
 
 /**
- * Creates a channel with an optional non-negative buffer capacity.
+ * Creates a channel with an optional non-negative buffer capacity, and gives
+ * its two ends, `[sink, source]`: values sent into the sink are received
+ * from the source. Either end may be shared with other tasks and forks.
  *
  * A zero-capacity channel rendezvouses senders and receivers; a positive
  * capacity queues that many values before a sender blocks.
  */
-export foreign chan = fn<T>(capacity:num = 0):chan<T>
+export foreign chan = fn<T>(capacity:num = 0):[sink<T>, source<T>]
 
 /**
- * Closes a channel. Closing is idempotent; receivers return `nil` after any
+ * Closes a channel, by either of its ends. Closing is idempotent; receivers return `nil` after any
  * values already queued.
  */
-export foreign close = fn<T>(channel:chan<T>):nil
+export foreign close = fn(channel:sink|source):nil

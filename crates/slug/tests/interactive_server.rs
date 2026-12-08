@@ -292,11 +292,11 @@ fn imported_channel_calls_suspend_and_resume_in_an_interactive_task() {
         &mut server,
         3,
         &session,
-        "val {*} = import('slug.channel')\nvar msg = chan(8)\nrecv(msg) /> fn(value) { println('received', value) }",
+        "val {*} = import('slug.channel')\nval [toMsg, msg] = chan<str>(8)\nrecv(msg) /> fn(value) { println('received', value) }",
     );
     assert_eq!(waiting.result, stalled());
 
-    let sent = submit(&mut server, 4, &session, "send(msg, 'hello')");
+    let sent = submit(&mut server, 4, &session, "send(toMsg, 'hello')");
     assert!(sent.ok, "{sent:?}");
     assert_eq!(
         server.take_events()[0].data,
@@ -314,11 +314,11 @@ fn slim_server_accepts_a_sender_while_a_cell_is_stalled() {
         &mut server,
         3,
         &session,
-        "var msg = chan(8)\nselect { recv msg /> fn(value) { println(value) } }",
+        "val [toMsg, msg] = chan<num>(8)\nselect { recv msg /> fn(value) { println(value) } }",
     );
     assert_eq!(waiting.result, stalled());
 
-    let sent = submit(&mut server, 4, &session, "select { send msg, 2 }");
+    let sent = submit(&mut server, 4, &session, "select { send toMsg, 2 }");
     assert!(sent.ok, "{sent:?}");
     assert_eq!(server.take_events()[0].data, serde_json::json!("2\n"));
 }
@@ -332,10 +332,10 @@ fn slim_retained_cells_share_committed_mutable_bindings() {
         &mut server,
         3,
         &session,
-        "var n = 0\nvar gate = chan(1)\nval f = fn() { select { recv gate }; n = n + 1 }\nf()",
+        "var n = 0\nval [toGate, gate] = chan<bool>(1)\nval f = fn() { select { recv gate }; n = n + 1 }\nf()",
     );
     assert_eq!(waiting.result, stalled());
-    assert!(submit(&mut server, 4, &session, "select { send gate, true }").ok);
+    assert!(submit(&mut server, 4, &session, "select { send toGate, true }").ok);
     let value = submit(&mut server, 5, &session, "n");
     assert_eq!(value.result, completed(serde_json::json!(1), "idle"));
 }
@@ -365,7 +365,7 @@ fn submission_runs_later_binding_free_forms_after_a_stall() {
         &mut server,
         3,
         &session,
-        "val {*} = import('slug.channel')\nvar n = 0\nvar gate = chan(1)\nval f = fn() { recv(gate); n = n + 1 }\nf()\nsend(gate, true)\nprintln(n)",
+        "val {*} = import('slug.channel')\nvar n = 0\nval [toGate, gate] = chan<bool>(1)\nval f = fn() { recv(gate); n = n + 1 }\nf()\nsend(toGate, true)\nprintln(n)",
     );
 
     assert!(response.ok, "{response:?}");
@@ -384,7 +384,7 @@ fn completed_submission_preserves_its_value_while_session_work_is_stalled() {
     let mut server = initialized_server();
     let session = open_session(&mut server);
 
-    assert!(submit(&mut server, 3, &session, "var gate = chan(1)").ok);
+    assert!(submit(&mut server, 3, &session, "val [_, gate] = chan<bool>(1)").ok);
     assert_eq!(
         submit(
             &mut server,
@@ -411,7 +411,7 @@ fn slim_pump_drives_each_retained_cell_once_per_cycle() {
         &mut server,
         3,
         &session,
-        "var a = chan(1)\nvar b = chan(1)\nval wait_a = fn() { select { recv a }; println('A') }\nval wait_b = fn() { select { recv b }; println('B') }\nwait_a()\nwait_b()\nselect { send a, true }",
+        "val [toA, a] = chan<bool>(1)\nval [_, b] = chan<bool>(1)\nval wait_a = fn() { select { recv a }; println('A') }\nval wait_b = fn() { select { recv b }; println('B') }\nwait_a()\nwait_b()\nselect { send toA, true }",
     );
 
     assert_eq!(
@@ -441,7 +441,15 @@ fn closing_a_slim_session_removes_retained_channel_waiters() {
         .define_host_native(channel)
         .expect("register shared channel factory");
 
-    assert!(submit(&mut server, 3, &waiting, "val queue = shared_queue()").ok);
+    assert!(
+        submit(
+            &mut server,
+            3,
+            &waiting,
+            "val [toQueue, queue] = shared_queue()"
+        )
+        .ok
+    );
     assert_eq!(
         submit(&mut server, 4, &waiting, "select { recv queue }").result,
         stalled()
@@ -456,8 +464,16 @@ fn closing_a_slim_session_removes_retained_channel_waiters() {
             .ok
     );
 
-    assert!(submit(&mut server, 7, &sender, "val queue = shared_queue()").ok);
-    assert!(submit(&mut server, 8, &sender, "select { send queue, 9 }").ok);
+    assert!(
+        submit(
+            &mut server,
+            7,
+            &sender,
+            "val [toQueue, queue] = shared_queue()"
+        )
+        .ok
+    );
+    assert!(submit(&mut server, 8, &sender, "select { send toQueue, 9 }").ok);
     assert_eq!(
         submit(&mut server, 9, &sender, "select { recv queue }").result,
         completed(serde_json::json!(9), "idle")
@@ -470,7 +486,15 @@ fn failed_slim_retained_cells_do_not_commit_their_bindings() {
     let mut server = initialized_server();
     let session = open_session(&mut server);
 
-    assert!(submit(&mut server, 3, &session, "var queue = chan(1)").ok);
+    assert!(
+        submit(
+            &mut server,
+            3,
+            &session,
+            "val [toQueue, queue] = chan<bool>(1)"
+        )
+        .ok
+    );
     assert_eq!(
         submit(
             &mut server,
@@ -482,7 +506,7 @@ fn failed_slim_retained_cells_do_not_commit_their_bindings() {
         stalled()
     );
 
-    let failure = submit(&mut server, 5, &session, "select { send queue, true }");
+    let failure = submit(&mut server, 5, &session, "select { send toQueue, true }");
     assert!(!failure.ok);
     assert_eq!(failure.error.expect("retained cell failure").code, "thrown");
 
@@ -498,7 +522,7 @@ fn failed_slim_retained_cells_do_not_commit_their_bindings() {
     assert_eq!(
         submit(&mut server, 7, &session, "queue").result,
         completed(
-            serde_json::json!({ "$opaque": "chan", "display": "<chan>" }),
+            serde_json::json!({ "$opaque": "source", "display": "<source>" }),
             "idle",
         )
     );
@@ -509,7 +533,7 @@ fn failed_slim_retained_cells_do_not_commit_their_bindings() {
 fn dropping_a_slim_server_cancels_all_retained_cells() {
     let mut server = initialized_server();
     let session = open_session(&mut server);
-    assert!(submit(&mut server, 3, &session, "var queue = chan(1)").ok);
+    assert!(submit(&mut server, 3, &session, "val [_, queue] = chan<bool>(1)").ok);
     assert_eq!(
         submit(&mut server, 4, &session, "select { recv queue }").result,
         stalled()
@@ -888,17 +912,33 @@ fn sessions_communicate_through_an_explicitly_shared_host_channel() {
         .define_host_native(channel)
         .expect("register shared channel factory");
 
-    assert!(submit(&mut server, 3, &first, "val queue = shared_queue()").ok);
+    assert!(
+        submit(
+            &mut server,
+            3,
+            &first,
+            "val [toQueue, queue] = shared_queue()"
+        )
+        .ok
+    );
     assert!(
         submit(
             &mut server,
             4,
             &first,
-            "select { send queue, 99 /> fn(_) { nil } }"
+            "select { send toQueue, 99 /> fn(_) { nil } }"
         )
         .ok
     );
-    assert!(submit(&mut server, 5, &second, "val queue = shared_queue()").ok);
+    assert!(
+        submit(
+            &mut server,
+            5,
+            &second,
+            "val [toQueue, queue] = shared_queue()"
+        )
+        .ok
+    );
     let received = submit(&mut server, 6, &second, "select { recv queue }");
 
     assert_eq!(received.result, completed(serde_json::json!(99), "idle"));
@@ -913,7 +953,7 @@ fn stalled_form_allows_a_later_binding_free_submission_to_resume_it() {
     let state = Arc::new(ProducerState(Mutex::new(None)));
     let module = NativeModule::new("test.interactive_ingress", state.clone()).expect("module");
     let input = module
-        .function("session_input", NativeArity::Exact(0), session_input)
+        .function("session_pair", NativeArity::Exact(0), session_pair)
         .expect("native function");
     server
         .define_host_native(input)
@@ -923,7 +963,7 @@ fn stalled_form_allows_a_later_binding_free_submission_to_resume_it() {
         &mut server,
         3,
         &stalled_session,
-        "val inbox = session_input()\nselect { recv inbox /> fn(value) { println('resumed', value) } }",
+        "val [toInbox, inbox] = session_pair()\nselect { recv inbox /> fn(value) { println('resumed', value) } }",
     );
     assert_eq!(pending.result, stalled());
     let rejected = submit(&mut server, 4, &stalled_session, "val later = 1");
@@ -935,7 +975,7 @@ fn stalled_form_allows_a_later_binding_free_submission_to_resume_it() {
         &mut server,
         5,
         &stalled_session,
-        "select { send inbox, 99 }",
+        "select { send toInbox, 99 }",
     );
     assert_eq!(sent.result, completed(serde_json::Value::Null, "idle"));
     let events = server.take_events();
@@ -1431,6 +1471,13 @@ fn shared_queue(call: &mut NativeCall<'_>) -> NativeStatus {
 
 #[cfg(feature = "concurrency")]
 struct ProducerState(Mutex<Option<NativeChannelProducer>>);
+
+/// Both ends of a new buffered channel, for a session to send on itself.
+#[cfg(feature = "concurrency")]
+fn session_pair(call: &mut NativeCall<'_>) -> NativeStatus {
+    let channel = call.plain_channel(1);
+    call.return_value(channel)
+}
 
 #[cfg(feature = "concurrency")]
 fn session_input(call: &mut NativeCall<'_>) -> NativeStatus {

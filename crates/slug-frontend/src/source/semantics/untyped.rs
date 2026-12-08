@@ -157,7 +157,7 @@ fn strict_message(finding: &Finding) -> (SourceErrorCode, String) {
                 "fn" => "fn<num, str>, its result first",
                 "struct" => "struct<Point>",
                 "task" => "task<num>",
-                "chan" => "chan<str>",
+                "source" => "source<str>",
                 _ => "list<num>",
             };
             (
@@ -775,10 +775,12 @@ fn unknownish(value_type: &Type) -> bool {
         | Type::Map(None)
         | Type::Function(None)
         | Type::Task(None)
-        | Type::Channel(None) => true,
-        Type::List(Some(element)) | Type::Task(Some(element)) | Type::Channel(Some(element)) => {
-            unknownish(element)
-        }
+        | Type::Source(None) => true,
+        // A bare sink, which takes no value, is not unknown: `_` below.
+        Type::List(Some(element))
+        | Type::Task(Some(element))
+        | Type::Sink(Some(element))
+        | Type::Source(Some(element)) => unknownish(element),
         Type::Map(Some((key, value))) => unknownish(key) || unknownish(value),
         Type::Function(Some(types)) | Type::Tuple(types) | Type::Union(types) => {
             types.iter().any(unknownish)
@@ -807,7 +809,7 @@ fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
     match annotation {
         TypeAnnotation::Name(name) => matches!(
             name.as_str(),
-            "list" | "map" | "fn" | "struct" | "task" | "chan"
+            "list" | "map" | "fn" | "struct" | "task" | "source"
         )
         .then_some(name.as_str()),
         TypeAnnotation::Apply { arguments, .. }

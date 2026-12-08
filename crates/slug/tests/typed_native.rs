@@ -817,8 +817,8 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     .expect("write repository manifest");
     fs::write(
         root.join("modules/stream.slug"),
-        "export foreign start = fn(numbers:chan, count:num):num\n\
-         export foreign pair = fn(items:chan):num\n",
+        "export foreign start = fn(numbers:sink<num>, count:num):num\n\
+         export foreign pair = fn(items:sink<list<any|nil>>):num\n",
     )
     .expect("write module");
     fs::write(root.join("native/stream.h"), STREAM_HEADER).expect("write header");
@@ -862,15 +862,17 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     fs::write(
         &program,
         "val stream = import(\"fixture.stream\")\n\
-         val numbers:chan<any|nil> = chan(4)\n\
+         val [numbers, arrived] = chan<num>(4)\n\
          println(stream.start(numbers, 200))\n\
          val total = fn(sum:num):num {\n\
-           val value = select { recv numbers }\n\
-           if (value == nil) { sum } else { recur(sum + (value as num)) }\n\
+           match select { recv arrived } {\n\
+             nil => sum\n\
+             value => recur(sum + value)\n\
+           }\n\
          }\n\
          println(total(0))\n\
-         val items:chan<any|nil> = chan(1)\n\
-         println(stream.pair(items), select { recv items }, select { recv items })\n",
+         val [items, listed] = chan<list<any|nil>>(1)\n\
+         println(stream.pair(items), select { recv listed }, select { recv listed })\n",
     )
     .expect("write stream program");
     let output = Command::new(env!("CARGO_BIN_EXE_slug"))

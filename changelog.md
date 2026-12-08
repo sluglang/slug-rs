@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Breaking:** a channel is a pair of ends. `chan<T>(capacity)` returns
+  `[sink<T>, source<T>]`: `val [jobs, queue] = chan<num>(8)`. `send`,
+  `trySend`, and `select`'s `send` case take a `sink<T>`; `recv`, `tryRecv`,
+  and `select`'s `recv` case take a `source<T>`. A sink is contravariant and
+  a source covariant, so a handler's `source<str>` is an `http.Answer`'s
+  `source<str|bytes>` body. Both ends can be shared and closed, and close
+  the same channel. The type `chan<T>` is removed, with the bare `chan`,
+  which accepted a send of any value into a typed channel: the bare `source`
+  gives `any|nil`, and the bare `sink` can only be closed. `match` tests
+  `sink` and `source`. `slug.io.stdin.readLines`, `slug.os.signal.notify`,
+  `slug.io.fs.ready`, and `slug.net.tcp.chunks` give sources; a `foreign`
+  function that publishes, and a native `producer` argument, take a
+  `sink<T>`. A `select` send case now checks its value against the sink's
+  type, which it did not. `.cslug` moves to format 3
+  ([trusted types are proven or checked](docs/decisions/2026-12-07-trusted-types-proven-or-checked.md)).
+
+- **Breaking:** `as` converts only to a type a run-time check can establish:
+  a conversion to a type that holds a type parameter, as `data as list<T>`,
+  is the compile error `uncheckable_conversion`, as no check can see an
+  erased type parameter; a function body giving back a value of type
+  `any|nil` as a `T` is a type mismatch. `slug.test.assertType<T>(value)` is
+  removed: write `value as T` with the concrete type. `slug.db.sqlite.query`
+  and `slug.db.sqlite.statement.query` return `list<sqlite.Row>`: convert the
+  rows where they are used, `sqlite.query(db, sql) as list<{id: num}>`,
+  which checks each.
+
 - **Breaking:** a call through a value of a function type gives exactly its
   type's parameters, positionally. One with another number of arguments, or
   a named argument, is a compile error saying so, as ``"`f` is a fn<num,

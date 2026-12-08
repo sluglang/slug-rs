@@ -74,9 +74,9 @@ enumerates the map.
 
 ### Opaque values
 
-A function, channel, task, struct schema, native resource, or uninitialized
+A function, channel end, task, struct schema, native resource, or uninitialized
 module binding encodes as an opaque descriptor. Its `$opaque` kind is one of
-`fn`, `chan`, `task`, `schema`, `native_resource`, or `uninitialized`. Its
+`fn`, `sink`, `source`, `task`, `schema`, `native_resource`, or `uninitialized`. Its
 `display` text is for people and is not a compatibility contract. An opaque
 descriptor carries no state or identity: two different functions may have
 identical encodings.

@@ -29,15 +29,18 @@ partially execute an artifact.
 Format version 2 added each chunk's optional result signature, the index of
 a string constant naming its annotated result's check
 ([function signatures decide result checks](../decisions/2026-12-06-function-signatures-decide-result-checks.md));
-a version-1 artifact is rejected and must be compiled again. The rest of
-this document calls the schema version 1 where version 2 did not change it.
+a version-1 artifact is rejected and must be compiled again. Format version
+3 replaced the channel match type with two, a channel's sink and its source
+([trusted types are proven or checked](../decisions/2026-12-07-trusted-types-proven-or-checked.md));
+earlier artifacts are rejected. The rest of this document calls the schema
+version 1 where later versions did not change it.
 
 Version 1 begins with this fixed 12-byte header:
 
 | Offset | Size | Field | Version-1 rule |
 |---|---:|---|---|
 | 0 | 4 | magic | ASCII `CSLG` |
-| 4 | 2 | format version | unsigned little-endian integer, `2` |
+| 4 | 2 | format version | unsigned little-endian integer, `3` |
 | 6 | 2 | VM/bytecode compatibility | unsigned little-endian integer, `1` |
 | 8 | 4 | flags | unsigned little-endian integer; all bits are zero in version 1 |
 

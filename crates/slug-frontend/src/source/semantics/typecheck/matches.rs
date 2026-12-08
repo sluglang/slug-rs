@@ -127,7 +127,8 @@ pub(super) fn check_match(
                     | Type::Map(None)
                     | Type::Function(None)
                     | Type::Task(None)
-                    | Type::Channel(None)),
+                    | Type::Sink(None)
+                    | Type::Source(None)),
                 ) => strict_kind(
                     type_intersection(&reaching_type, kind).unwrap_or_else(|| kind.clone()),
                 ),

@@ -84,17 +84,14 @@ export val exec = fn(database:Database, sql:str, ...parameters:any|nil):num {
 }
 
 /**
- * Executes a query with positional parameters and returns all rows, each of
- * the row type `T` the caller expects.
+ * Executes a query with positional parameters and returns all rows.
  *
  * Each row is a map keyed by its SQL column names. SQLite NULL, integer, real,
  * text, and blob columns become Slug `nil`, `num`, `str`, and `bytes` values.
- * The caller gives the rows' type, by an annotation or a type argument, and
- * the rows are checked against it when they arrive: `val rows:list<{id: num,
- * name: str}> = sqlite.query(db, "SELECT id, name FROM t")`, or `Row` for
- * rows of any columns.
+ * A caller that expects rows of a type converts them, which checks each:
+ * `sqlite.query(db, "SELECT id, name FROM t") as list<{id: num, name: str}>`.
  */
-export val query = fn<T>(database:Database, sql:str, ...parameters:any|nil):list<T> {
+export val query = fn(database:Database, sql:str, ...parameters:any|nil):list<Row> {
     val statement = import("slug.db.sqlite.statement")
     val prepared = statement.prepare(database, sql)
     defer statement.close(prepared)

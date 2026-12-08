@@ -38,6 +38,65 @@ impl VmWithModuleHost for Vm {
 
 struct NoModuleResolver;
 
+/// A host that compiles with the desktop host's builtin contract, so a
+/// source's builtins, as `chan<T>(capacity)`, have their types.
+fn host_with_builtins() -> ModuleHost {
+    let contract = slug_loader::StaticModuleProvider::new(
+        slug_loader::BUILTIN_CONTRACT,
+        ModuleSource {
+            key: slug_loader::ModuleKey::new("static:slug.builtin"),
+            diagnostic_name: "slug.builtin".into(),
+            text: include_str!("../../../lib/slug/builtin.slug").into(),
+            activation: None,
+        },
+    )
+    .expect("the builtin contract is a module");
+    let resolver =
+        slug_loader::StaticModuleResolver::new([contract]).expect("one provider has a unique name");
+    ModuleHost::with_resolver(Rc::new(resolver), Rc::new(EmptyVmConfiguration))
+}
+
+/// Compiles `source` with the desktop host's builtin contract.
+fn compile_with_builtins(path: &str, source: &str) -> Result<Program, slug_frontend::SourceError> {
+    host_with_builtins().compile_source(path, source)
+}
+
+/// Compiles `source`, with the builtin contract, as the module `module`,
+/// whose `foreign` declarations bind the host functions of that name.
+#[cfg(feature = "concurrency")]
+fn compile_hosted(
+    module: &str,
+    path: &str,
+    source: &str,
+) -> Result<Program, slug_frontend::SourceError> {
+    let mut program = compile_with_builtins(path, source)?;
+    program.set_module_name(module);
+    Ok(program)
+}
+
+/// A VM on a module host, with the builtins `chan` and `close`, whose
+/// `foreign` declarations bind `natives`.
+#[cfg(feature = "concurrency")]
+fn hosted_vm(natives: Vec<slug_vm::NativeFunction>) -> Vm {
+    let mut vm = Vm::with_module_loader(host_with_builtins());
+    let builtins = vm_with_channel_constructor_natives();
+    for native in builtins {
+        vm.define_native(native).expect("a builtin is defined once");
+    }
+    vm.define_foreign_batch(natives)
+        .expect("the test's host functions are unique");
+    vm
+}
+
+/// A VM running `source`, compiled as the module `module`, whose `foreign`
+/// declarations bind `natives`.
+#[cfg(feature = "concurrency")]
+fn hosted(module: &str, source: &str, natives: Vec<slug_vm::NativeFunction>) -> (Vm, Program) {
+    let program = compile_hosted(module, &format!("{module}.slug"), source)
+        .unwrap_or_else(|error| panic!("compile {module}: {error:?}"));
+    (hosted_vm(natives), program)
+}
+
 impl ModuleResolver for NoModuleResolver {
     fn resolve(&self, request: ModuleRequest<'_>) -> Result<ModuleSource, ModuleLoadError> {
         Err(ModuleLoadError::NotFound {
@@ -50,8 +109,13 @@ impl ModuleResolver for NoModuleResolver {
     }
 }
 
+/// The `chan` builtin, as the desktop host provides it: a channel's ends.
 #[cfg(feature = "concurrency")]
 fn native_make_channel(call: &mut NativeCall<'_>) -> NativeStatus {
+    if call.argument_count() == 0 {
+        let channel = call.plain_channel(0);
+        return call.return_value(channel);
+    }
     let capacity = match call.argument(0).and_then(slug_vm::NativeValueRef::as_i64) {
         Ok(value) => match usize::try_from(value) {
             Ok(value) => value,
@@ -69,16 +133,43 @@ fn native_make_channel(call: &mut NativeCall<'_>) -> NativeStatus {
 }
 
 #[cfg(feature = "concurrency")]
+fn native_close(call: &mut NativeCall<'_>) -> NativeStatus {
+    if let Err(error) = call.close_channel(0) {
+        return call.raise(error);
+    }
+    call.return_value(slug_vm::NativeOwnedValue::nil())
+}
+
+/// A VM with the builtins `chan` and `close`, which the sources these tests
+/// compile call as the desktop host provides them.
+#[cfg(feature = "concurrency")]
 fn vm_with_channel_constructor() -> Vm {
     let mut vm = Vm::new();
-    let module = NativeModule::new("test.channels", ()).expect("native module is valid");
-    vm.define_native(
-        module
-            .function("make_channel", NativeArity::Exact(1), native_make_channel)
-            .expect("native channel constructor is valid"),
-    )
-    .expect("native channel constructor is unique");
+    for native in vm_with_channel_constructor_natives() {
+        vm.define_native(native).expect("a builtin is defined once");
+    }
     vm
+}
+
+/// The builtins `chan` and `close`.
+#[cfg(feature = "concurrency")]
+fn vm_with_channel_constructor_natives() -> Vec<slug_vm::NativeFunction> {
+    let module = NativeModule::new("slug.builtin", ()).expect("native module is valid");
+    vec![
+        module
+            .function(
+                "chan",
+                NativeArity::Range {
+                    minimum: 0,
+                    maximum: 1,
+                },
+                native_make_channel,
+            )
+            .expect("native channel constructor is valid"),
+        module
+            .function("close", NativeArity::Exact(1), native_close)
+            .expect("native close is valid"),
+    ]
 }
 
 mod native_resource_fixture {

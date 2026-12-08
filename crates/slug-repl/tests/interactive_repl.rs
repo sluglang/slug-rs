@@ -63,7 +63,7 @@ fn repl_renders_completed_values_while_background_work_is_stalled() {
         .take()
         .expect("stdin")
         .write_all(
-            b"var gate = chan(1)\nval f = fn() { select { recv gate } }\nf()\n1 + 9\n:quit\n",
+            b"val [_, gate] = chan<bool>(1)\nval f = fn() { select { recv gate } }\nf()\n1 + 9\n:quit\n",
         )
         .expect("write input");
     let output = child.wait_with_output().expect("wait for repl");
@@ -80,7 +80,7 @@ fn repl_seeds_the_session_from_an_optional_source_file() {
     let path = std::env::temp_dir().join(format!("slug-repl-session-{}.slug", std::process::id()));
     fs::write(
         &path,
-        "var msg = chan(8)\nprintln('initialized msg', msg)\n",
+        "val [toMsg, msg] = chan<str>(8)\nprintln('initialized msg', msg)\n",
     )
     .expect("write startup source");
     let mut child = Command::new(env!("CARGO_BIN_EXE_slug-repl"))
@@ -112,7 +112,7 @@ fn repl_can_resume_a_stalled_startup_form_from_later_input() {
     let path = std::env::temp_dir().join(format!("slug-repl-stalled-{}.slug", std::process::id()));
     fs::write(
         &path,
-        "var msg = chan(8)\nprintln('initialized msg', msg)\nselect { recv msg /> fn(value) { println('received', value) } }\n",
+        "val [toMsg, msg] = chan<str>(8)\nprintln('initialized msg', msg)\nselect { recv msg /> fn(value) { println('received', value) } }\n",
     )
     .expect("write startup source");
     let mut child = Command::new(env!("CARGO_BIN_EXE_slug-repl"))
@@ -126,7 +126,7 @@ fn repl_can_resume_a_stalled_startup_form_from_later_input() {
         .stdin
         .take()
         .expect("stdin")
-        .write_all(b"select { send msg, 'hello' }\n:quit\n")
+        .write_all(b"select { send toMsg, 'hello' }\n:quit\n")
         .expect("write input");
     let output = child.wait_with_output().expect("wait for repl");
     fs::remove_file(path).expect("remove startup source");
@@ -144,7 +144,7 @@ fn repl_resumes_a_prior_cell_listener_closure() {
     let path = std::env::temp_dir().join(format!("slug-repl-listener-{}.slug", std::process::id()));
     fs::write(
         &path,
-        "var msg = chan(8)\nval f = fn() {\nselect { recv msg /> fn(value) { println('received', value) } }\nrecur()\n}\nf()\n",
+        "val [toMsg, msg] = chan<str>(8)\nval f = fn() {\nselect { recv msg /> fn(value) { println('received', value) } }\nrecur()\n}\nf()\n",
     )
     .expect("write startup source");
     let mut child = Command::new(env!("CARGO_BIN_EXE_slug-repl"))
@@ -158,7 +158,7 @@ fn repl_resumes_a_prior_cell_listener_closure() {
         .stdin
         .take()
         .expect("stdin")
-        .write_all(b"select { send msg, 'hello' }\n:quit\n")
+        .write_all(b"select { send toMsg, 'hello' }\n:quit\n")
         .expect("write input");
     let output = child.wait_with_output().expect("wait for repl");
     fs::remove_file(path).expect("remove startup source");

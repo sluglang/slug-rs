@@ -43,10 +43,10 @@ exceptions, where the runtime checks it at the value's source instead:
 | Source | Why the type is not enforced already | Checked |
 | --- | --- | --- |
 | A call through a function value, such as a parameter `f:fn<bool, T>` | The value was only checked to be a function | The result, at the call, against the function type's result |
-| A receive from a `chan<T>`, or a `select` receive case | The channel was only checked to be a channel | The received value, against `T` |
+| A receive from a `source<T>`, or a `select` receive case | The source was only checked to be a source | The received value, against `T` |
 | An `await` of a `task<T>` | The task was only checked to be a task | The task's result, against `T` |
 | A call to a `foreign` function with a result annotation | Host code is not typed | The result, when the host function returns |
-| A generic call whose callee may return, at a type parameter, a value it could not prove, or one of type `any`, as `assertType<T>(value)` does | A type parameter's check is erased, so the callee cannot check it | The result, at the call, against the type the call instantiates |
+| A generic call whose callee may return, at a type parameter, a value it could not prove | A type parameter's check is erased, so the callee cannot check it | The result, at the call, against the type the call instantiates |
 | A generic call with an argument that is, or holds, a function value other than a function literal or a declared function, to a callee whose parameters give a function type, or a generic struct or enum, a type parameter | The value was only checked to be a function, and the callee may call it for a value of a type parameter, which it cannot check | The result, at the call, against the type the call instantiates |
 
 A function type's result, `T`, or a payload, that is a type parameter or
@@ -55,8 +55,7 @@ value skips its result's check when the function it calls is a literal
 whose result annotation is the same type, since that function returns only
 such values ([function signatures decide result checks](../decisions/2026-12-06-function-signatures-decide-result-checks.md)).
 
-So `val n:num = assertType<num>(v)` checks `n`'s value at the call. And
-`map(xs, g)`, where `g` is a parameter of type
+So `map(xs, g)`, where `g` is a parameter of type
 `fn<num, str>`, checks that its result is a `list<num>`, since nothing made
 `g` return numbers; `map(xs, fn(s) { len(s) })` checks nothing there, as the
 literal's result is proven. `must(scope)`, for a `scope` that holds

@@ -1290,6 +1290,8 @@ impl Environment {
                 .is_some_and(|binding| binding.schema_identity.is_some())
             {
                 format!("`{name}` is a struct schema, not a type; write `struct<{name}>`")
+            } else if name == "chan" {
+                super::semantic::CHAN_IS_NOT_A_TYPE.to_string()
             } else {
                 format!("unknown type `{name}`")
             };

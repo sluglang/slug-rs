@@ -889,6 +889,7 @@ impl Vm {
     pub fn run_named(&mut self, program: &Program, entry: &str) -> VmResult<Value> {
         self.reset_metrics();
         let program = self.install_compat_named(program, entry)?;
+        self.bind_foreign_declarations(&program.program)?;
         let result = self.run_installed_execution(&program);
         self.after_forks(result)
     }
@@ -902,6 +903,7 @@ impl Vm {
     pub fn start_named(&mut self, program: &Program, entry: &str) -> VmResult<()> {
         self.reset_metrics();
         let program = self.install_compat_named(program, entry)?;
+        self.bind_foreign_declarations(&program.program)?;
         self.start_installed_execution(&program)
     }
 

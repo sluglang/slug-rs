@@ -79,7 +79,7 @@ fn encodes_and_decodes_the_current_header() {
     encode_header(&mut encoded);
 
     assert_eq!(encoded.len(), HEADER_LENGTH);
-    assert_eq!(encoded, b"CSLG\x02\0\x01\0\0\0\0\0");
+    assert_eq!(encoded, b"CSLG\x03\0\x01\0\0\0\0\0");
     assert_eq!(Header::decode(&encoded), Ok(Header::current()));
 }
 

@@ -1024,8 +1024,10 @@ fn opens_type_arguments(tokens: &[Token], type_angles: usize) -> bool {
     match tokens.last().map(|token| &token.kind) {
         Some(TokenKind::Fn | TokenKind::Struct) => true,
         Some(TokenKind::Name(name)) => {
-            matches!(name.as_str(), "list" | "map" | "task" | "chan")
-                || type_angles > 0
+            matches!(
+                name.as_str(),
+                "list" | "map" | "task" | "sink" | "source" | "chan"
+            ) || type_angles > 0
                 || in_type_position(&tokens[..tokens.len() - 1])
         }
         _ => false,

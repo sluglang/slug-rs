@@ -104,7 +104,7 @@ val runModule = fn(name:str):list<Outcome> {
         }
         flatten(map(declaration.tags, forTag))
     }
-    flatten(map(test.assertType<list<Declaration>>(described.value), forDeclaration))
+    flatten(map(described.value as list<Declaration>, forDeclaration))
 }
 
 val flatten = fn<T>(lists:list<list<T>>):list<T> {

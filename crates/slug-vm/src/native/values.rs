@@ -218,7 +218,7 @@ impl<'call> NativeValueRef<'call> {
             Value::Enum(_) => NativeValueKind::Enum,
             Value::StructSchema(_) => NativeValueKind::StructSchema,
             Value::Struct(_) => NativeValueKind::Struct,
-            Value::Channel(_) => NativeValueKind::Channel,
+            Value::Sink(_) | Value::Source(_) => NativeValueKind::Channel,
             Value::Closure(_)
             | Value::Native(_)
             | Value::DeclaredNative { .. }

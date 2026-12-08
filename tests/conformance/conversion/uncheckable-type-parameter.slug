@@ -1,0 +1,4 @@
+// A type parameter is erased, so no check at run time can establish it:
+// `as` refuses it, wherever it appears in the type.
+val rows = fn<T>(data:any|nil):list<T> { data as list<T> }
+println(rows<num>([1]))

@@ -3,15 +3,14 @@
 use super::*;
 
 #[test]
-fn a_generic_narrows_a_value_of_any_type_by_its_callers_check() {
-    // `any|nil` given back as `T` is checked where the call instantiates
-    // `T`; any other type must be `T`.
-    let narrowing = "type P = {name: str}\n\
-         val assertType = fn<T>(value:any|nil):T { value }\n\
-         val p = assertType<P>({name: \"a\"})\n\
-         val s:str = p.name\n";
-    assert!(check_count(narrowing) > 0);
-    assert!(compile_with_builtins("val f = fn<T>(value:num):T { value }\n").is_err());
+fn a_value_of_any_type_is_not_given_back_as_a_type_parameter() {
+    // Nothing at run time can check it is a `T`, which is erased.
+    for body in [
+        "val f = fn<T>(value:any|nil):T { value }\n",
+        "val f = fn<T>(value:num):T { value }\n",
+    ] {
+        assert!(compile_with_builtins(body).is_err(), "{body}");
+    }
 }
 
 #[test]
@@ -93,26 +92,33 @@ fn a_generic_call_that_leaves_its_result_open_is_where_the_type_is_lost() {
     refuses("val c = chan(1)\n", open);
     // Not the binding the result reaches, nor a callee given it.
     refuses(
-        "val first = fn<T>(c:chan<T>):T|nil { nil }\nval v = first(chan(1))\nval n:num|nil = v\n",
+        "val first = fn<T>(c:[sink<T>, source<T>]):T|nil { nil }\nval v = first(chan(1))\nval n:num|nil = v\n",
         open,
     );
-    compiles("val c = chan<num>(1)\nval d:chan<str> = chan(1)\n");
+    compiles("val c = chan<num>(1)\nval d:[sink<str>, source<str>] = chan(1)\n");
 }
 
 #[test]
-fn as_of_a_type_parameter_leaves_its_check_to_the_caller() {
-    let checks = recorded_checks(
-        "val rowsOf = fn<T>(data:any|nil):list<T> { data as list<T> }\n\
-         val one = fn<T>(data:any|nil):T { data as T }\n\
-         val rows:list<{id: num}> = rowsOf([{id: 1}])\n\
-         val n:num = one(1)\n",
-    );
-    for line in [3, 4] {
+fn as_refuses_a_type_that_holds_a_type_parameter() {
+    for (body, target) in [
+        ("val one = fn<T>(data:any|nil):T { data as T }\n", "`T`"),
+        (
+            "val rowsOf = fn<T>(data:any|nil):list<T> { data as list<T> }\n",
+            "`list<T>`",
+        ),
+        (
+            "val keyed = fn<K, V>(data:any|nil):map<K, V> { data as map<K, V> }\n",
+            "`map<K, V>`",
+        ),
+    ] {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::UncheckableConversion, "{body}");
         assert!(
-            checks
-                .iter()
-                .any(|(at, place, _)| *at == line && matches!(place, CheckPlace::CallResult)),
-            "line {line}: {checks:?}"
+            error
+                .message
+                .contains(&format!("`as` cannot convert to {target}")),
+            "{body}: {}",
+            error.message
         );
     }
 }
@@ -135,22 +141,6 @@ fn an_inner_function_names_its_enclosing_functions_type_parameters() {
         error.message.contains("expected T, got num"),
         "{}",
         error.message
-    );
-}
-
-#[test]
-fn a_generic_result_made_by_an_unproven_generic_call_is_checked_by_its_caller() {
-    // `rowsOf` returns `cast`'s result, which nothing in it could test:
-    // its own caller checks it, as it would `cast`'s.
-    let source = "val cast = fn<U>(v:any|nil):U { v }\n\
-         val rowsOf = fn<T>(data:any|nil):list<T> { cast(data) }\n\
-         val rows:list<{id: num}> = rowsOf([{id: \"x\"}])\n";
-    let checks = recorded_checks(source);
-    assert!(
-        checks.iter().any(|(line, place, expected)| *line == 3
-            && matches!(place, CheckPlace::CallResult)
-            && expected == "list<{id: num}>"),
-        "{checks:?}"
     );
 }
 
@@ -313,8 +303,12 @@ fn generic_inference_descends_through_structured_container_positions() {
             Type::Map(Some((Box::new(Type::Str), Box::new(Type::Num)))),
         ),
         (
-            Type::Channel(Some(Box::new(Type::Generic(0)))),
-            Type::Channel(Some(Box::new(Type::Str))),
+            Type::Sink(Some(Box::new(Type::Generic(0)))),
+            Type::Sink(Some(Box::new(Type::Str))),
+        ),
+        (
+            Type::Source(Some(Box::new(Type::Generic(0)))),
+            Type::Source(Some(Box::new(Type::Str))),
         ),
         (
             Type::Task(Some(Box::new(Type::Generic(0)))),

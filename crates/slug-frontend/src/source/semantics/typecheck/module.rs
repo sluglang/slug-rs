@@ -415,7 +415,8 @@ pub(super) fn exported_schemas(
             }
             Type::List(Some(element))
             | Type::Task(Some(element))
-            | Type::Channel(Some(element)) => {
+            | Type::Sink(Some(element))
+            | Type::Source(Some(element)) => {
                 collect(element, identities);
             }
             Type::Map(Some((key, value))) => {

@@ -52,7 +52,8 @@ pub(super) fn is_closed_coverage_type(value_type: &Type) -> bool {
         | Type::Struct(Some(_), _)
         | Type::Function(None)
         | Type::Task(None)
-        | Type::Channel(None) => true,
+        | Type::Sink(None)
+        | Type::Source(None) => true,
         // A union of records or tuples tagged by literals, as an item's
         // kinds, is closed: its members are what a match covers.
         Type::Union(members) => members
@@ -65,7 +66,8 @@ pub(super) fn is_closed_coverage_type(value_type: &Type) -> bool {
         | Type::Map(_)
         | Type::Function(Some(_))
         | Type::Task(Some(_))
-        | Type::Channel(Some(_))
+        | Type::Sink(Some(_))
+        | Type::Source(Some(_))
         | Type::Struct(None, _)
         | Type::Tuple(_)
         | Type::Generic(_)
@@ -600,7 +602,7 @@ pub(super) fn strict_kind(kind: Type) -> Type {
         Type::List(None) => Type::List(Some(universal())),
         Type::Map(None) => Type::Map(Some((Box::new(Type::Any), universal()))),
         Type::Task(None) => Type::Task(Some(universal())),
-        Type::Channel(None) => Type::Channel(Some(universal())),
+        Type::Source(None) => Type::Source(Some(universal())),
         other => other,
     }
 }
@@ -613,7 +615,7 @@ pub(super) fn kind_test(constraint: Type) -> Type {
             Type::Map(None)
         }
         Type::Task(Some(result)) if *result == universal => Type::Task(None),
-        Type::Channel(Some(value)) if *value == universal => Type::Channel(None),
+        Type::Source(Some(value)) if *value == universal => Type::Source(None),
         other => other,
     }
 }
@@ -679,7 +681,8 @@ pub(super) fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
                 | Type::Tuple(_)
                 | Type::Function(_)
                 | Type::Task(_)
-                | Type::Channel(_)
+                | Type::Sink(_)
+                | Type::Source(_)
         ),
         (Pattern::List { .. }, other) => !matches!(
             other,
@@ -694,7 +697,8 @@ pub(super) fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
                 | Type::Struct(..)
                 | Type::Function(_)
                 | Type::Task(_)
-                | Type::Channel(_)
+                | Type::Sink(_)
+                | Type::Source(_)
         ),
         // Any other member, or pattern, may match.
         _ => true,

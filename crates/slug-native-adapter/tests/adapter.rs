@@ -645,8 +645,8 @@ fn install_with_switches(
 
 const FX_SOURCE: &str = "\
 export resource Counter
-export foreign makeChannel = fn(capacity:num):chan
-export foreign feed = fn(lines:chan, value:num):num
+export foreign makeChannel = fn(capacity:num):[sink<any|nil>, source<any|nil>]
+export foreign feed = fn(lines:sink<any|nil>, value:num):num
 export foreign add = fn(a:num, b:num):num
 export foreign narrow = fn(a:num, b:num):num
 export foreign scale = fn(a:num, b:num):num
@@ -1220,8 +1220,8 @@ fn a_producer_argument_sends_every_value_type_into_a_slug_channel() {
     let (host, _table) = fixture_host();
     let value = host
         .run(
-            "val lines = fx.makeChannel(8)\n\
-             val statuses = fx.feed(lines, 5)\n\
+            "val [feeding, lines] = fx.makeChannel(8)\n\
+             val statuses = fx.feed(feeding, 5)\n\
              val received = [select { recv lines }, select { recv lines }, select { recv lines }, \
              select { recv lines }, select { recv lines }, select { recv lines }, \
              select { recv lines }, select { recv lines }]\n\
@@ -1238,13 +1238,13 @@ fn a_producer_argument_sends_every_value_type_into_a_slug_channel() {
     );
 
     let error = host
-        .run("fx.feed(fx.makeChannel(0), 5)")
+        .run("fx.feed(fx.makeChannel(0)[0], 5)")
         .expect_err("an unbuffered channel is rejected");
     assert_eq!(native_code(&error), Some("native.type"));
 
     // A failure on a later argument releases the producer already minted.
     let error = host
-        .run("(fx.feed as fn<any|nil, any|nil, any|nil>)(fx.makeChannel(1), \"x\")")
+        .run("(fx.feed as fn<any|nil, any|nil, any|nil>)(fx.makeChannel(1)[0], \"x\")")
         .expect_err("a bad second argument is rejected");
     assert_eq!(native_code(&error), Some("native.type"));
 }

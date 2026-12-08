@@ -63,7 +63,8 @@ pub(super) fn lower_check_type_in(
             .map(MatchType::Recur),
         Type::Function(_) => Some(MatchType::Function),
         Type::Task(_) => Some(MatchType::Task),
-        Type::Channel(_) => Some(MatchType::Channel),
+        Type::Sink(_) => Some(MatchType::Sink),
+        Type::Source(_) => Some(MatchType::Source),
         Type::List(Some(element)) => Some(MatchType::List(
             part(element, operands, reachable, recursion).map(Box::new),
         )),
@@ -163,7 +164,8 @@ pub(super) fn check_kinds(constraint: &MatchType) -> Option<u32> {
         }
         MatchType::Function => k::FUNCTION,
         MatchType::Task => k::TASK,
-        MatchType::Channel => k::CHANNEL,
+        MatchType::Sink => k::SINK,
+        MatchType::Source => k::SOURCE,
         MatchType::Schema => k::SCHEMA,
         MatchType::Struct(None) => k::STRUCT,
         MatchType::Union(members) => members

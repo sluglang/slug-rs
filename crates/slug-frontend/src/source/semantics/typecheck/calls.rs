@@ -375,6 +375,9 @@ pub(super) fn check_call(
         // unless the checker proves its value is of the type already.
         let conversion = matches!(&callee.kind,
             ExprKind::TypeApply { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if name == "as"));
+        if conversion {
+            uncheckable_conversion(&most_specific[0].result, expression)?;
+        }
         if conversion
             && actuals.last().is_some_and(|actual| {
                 !actual.contains_part(&|part| matches!(part, Type::Any | Type::Unknown))
@@ -426,18 +429,21 @@ pub(super) fn check_call(
     })
 }
 
-/// Whether `value_type` is `any` or `any|nil`: a value of no known kind.
-pub(super) fn is_any_value(value_type: &Type) -> bool {
-    match value_type {
-        Type::Any => true,
-        Type::Union(members) => {
-            members.iter().any(|member| matches!(member, Type::Any))
-                && members
-                    .iter()
-                    .all(|member| matches!(member, Type::Any | Type::Nil))
-        }
-        _ => false,
+/// Refuses `value as target` when no run-time check can establish
+/// `target`: when it holds a type parameter, which is erased, so a check
+/// cannot know what it stands for.
+fn uncheckable_conversion(target: &Type, expression: &Expr) -> Result<(), SourceError> {
+    if !target.contains_part(&|part| matches!(part, Type::Generic(_))) {
+        return Ok(());
     }
+    Err(SourceError::semantic(
+        SourceErrorCode::UncheckableConversion,
+        format!(
+            "`as` cannot convert to `{target}`: it holds a type parameter, which no check at run time can see, so the value would be trusted unchecked. Convert to a concrete type where the value is used, or take the value as a typed parameter"
+        ),
+        expression.span.clone(),
+    )
+    .with_extent(expression))
 }
 
 pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expected: &Type) {
@@ -714,7 +720,8 @@ pub(super) fn is_undetermined(value_type: &Type) -> bool {
             | Type::Map(None)
             | Type::Function(None)
             | Type::Task(None)
-            | Type::Channel(None)
+            | Type::Sink(None)
+            | Type::Source(None)
     )
 }
 

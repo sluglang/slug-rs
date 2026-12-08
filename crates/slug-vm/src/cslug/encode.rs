@@ -466,7 +466,8 @@ pub(super) fn encode_match_type(
         }
         MatchType::Function => output.push(10),
         MatchType::Task => output.push(11),
-        MatchType::Channel => output.push(12),
+        MatchType::Sink => output.push(12),
+        MatchType::Source => output.push(24),
         MatchType::Schema => output.push(13),
         MatchType::Struct(value) => {
             output.push(14);

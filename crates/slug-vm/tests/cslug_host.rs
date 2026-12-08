@@ -382,11 +382,11 @@ fn firmware_artifact_runs_tasks_on_channels_and_timers() {
         .compile_artifact(
             "firmware-tasks.slug",
             "val main = fn() {\n\
-                 val results = chan<num>(2)\n\
+                 val [results, arrived] = chan<num>(2)\n\
                  spawn { select { after 5 }; select { send results, 2 } }\n\
                  spawn { select { send results, 1 } }\n\
-                 val first = select { recv results }\n\
-                 val second = select { recv results }\n\
+                 val first = select { recv arrived }\n\
+                 val second = select { recv arrived }\n\
                  close(results)\n\
                  (first ?? 0) * 10 + (second ?? 0)\n\
              }\n",

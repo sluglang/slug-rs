@@ -346,17 +346,84 @@ fn a_select_is_of_the_values_its_cases_select_with() {
     let compiles = |body: &str| compile_with_builtins(body);
     for (body, message) in [
         (
-            "val c:chan<num> = chan(1)\nval v:bool = select { recv c }\n",
+            "val [_, c] = chan<num>(1)\nval v:bool = select { recv c }\n",
             "got num|nil",
         ),
         ("val v:bool = select { after 1 }\n", "got nil"),
         (
-            "val c:chan<num> = chan(1)\nval v:bool = select { recv c /> fn(x) { x }\n after 5 /> fn(_) { \"t\" } }\n",
+            "val [_, c] = chan<num>(1)\nval v:bool = select { recv c /> fn(x) { x }\n after 5 /> fn(_) { \"t\" } }\n",
             "got num|str|nil",
         ),
     ] {
         let error = compiles(body).expect_err(body);
         assert!(error.message.contains(message), "{body}: {}", error.message);
+    }
+}
+
+#[test]
+fn a_channels_ends_take_and_give_what_their_types_say() {
+    let refused = [
+        // A sink takes values of its type only, in a call and in a `select`.
+        (
+            "val send = fn<T>(c:sink<T>, v:T):nil { select { send c, v } }\nval [s, _] = chan<str>(1)\nsend(s, 1)\n",
+            "expected str, got num",
+        ),
+        (
+            "val [s, _] = chan<str>(1)\nselect { send s, 1 }\n",
+            "expected str, got num",
+        ),
+        // A bare sink takes none: what its channel holds is not known.
+        (
+            "val send = fn<T>(c:sink<T>, v:T):nil { select { send c, v } }\nval put = fn(c:sink) { send(c, 1)\n nil }\n",
+            "expected sink<T>, got sink",
+        ),
+        (
+            "val put = fn(c:sink) { select { send c, 1 } }\n",
+            "a bare `sink` takes no value",
+        ),
+        (
+            "val send = fn<T>(c:sink<T>, v:T):nil { select { send c, v } }\nval [s, _] = chan<str>(1)\nval v:any|nil = s\nmatch v { d:sink => send(d, 1); _ => nil }\n",
+            "expected sink<T>, got sink",
+        ),
+        // Each end does what it is for.
+        (
+            "val recv = fn<T>(c:source<T>):T|nil { select { recv c } }\nval [s, _] = chan<str>(1)\nrecv(s)\n",
+            "expected source<T>, got sink<str>",
+        ),
+        (
+            "val [_, r] = chan<str>(1)\nselect { send r, \"x\" }\n",
+            "a `send` case takes a sink, got source<str>",
+        ),
+        (
+            "val [s, _] = chan<str>(1)\nselect { recv s }\n",
+            "a `recv` case takes a source, got sink<str>",
+        ),
+        // A sink is contravariant: one that takes fewer types is not one that
+        // takes more.
+        (
+            "val [s, _] = chan<str|num>(1)\nval wide:sink<str|num|bool> = s\n",
+            "expected sink<bool|num|str>, got sink<num|str>",
+        ),
+        // A source is covariant.
+        (
+            "val [_, r] = chan<str|num>(1)\nval narrow:source<str> = r\n",
+            "expected source<str>, got source<num|str>",
+        ),
+        (
+            "val c:chan<num> = chan(1)\n",
+            "`chan` makes a channel and is not a type",
+        ),
+    ];
+    for (body, message) in refused {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert!(error.message.contains(message), "{body}: {}", error.message);
+    }
+    for body in [
+        "val [s, r] = chan<str|num>(1)\nval narrow:sink<str> = s\nval wide:source<str|num|bool> = r\n",
+        "val [s, r] = chan<num>(1)\nval shut = fn(c:sink) { close(c) }\nshut(s)\nclose(r)\n",
+        "val [_, r] = chan<num>(1)\nval v:any|nil = r\nmatch v { d:source => select { recv d }; _ => nil }\n",
+    ] {
+        compile_with_builtins(body).unwrap_or_else(|error| panic!("{body}: {}", error.message));
     }
 }
 

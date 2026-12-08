@@ -38,7 +38,7 @@ temporaryDirectory = fn(prefix:str = "slug-"):str
 separator:str
 join = fn(parts:list<str>):str
 watch = fn(directory:str, recursive:bool = false, exclude:list<str> = []):Watcher
-ready = fn(watcher:Watcher):chan<bool>
+ready = fn(watcher:Watcher):source<bool>
 drain = fn(watcher:Watcher):WatchBatch|nil
 ```
 
@@ -80,7 +80,7 @@ localPort = fn(listener:Listener):num
 accept = fn(listener:Listener, timeout:num|nil = nil):Connection|nil
 connect = fn(host:str, port:num, timeout:num = 10000):Connection
 read = fn(connection:Connection, timeout:num|nil = nil):bytes|nil
-chunks = fn(connection:Connection):chan<bytes|num>
+chunks = fn(connection:Connection):source<bytes|num>
 write = fn(connection:Connection, data:bytes|str):nil
 setWriteTimeout = fn(connection:Connection, milliseconds:num):nil
 shutdownWrite = fn(connection:Connection):nil
@@ -106,7 +106,7 @@ type Request = {
     method: str, path: str, query: map<str, str>,
     headers: map<str, str>, params: map<str, str>, body: bytes|nil
 }
-type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|chan<str|bytes>|nil}
+type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|source<str|bytes>|nil}
 type Response = str|Answer
 type Handler = fn<Response, Request>
 type Route = [str, str, Handler]
@@ -130,10 +130,11 @@ body limit 1048576 bytes, and unlimited connections. Options can be omitted.
 Paths and query parameters are decoded; header names are lowercased.
 
 Return a string for a 200 text response, or a map with `status` and optional
-`headers` and `body`. A body can be a string, bytes, or a channel of strings
-or bytes for streaming, declared `chan<str|bytes>` (channels are invariant,
-so a `chan<str>` is not one); close the channel to end the response. Client
-disconnect closes that channel, so further sends fail. Invalid responses or
+`headers` and `body`. A body can be a string, bytes, or, for streaming, the
+source of a channel of strings or bytes: `val [out, body] = chan<str>(8)`,
+send on `out`, and close it to end the response. A `source<str>` is a
+`source<str|bytes>`. Client disconnect closes the channel, so further sends
+fail. Invalid responses or
 handler errors produce a 500 response unless an `http.reject` specifies another
 status.
 
@@ -166,22 +167,21 @@ type Row = map<str, Value>
 open = fn(path:str):Database
 close = fn(database:Database):num
 exec = fn(database:Database, sql:str, ...parameters:any|nil):num
-query = fn<T>(database:Database, sql:str, ...parameters:any|nil):list<T>
+query = fn(database:Database, sql:str, ...parameters:any|nil):list<Row>
 ```
 
 `open(":memory:")` creates an in-memory database. `exec` executes one statement
-and returns affected rows; `query` returns all rows as column-name maps, of
-the row type the caller gives, by an annotation or a type argument, and
-checks them against it when they arrive:
+and returns affected rows; `query` returns all rows as column-name maps.
+Convert them to the row type you expect with `as`, which checks each row:
 
 ```slug
-val rows:list<{id: num, name: str}> = sqlite.query(db, "SELECT id, name FROM t")
-val counts = sqlite.query<{n: num}>(db, "SELECT count(*) AS n FROM t")
+val rows = sqlite.query(db, "SELECT id, name FROM t") as list<{id: num, name: str}>
+val counts = sqlite.query(db, "SELECT count(*) AS n FROM t") as list<{n: num}>
 ```
 
-A row that does not match throws `annotation_mismatch` at the call. Give a
-nullable column `|nil`, as `{note: str|nil}`, and use `sqlite.Row` for rows of
-columns not known in advance.
+A row that does not match throws `annotation_mismatch` at the `as`. Give a
+nullable column `|nil`, as `{note: str|nil}`; unconverted rows are
+`sqlite.Row`, whose values are `sqlite.Value`.
 Bind values to `?` placeholders by passing positional parameters after SQL;
 do not interpolate application data into SQL. Supported bindings are `nil`,
 numbers, strings, and bytes. Rows map SQL NULL to `nil`, integer/real to

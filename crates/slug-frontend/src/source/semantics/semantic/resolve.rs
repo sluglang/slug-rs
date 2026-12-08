@@ -157,10 +157,14 @@ pub(in super::super) fn resolve_resource_references(
             .map(|result| resolve_resource_references(*result, span, environment).map(Box::new))
             .transpose()
             .map(Type::Task),
-        Type::Channel(value) => value
+        Type::Sink(value) => value
             .map(|value| resolve_resource_references(*value, span, environment).map(Box::new))
             .transpose()
-            .map(Type::Channel),
+            .map(Type::Sink),
+        Type::Source(value) => value
+            .map(|value| resolve_resource_references(*value, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::Source),
         Type::Tuple(values) => values
             .into_iter()
             .map(|value| resolve_resource_references(value, span, environment))
@@ -351,10 +355,14 @@ pub(in super::super) fn resolve_schema_references(
             .map(|result| resolve_schema_references(*result, span, environment).map(Box::new))
             .transpose()
             .map(Type::Task),
-        Type::Channel(value) => value
+        Type::Sink(value) => value
             .map(|value| resolve_schema_references(*value, span, environment).map(Box::new))
             .transpose()
-            .map(Type::Channel),
+            .map(Type::Sink),
+        Type::Source(value) => value
+            .map(|value| resolve_schema_references(*value, span, environment).map(Box::new))
+            .transpose()
+            .map(Type::Source),
         Type::Tuple(values) => values
             .into_iter()
             .map(|value| resolve_schema_references(value, span, environment))
@@ -400,6 +408,10 @@ pub(super) fn map_record_fields(
         })
 }
 
+/// What a channel's type is, for an annotation that names `chan`, which
+/// makes a channel and is not a type.
+pub(crate) const CHAN_IS_NOT_A_TYPE: &str = "`chan` makes a channel and is not a type: a channel's ends are `sink<T>`, which values are sent into, and `source<T>`, which they are received from, as `val [sink, source] = chan<T>(capacity)` gives";
+
 pub(super) fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
     // A bare collection holds values of any type, which are narrowed before
     // use.
@@ -409,7 +421,9 @@ pub(super) fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
             return Type::Map(Some((Box::new(Type::Any), Box::new(Type::universal()))));
         }
         "task" => return Type::Task(Some(Box::new(Type::universal()))),
-        "chan" => return Type::Channel(Some(Box::new(Type::universal()))),
+        // A bare source gives values of any type; a bare sink takes none.
+        "source" => return Type::Source(Some(Box::new(Type::universal()))),
+        "sink" => return Type::Sink(None),
         _ => {}
     }
     if let Some(index) = type_parameters
@@ -481,8 +495,9 @@ pub(super) fn resolve_application(
             )))),
             ("fn", [_, ..]) => Ok(Type::Function(Some(resolved))),
             ("task", [result]) => Ok(Type::Task(Some(Box::new(result.clone())))),
-            ("chan", [value]) => Ok(Type::Channel(Some(Box::new(value.clone())))),
-            ("list" | "task" | "chan", _) => Err(wrong_type_arity(name, "1", span)),
+            ("sink", [value]) => Ok(Type::Sink(Some(Box::new(value.clone())))),
+            ("source", [value]) => Ok(Type::Source(Some(Box::new(value.clone())))),
+            ("list" | "task" | "sink" | "source", _) => Err(wrong_type_arity(name, "1", span)),
             ("map", _) => Err(wrong_type_arity(name, "2", span)),
             ("fn", _) => Err(wrong_type_arity(name, "at least 1", span)),
             ("schema" | "never", _) => Err(wrong_type_arity(name, "0", span)),
@@ -540,7 +555,11 @@ pub(super) fn expand_alias_application(
         }
         _ => Err(SourceError::semantic(
             SourceErrorCode::UnknownType,
-            format!("unknown type constructor `{name}`"),
+            if name == "chan" {
+                CHAN_IS_NOT_A_TYPE.to_string()
+            } else {
+                format!("unknown type constructor `{name}`")
+            },
             span.clone(),
         )),
     }

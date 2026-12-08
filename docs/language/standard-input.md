@@ -7,8 +7,8 @@ of text lines and small interactive-console helpers.
 val { readLine, readLines, prompt, confirm } = import("slug.io.stdin")
 ```
 
-`readLines():chan<str|nil>` returns the one channel associated with the
-process's standard input. Repeated calls return that same channel. It is a
+`readLines():source<str>` returns the source of the one channel associated
+with the process's standard input. Repeated calls return that same source. It is a
 single-consumer stream: receiving through two references distributes lines
 between their receivers and does not broadcast them.
 

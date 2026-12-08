@@ -8,7 +8,7 @@ fn retains_top_level_declaration_documentation_and_evaluated_tags() {
     fs::create_dir_all(&root).expect("create module directory");
     fs::write(
         root.join("metadata.slug"),
-        "/**\n * A public value.\n */\n@label(\"stable\", 2)\nexport val value = 1\n\n/**\n * A host callable.\n */\nexport foreign chan = fn(capacity:num = 0):chan<any|nil>\n",
+        "/**\n * A public value.\n */\n@label(\"stable\", 2)\nexport val value = 1\n\n/**\n * A host callable.\n */\nexport foreign chan = fn(capacity:num = 0):nil\n",
     )
     .expect("write metadata module");
     let loader = ModuleLoader::new(&root, None);

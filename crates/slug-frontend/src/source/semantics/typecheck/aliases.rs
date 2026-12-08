@@ -234,26 +234,20 @@ pub(super) fn expand_alias_body(
                     })
                     .transpose()?,
             ),
-            Type::Function(signature) => Type::Function(
-                signature
-                    .map(|types| {
-                        types
-                            .into_iter()
-                            .map(|value| inside(value, path))
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                    .transpose()?,
-            ),
+            Type::Function(signature) => {
+                Type::Function(signature.map(|types| inside_all(types, path)).transpose()?)
+            }
             Type::Task(result) => Type::Task(
                 result
                     .map(|result| inside(*result, path).map(Box::new))
                     .transpose()?,
             ),
-            Type::Channel(value) => Type::Channel(
-                value
-                    .map(|value| inside(*value, path).map(Box::new))
-                    .transpose()?,
-            ),
+            Type::Sink(value) => {
+                Type::Sink(value.map(|v| inside(*v, path).map(Box::new)).transpose()?)
+            }
+            Type::Source(value) => {
+                Type::Source(value.map(|v| inside(*v, path).map(Box::new)).transpose()?)
+            }
             Type::Tuple(elements) => Type::Tuple(inside_all(elements, path)?),
             Type::Record { fields, map } => Type::record(
                 std::rc::Rc::unwrap_or_clone(fields)

@@ -1,6 +1,5 @@
 // `value as Type` checks the value deeply where it is written and gives it as
-// that type; where the type names the function's type parameters, the
-// caller checks it, knowing them.
+// that type.
 type Config = {name: str, port: num}
 val parsed:any|nil = {name: "x", port: 8}
 val c = parsed as Config
@@ -11,13 +10,11 @@ val bad = fn() {
     wrong as Config
 }
 println(bad())
-val rows = fn<T>(data:any|nil):list<T> { data as list<T> }
-val good:list<{id: num}> = rows([{id: 1}])
-println(good)
+val rows = fn(data:any|nil):list<{id: num}> { data as list<{id: num}> }
+println(rows([{id: 1}]))
 val worse = fn() {
     defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
-    val r:list<{id: num}> = rows([{id: "x"}])
-    r
+    rows([{id: "x"}])
 }
 println(worse())
 // It binds tighter than binary operators and looser than prefix ones.

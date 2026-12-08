@@ -554,7 +554,7 @@ fn serves_200_concurrent_clients_each_their_own_data() {
          val {send, recv} = import(\"slug.channel\")\n\
          // Whether each connection echoed everything: one the system\n\
          // reset under the server fails, and its client tries again.\n\
-         val done:chan<bool> = chan(1000)\n\
+         val [done, finished] = chan<bool>(1000)\n\
          val serve = fn(connection) {\n\
              defer onerror(_) { send(done, false) }\n\
              defer tcp.close(connection)\n\
@@ -576,7 +576,7 @@ fn serves_200_concurrent_clients_each_their_own_data() {
          val acceptor = spawn { acceptAll([]) }\n\
          val count = fn(served:num):num {\n\
              if (served == 200) { return served }\n\
-             match recv(done) {\n\
+             match recv(finished) {\n\
                  true => recur(served + 1)\n\
                  _ => recur(served)\n\
              }\n\
