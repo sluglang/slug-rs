@@ -1529,7 +1529,7 @@ fn reports_unregistered_documented_foreign_declarations() {
     let path = fixture_path("documented-foreign-declaration");
     fs::write(
         &path,
-        "/**\n * creates a new channel with an optional buffer capacity.\n *\n * An unbuffered channel (capacity 0) blocks the sender until a receiver\n * is ready. A buffered channel allows up to `capacity` messages to be\n * queued before blocking.\n */\nexport foreign chan = fn(capacity:num = 0):[sink<num>, source<num>]\n",
+        "/**\n * creates a new channel with an optional buffer capacity.\n *\n * An unbuffered channel (capacity 0) blocks the sender until a receiver\n * is ready. A buffered channel allows up to `capacity` messages to be\n * queued before blocking.\n */\nexport foreign chan = fn(capacity:num = 0):[sink, source]\n",
     )
     .expect("write documented foreign source");
     let output = slug()

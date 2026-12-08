@@ -616,6 +616,9 @@ pub(super) struct Environment {
     imports: Rc<ImportSnapshots>,
     /// An unavailable `{*}` import may supply names absent from this scope.
     pub(super) deferred_glob: Option<String>,
+    /// Whether this is the host's `slug.builtin` contract, whose `foreign`
+    /// results are proven: the runtime implements them with their types.
+    pub(super) builtin_contract: bool,
     records: Rc<RefCell<SemanticRecords>>,
     /// The function body being checked, shared by every environment cloned
     /// within it, such as a match case's, and replaced inside a nested
@@ -671,6 +674,7 @@ impl Environment {
             type_scopes: vec![Rc::new(session.types.clone())],
             imports: Rc::new(imports),
             deferred_glob: None,
+            builtin_contract: false,
             records: Rc::new(RefCell::new(SemanticRecords::default())),
             function: None,
             nil_starts: Rc::new(RefCell::new(NilStarts::default())),

@@ -13,8 +13,8 @@ use std::{
 
 use slug_frontend::{ModuleGraph, ModuleGraphHost};
 use slug_loader::{
-    ModuleActivationTransaction, ModuleKey, ModuleLoadError, ModuleRequest, ModuleResolver,
-    ModuleSource, StaticModuleProvider, StaticModuleResolver,
+    BUILTIN_CONTRACT, ModuleActivationTransaction, ModuleKey, ModuleLoadError, ModuleRequest,
+    ModuleResolver, ModuleSource, StaticModuleProvider, StaticModuleResolver,
 };
 use slug_native_adapter::{
     ExpectedBinding, Installed,
@@ -645,7 +645,6 @@ fn install_with_switches(
 
 const FX_SOURCE: &str = "\
 export resource Counter
-export foreign makeChannel = fn(capacity:num):[sink<any|nil>, source<any|nil>]
 export foreign feed = fn(lines:sink<any|nil>, value:num):num
 export foreign add = fn(a:num, b:num):num
 export foreign narrow = fn(a:num, b:num):num
@@ -665,6 +664,11 @@ export foreign next = fn(counter:Counter):list
 export foreign closeRaw = fn(counter:Counter):num|nil
 export foreign line = fn(which:num):list
 export foreign blob = fn():list
+";
+
+/// The builtins' contract: `chan`, for a channel a producer feeds.
+const BUILTIN_SOURCE: &str = "\
+export foreign chan = fn<T>(capacity:num):[sink<T>, source<T>]
 ";
 
 /// A second module whose binding takes the `fx` module's `Counter`.
@@ -698,9 +702,9 @@ impl Host {
             )
             .unwrap()
         };
-        let channels = NativeModule::new("fx", ()).unwrap();
-        let make_channel = channels
-            .function("makeChannel", NativeArity::Exact(1), |call| {
+        let builtins = NativeModule::new("slug.builtin", ()).unwrap();
+        let make_channel = builtins
+            .function("chan", NativeArity::Exact(1), |call| {
                 let capacity = call
                     .argument(0)
                     .and_then(slug_vm::NativeValueRef::as_i64)
@@ -723,6 +727,7 @@ impl Host {
             .collect();
         Self(Rc::new(HostState {
             resolver: StaticModuleResolver::new([
+                provider(BUILTIN_CONTRACT, BUILTIN_SOURCE),
                 provider("fx", FX_SOURCE),
                 provider("fx.more", FX_MORE_SOURCE),
             ])
@@ -746,6 +751,10 @@ impl Host {
 }
 
 impl ModuleResolver for Host {
+    fn builtin_contract(&self) -> Option<ModuleSource> {
+        self.0.resolver.builtin_contract()
+    }
+
     fn resolve(&self, request: ModuleRequest<'_>) -> Result<ModuleSource, ModuleLoadError> {
         self.0.resolver.resolve(request)
     }
@@ -788,7 +797,13 @@ impl VmHost for Host {
     }
 
     fn builtin_globals(&self) -> HashMap<String, Value> {
-        HashMap::new()
+        self.0
+            .foreign
+            .borrow()
+            .iter()
+            .filter(|((module, _), _)| module == "slug.builtin")
+            .map(|((_, name), function)| (name.clone(), Value::Native(function.clone())))
+            .collect()
     }
 
     fn native_globals(&self) -> HashMap<String, Value> {
@@ -872,15 +887,9 @@ fn reports_boundary_failures_with_closed_codes() {
         ("fx.narrow(0, -1)", "native.range"),
         ("fx.narrow(0, 65536)", "native.range"),
         ("fx.scale(1e39, 1)", "native.range"),
-        (
-            "(fx.add as fn<any|nil, any|nil, any|nil>)(1.5, 2)",
-            "native.type",
-        ),
-        ("(fx.flip as fn<any|nil, any|nil>)(1)", "native.type"),
-        (
-            "(fx.measure as fn<any|nil, any|nil, any|nil>)(0x\"01\", 0x\"01\")",
-            "native.type",
-        ),
+        ("(fx.add as fn)(1.5, 2)", "native.type"),
+        ("(fx.flip as fn)(1)", "native.type"),
+        ("(fx.measure as fn)(0x\"01\", 0x\"01\")", "native.type"),
         ("fx.greet(\"a\\0b\")", "native.interior_nul"),
         ("fx.badText()", "native.encoding"),
         ("fx.huge()", "native.range"),
@@ -1220,7 +1229,7 @@ fn a_producer_argument_sends_every_value_type_into_a_slug_channel() {
     let (host, _table) = fixture_host();
     let value = host
         .run(
-            "val [feeding, lines] = fx.makeChannel(8)\n\
+            "val [feeding, lines] = chan<any|nil>(8)\n\
              val statuses = fx.feed(feeding, 5)\n\
              val received = [select { recv lines }, select { recv lines }, select { recv lines }, \
              select { recv lines }, select { recv lines }, select { recv lines }, \
@@ -1238,13 +1247,13 @@ fn a_producer_argument_sends_every_value_type_into_a_slug_channel() {
     );
 
     let error = host
-        .run("fx.feed(fx.makeChannel(0)[0], 5)")
+        .run("fx.feed(chan<any|nil>(0)[0], 5)")
         .expect_err("an unbuffered channel is rejected");
     assert_eq!(native_code(&error), Some("native.type"));
 
     // A failure on a later argument releases the producer already minted.
     let error = host
-        .run("(fx.feed as fn<any|nil, any|nil, any|nil>)(fx.makeChannel(1)[0], \"x\")")
+        .run("(fx.feed as fn)(chan<any|nil>(1)[0], \"x\")")
         .expect_err("a bad second argument is rejected");
     assert_eq!(native_code(&error), Some("native.type"));
 }

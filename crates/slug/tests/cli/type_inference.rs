@@ -696,7 +696,7 @@ fn a_converted_function_is_called_and_the_builtin_error_converts() {
          val v:any|nil = f\n\
          val e:any|nil = Error {msg: \"m\"}\n\
          val Mine = struct { msg:str }\n\
-         println((v as fn<num, num, num>)(1, 2), (e as struct<Error>).msg)\n\
+         println((v as fn)(1, 2), (e as struct<Error>).msg)\n\
          e as struct<Mine>\n",
     )
     .expect("write conversion calls");

@@ -489,7 +489,7 @@ impl Compiler {
             self.expression_inner(state, expression)
                 .map_err(|error| error.claimed_by(expression))?;
             if let ExprKind::Call { callee, .. } = &expression.kind {
-                // A call of a conversion, as `(f as fn<num, num>)(1)`, has
+                // A call of a conversion, as `(f as fn)(1)`, has
                 // the conversion's span, so each emits only its own checks.
                 let conversion = matches!(&callee.kind,
                     ExprKind::TypeApply { callee, .. }

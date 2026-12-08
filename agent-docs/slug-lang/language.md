@@ -54,9 +54,11 @@ as an element of a bare `list` or `map`, a caught error, or parsed JSON, is
 narrowed with `match`, a nil test, or `as` before it is used, passed to a
 typed parameter, or returned (`unnarrowed_any`, `type_mismatch`). `value as T`
 checks the value where it is written, so `T` must be a type a check can
-establish: not a type parameter of the enclosing function, as `as list<T>`
-(`uncheckable_conversion`). Convert to the concrete type where the value is
-used.
+establish (`uncheckable_conversion`): not a type parameter of the enclosing
+function, as `as list<T>`, so convert to the concrete type where the value is
+used; and not `fn<...>`, `task<T>`, `sink<T>`, or `source<T>`, whose check
+sees only the kind, so convert to the bare `fn`, `task`, `sink`, or `source`.
+A call through a bare `fn` gives `any|nil`.
 
 ```slug
 val display = fn(value:str|nil):str {

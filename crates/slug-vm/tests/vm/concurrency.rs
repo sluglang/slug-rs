@@ -310,7 +310,7 @@ fn a_failed_nursery_body_settles_its_owned_tasks() {
            }\n\
          }\n\
          attempt()\n\
-         select { await held as task<num> }\n",
+         select { await held as task }\n",
     )
     .expect("compile nursery error settlement source");
 

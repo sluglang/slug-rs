@@ -767,16 +767,16 @@ fn imported_modules(expressions: &[Expr]) -> HashSet<String> {
 }
 
 /// Whether `value_type` is, or holds, what the checker could not type: an
-/// unknown, or a collection, function, task, or channel of unknown parts.
+/// unknown, or a collection, function, task, or source of unknown parts.
 fn unknownish(value_type: &Type) -> bool {
     match value_type {
         Type::Unknown
         | Type::List(None)
         | Type::Map(None)
-        | Type::Function(None)
         | Type::Task(None)
         | Type::Source(None) => true,
-        // A bare sink, which takes no value, is not unknown: `_` below.
+        // A bare `fn`, whose calls give `any|nil`, and a bare sink, which
+        // takes no value, are not unknown: `_` below.
         Type::List(Some(element))
         | Type::Task(Some(element))
         | Type::Sink(Some(element))

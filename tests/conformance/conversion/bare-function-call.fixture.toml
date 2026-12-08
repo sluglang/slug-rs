@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "2\nannotation_mismatch\n"
+stderr = ""

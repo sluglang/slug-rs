@@ -99,6 +99,71 @@ fn a_generic_call_that_leaves_its_result_open_is_where_the_type_is_lost() {
 }
 
 #[test]
+fn as_refuses_a_promise_about_later_and_keeps_its_bare_kind() {
+    let refused = [
+        (
+            "val v:any|nil = 1\nval f = v as fn<num, num>\n",
+            "a function type",
+        ),
+        ("val v:any|nil = 1\nval t = v as task<num>\n", "a task type"),
+        ("val v:any|nil = 1\nval s = v as sink<num>\n", "a sink type"),
+        (
+            "val v:any|nil = 1\nval s = v as source<num>\n",
+            "a source type",
+        ),
+        // Inside another type too.
+        (
+            "val v:any|nil = 1\nval r = v as {run: fn<num>, name: str}\n",
+            "a function type",
+        ),
+        (
+            "val v:any|nil = 1\nval r = v as list<task<str>>\n",
+            "a task type",
+        ),
+    ];
+    for (body, kind) in refused {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::UncheckableConversion, "{body}");
+        assert!(error.message.contains(kind), "{body}: {}", error.message);
+    }
+    // A check sees the bare kind, and every task and source is one of
+    // `any|nil`; a call through a bare `fn` gives `any|nil`.
+    compile_with_builtins(
+        "val v:any|nil = fn(x:num) { x }\n\
+         val f = v as fn\n\
+         val r:any|nil = f(1)\n\
+         val g:any|nil = (v as fn)(2)\n\
+         val t = v as task\n\
+         val s = v as source<any|nil>\n\
+         val k = v as sink\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_foreign_result_is_a_type_its_check_can_establish() {
+    for (body, kind) in [
+        ("foreign f = fn():fn<num>\n", "a function type"),
+        ("foreign f = fn():source<str>\n", "a source type"),
+        ("foreign f = fn():[sink<str>, source<str>]\n", "a sink type"),
+        ("foreign f = fn<T>(x:T):T\n", "a type parameter"),
+    ] {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::UncheckableConversion, "{body}");
+        assert!(
+            error.message.contains("the result of `foreign f`") && error.message.contains(kind),
+            "{body}: {}",
+            error.message
+        );
+    }
+    // Bare kinds are checked; generic parameters pass proven values out.
+    compile_with_builtins(
+        "foreign f = fn():[sink, source]\nforeign g = fn<T>(c:sink<T>, x:T):fn\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
 fn as_refuses_a_type_that_holds_a_type_parameter() {
     for (body, target) in [
         ("val one = fn<T>(data:any|nil):T { data as T }\n", "`T`"),

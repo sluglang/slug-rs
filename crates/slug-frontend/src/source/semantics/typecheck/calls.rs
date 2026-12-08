@@ -212,10 +212,11 @@ pub(super) fn check_call(
                 None,
             ),
         };
-        // A callee with no binding of its own, as a record's field `g.state`
-        // or a call's result, is a function value of the type it has.
+        // A callee with no binding of its own, as a record's field `g.state`,
+        // a call's result, or a conversion to `fn`, is a function value of
+        // the type it has.
         let binding = binding.or_else(|| {
-            matches!(callee_type.unfolded(), Type::Function(Some(_)))
+            matches!(callee_type.unfolded(), Type::Function(_))
                 .then(|| SemanticBinding::value(callee_type.clone()))
         });
         let Some(binding) = binding else {
@@ -430,20 +431,57 @@ pub(super) fn check_call(
 }
 
 /// Refuses `value as target` when no run-time check can establish
-/// `target`: when it holds a type parameter, which is erased, so a check
-/// cannot know what it stands for.
+/// `target`: when it holds a type parameter, which is erased, or a function,
+/// task, or channel end type with what it gives or takes, a promise about
+/// later that a check of the value now cannot keep.
 fn uncheckable_conversion(target: &Type, expression: &Expr) -> Result<(), SourceError> {
-    if !target.contains_part(&|part| matches!(part, Type::Generic(_))) {
+    let Some(reason) = uncheckable_reason(target) else {
         return Ok(());
-    }
+    };
     Err(SourceError::semantic(
         SourceErrorCode::UncheckableConversion,
-        format!(
-            "`as` cannot convert to `{target}`: it holds a type parameter, which no check at run time can see, so the value would be trusted unchecked. Convert to a concrete type where the value is used, or take the value as a typed parameter"
-        ),
+        format!("`as` cannot convert to `{target}`: {reason}"),
         expression.span.clone(),
     )
     .with_extent(expression))
+}
+
+/// Whether `value_type` is `any|nil`, of which every value is one.
+fn holds_everything(value_type: &Type) -> bool {
+    Type::universal().is_exactly_assignable_to(value_type)
+}
+
+/// Why no run-time check can establish `target`, or `None` when one can.
+pub(super) fn uncheckable_reason(target: &Type) -> Option<String> {
+    if target.contains_part(&|part| matches!(part, Type::Generic(_))) {
+        return Some(
+            "it holds a type parameter, which no check at run time can see, so the value would be trusted unchecked. Convert to a concrete type where the value is used, or take the value as a typed parameter".to_owned(),
+        );
+    }
+    let promises = [
+        (
+            "a function type",
+            "what a function returns and accepts",
+            "fn",
+        ),
+        ("a task type", "what a task finishes with", "task"),
+        ("a sink type", "what a channel accepts", "sink"),
+        ("a source type", "what a channel delivers", "source"),
+    ];
+    let (kind, promise, bare) = promises.into_iter().find(|(_, _, bare)| {
+        target.contains_part(&|part| match part {
+            Type::Function(Some(_)) => *bare == "fn",
+            // Every task and source is one of `any|nil`: covariant, they are
+            // the bare `task` and `source`.
+            Type::Task(Some(given)) => *bare == "task" && !holds_everything(given),
+            Type::Sink(Some(_)) => *bare == "sink",
+            Type::Source(Some(given)) => *bare == "source" && !holds_everything(given),
+            _ => false,
+        })
+    })?;
+    Some(format!(
+        "it holds {kind}, and {promise} is a promise about later that no check of the value now can keep; a check sees only that it is a `{bare}`. Convert to the bare `{bare}`, or keep the type from where the value is made: a typed parameter, a record or enum that holds it, a union narrowed by `match`, or `import<I>(...)` for code chosen at run time"
+    ))
 }
 
 pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expected: &Type) {

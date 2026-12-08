@@ -623,6 +623,20 @@ pub(super) fn check_foreign(
         environment,
         None,
     )?;
+    // Its result is checked when the host function returns, so it must be
+    // a type a check can establish; a builtin's is the runtime's own.
+    if !environment.builtin_contract
+        && let Some(reason) = super::calls::uncheckable_reason(&callable.result)
+    {
+        return Err(SourceError::semantic(
+            SourceErrorCode::UncheckableConversion,
+            format!(
+                "the result of `foreign {name}` is checked when the host function returns, so it cannot be `{}`: {reason}",
+                callable.result
+            ),
+            expression.span.clone(),
+        ));
+    }
     // Its result is checked when the host function returns.
     callable.result_unproven = Some(false);
     environment.record_foreign(

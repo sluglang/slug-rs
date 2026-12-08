@@ -71,7 +71,7 @@ val answersAnInvalidResponseWith500 = fn() {
     // A handler's result is checked, so an invalid one arrives through a
     // conversion, which throws in the handler.
     val invalid:any|nil = {status: "abc"}
-    val answer = exchange(fn(request:http.Request) { invalid as http.Response }, "GET / HTTP/1.0\r\n\r\n")
+    val answer = exchange(fn(request:http.Request) { invalid as str }, "GET / HTTP/1.0\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 

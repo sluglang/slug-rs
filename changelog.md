@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Breaking:** `as` no longer converts to `fn<...>`, `task<T>`, `sink<T>`,
+  or `source<T>`, which it checked only to be a function, task, or channel
+  end: it is the compile error `uncheckable_conversion`. Convert to the bare
+  `fn`, `task`, `sink`, or `source`; a call through a bare `fn` gives
+  `any|nil`, and the function called checks its arguments on entry. A
+  `foreign` declaration outside the host's builtin contract cannot give such
+  a result, or one at a type parameter. A call of a conversion to the bare
+  `fn`, as `(v as fn)(1)`, compiles, and a bare `fn` is no longer reported
+  as a value with no type.
+
 - **Breaking:** a channel is a pair of ends. `chan<T>(capacity)` returns
   `[sink<T>, source<T>]`: `val [jobs, queue] = chan<num>(8)`. `send`,
   `trySend`, and `select`'s `send` case take a `sink<T>`; `recv`, `tryRecv`,

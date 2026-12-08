@@ -1276,11 +1276,26 @@ native reply, becomes typed: `json.parse(text) as Config`. A conversion of a
 value the checker already proves is of the type costs nothing when it runs.
 
 A type is trusted only when the checker proved it or a run-time check
-established it, so `as` converts only to a type a check can establish. A
-type parameter is erased and no check can see it: a conversion to a type
-that holds one, as `data as list<T>` in `fn<T>(data:any|nil):list<T>`, is the
-source error `uncheckable_conversion`. Convert to the concrete type where the
-value is used instead, as `sqlite.query(db, sql) as list<{id: num}>`. A
+established it, so `as` converts only to a type a check can establish, and a
+conversion to a type that holds any other is the source error
+`uncheckable_conversion`:
+
+- A type parameter is erased, so no check can see it: `data as list<T>` in
+  `fn<T>(data:any|nil):list<T>` is refused. Convert to the concrete type where
+  the value is used instead, as `sqlite.query(db, sql) as list<{id: num}>`.
+- `fn<...>`, `task<T>`, `sink<T>`, and `source<T>` are promises about later:
+  what a function returns and accepts, what a task finishes with, and what a
+  channel accepts or delivers. A check sees only the value's kind, so `as`
+  converts to the bare `fn`, `task`, `sink`, or `source`, which say no more;
+  every task and source is a `task<any|nil>` and a `source<any|nil>`. A call
+  through a bare `fn` takes any arguments, which the function called checks
+  on entry, and gives `any|nil`. A typed function, task, or channel end comes
+  from where it is made: a typed parameter, a record or enum that holds it, a
+  union narrowed by `match`, or `import<I>(...)` for code chosen at run time.
+
+A `foreign` declaration's result is checked when the host function returns,
+so it too must be such a type, except in the host's `slug.builtin` contract,
+whose functions the runtime implements with their types. A
 conversion that may fail without throwing is a `match`: `match value { c:
 Config => ...; _ => ... }`. `as` is a reserved word.
 
