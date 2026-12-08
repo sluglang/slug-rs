@@ -320,18 +320,31 @@ impl Vm {
         value: &Value,
         span: Option<&SourceSpan>,
     ) -> VmResult<()> {
-        if let Some((kinds, expected)) = signature.result_kinds()
-            && !value.has_kind_in(kinds)
-        {
-            return Err(self.error(
-                RuntimeErrorKind::AnnotationMismatch,
-                format!(
-                    "expected {expected}, got {}: the result of foreign `{}`",
-                    value.type_name(),
-                    function.qualified_name()
-                ),
-                self.owned_span(span),
-            ));
+        if let Some((check, expected)) = signature.result_check() {
+            // The part that fails, for a deep check that can say.
+            let failed = match check {
+                crate::bytecode::ForeignResultCheck::Kinds(kinds) => {
+                    (!value.has_kind_in(*kinds)).then_some(None)
+                }
+                crate::bytecode::ForeignResultCheck::Deep(constraint) => {
+                    let matches = super::operations::matches_type(constraint, value, &[]).map_err(
+                        |(kind, message)| self.error(kind, message, self.owned_span(span)),
+                    )?;
+                    (!matches).then(|| super::operations::first_mismatch(constraint, value))
+                }
+            };
+            if let Some(part) = failed {
+                let part = part.map(|part| format!(": {part}")).unwrap_or_default();
+                return Err(self.error(
+                    RuntimeErrorKind::AnnotationMismatch,
+                    format!(
+                        "expected {expected}, got {}: the result of foreign `{}`{part}",
+                        value.type_name(),
+                        function.qualified_name()
+                    ),
+                    self.owned_span(span),
+                ));
+            }
         }
         let Some(expected) = signature.result_identity() else {
             return Ok(());

@@ -227,6 +227,53 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_producer_sends_only_values_of_its_type() {
+        use crate::bytecode::MatchType;
+        use NativeSendValue as V;
+        use alloc::sync::Arc;
+
+        // `type Tree = num|list<Tree>`, and `[str, num|nil]`.
+        let tree = MatchType::Recursive(Box::new(MatchType::Union(vec![
+            MatchType::Num,
+            MatchType::List(Some(Box::new(MatchType::Recur(0)))),
+        ])));
+        let pair = MatchType::Tuple(vec![
+            MatchType::Str,
+            MatchType::Union(vec![MatchType::Num, MatchType::Nil]),
+        ]);
+        let send = |accepts: &MatchType, value: V| {
+            NativeChannelProducer::bounded(1)
+                .accepting(Some(Arc::new(accepts.clone())))
+                .try_send(value)
+        };
+        let nested = V::list(vec![V::integer(1), V::list(vec![V::float(2.5)])]);
+        assert_eq!(send(&tree, nested), NativeProducerStatus::Sent);
+        let leaf = V::list(vec![V::list(vec![V::string("x")])]);
+        assert_eq!(
+            send(&tree, leaf.clone()),
+            NativeProducerStatus::Invalid(leaf)
+        );
+        assert_eq!(
+            send(&pair, V::list(vec![V::string("a"), V::nil()])),
+            NativeProducerStatus::Sent
+        );
+        let short = V::list(vec![V::string("a")]);
+        assert_eq!(
+            send(&pair, short.clone()),
+            NativeProducerStatus::Invalid(short)
+        );
+        // A literal type takes the value it names, an integer as a float.
+        assert_eq!(
+            send(&MatchType::Number(2), V::float(2.0)),
+            NativeProducerStatus::Sent
+        );
+        assert_eq!(
+            send(&MatchType::Text("on".into()), V::string("off")),
+            NativeProducerStatus::Invalid(V::string("off"))
+        );
+    }
+
+    #[test]
     fn concurrent_senders_observe_revocation_without_losing_rejected_values() {
         use std::sync::{Arc, Barrier};
 
@@ -246,6 +293,7 @@ mod tests {
                             }
                             NativeProducerStatus::Full(rejected) => value = rejected,
                             NativeProducerStatus::Closed(rejected) => return rejected,
+                            NativeProducerStatus::Invalid(_) => unreachable!("untyped"),
                         }
                     }
                 })

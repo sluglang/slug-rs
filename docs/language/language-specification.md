@@ -1293,9 +1293,12 @@ conversion to a type that holds any other is the source error
   from where it is made: a typed parameter, a record or enum that holds it, a
   union narrowed by `match`, or `import<I>(...)` for code chosen at run time.
 
-A `foreign` declaration's result is checked when the host function returns,
-so it too must be such a type, except in the host's `slug.builtin` contract,
-whose functions the runtime implements with their types. A
+A `foreign` declaration's result is checked in full when the host function
+returns, so it too must be such a type, except in the host's `slug.builtin`
+contract, whose functions the runtime implements with their types. What host
+code sends into a `sink<T>` a `foreign` function is given is checked against
+`T` where it enters the channel, so `T` must be a concrete type, not a type
+parameter. A
 conversion that may fail without throwing is a `match`: `match value { c:
 Config => ...; _ => ... }`. `as` is a reserved word.
 

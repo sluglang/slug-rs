@@ -582,7 +582,7 @@ fn native_and_slug_senders_share_a_channel_buffer_bound() {
         .unwrap();
     let (mut vm, program) = hosted(
         "test.producer_capacity",
-        "foreign attach = fn<T>(channel:sink<T>):nil\n\
+        "foreign attach = fn(channel:sink<num>):nil\n\
          foreign send_native = fn():bool\n\
          val [toChannel, channel] = chan<num>(1)\n\
          attach(toChannel)\n\
@@ -613,7 +613,7 @@ fn closing_a_native_producer_rejects_parked_slug_senders() {
         .unwrap();
     let (mut vm, program) = hosted(
         "test.producer_sender_close",
-        "foreign delayed_close = fn<T>(channel:sink<T>):nil\n\
+        "foreign delayed_close = fn(channel:sink<num>):nil\n\
          val [toChannel, _] = chan<num>(1)\n\
          delayed_close(toChannel)\n\
          select { send toChannel, 1 }\n\
@@ -644,7 +644,7 @@ fn a_closed_native_producer_rejects_the_next_slug_send() {
         .unwrap();
     let (mut vm, program) = hosted(
         "test.producer_closed_send",
-        "foreign close_producer = fn<T>(channel:sink<T>):nil\n\
+        "foreign close_producer = fn(channel:sink<num>):nil\n\
          val [toChannel, _] = chan<num>(1)\nclose_producer(toChannel)\nselect { send toChannel, 1 }\n",
         vec![function],
     );
@@ -848,6 +848,7 @@ mod minted_producers {
             NativeProducerStatus::Sent => "sent".into(),
             NativeProducerStatus::Full(_) => "full".into(),
             NativeProducerStatus::Closed(_) => "closed".into(),
+            NativeProducerStatus::Invalid(_) => "invalid".into(),
         }
     }
 
@@ -879,6 +880,9 @@ mod minted_producers {
                                 std::thread::sleep(std::time::Duration::from_millis(1));
                             }
                             NativeProducerStatus::Closed(_) => return,
+                            NativeProducerStatus::Invalid(value) => {
+                                panic!("the sink takes {value:?}")
+                            }
                         }
                     }
                 }
@@ -922,7 +926,7 @@ mod minted_producers {
         let program = compile_hosted(
             "test.minted",
             "minted-threaded.slug",
-            "foreign attach = fn<T>(channel:sink<T>):nil\n\
+            "foreign attach = fn(channel:sink<any|nil>):nil\n\
              val [toChannel, channel] = chan<any|nil>(1)\n\
              attach(toChannel)\n\
              val first = select { recv channel }\n\
@@ -944,7 +948,7 @@ mod minted_producers {
         let program = compile_hosted(
             "test.minted",
             "minted-closing-race.slug",
-            "foreign attach = fn<T>(channel:sink<T>):nil\n\
+            "foreign attach = fn(channel:sink<any|nil>):nil\n\
              val [toChannel, channel] = chan<any|nil>(1)\n\
              attach(toChannel)\n\
              val count = fn(total:num):num {\n\
@@ -971,12 +975,43 @@ mod minted_producers {
     }
 
     #[test]
+    fn a_producer_sends_only_what_its_sink_takes() {
+        let state = Arc::new(Minted::default());
+        // The producer sends `nil`, then `true`, into a `sink<bool>`.
+        let program = compile_hosted(
+            "test.minted",
+            "minted-typed.slug",
+            "foreign attach = fn(channel:sink<bool>):nil\n\
+             val [toChannel, channel] = chan<bool>(2)\n\
+             attach(toChannel)\n\
+             select { recv channel }\n",
+        )
+        .expect("compile typed producer source");
+        let mut vm = vm_with_attach(state.clone());
+        vm.start_named(&program, "main")
+            .expect("start typed program");
+        assert!(matches!(
+            vm.run_until_stalled(),
+            VmProgress::Completed(Value::Bool(true))
+        ));
+        assert_eq!(*state.statuses.lock().unwrap(), ["invalid", "sent"]);
+        // The producer keeps the sink's type, a clone too.
+        let producer = state.producers.lock().unwrap()[0].clone().clone();
+        assert_eq!(
+            producer.try_send(NativeSendValue::list(vec![NativeSendValue::boolean(true)])),
+            NativeProducerStatus::Invalid(NativeSendValue::list(vec![NativeSendValue::boolean(
+                true
+            )]))
+        );
+    }
+
+    #[test]
     fn a_producer_shares_the_channel_capacity_and_closes_with_the_vm() {
         let state = Arc::new(Minted::default());
         let program = compile_hosted(
             "test.minted",
             "minted-capacity.slug",
-            "foreign attach = fn<T>(channel:sink<T>):nil\n\
+            "foreign attach = fn(channel:sink<any|nil>):nil\n\
              val [toChannel, channel] = chan<any|nil>(2)\n\
              select { send toChannel, 1 }\n\
              attach(toChannel)\n\
@@ -1019,7 +1054,7 @@ mod minted_producers {
         let program = compile_hosted(
             "test.minted",
             "minted-close.slug",
-            "foreign attach = fn<T>(channel:sink<T>):nil\n\
+            "foreign attach = fn(channel:sink<any|nil>):nil\n\
              val [toChannel, channel] = chan<any|nil>(2)\n\
              attach(toChannel)\n\
              val first = select { recv channel }\n\
@@ -1041,7 +1076,7 @@ mod minted_producers {
         let program = compile_hosted(
             "test.minted",
             "minted-unbuffered.slug",
-            "foreign attach = fn<T>(channel:sink<T>):nil\n\
+            "foreign attach = fn(channel:sink<num>):nil\n\
              attach(chan<num>(0)[0])\nnil\n",
         )
         .expect("compile unbuffered source");

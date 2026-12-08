@@ -922,7 +922,7 @@ impl Vm {
         if let Some(signature) = resource_signature {
             self.validate_foreign_resource_arguments(function, signature, arguments, span)?;
         }
-        let invocation = self.start_native(function, arguments);
+        let invocation = self.start_native(function, arguments, resource_signature);
         self.settle_native(function, invocation, resource_signature, span)
     }
 
@@ -932,12 +932,14 @@ impl Vm {
         &mut self,
         function: &NativeFunction,
         arguments: &[Value],
+        signature: Option<&ForeignResourceSignature>,
     ) -> NativeInvocation {
         #[cfg(feature = "concurrency")]
         let domain = self.domain;
         #[cfg(not(feature = "concurrency"))]
         let domain = 0;
-        let invocation = function.invoke(arguments, domain);
+        let sends = signature.map_or(&[][..], ForeignResourceSignature::send_types);
+        let invocation = function.invoke(arguments, domain, sends);
         // A producer minted from a channel argument needs progress wakeups,
         // as a native-created channel result does.
         for argument in arguments {

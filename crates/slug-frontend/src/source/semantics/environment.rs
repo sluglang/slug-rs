@@ -447,6 +447,9 @@ pub(super) enum CheckPlace {
     Configuration,
     /// What a `foreign` function returns, which host code gives.
     ForeignResult,
+    /// What host code sends into the sink a `foreign` function is given as
+    /// its parameter at this index.
+    ForeignSend(usize),
 }
 
 /// A runtime check where a value whose type the checker could not prove

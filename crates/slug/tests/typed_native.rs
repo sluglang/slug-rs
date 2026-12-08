@@ -895,6 +895,59 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
 }
 
 #[test]
+fn a_foreign_result_is_checked_in_full_not_by_kind() {
+    let directory = TemporaryDirectory::new();
+    fs::create_dir_all(directory.path().join("slug")).expect("create module directory");
+    // The host gives `[1, "two"]` for each; one is declared a list of strings.
+    fs::write(
+        directory.path().join("slug/listed.slug"),
+        "export foreign mixed = fn():list<num|str>\n\
+         export foreign names = fn():list<str>\n\
+         export foreign pair = fn():[num, str]\n",
+    )
+    .expect("write module source");
+    let loader = ModuleLoader::new(directory.path(), None);
+    let mut vm = Vm::with_host(slug_vm::Shared::new(loader.clone()));
+    let module = NativeModule::new("slug.listed", ()).expect("static module is valid");
+    vm.define_foreign_batch(
+        ["mixed", "names", "pair"]
+            .into_iter()
+            .map(|name| {
+                module
+                    .function(name, NativeArity::Exact(0), |call| {
+                        call.return_value(NativeOwnedValue::list(vec![
+                            NativeOwnedValue::integer(1),
+                            NativeOwnedValue::string("two"),
+                        ]))
+                    })
+                    .expect("static function is valid")
+            })
+            .collect(),
+    )
+    .expect("register static natives");
+    let run = |vm: &mut Vm, call: &str| {
+        let program = loader
+            .compile_source(
+                &directory.path().join("main.slug").to_string_lossy(),
+                &format!("val listed = import(\"slug.listed\")\n{call}\n"),
+            )
+            .expect("compile foreign call");
+        vm.run_named(&program, "main")
+            .map(|value| value.to_string())
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(run(&mut vm, "listed.mixed()"), Ok("[1, \"two\"]".into()));
+    assert_eq!(run(&mut vm, "listed.pair()"), Ok("[1, \"two\"]".into()));
+    let error = run(&mut vm, "listed.names()").expect_err("1 is not a str");
+    assert!(
+        error.contains(
+            "expected list<str>, got list: the result of foreign `slug.listed.names`: the part `[0]` is num, but must be str"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_foreign_result_is_checked_against_its_annotation() {
     let directory = TemporaryDirectory::new();
     fs::create_dir_all(directory.path().join("slug")).expect("create module directory");

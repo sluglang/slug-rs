@@ -131,7 +131,7 @@ pub(super) fn encode_scalar_program(program: &Program) -> Result<Vec<u8>, Error>
             None => output.push(0),
             Some(signature) => {
                 output.push(1);
-                encode_resource_signature(signature, &mut output);
+                encode_resource_signature(signature, &mut output)?;
             }
         }
         optional_string(declaration.documentation.as_deref(), &mut output);
@@ -168,20 +168,37 @@ pub(super) fn encode_scalar_program(program: &Program) -> Result<Vec<u8>, Error>
 pub(super) fn encode_resource_signature(
     signature: &ForeignResourceSignature,
     output: &mut Vec<u8>,
-) {
+) -> Result<(), Error> {
     uleb(signature.cslug_parameter_count(), output);
     for identity in signature.cslug_parameter_identities() {
         encode_resource_identity(identity, output);
     }
     encode_resource_identity(signature.cslug_result_identity(), output);
-    match signature.result_kinds() {
+    match signature.result_check() {
         None => output.push(0),
-        Some((kinds, expected)) => {
+        Some((crate::bytecode::ForeignResultCheck::Kinds(kinds), expected)) => {
             output.push(1);
-            uleb(kinds as usize, output);
+            uleb(*kinds as usize, output);
+            string(expected, output);
+        }
+        Some((crate::bytecode::ForeignResultCheck::Deep(constraint), expected)) => {
+            output.push(2);
+            encode_match_type(constraint, 0, output)?;
             string(expected, output);
         }
     }
+    let sends = signature.send_types();
+    uleb(sends.len(), output);
+    for accepts in sends {
+        match accepts {
+            None => output.push(0),
+            Some(accepts) => {
+                output.push(1);
+                encode_match_type(accepts, 0, output)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn encode_resource_identity(

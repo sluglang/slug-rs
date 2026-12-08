@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Breaking:** what host code gives is checked in full where it enters. A
+  `foreign` result is checked against its annotation deeply, as `as` checks:
+  a `list<str>` result holding a number is an `annotation_mismatch` naming
+  the part, where only its kind was checked. A value a native producer
+  sends into a `sink<T>` given to a `foreign` function is checked against
+  `T`: one that is not a `T` is `invalid` to C, `NativeProducerStatus::
+  Invalid` to Rust, and is not sent. A non-builtin `foreign` parameter that
+  is a sink of a type parameter, which fixes no type to check those sends
+  against, is the compile error `uncheckable_conversion`.
+
 - **Breaking:** `as` no longer converts to `fn<...>`, `task<T>`, `sink<T>`,
   or `source<T>`, which it checked only to be a function, task, or channel
   end: it is the compile error `uncheckable_conversion`. Convert to the bare

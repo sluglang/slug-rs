@@ -4,6 +4,7 @@
 use crate::sync::{Rc, Weak};
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::cell::{Cell, RefCell};
@@ -16,6 +17,7 @@ use super::producer::NativeChannelProducer;
 use super::resources::{NativeResource, NativeResourceState, NativeResourceType};
 use super::values::{NativeError, NativeOwnedValue, NativeStatus, NativeValueRef};
 use crate::Value;
+use crate::bytecode::MatchType;
 use crate::value::Channel;
 
 pub(super) enum NativeOutcome {
@@ -32,6 +34,9 @@ pub struct NativeCall<'call> {
     pub(super) resources: Vec<Weak<NativeResource>>,
     /// The fork domain of the calling task, or zero.
     pub(super) domain: u32,
+    /// For each argument that is a sink, what a producer minted from it must
+    /// send, as the `foreign` declaration called says.
+    pub(super) sends: &'call [Option<Arc<MatchType>>],
 }
 
 impl<'call> NativeCall<'call> {
@@ -127,12 +132,16 @@ impl<'call> NativeCall<'call> {
         let Value::Sink(channel) = value.value else {
             return Err(value.type_error("sink"));
         };
-        channel.attach_native_producer().ok_or_else(|| {
-            NativeError::new(
-                "native.type",
-                format!("argument {index} must be a buffered channel to receive native sends"),
-            )
-        })
+        let accepts = self.sends.get(index).cloned().flatten();
+        channel
+            .attach_native_producer()
+            .map(|producer| producer.accepting(accepts))
+            .ok_or_else(|| {
+                NativeError::new(
+                    "native.type",
+                    format!("argument {index} must be a buffered channel to receive native sends"),
+                )
+            })
     }
 
     /// Creates an ordinary Slug channel, without issuing a native producer

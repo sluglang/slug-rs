@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted on 2026-12-07. The channel pair and the conversion bans are
-implemented; the host checks and the removals are not yet. Follows [computed imports are
+Accepted on 2026-12-07. The channel pair, the conversion bans, and the host
+checks are implemented; the removals are not yet. Follows [computed imports are
 checked against an interface](2026-12-06-interface-checked-computed-imports.md),
 which removed the last need for `as` to a function type, and narrows [checked
 `as` conversion](2026-11-30-checked-as-conversion.md).
@@ -82,7 +82,8 @@ checkable: their tag is all they say.
   checkable is the same error. Host code cannot give Slug a proven function,
   channel end, or task, nor a value at a type parameter, which no check can
   establish. Its parameters may be generic: they pass proven values to the
-  host. A builtin's result stays proven: the runtime implements it with its
+  host, except a sink, through which the host gives values back (below). A
+  builtin's result stays proven: the runtime implements it with its
   signature.
 
 ### Host results are checked in full
@@ -135,7 +136,11 @@ When the host takes a native producer for a `sink<T>` passed to a `foreign`
 parameter of that type, each value it sends is checked against `T` when it
 enters the channel. A value that does not conform is not delivered, and the
 producer reports a `native.type` error to the host. `T` comes from the
-declaration, not the value, so erasure does not matter.
+declaration, not the value, so erasure does not matter. So, found when this
+was implemented, a non-builtin `foreign` parameter that is a sink of a type
+parameter, `fn<T>(c:sink<T>)`, is refused as `uncheckable_conversion`: its
+declaration fixes no `T`, and host code could send any value into a channel
+of strings. Nothing outside tests declared one.
 
 ### Bare `fn` stays callable
 

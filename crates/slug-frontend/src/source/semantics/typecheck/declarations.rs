@@ -637,6 +637,26 @@ pub(super) fn check_foreign(
             expression.span.clone(),
         ));
     }
+    // What host code sends into a sink it is given is checked against the
+    // sink's type when it enters the channel, so that type must be one the
+    // declaration fixes, not a type parameter.
+    if !environment.builtin_contract
+        && let Some(parameter) = callable.parameters.iter().find(|parameter| {
+            parameter.value_type.contains_part(&|part| {
+                matches!(part, Type::Sink(Some(element))
+                    if element.contains_part(&|inner| matches!(inner, Type::Generic(_))))
+            })
+        })
+    {
+        return Err(SourceError::semantic(
+            SourceErrorCode::UncheckableConversion,
+            format!(
+                "what host code sends into `{}` of `foreign {name}` is checked when it enters the channel, so its sink cannot be of a type parameter, which no check at run time can see: give the sink a concrete type, as `sink<str>`",
+                parameter.label.clone().unwrap_or_default()
+            ),
+            expression.span.clone(),
+        ));
+    }
     // Its result is checked when the host function returns.
     callable.result_unproven = Some(false);
     environment.record_foreign(
@@ -651,6 +671,18 @@ pub(super) fn check_foreign(
         &callable.result,
         CheckPlace::ForeignResult,
     );
+    // A sink it is given may mint a producer, whose sends are checked
+    // against what the sink takes.
+    for (index, parameter) in callable.parameters.iter().enumerate() {
+        if let Type::Sink(Some(element)) = &parameter.value_type {
+            environment.record_boundary_check(
+                &expression.span,
+                &Type::Unknown,
+                element,
+                CheckPlace::ForeignSend(index),
+            );
+        }
+    }
     environment.declare_callable(name.to_string(), callable, &expression.span)?;
     if let Some(binding) = environment.lookup_mut(name) {
         binding.function_kind = crate::source::environment::FunctionKind::Foreign;

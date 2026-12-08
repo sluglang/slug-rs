@@ -594,7 +594,7 @@ pub(super) fn matches_pattern(
     }
 }
 
-fn matches_type(
+pub(super) fn matches_type(
     constraint: &MatchType,
     value: &Value,
     operands: &[Value],

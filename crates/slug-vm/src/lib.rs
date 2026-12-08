@@ -53,10 +53,10 @@ pub use bytecode::PackedOpcode;
 pub use bytecode::{
     BinaryOperator, BytecodeLayoutMetrics, CallArgumentKind, CallableIdentity, Capture,
     CaptureDetail, CaptureListId, Chunk, Constant, DeferMode, Entrypoint, EntrypointArguments,
-    ForeignResourceSignature, GlobalNameId, GlobalUpdate, Instruction, MatchMapKey, MatchPattern,
-    MatchPatternId, MatchRest, MatchType, ModuleDeclaration, ModuleTag, Op, ParameterSignature,
-    Program, ProgramBuilder, ReadSource, SchemaField, SchemaFieldsId, SelectCase, SourceId,
-    SourceSpan, SpanId, StructFieldsId,
+    ForeignResourceSignature, ForeignResultCheck, GlobalNameId, GlobalUpdate, Instruction,
+    MatchMapKey, MatchPattern, MatchPatternId, MatchRest, MatchType, ModuleDeclaration, ModuleTag,
+    Op, ParameterSignature, Program, ProgramBuilder, ReadSource, SchemaField, SchemaFieldsId,
+    SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
 };
 #[doc(hidden)]
 pub use native::native_resource_registry;

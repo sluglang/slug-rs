@@ -144,10 +144,13 @@ kinds they have, so `apply(f, "s")` reaches `f(x:str)` though `f(x:num)`
 was declared first. A call that no member accepts reaches the first member
 that binds the arguments, whose entry check fails naming it.
 
-**A `foreign` result and a schema's fields are checked by kind.** Host
-code gives a `foreign` function's result, which is checked to be of the
-annotation's kind when it returns: a `list<str>` result is checked to be a
-list. A schema carries the kinds of its annotated fields, and checks every
+**A `foreign` result is checked in full; a schema's fields by kind.** Host
+code gives a `foreign` function's result, which is checked against the
+annotation when it returns: a `list<str>` result is checked to be a list of
+strings. A type whose check names a schema by value, which the declaration
+cannot carry, is checked by its outermost kind. What host code sends into a
+`sink<T>` a `foreign` function is given is checked against `T` when it enters
+the channel. A schema carries the kinds of its annotated fields, and checks every
 value given them, by a construction or a field update, wherever it happens.
 
 ## What a check covers

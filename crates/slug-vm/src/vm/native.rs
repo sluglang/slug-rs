@@ -943,7 +943,7 @@ impl Vm {
             callee: callee.clone(),
             invocation,
         };
-        Some(match self.start_native(function, arguments) {
+        Some(match self.start_native(function, arguments, signature) {
             // A result the interpreter would accept, settled as it settles
             // one: anything else fails the same way when it is reported.
             NativeInvocation::Result(value, resources)

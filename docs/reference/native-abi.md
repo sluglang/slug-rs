@@ -520,6 +520,10 @@ In summary:
   capability carries, with the inline wrappers in the generated
   `slug_producer.h`. Sends never block: they report `sent`, `full`, `closed`,
   or `invalid`, and the host copies text and bytes, so C keeps its buffer.
+  Each value is checked against the sink's type, `T`, as the `foreign`
+  declaration gives it, before it enters the channel: one that is not a `T`
+  is `invalid` and is not sent. `T` must be a concrete type, not a type
+  parameter.
   Native and Slug sends share the channel's capacity. C may send from any
   thread, and must release each capability exactly once. A library that has
   received a producer stays loaded for the process lifetime. `slug.io.stdin`

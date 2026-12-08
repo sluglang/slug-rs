@@ -156,11 +156,23 @@ fn a_foreign_result_is_a_type_its_check_can_establish() {
             error.message
         );
     }
-    // Bare kinds are checked; generic parameters pass proven values out.
+    // Bare kinds are checked; generic parameters pass proven values out,
+    // and a sink of a concrete type has what host code sends checked.
     compile_with_builtins(
-        "foreign f = fn():[sink, source]\nforeign g = fn<T>(c:sink<T>, x:T):fn\n",
+        "foreign f = fn():[sink, source]\nforeign g = fn<T>(x:T, c:sink<str>):fn\n",
     )
     .unwrap_or_else(|error| panic!("{}", error.message));
+    // A sink of a type parameter fixes no type to check those sends against.
+    let error = compile_with_builtins("foreign g = fn<T>(c:sink<T>, x:T):nil\n")
+        .expect_err("a generic sink");
+    assert_eq!(error.code, SourceErrorCode::UncheckableConversion);
+    assert!(
+        error
+            .message
+            .contains("what host code sends into `c` of `foreign g`"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

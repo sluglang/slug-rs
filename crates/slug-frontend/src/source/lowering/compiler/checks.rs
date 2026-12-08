@@ -218,6 +218,7 @@ pub(super) fn check_place_text(place: &CheckPlace) -> String {
         CheckPlace::Conversion => "the converted value".into(),
         CheckPlace::Configuration => "the configured value".into(),
         CheckPlace::ForeignResult => "the foreign function's result".into(),
+        CheckPlace::ForeignSend(index) => format!("what host code sends into argument {index}"),
     }
 }
 
@@ -326,15 +327,18 @@ impl Compiler {
         Some((kinds, check.expected.to_string()))
     }
 
-    /// `signature`, with its result checked by kind when the checker
-    /// recorded a check of the result of the `foreign` declaration at
-    /// `site`. Host code gives its result, which is checked when it returns;
-    /// as only its kind is checked, `list<str>` is checked to be a list.
+    /// `signature`, with its result checked when the checker recorded a
+    /// check of the result of the `foreign` declaration at `site`. Host code
+    /// gives its result, which is checked in full when it returns: a
+    /// `list<str>` is checked to be a list of strings. A type whose check
+    /// needs a value from where it is written, as a schema it names, is
+    /// checked by its outermost part's kind.
     pub(super) fn check_foreign_result(
         &self,
         signature: ForeignResourceSignature,
         site: &SourceSpan,
     ) -> ForeignResourceSignature {
+        let signature = self.check_foreign_sends(signature, site);
         let check = self.boundary_checks.get(site).and_then(|checks| {
             checks
                 .iter()
@@ -344,12 +348,44 @@ impl Compiler {
             return signature;
         };
         let mut operands = Vec::new();
-        let kinds = lower_check_type(&check.runtime, &mut operands, &mut |_| false)
-            .and_then(|constraint| shallow_check_kinds(&constraint));
-        match kinds {
-            Some(kinds) => signature.with_result_kinds(kinds, check.expected.to_string()),
+        let Some(constraint) = lower_check_type(&check.runtime, &mut operands, &mut |_| false)
+        else {
+            return signature;
+        };
+        let expected = check.expected.to_string();
+        if let Some(kinds) = check_kinds(&constraint) {
+            return signature.with_result_kinds(kinds, expected);
+        }
+        if operands.is_empty() {
+            return signature.with_result_type(constraint, expected);
+        }
+        match shallow_check_kinds(&constraint) {
+            Some(kinds) => signature.with_result_kinds(kinds, expected),
             None => signature,
         }
+    }
+
+    /// `signature`, with what host code sends into each sink the `foreign`
+    /// declaration at `site` takes checked against the sink's type, when
+    /// the checker recorded that check and it needs no value from where it
+    /// is written. A sink of `any|nil` takes every value, and checks none.
+    fn check_foreign_sends(
+        &self,
+        mut signature: ForeignResourceSignature,
+        site: &SourceSpan,
+    ) -> ForeignResourceSignature {
+        for check in self.boundary_checks.get(site).into_iter().flatten() {
+            let CheckPlace::ForeignSend(index) = check.place else {
+                continue;
+            };
+            let mut operands = Vec::new();
+            if let Some(accepts) = lower_check_type(&check.runtime, &mut operands, &mut |_| false)
+                && operands.is_empty()
+            {
+                signature = signature.with_send_type(index, accepts);
+            }
+        }
+        signature
     }
 
     /// The value constant naming the deep check of `value_type`, in the

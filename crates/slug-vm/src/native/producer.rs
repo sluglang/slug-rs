@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use crate::Value;
+use crate::bytecode::MatchType;
 use crate::collections::Bytes;
 use crate::scheduler_signal::ProgressSignal;
 
@@ -87,12 +88,74 @@ pub enum NativeProducerStatus {
     Full(NativeSendValue),
     /// The receiver or runtime was closed. The caller retains the value.
     Closed(NativeSendValue),
+    /// The value is not of the type the sink the producer was minted from
+    /// takes, as its `foreign` declaration says: a `native.type` error. It
+    /// was not sent, and the caller retains it.
+    Invalid(NativeSendValue),
+}
+
+/// Whether `value` is of the type `accepts`, within the recursive types
+/// `recursion` encloses, innermost last. A sent value is a scalar or a list
+/// of them, so a type of any other kind takes none.
+fn send_matches<'a>(
+    accepts: &'a MatchType,
+    value: &NativeSendValue,
+    recursion: &mut Vec<&'a MatchType>,
+) -> bool {
+    use NativeSendValue as V;
+    match (accepts, value) {
+        (MatchType::Union(members), _) => members
+            .iter()
+            .any(|member| send_matches(member, value, recursion)),
+        (MatchType::Recursive(body), _) => {
+            recursion.push(body);
+            let matches = send_matches(body, value, recursion);
+            recursion.pop();
+            matches
+        }
+        (MatchType::Recur(index), _) => {
+            let Some(position) = recursion.len().checked_sub(index + 1) else {
+                return false;
+            };
+            let body = recursion[position];
+            let outer = recursion.split_off(position + 1);
+            let matches = send_matches(body, value, recursion);
+            recursion.extend(outer);
+            matches
+        }
+        (MatchType::Any, value) => !matches!(value, V::Nil),
+        (MatchType::Nil, V::Nil)
+        | (MatchType::Bool, V::Bool(_))
+        | (MatchType::Num, V::Int(_) | V::Float(_))
+        | (MatchType::Str, V::String(_))
+        | (MatchType::Bytes, V::Bytes(_))
+        | (MatchType::List(None), V::List(_)) => true,
+        (MatchType::Text(expected), V::String(actual)) => expected == actual,
+        (MatchType::Number(expected), V::Int(actual)) => expected == actual,
+        // A whole number, compared exactly, as a match of a literal type is.
+        #[allow(clippy::cast_precision_loss, clippy::float_cmp)]
+        (MatchType::Number(expected), V::Float(actual)) => *expected as f64 == *actual,
+        (MatchType::List(Some(element)), V::List(values)) => values
+            .iter()
+            .all(|value| send_matches(element, value, recursion)),
+        (MatchType::Tuple(elements), V::List(values)) => {
+            elements.len() == values.len()
+                && elements
+                    .iter()
+                    .zip(values)
+                    .all(|(element, value)| send_matches(element, value, recursion))
+        }
+        _ => false,
+    }
 }
 
 #[cfg(not(target_os = "none"))]
 pub struct NativeChannelProducer {
     pub(super) state: Arc<NativeProducerState>,
     pub(super) producer_lease: bool,
+    /// What a send must be of: the type of the sink it was minted from, as
+    /// the `foreign` declaration it was given to says.
+    pub(super) accepts: Option<Arc<MatchType>>,
 }
 
 #[cfg(not(target_os = "none"))]
@@ -124,8 +187,16 @@ impl NativeChannelProducer {
                 progress_signals: Mutex::new(Vec::new()),
             }),
             producer_lease: true,
+            accepts: None,
         }
     }
+    /// This producer, whose sends must be of the type `accepts`.
+    #[must_use]
+    pub(crate) fn accepting(mut self, accepts: Option<Arc<MatchType>>) -> Self {
+        self.accepts = accepts;
+        self
+    }
+
     #[must_use]
     pub fn try_send(&self, value: NativeSendValue) -> NativeProducerStatus {
         self.try_send_after_accepting(value, || {})
@@ -143,6 +214,11 @@ impl NativeChannelProducer {
     where
         F: FnOnce(),
     {
+        if let Some(accepts) = &self.accepts
+            && !send_matches(accepts, &value, &mut Vec::new())
+        {
+            return NativeProducerStatus::Invalid(value);
+        }
         if !self.reserve_slot() {
             return if self.is_closed() {
                 NativeProducerStatus::Closed(value)
@@ -236,6 +312,7 @@ impl NativeChannelProducer {
         Self {
             state: self.state.clone(),
             producer_lease: false,
+            accepts: None,
         }
     }
 
@@ -245,6 +322,7 @@ impl NativeChannelProducer {
         Self {
             state: self.state.clone(),
             producer_lease: true,
+            accepts: None,
         }
     }
 
@@ -276,6 +354,7 @@ impl Clone for NativeChannelProducer {
         Self {
             state: self.state.clone(),
             producer_lease: self.producer_lease,
+            accepts: self.accepts.clone(),
         }
     }
 }
@@ -300,6 +379,8 @@ impl Drop for NativeChannelProducer {
 pub struct NativeChannelProducer {
     pub(super) state: Rc<RefCell<EmbeddedNativeProducerState>>,
     pub(super) producer_lease: bool,
+    /// What a send must be of, as on hosts with threads.
+    pub(super) accepts: Option<Arc<MatchType>>,
 }
 
 #[cfg(target_os = "none")]
@@ -331,7 +412,15 @@ impl NativeChannelProducer {
                 progress_signals: Vec::new(),
             })),
             producer_lease: true,
+            accepts: None,
         }
+    }
+
+    /// This producer, whose sends must be of the type `accepts`.
+    #[must_use]
+    pub(crate) fn accepting(mut self, accepts: Option<Arc<MatchType>>) -> Self {
+        self.accepts = accepts;
+        self
     }
 
     #[must_use]
@@ -348,6 +437,11 @@ impl NativeChannelProducer {
     where
         F: FnOnce(),
     {
+        if let Some(accepts) = &self.accepts
+            && !send_matches(accepts, &value, &mut Vec::new())
+        {
+            return NativeProducerStatus::Invalid(value);
+        }
         let mut state = self.state.borrow_mut();
         if state.closed {
             return NativeProducerStatus::Closed(value);
@@ -412,6 +506,7 @@ impl NativeChannelProducer {
         Self {
             state: self.state.clone(),
             producer_lease: false,
+            accepts: None,
         }
     }
 
@@ -421,6 +516,7 @@ impl NativeChannelProducer {
         Self {
             state: self.state.clone(),
             producer_lease: true,
+            accepts: None,
         }
     }
 
@@ -447,6 +543,7 @@ impl Clone for NativeChannelProducer {
         Self {
             state: self.state.clone(),
             producer_lease: self.producer_lease,
+            accepts: self.accepts.clone(),
         }
     }
 }
