@@ -487,6 +487,15 @@ pub(super) struct SemanticAnalysis {
     /// positionally: such a call checks the arguments the checker cannot
     /// prove where it is, and enters past the function's entry checks.
     pub(super) proven_calls: HashSet<SourceSpan>,
+    /// The parameters of each function literal, by index, whose types no
+    /// check at run time can establish: a call that passes values the
+    /// checker did not prove may not enter it.
+    pub(super) uncheckable_parameters: HashMap<SourceSpan, HashMap<usize, Type>>,
+    /// The calls that pass values the checker did not prove of the
+    /// parameters they reach: through a bare `fn`, or with a spread
+    /// argument. Each may enter only a function whose parameters' checks
+    /// establish their types.
+    pub(super) unchecked_calls: HashSet<SourceSpan>,
     /// Each `import<I>(...)`, by its span, and the interfaces they name, in
     /// the order of their spans.
     pub(super) interface_imports: HashMap<SourceSpan, InterfaceImport>,
@@ -554,6 +563,8 @@ struct SemanticRecords {
     /// proven every time it was checked: a trial, or a body checked again,
     /// that finds it unproven makes it unproven for good.
     proven_calls: HashMap<SourceSpan, bool>,
+    uncheckable_parameters: HashMap<SourceSpan, HashMap<usize, Type>>,
+    unchecked_calls: HashSet<SourceSpan>,
     /// Whether each generic function literal was found parametric every time
     /// it was checked.
     parametric: HashMap<SourceSpan, bool>,
@@ -1456,6 +1467,36 @@ impl Environment {
 
     /// Notes whether the call at `span` was proven, this time it is checked,
     /// to pass every one of its callee's entry checks.
+    /// Records that the parameter at `index` of the function literal at
+    /// `span` is of `value_type`, which no check at run time can establish.
+    pub(super) fn record_uncheckable_parameter(
+        &self,
+        span: &SourceSpan,
+        index: usize,
+        value_type: &Type,
+    ) {
+        if self.in_trial() {
+            return;
+        }
+        self.records
+            .borrow_mut()
+            .uncheckable_parameters
+            .entry(span.clone())
+            .or_default()
+            .insert(index, value_type.clone());
+    }
+
+    /// Records that the call at `span` passes values the checker did not
+    /// prove of the parameters they reach.
+    pub(super) fn record_unchecked_call(&self, span: &SourceSpan) {
+        if !self.in_trial() {
+            self.records
+                .borrow_mut()
+                .unchecked_calls
+                .insert(span.clone());
+        }
+    }
+
     pub(super) fn record_proven_call(&self, span: SourceSpan, proven: bool) {
         let mut records = self.records.borrow_mut();
         let entry = records.proven_calls.entry(span).or_insert(true);
@@ -1753,6 +1794,8 @@ impl Environment {
                 .filter(|(_, proven)| **proven)
                 .map(|(span, _)| span.clone())
                 .collect(),
+            uncheckable_parameters: records.uncheckable_parameters.clone(),
+            unchecked_calls: records.unchecked_calls.clone(),
             trusted_closures: records
                 .trusted_closures
                 .iter()

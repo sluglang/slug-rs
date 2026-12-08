@@ -150,6 +150,22 @@ stays for these calls only: every typed call, direct or through a `fn<...>`
 value, uses the proven entry. The test runner calls its test functions this
 way.
 
+Amended on 2026-12-07, when the removals were implemented: an entry check
+cannot establish a parameter of a `fn<...>`, `sink<T>`, `source<T>`, or
+`task<T>` type any more than `as` can, so a call through a bare `fn` could
+hand a function a `sink<num>` for its `sink<str>`. Such a call, and a call
+with a spread argument, which reaches the parameters unproven the same way,
+checks that the function it enters has no parameter of a type that holds
+one, or of a generic struct or enum whose fields do; one that has is the
+run-time error `annotation_mismatch`, naming the parameter (user decision,
+2026-12-07, over allowing a bare `fn` no arguments, or making it not
+callable). A parameter of a type parameter alone is allowed: values are
+immutable, so the function can only pass such a value on, compare, narrow,
+or return it, and the call gives `any|nil`. And a bare `fn` no longer
+serves where a `fn<...>` is expected, which let a value nothing established
+become a typed function. `@testWith` examples are such calls, so those of
+`slug.std`'s higher-order functions became `@test` functions.
+
 ### What is removed
 
 With every value at a type parameter, and every `fn<...>`, `source<T>`,

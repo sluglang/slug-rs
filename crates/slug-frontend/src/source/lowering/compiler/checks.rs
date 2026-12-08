@@ -273,6 +273,27 @@ impl Compiler {
         result
     }
 
+    /// Emits a check that the function on the stack, which stays there, may
+    /// be entered by the call at `site`, whose values the checker did not
+    /// prove: every one of its parameters' entry checks establishes its type.
+    pub(super) fn emit_unchecked_call_guard(state: &mut State, site: &SourceSpan) {
+        let failed = state.match_case(
+            MatchPattern::Constrained {
+                pattern: Box::new(MatchPattern::Wildcard),
+                constraint: MatchType::EntersUnchecked,
+            },
+            0,
+            site,
+        );
+        let end = state.jump(site);
+        state.patch(failed);
+        let message = state.constant(Value::string(
+            "a function whose parameters a check can establish\0a call through a bare `fn` or with a spread",
+        ));
+        state.emit(Op::CheckFailed(message), site);
+        state.patch(end);
+    }
+
     /// Emits the runtime checks the checker recorded at `site` whose places
     /// `wanted` selects, of the value on the stack, which stays there.
     pub(super) fn emit_checks(

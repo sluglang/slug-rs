@@ -1,0 +1,20 @@
+// A call through a bare `fn` gives values the checker did not prove, which
+// the function checks on entry. A parameter of a function type cannot be
+// checked, so such a call may not enter a function that has one; one whose
+// parameters are all checkable, a type parameter's included, it may.
+val ident = fn<T>(x:T, xs:list<T>):list<T> { xs :+ x }
+println((ident as fn)(3, [1, 2]))
+val apply = fn(f:fn<num, num>, x:num):num { f(x) }
+val wrong = fn():str {
+    defer onerror(e) { return match e { {type: t:str, msg: m:str} => "$t: $m"; _ => throw e } }
+    (apply as fn)(fn(y:str):str { y }, 1)
+    "called"
+}
+println(wrong())
+val spread = fn():str {
+    defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
+    val arguments = [fn(y:num):num { y }, 1] as list
+    apply(...arguments)
+    "called"
+}
+println(spread())

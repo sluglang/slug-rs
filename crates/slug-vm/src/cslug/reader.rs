@@ -394,6 +394,7 @@ impl<'a> Reader<'a> {
             }
             22 => Ok(MatchType::Text(self.string("match text type")?)),
             23 => Ok(MatchType::Number(self.i64("match number type")?)),
+            25 => Ok(MatchType::EntersUnchecked),
             _ => Err(Error::InvalidStructure("match type kind".into())),
         }
     }
@@ -450,11 +451,17 @@ impl<'a> Reader<'a> {
                 ),
                 _ => return Err(Error::InvalidStructure("parameter kinds".into())),
             };
+            let uncheckable = match self.byte("parameter uncheckable type")? {
+                0 => None,
+                1 => Some(self.string("parameter uncheckable type")?),
+                _ => return Err(Error::InvalidStructure("parameter uncheckable type".into())),
+            };
             parameters.push(ParameterSignature {
                 name,
                 has_default,
                 variadic,
                 kinds,
+                uncheckable,
             });
         }
         let callable_identity = match self.byte("chunk callable identity")? {

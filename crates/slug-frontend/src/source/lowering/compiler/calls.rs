@@ -119,6 +119,9 @@ impl Compiler {
             .all(|argument| matches!(argument, CallArgument::Positional(_)));
         if !import {
             self.expression(state, callee)?;
+            if self.unchecked_calls.contains(&expression.span) {
+                Self::emit_unchecked_call_guard(state, &expression.span);
+            }
         }
         // A module function can be read after the arguments when
         // they cannot run code that would rebind it. Natives keep

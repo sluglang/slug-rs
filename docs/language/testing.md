@@ -9,8 +9,11 @@ one run reports every failing test.
 
 `lib/slug/test/runner.slug` supplies `slug.test.runner`. Tag ordinary
 zero-argument test functions with `@test` and input/result examples with
-`@testWith([arguments...], expected, ...)`. Export declarations that the test
-entry should discover, then put this entry in `tests/all.slug`:
+`@testWith([arguments...], expected, ...)`. An example's arguments are data
+the checker does not type, so a function whose parameters include one of a
+function, sink, source, or task type is tested with `@test` instead, calling
+it with typed arguments. Export declarations that the test entry should
+discover, then put this entry in `tests/all.slug`:
 
 ```slug
 val runner = import("slug.test.runner")

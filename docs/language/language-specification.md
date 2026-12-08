@@ -1287,11 +1287,20 @@ conversion to a type that holds any other is the source error
   what a function returns and accepts, what a task finishes with, and what a
   channel accepts or delivers. A check sees only the value's kind, so `as`
   converts to the bare `fn`, `task`, `sink`, or `source`, which say no more;
-  every task and source is a `task<any|nil>` and a `source<any|nil>`. A call
-  through a bare `fn` takes any arguments, which the function called checks
-  on entry, and gives `any|nil`. A typed function, task, or channel end comes
-  from where it is made: a typed parameter, a record or enum that holds it, a
-  union narrowed by `match`, or `import<I>(...)` for code chosen at run time.
+  every task and source is a `task<any|nil>` and a `source<any|nil>`. A bare
+  `fn` serves only where a bare `fn` is expected: `val g:fn<num, num> = f`
+  for an `f:fn` is a type mismatch. A typed function, task, or channel end
+  comes from where it is made: a typed parameter, a record or enum that holds
+  it, a union narrowed by `match`, or `import<I>(...)` for code chosen at run
+  time.
+- A call through a bare `fn`, or with a spread argument, passes values the
+  checker did not prove, which the function called checks on entry; it gives
+  `any|nil`. A parameter whose type no entry check can establish, one that
+  holds a `fn<...>`, `sink<T>`, `source<T>`, or `task<T>`, or a generic
+  struct or enum whose fields do, cannot be checked so: such a call to a
+  function that has one is the run-time error `annotation_mismatch`, naming
+  the parameter. A parameter of a type parameter alone is fine: the function
+  can only pass the value on, compare, narrow, or return it.
 
 A `foreign` declaration's result is checked in full when the host function
 returns, so it too must be such a type, except in the host's `slug.builtin`

@@ -150,8 +150,8 @@ export val check = fn(function:fn, arguments:any|nil, expected:any|nil):Failure|
  * Runs a function tagged `@test`, returning `nil` when it passes and
  * otherwise a failure map, as `check` returns.
  */
-export val runTest = fn(function:fn<any|nil>):Failure|nil {
-    val outcome = attempt(function)
+export val runTest = fn(function:fn):Failure|nil {
+    val outcome = attempt(fn() { function() })
     if (outcome.threw) {
         describeThrown(outcome.value)
     } else if (outcome.value == false) {

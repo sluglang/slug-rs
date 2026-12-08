@@ -1,0 +1,6 @@
+// A bare `fn` says nothing of what it takes or returns, and no check can
+// find out, so it does not serve where a function type is expected.
+val v:any|nil = fn(x:num):num { x + 1 }
+val f = v as fn
+val g:fn<num, num> = f
+g(1)

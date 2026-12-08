@@ -163,7 +163,11 @@ impl Type {
                 _ => false,
             },
             Self::Record { fields, map } => self.conforms_to_record(fields, *map),
+            // A bare `fn` says nothing of what it takes or returns, and no
+            // check can find out, so it serves only where a bare one is
+            // expected; and a bare `task` only where one of any value is.
             Self::Function(expected) => match self {
+                Self::Function(None) => expected.is_none(),
                 Self::Function(actual) => {
                     proving()
                         || optional_signature_assignable(actual.as_deref(), expected.as_deref())
@@ -171,6 +175,7 @@ impl Type {
                 _ => false,
             },
             Self::Task(expected) => match self {
+                Self::Task(None) => expected.as_deref().is_none_or(Self::accepts_every_value),
                 Self::Task(actual) => {
                     proving()
                         || optional_covariant_assignable(actual.as_deref(), expected.as_deref())

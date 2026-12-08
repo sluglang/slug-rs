@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Breaking:** a bare `fn` no longer serves where a function type is
+  expected: `val g:fn<num, num> = f` for an `f:fn`, or passing it to a
+  `fn<...>` parameter, is a type mismatch, since no check can establish what
+  it takes or returns. A call through a bare `fn` or with a spread argument
+  to a function with a parameter no entry check can establish, a `fn<...>`,
+  `sink<T>`, `source<T>`, or `task<T>`, or a generic struct or enum holding
+  one, is the run-time error `annotation_mismatch` naming the parameter.
+  `@testWith` examples of such functions, as `slug.std`'s `map` and
+  `filter`, move to `@test` functions; `slug.test`'s `runTest` takes a bare
+  `fn`.
+
 - **Breaking:** what host code gives is checked in full where it enters. A
   `foreign` result is checked against its annotation deeply, as `as` checks:
   a `list<str>` result holding a number is an `annotation_mismatch` naming

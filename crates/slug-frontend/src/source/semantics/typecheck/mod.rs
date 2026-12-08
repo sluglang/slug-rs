@@ -768,33 +768,57 @@ fn require(expected: &Type, actual: &Type, span: &SourceSpan) -> Result<(), Sour
         } else {
             ""
         };
-        // A value of any type, as an element of a bare `list` or a field of
-        // parsed JSON, is narrowed or converted before it is used as one.
-        let any = if actual.contains_part(&|part| matches!(part, Type::Any))
-            && !expected.contains_part(&|part| matches!(part, Type::Any))
+        // A type parameter of a generic callee names nothing where the
+        // value is: the examples show `num` in its place.
+        let example = (0..32)
+            .filter(|index| {
+                expected.contains_part(&|part| matches!(part, Type::Generic(i) if i == index))
+            })
+            .map(|index| (index, Type::Num))
+            .collect::<HashMap<_, _>>();
+        let (example, uncheckable) = if example.is_empty() {
+            (
+                expected_display.clone(),
+                calls::uncheckable_reason(expected).is_some(),
+            )
+        } else {
+            let example = substitute(expected, &example);
+            (
+                example.to_string(),
+                calls::uncheckable_reason(&example).is_some(),
+            )
+        };
+        // A bare `fn` or `task` promises nothing a check could keep.
+        let bare = if uncheckable
+            && actual.contains_part(&|part| matches!(part, Type::Function(None) | Type::Task(None)))
         {
-            // A type parameter of a generic callee names nothing where the
-            // value is: the examples show `num` in its place.
-            let example = (0..32)
-                .filter(|index| {
-                    expected.contains_part(&|part| matches!(part, Type::Generic(i) if i == index))
-                })
-                .map(|index| (index, Type::Num))
-                .collect::<HashMap<_, _>>();
-            let example = if example.is_empty() {
-                expected_display.clone()
-            } else {
-                substitute(expected, &example).to_string()
-            };
+            "; a bare `fn` or `task` says nothing of what it takes, returns, or finishes \
+             with, and no check at run time can find out: keep the type from where the \
+             value is made, as a typed parameter, a record or enum that holds it, or \
+             `import<I>(...)` for code chosen at run time"
+        } else {
+            ""
+        };
+        // A value of any type, as an element of a bare `list` or a field of
+        // parsed JSON, is narrowed or converted before it is used as one; to
+        // a type no check can establish, it cannot be.
+        let any = if !actual.contains_part(&|part| matches!(part, Type::Any))
+            || expected.contains_part(&|part| matches!(part, Type::Any))
+        {
+            String::new()
+        } else if uncheckable {
+            "; a value of any type is narrowed first, and to this type it cannot be: \
+             no check at run time can establish it, so keep the type from where the value \
+             is made"
+                .to_owned()
+        } else {
             format!(
                 "; a value of any type is narrowed first: match it by its type, or convert it \
                  with `as`, as `value as {example}`, or give where it comes from a type, as \
                  `list<{example}>` for a bare `list`"
             )
-        } else {
-            String::new()
         };
-        let detail = format!("{detail}{literal}{any}");
+        let detail = format!("{detail}{literal}{bare}{any}");
         Err(SourceError::semantic(
             SourceErrorCode::TypeMismatch,
             format!("expected {expected_display}, got {actual_display}{detail}"),

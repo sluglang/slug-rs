@@ -141,6 +141,40 @@ fn as_refuses_a_promise_about_later_and_keeps_its_bare_kind() {
 }
 
 #[test]
+fn a_bare_kind_does_not_serve_where_its_promise_is_expected() {
+    for (body, expected, why) in [
+        (
+            "val v:any|nil = 1\nval f = v as fn\nval g:fn<num, num> = f\n",
+            "expected fn<num, num>, got fn",
+            "no check at run time can find out",
+        ),
+        (
+            "val v:any|nil = 1\nval f = v as fn\nval r:{run: fn<num>} = {run: f}\n",
+            "field `run` is fn, but must be fn<num>",
+            "no check at run time can find out",
+        ),
+        // A bare `task` is one of `any|nil`.
+        (
+            "val v:any|nil = 1\nval t = v as task\nval u:task<num> = t\n",
+            "expected task<num>, got task<any|nil>",
+            "to this type it cannot be",
+        ),
+    ] {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::TypeMismatch, "{body}");
+        assert!(
+            error.message.contains(expected),
+            "{body}: {}",
+            error.message
+        );
+        assert!(error.message.contains(why), "{body}: {}", error.message);
+    }
+    // A bare `task` serves where a task of any value is expected.
+    compile_with_builtins("val v:any|nil = 1\nval t = v as task\nval u:task<any|nil> = t\n")
+        .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
 fn a_foreign_result_is_a_type_its_check_can_establish() {
     for (body, kind) in [
         ("foreign f = fn():fn<num>\n", "a function type"),

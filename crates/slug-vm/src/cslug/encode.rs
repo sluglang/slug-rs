@@ -524,6 +524,7 @@ pub(super) fn encode_match_type(
             output.push(23);
             uleb_u64((value.unsigned_abs() << 1) - u64::from(*value < 0), output);
         }
+        MatchType::EntersUnchecked => output.push(25),
         MatchType::DeclaredStruct { path, line, column } => {
             output.push(21);
             string(path, output);
@@ -579,6 +580,13 @@ pub(super) fn encode_chunk(chunk: &CompiledChunk, output: &mut Vec<u8>) -> Resul
             Some(kinds) => {
                 output.push(1);
                 uleb(kinds as usize, output);
+            }
+        }
+        match &parameter.uncheckable {
+            None => output.push(0),
+            Some(value_type) => {
+                output.push(1);
+                string(value_type, output);
             }
         }
     }

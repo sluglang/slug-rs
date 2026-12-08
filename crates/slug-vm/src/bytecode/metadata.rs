@@ -262,6 +262,10 @@ pub struct ParameterSignature {
     /// when it has one: a call to an overload set the compiler could not
     /// resolve takes a member whose parameters accept its arguments.
     pub kinds: Option<u32>,
+    /// The parameter's type, when no check at run time can establish it, as
+    /// `fn<num, num>` or a type parameter: a call whose values the compiler
+    /// did not prove may not enter the function.
+    pub uncheckable: Option<String>,
 }
 
 /// Retained evaluated tag metadata for a top-level source declaration.
@@ -388,6 +392,10 @@ pub enum MatchType {
         line: u32,
         column: u32,
     },
+    /// A function that a call whose values the compiler did not prove may
+    /// enter, as one through a bare `fn`: one whose every parameter's entry
+    /// check establishes its type. Host functions check their own.
+    EntersUnchecked,
 }
 
 /// One source-order case consumed by the private select instruction.

@@ -447,6 +447,11 @@ impl Compiler {
                 has_default: parameter.default.is_some(),
                 variadic: parameter.variadic,
                 kinds: self.parameter_kinds(&expression.span, index),
+                uncheckable: self
+                    .uncheckable_parameters
+                    .get(&expression.span)
+                    .and_then(|parameters| parameters.get(&index))
+                    .map(ToString::to_string),
             })
             .collect();
         let index = self.chunks.len();

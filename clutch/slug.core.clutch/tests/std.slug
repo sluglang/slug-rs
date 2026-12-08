@@ -1,4 +1,4 @@
-val {map, range, times, any, all, contains, hasKey, sort, must, Result, or, orElse, orThrow, filter, find} = import("slug.std")
+val {map, range, times, any, all, contains, hasKey, sort, must, Result, or, orElse, orThrow, filter, find, each, reduce, flatMap} = import("slug.std")
 val std = import("slug.std")
 val {assertEqual, assertThrows} = import("slug.test")
 
@@ -162,4 +162,28 @@ val filterAndFindNarrowByTheirPredicate = fn() {
     assertEqual([risen[0].home, len(others), len(piped)], ["Elmby", 1, 1])
     val first:War|nil = find(events, fn(e) { e.kind == "war" })
     assertEqual(first, {kind: "war", by: 1, last: 3})
+}
+
+// Examples of the functions that take a function, which a `@testWith`
+// example cannot give: its values reach the function unchecked, and no
+// check can establish a function's type.
+@test
+val higherOrderExamples = fn() {
+    assertEqual(map([1, 2], fn(n:num):num { n * 2 }), [2, 4])
+    assertEqual(each([1, 2], fn(n:num):num { n * 2 }), nil)
+    assertEqual(each([], fn(n:num):num { n }), nil)
+    assertEqual(filter([1, 2, 3, 4], fn(v:num):bool { v % 2 == 0 }), [2, 4])
+    val add = fn(a:num, b:num):num { a + b }
+    assertEqual(reduce([], 0, add), 0)
+    assertEqual(reduce([1, 2, 3], 0, add), 6)
+    assertEqual(reduce([1, 2, 3], 9, add), 15)
+    assertEqual(flatMap([1, 2, 3], fn(n:num):list<num> { [n, n] }), [1, 1, 2, 2, 3, 3])
+    assertEqual(flatMap([1, 2, 3], fn(n:num):list<num> { if (n % 2 == 0) { [n] } else { [] } }), [2])
+    assertEqual(any([1, 2, 3], fn(n:num):bool { n > 2 }), true)
+    assertEqual(any([1, 2, 3], fn(n:num):bool { n > 3 }), false)
+    assertEqual(any([], fn(n:num):bool { true }), false)
+    assertEqual(any([nil], fn(v:nil):bool { v == nil }), true)
+    assertEqual(all([1, 2, 3], fn(n:num):bool { n > 0 }), true)
+    assertEqual(all([1, 2, 3], fn(n:num):bool { n > 1 }), false)
+    assertEqual(all([], fn(n:num):bool { false }), true)
 }

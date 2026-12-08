@@ -728,6 +728,7 @@ fn matches_type_in(
                     Ok(matches && matches_type(element, value, operands)?)
                 })
         }
+        MatchType::EntersUnchecked => Ok(uncheckable_parameter(value).is_none()),
         MatchType::DeclaredStruct { path, line, column } => Ok(matches!(
             value,
             Value::Struct(actual) if actual.schema.declared_at.as_ref().is_some_and(|declared| {
@@ -781,6 +782,12 @@ fn matches_type_in(
 /// as a path from the value such as `.children[0].value`, that part's type,
 /// and the type it must have. `None` when the value fails as a whole.
 pub(super) fn first_mismatch(constraint: &MatchType, value: &Value) -> Option<String> {
+    if let MatchType::EntersUnchecked = constraint {
+        let (name, value_type) = uncheckable_parameter(value)?;
+        return Some(format!(
+            "its parameter `{name}` is {value_type}, which no check at run time can establish"
+        ));
+    }
     let (path, actual, expected) = mismatch_in(constraint, value, None)?;
     Some(format!(
         "the part `{path}` is {actual}, but must be {expected}"
@@ -891,6 +898,26 @@ fn mismatch_in(
 }
 
 /// `constraint` as a failed check names the type a part must have.
+/// The first parameter of the function `value`, by name and type, whose
+/// type no check at run time can establish: of an overload set, of any of
+/// its members.
+fn uncheckable_parameter(value: &Value) -> Option<(String, String)> {
+    match value {
+        Value::Closure(closure) => {
+            let chunk = closure.program.chunk(closure.chunk)?;
+            chunk.parameters.iter().find_map(|parameter| {
+                parameter
+                    .uncheckable
+                    .as_ref()
+                    .map(|value_type| (parameter.name.clone(), value_type.clone()))
+            })
+        }
+        Value::Overloads(members) => members.iter().find_map(uncheckable_parameter),
+        Value::Binding { .. } => uncheckable_parameter(&value.resolve().ok()?),
+        _ => None,
+    }
+}
+
 fn match_type_text(constraint: &MatchType) -> String {
     let join = |types: &mut dyn Iterator<Item = &MatchType>, separator: &str| {
         types
@@ -915,6 +942,7 @@ fn match_type_text(constraint: &MatchType) -> String {
             format!("map<{}, {}>", match_type_text(key), match_type_text(value))
         }
         MatchType::Function => "fn".into(),
+        MatchType::EntersUnchecked => "a function whose parameters a check can establish".into(),
         MatchType::Task => "task".into(),
         MatchType::Sink => "sink".into(),
         MatchType::Source => "source".into(),
