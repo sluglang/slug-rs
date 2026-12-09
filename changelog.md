@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** `project.toml` marks a project root in place of
+  `slug.toml`, which is now configuration only. Add a `project.toml`, empty
+  or with the project's `name`, `version`, `requires-slug`, and
+  `[programs]`, to every project; its `requires-slug` is checked on every
+  run.
 - A clutch's `clutch.toml` can state its `name` (which must match its
   directory), its `version` (`MAJOR.MINOR.PATCH`), and `requires-slug`, the
   lowest Slug it runs on; an older Slug reports an error naming both
@@ -26,10 +31,13 @@
   `#!/usr/bin/env slug` line and the executable bit when it has programs.
   It compiles every module from the archive it wrote, so a relative import
   fails there, and leaves nothing behind when packing fails.
-- `slug pack` packs a project in the standard layout too: a root
-  `clutch.toml` gives its `name` and `version`, every `.slug` file under
+- `slug pack` packs a project in the standard layout too: its
+  `project.toml` gives its `name` and `version`, every `.slug` file under
   `src/` becomes a module, and `src/main.slug` becomes its program unless
   it lists others. `slug.toml` and `assets/` go in; `tests/` stay out.
+- `slug path/to/project[:program]` runs a project's program from source,
+  with the program's module as its entry module, as its packed archive
+  would.
 - The module `main` is private to its clutch: no repository indexes it,
   and only its own clutch's modules and the entry program import it, so
   every app can have one.

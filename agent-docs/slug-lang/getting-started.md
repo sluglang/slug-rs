@@ -41,6 +41,7 @@ concurrency features than the full desktop runner.
 application/
     AGENTS.md
     slug-lang/
+    project.toml
     slug.toml
     src/
         main.slug
@@ -52,13 +53,15 @@ application/
     clutch/
 ```
 
-An empty `slug.toml` is enough to mark a project. `src/` is its module root,
+An empty `project.toml` is enough to mark a project; `slug.toml` beside it
+is optional and holds configuration only. `src/` is its module root,
 so `src/app/greeting.slug` is imported as `import("app.greeting")`.
 Imports search the importing file's directory, then `src/`, then the library
 root, then clutch providers. The project root itself is not a module search
 directory. Avoid names that accidentally shadow library modules.
 
-The runner discovers the nearest `slug.toml` at or above the entry file.
+The runner discovers the nearest `project.toml` at or above the entry file.
+`slug .` runs the project's `src/main.slug`.
 `assets/` holds files embedded with `asset("name")`; `clutch/` is optional for
 project providers. These directory names are fixed. Create only what you need.
 

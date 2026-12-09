@@ -882,52 +882,117 @@ fn pack_directory(root: &Path) -> Result<PackedClutch, String> {
     finish_pack(root, info, files)
 }
 
-/// Packs the project at `root`, canonical: its root `clutch.toml`, with
-/// `[modules]` made from the `.slug` files under `src/`.
-fn pack_project(root: &Path) -> Result<PackedClutch, String> {
-    let shown = root.display();
-    if !root.join("slug.toml").is_file() || !root.join("src").is_dir() {
+/// The file whose presence marks a project root, and which gives the
+/// project's identity and programs.
+pub const PROJECT_FILE: &str = "project.toml";
+
+/// What a project's `project.toml` says about it, with its programs
+/// completed from `src/`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ProjectInfo {
+    pub name: Option<String>,
+    pub version: Option<ClutchVersion>,
+    pub requires_slug: Option<ClutchVersion>,
+    /// Each program's name and the module it runs, which is a file under
+    /// `src/`.
+    pub programs: BTreeMap<String, String>,
+    /// The program run when none is named: `default-program`, or the only
+    /// program.
+    pub default_program: Option<String>,
+}
+
+/// Reads the `project.toml` at project root `root`: checks its keys and
+/// identity, and that this Slug meets its `requires-slug`. It does not look
+/// at `src/`, so it is cheap enough for every run in the project.
+///
+/// # Errors
+///
+/// Returns a message when the file cannot be read, holds a key a project
+/// does not take, or requires a later Slug.
+pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
+    let table = read_project_table(root)?;
+    let (name, version, requires_slug) =
+        parse_identity(&table).map_err(|message| project_error(root, &message))?;
+    if let Some(required) = requires_slug
+        && ClutchVersion::slug() < required
+    {
+        let project = name
+            .as_deref()
+            .map_or_else(|| root.display().to_string(), |name| format!("`{name}`"));
         return Err(format!(
-            "{shown} is not a clutch directory, whose name ends in `.clutch`, or a project, with `slug.toml` and `src/`"
+            "{project} requires Slug {required} or later; this is Slug {}",
+            ClutchVersion::slug()
         ));
     }
-    if root.join("clutch/manifest.toml").exists() {
+    Ok(ProjectInfo {
+        name,
+        version,
+        requires_slug,
+        ..ProjectInfo::default()
+    })
+}
+
+/// Reads the project at project root `root`, with its programs: those its
+/// `project.toml` lists, each a module under `src/`, or, when it lists none
+/// and `src/main.slug` exists, the one program `main`, named after the
+/// project.
+///
+/// # Errors
+///
+/// Returns a message as [`read_project_identity`] does, or when a program
+/// names a module that is not under `src/`.
+pub fn read_project_info(root: &Path) -> Result<ProjectInfo, String> {
+    let project = load_project(root)?;
+    let manifest = project.manifest;
+    let default_program = manifest.default_program.clone().or_else(|| {
+        (manifest.programs.len() == 1)
+            .then(|| manifest.programs.keys().next().cloned())
+            .flatten()
+    });
+    Ok(ProjectInfo {
+        name: manifest.name,
+        version: manifest.version,
+        requires_slug: manifest.requires_slug,
+        programs: manifest.programs,
+        default_program,
+    })
+}
+
+/// A project read as the clutch it packs to.
+struct Project {
+    manifest: ClutchManifest,
+    /// The clutch manifest: `project.toml` with `[modules]`, and with the
+    /// default program when it lists none.
+    generated: String,
+    /// Each module source, by its path in the project.
+    sources: BTreeMap<String, Vec<u8>>,
+}
+
+fn load_project(root: &Path) -> Result<Project, String> {
+    read_project_identity(root)?;
+    let mut table = read_project_table(root)?;
+    let mut sources = BTreeMap::new();
+    if root.join("src").is_dir() {
+        pack_folder(
+            &root.join("src"),
+            "src",
+            &|name| {
+                Path::new(name)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    == Some("slug")
+            },
+            &mut sources,
+        )?;
+    }
+    if sources.is_empty() {
         return Err(format!(
-            "{shown} indexes its own clutches in clutch/manifest.toml, which an archive cannot carry yet"
+            "{} has no modules: a project's modules are the `.slug` files under its src/",
+            root.display()
         ));
     }
-    let manifest_path = root.join("clutch.toml");
-    let source = fs::read_to_string(&manifest_path).map_err(|error| {
-        format!(
-            "a project needs a clutch.toml at its root, with its `name` and `version`, to be packed: {error}"
-        )
-    })?;
-    let mut table = source
-        .parse::<toml::Table>()
-        .map_err(|error| format!("invalid TOML in {}: {error}", manifest_path.display()))?;
-    for (key, reason) in [
-        ("modules", "they are the `.slug` files under src/"),
-        ("tests", "a project's tests are not packed"),
-        ("native", "native clutch archives are not supported yet"),
-    ] {
-        if table.contains_key(key) {
-            return Err(format!("a project's clutch.toml has no `{key}`: {reason}"));
-        }
-    }
-    let mut files = BTreeMap::new();
-    pack_folder(
-        &root.join("src"),
-        "src",
-        &|name| {
-            Path::new(name)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                == Some("slug")
-        },
-        &mut files,
-    )?;
     let mut modules = toml::Table::new();
-    for member in files.keys() {
+    for member in sources.keys() {
         let identity = member
             .strip_prefix("src/")
             .and_then(|path| path.strip_suffix(".slug"))
@@ -942,32 +1007,103 @@ fn pack_project(root: &Path) -> Result<PackedClutch, String> {
         entry.insert("source".into(), toml::Value::String(member.clone()));
         modules.insert(identity, toml::Value::Table(entry));
     }
-    if !table.contains_key("programs")
-        && modules.contains_key(PRIVATE_MAIN)
-        && let Some(name) = table.get("name").and_then(toml::Value::as_str)
-    {
+    if !table.contains_key("programs") && modules.contains_key(PRIVATE_MAIN) {
+        let name = table
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .unwrap_or(PRIVATE_MAIN)
+            .to_owned();
         let mut programs = toml::Table::new();
-        programs.insert(name.to_owned(), toml::Value::String(PRIVATE_MAIN.into()));
+        programs.insert(name, toml::Value::String(PRIVATE_MAIN.into()));
         table.insert("programs".into(), toml::Value::Table(programs));
     }
     table.insert("modules".into(), toml::Value::Table(modules));
     let generated = toml::to_string(&table)
         .map_err(|error| format!("cannot write the clutch manifest: {error}"))?;
-    let manifest = parse_manifest(&generated)?;
-    check_packable(&manifest, "the project's clutch.toml")?;
-    let name = manifest.name.clone().unwrap_or_default();
-    if let Some(required) = manifest.requires_slug
-        && ClutchVersion::slug() < required
-    {
+    let manifest = parse_manifest(&generated).map_err(|message| {
+        project_error(
+            root,
+            &message.replace("`modules` does not list", "is not a module under src/"),
+        )
+    })?;
+    Ok(Project {
+        manifest,
+        generated,
+        sources,
+    })
+}
+
+/// The table in `root`'s `project.toml`, refusing the keys a project does
+/// not take.
+fn read_project_table(root: &Path) -> Result<toml::Table, String> {
+    let path = root.join(PROJECT_FILE);
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let table = source
+        .parse::<toml::Table>()
+        .map_err(|error| format!("invalid TOML in {}: {error}", path.display()))?;
+    for (key, reason) in [
+        (
+            "modules",
+            "a project's modules are the `.slug` files under src/",
+        ),
+        ("tests", "a project's tests are the programs in tests/"),
+        (
+            "native",
+            "a project's native code is in its clutches under clutch/",
+        ),
+    ] {
+        if table.contains_key(key) {
+            return Err(project_error(
+                root,
+                &format!("`{key}` is not a project key: {reason}"),
+            ));
+        }
+    }
+    require_keys(
+        &table,
+        &[
+            "name",
+            "version",
+            "requires-slug",
+            "programs",
+            "default-program",
+        ],
+        "project",
+    )
+    .map_err(|message| project_error(root, &message))?;
+    Ok(table)
+}
+
+fn project_error(root: &Path, message: &str) -> String {
+    format!("{}: {message}", root.join(PROJECT_FILE).display())
+}
+
+/// Packs the project at `root`, canonical: its `project.toml`, with
+/// `[modules]` made from the `.slug` files under `src/`.
+fn pack_project(root: &Path) -> Result<PackedClutch, String> {
+    let shown = root.display();
+    if !root.join(PROJECT_FILE).is_file() {
         return Err(format!(
-            "`{name}` requires Slug {required} or later; this is Slug {}",
-            ClutchVersion::slug()
+            "{shown} is not a clutch directory, whose name ends in `.clutch`, or a project, with a project.toml"
         ));
     }
+    if root.join("clutch/manifest.toml").exists() {
+        return Err(format!(
+            "{shown} indexes its own clutches in clutch/manifest.toml, which an archive cannot carry yet"
+        ));
+    }
+    let Project {
+        manifest,
+        generated,
+        mut sources,
+    } = load_project(root)?;
+    check_packable(&manifest, "project.toml")?;
+    let name = manifest.name.clone().unwrap_or_default();
     let configuration = fs::read_to_string(root.join("slug.toml")).ok();
     let info = clutch_info(name, manifest, configuration);
-    files.insert("clutch.toml".to_owned(), generated.into_bytes());
-    finish_pack(root, info, files)
+    sources.insert("clutch.toml".to_owned(), generated.into_bytes());
+    finish_pack(root, info, sources)
 }
 
 /// Requires the `name` and `version` an archive is named by, and no native

@@ -382,25 +382,27 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS
 }
 
-/// Runs the entry program `path` names: a clutch's program or a source file.
+/// Runs the entry program `path` names: a clutch's program, a project's
+/// program, or a source file.
 fn run_entry(
     path: &str,
     program_arguments: &[String],
     json: bool,
     allow_unexported: bool,
 ) -> ExitCode {
-    match clutch_target(path) {
-        Some((clutch, program)) => {
-            run_clutch(clutch, program, program_arguments, json, allow_unexported)
-        }
-        None => run(path, program_arguments, json, allow_unexported),
+    if let Some((clutch, program)) = clutch_target(path) {
+        return run_clutch(clutch, program, program_arguments, json, allow_unexported);
     }
+    if let Some((project, program)) = project_target(path) {
+        return run_project(project, program, program_arguments, json, allow_unexported);
+    }
+    run(path, None, program_arguments, json, allow_unexported)
 }
 
 /// Reads an entry source and builds the desktop loader that resolves its imports.
@@ -443,6 +445,7 @@ fn load_entry_source(path: &str, json: bool) -> Result<(String, String, DesktopL
         || entry_layout(&resolved_path, path),
         ProgramLayout::module_root,
     );
+    check_project(&layout, json)?;
     let entry_module = resolved_path
         .file_stem()
         .and_then(|name| name.to_str())
@@ -581,6 +584,9 @@ fn run_artifact(path: &str, program_arguments: &[String], json: bool) -> ExitCod
     };
     let artifact_path = Path::new(path);
     let layout = ProgramLayout::discover(program_directory(artifact_path));
+    if let Err(code) = check_project(&layout, json) {
+        return code;
+    }
     let entry_module = artifact_path
         .file_stem()
         .and_then(|name| name.to_str())
@@ -641,7 +647,15 @@ fn run_artifact(path: &str, program_arguments: &[String], json: bool) -> ExitCod
     }
 }
 
-fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: bool) -> ExitCode {
+/// Runs the source program at `path`, as module `entry_module`, or as the
+/// module its file name names.
+fn run(
+    path: &str,
+    entry_module: Option<&str>,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
     let configured_source_root = env::var_os("SLUG_FIXTURE_MODULE_ROOT").map(PathBuf::from);
     let slug_home = slug::slug_home();
     let library_root = default_library_root(slug_home.as_deref());
@@ -665,10 +679,15 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
         || entry_layout(&resolved_path, path),
         ProgramLayout::module_root,
     );
-    let entry_module = resolved_path
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
+    if let Err(code) = check_project(&layout, json) {
+        return code;
+    }
+    let entry_module = entry_module.unwrap_or_else(|| {
+        resolved_path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+    });
     let (vm, loader) = match build_default_host_vm(
         &layout,
         slug_home.as_deref(),
@@ -690,6 +709,119 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
         json,
         allow_unexported,
     )
+}
+
+/// Checks the `project.toml` of the layout's project, if it is in one: its
+/// keys, and that this Slug meets its `requires-slug`.
+fn check_project(layout: &ProgramLayout, json: bool) -> Result<(), ExitCode> {
+    match layout
+        .project()
+        .map(slug_desktop_loader::read_project_identity)
+    {
+        Some(Err(message)) => {
+            eprint_startup_error("host", "project", message, json);
+            Err(ExitCode::from(1))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The project directory an entry argument names, `path` or
+/// `path:program`, with the program when it names one; `None` when the
+/// argument names no directory.
+fn project_target(argument: &str) -> Option<(&str, Option<&str>)> {
+    if Path::new(argument).is_dir() {
+        return Some((argument, None));
+    }
+    let (path, program) = argument.rsplit_once(':')?;
+    (!path.is_empty() && Path::new(path).is_dir()).then_some((path, Some(program)))
+}
+
+/// Runs `program`, or the default program, of the project whose root is
+/// `path`, from its source under `src/`.
+fn run_project(
+    path: &str,
+    program: Option<&str>,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let root = Path::new(path);
+    if !root.join(slug::PROJECT_MARKER).is_file() {
+        eprint_startup_error(
+            "usage",
+            "run",
+            format!(
+                "{path} is a directory but not a project: a project's root holds {}",
+                slug::PROJECT_MARKER
+            ),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    let info = match slug_desktop_loader::read_project_info(root) {
+        Ok(info) => info,
+        Err(message) => {
+            eprint_startup_error("host", "project", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let module = match choose_program(
+        path,
+        &info.programs,
+        info.default_program.as_deref(),
+        program,
+        "its project.toml lists none in [programs], and it has no src/main.slug",
+    ) {
+        Ok(module) => module,
+        Err(message) => {
+            eprint_startup_error("usage", "run", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let source = root
+        .join("src")
+        .join(format!("{}.slug", module.replace('.', "/")));
+    run(
+        &source.to_string_lossy(),
+        Some(module),
+        program_arguments,
+        json,
+        allow_unexported,
+    )
+}
+
+/// The module of `program`, or of the default program, among `programs` of
+/// the clutch or project at `path`; `none` says why it has none.
+fn choose_program<'a>(
+    path: &str,
+    programs: &'a std::collections::BTreeMap<String, String>,
+    default_program: Option<&'a str>,
+    program: Option<&'a str>,
+    none: &str,
+) -> Result<&'a str, String> {
+    let listed = || {
+        programs
+            .keys()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if programs.is_empty() {
+        return Err(format!("{path} has no programs to run: {none}"));
+    }
+    let Some(name) = program.or(default_program) else {
+        return Err(format!(
+            "{path} has several programs and no default-program; name one, as {path}:<program>: {}",
+            listed()
+        ));
+    };
+    programs.get(name).map(String::as_str).ok_or_else(|| {
+        format!(
+            "{path} has no program `{name}`; its programs are {}",
+            listed()
+        )
+    })
 }
 
 /// The clutch an entry argument names, `path` or `path:program`, with the
@@ -719,33 +851,18 @@ fn run_clutch(
             return ExitCode::from(1);
         }
     };
-    let listed = || {
-        info.programs
-            .keys()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let usage = |message: String| {
-        eprint_startup_error("usage", "run", message, json);
-        ExitCode::from(1)
-    };
-    if info.programs.is_empty() {
-        return usage(format!(
-            "{path} has no programs to run: its clutch.toml lists none in [programs]"
-        ));
-    }
-    let Some(name) = program.or(info.default_program.as_deref()) else {
-        return usage(format!(
-            "{path} has several programs and no default-program; name one, as {path}:<program>: {}",
-            listed()
-        ));
-    };
-    let Some(module) = info.programs.get(name) else {
-        return usage(format!(
-            "{path} has no program `{name}`; its programs are {}",
-            listed()
-        ));
+    let module = match choose_program(
+        path,
+        &info.programs,
+        info.default_program.as_deref(),
+        program,
+        "its clutch.toml lists none in [programs]",
+    ) {
+        Ok(module) => module,
+        Err(message) => {
+            eprint_startup_error("usage", "run", message, json);
+            return ExitCode::from(1);
+        }
     };
     let slug_home = slug::slug_home();
     let (vm, loader) = match slug::build_clutch_host_vm(

@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-11-15). Prerequisite of
+Accepted (2026-11-15). The marker file is superseded by `project.toml`
+([project manifest](2026-12-08-project-manifest.md), 2026-12-08); the
+search rules below stand. Prerequisite of
 [layered clutch repositories](2026-11-15-layered-clutch-repositories.md).
 Implementation: [project roots and layered clutches](../planning/completed/project-roots-and-layered-clutches.md).
 

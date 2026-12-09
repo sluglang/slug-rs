@@ -198,7 +198,7 @@ importer-relative rule:
 
 ```text
 robot/
-  slug.toml
+  project.toml
   src/robot.slug        the logic: `import("robot")`
   src/main.slug         the entry program
   tests/all.slug        `slug tests/all.slug` imports robot and moves

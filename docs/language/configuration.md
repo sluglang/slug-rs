@@ -55,7 +55,7 @@ fully-qualified key.
 | Precedence | Source            | Location or form                        |
 |-----------:|-------------------|-----------------------------------------|
 |     Lowest | Library TOML      | `$SLUG_HOME/lib/slug.toml`              |
-|            | Project TOML      | `slug.toml` at the project root         |
+|            | Project TOML      | `slug.toml` at the configuration root   |
 |            | Environment       | `SLUG__...` variables                   |
 |    Highest | Program arguments | options after the entry program         |
 |   Fallback | Source code       | second argument to `cfg`                |
@@ -65,37 +65,61 @@ host parsing failure to the Slug program.
 
 A program a clutch runs (`slug app.clutch[:program]`, see
 [Running a clutch](../reference/clutches.md#running-a-clutch)) adds the clutch's own `slug.toml` between the library and
-project TOML. Its project TOML is the `slug.toml` of the project found from the working directory, which supplies
-configuration only. Its entry module is the program's module, so `--port 8080` sets `<module>.port`.
+project TOML. Its project TOML is the `slug.toml` of the working directory's project, or outside a project the one in
+the working directory, which supplies configuration only. Its entry module is the program's module, so `--port 8080`
+sets `<module>.port`.
+
+The project TOML is read from the project root, or, for a program in no project, from the program's own directory.
 
 ## Project root
 
-A `slug.toml` file marks a project root, even an empty one. Unless the host selects a module root, the runner looks for
-`slug.toml` in the entry program's directory and then in each directory above it; the first directory that has one is
-the project root. A nested `slug.toml` starts a separate project. A project has one layout, with nothing to configure:
+A `project.toml` file marks a project root, even an empty one. Unless the host selects a module root, the runner looks
+for `project.toml` in the entry program's directory and then in each directory above it; the first directory that has
+one is the project root. A nested `project.toml` starts a separate project. A `slug.toml` marks nothing: it is
+configuration only. A project has one layout, with nothing to configure:
 
 ```text
 project/
-  slug.toml      the project root marker and its configuration
+  project.toml   the project root marker: its name, version, and programs
+  slug.toml      optional: its configuration
   src/           the project's modules: the module root imports search
   assets/        files `asset("name")` embeds
   tests/         the project's test programs
   clutch/        optional project clutches, for native code
-  clutch.toml    optional: the name and version `slug pack` packs it under
 ```
+
+`project.toml` may be empty. It takes these keys, a subset of a clutch manifest's (see
+[Clutches](../reference/clutches.md#local-clutch-identity)), and refuses any other:
+
+```toml
+name = "ssg"              # a module-name segment; needed to pack
+version = "0.1.0"         # MAJOR.MINOR.PATCH; needed to pack
+requires-slug = "0.6.0"   # checked whenever a program in the project runs
+default-program = "ssg"   # when several programs are listed
+
+[programs]                # each program's name and the module it runs
+ssg = "main"
+seed = "ssg.tools.seed"
+```
+
+A program's module is a file under `src/`: `ssg.tools.seed` is `src/ssg/tools/seed.slug`. With no `[programs]`, a
+project with `src/main.slug` has one program, `main`, named after the project. `slug path/to/project[:program]
+[arguments...]` runs one, as `slug src/<path>.slug` would but with the program's module as its entry module, so
+`slug . build` behaves as the project's packed archive does (see [running a
+clutch](../reference/clutches.md#running-a-clutch)).
 
 In a project, imports search the importing file's directory, then `src/`, then the library root, then clutches. The
 project root itself is not searched: `src/orble/app.slug` is the module `orble.app`, and a `.slug` file beside
-`slug.toml` is not a module. Any program in the project, such as `slug src/main.slug` or `slug tests/all.slug`, reads
+`project.toml` is not a module. Any program in the project, such as `slug src/main.slug` or `slug tests/all.slug`, reads
 the project's `slug.toml` and imports from its `src/`, wherever it runs from. Every directory but the root is optional
 to have, and none can be renamed. Native code lives in a project clutch under `clutch/` (see
-[Clutches](../reference/clutches.md#repository-index-and-resolution)). With a `clutch.toml`, `slug pack` packs the
-project into one runnable archive (see [packing a project](../reference/clutches.md#packing-a-project)).
+[Clutches](../reference/clutches.md#repository-index-and-resolution)). With a `name` and `version`, `slug pack` packs
+the project into one runnable archive (see [packing a project](../reference/clutches.md#packing-a-project)).
 
-With no `slug.toml` at or above the entry, the program is in no project: its directory is the module root, holds any
+With no `project.toml` at or above the entry, the program is in no project: its directory is the module root, holds any
 `slug.toml` and `clutch/` it uses, and it has no assets. An entry program found in the library (`slug hello` reading
-`$SLUG_HOME/lib/hello.slug`) is in no project either. A `slug.toml` in a directory above unrelated programs, such as a
-home directory, makes them all one project.
+`$SLUG_HOME/lib/hello.slug`) is in no project either. A `project.toml` in a directory above unrelated programs, such as
+a home directory, makes them all one project.
 
 ## Library source path
 

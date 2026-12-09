@@ -49,7 +49,7 @@ The implemented subset already covers the core of day-to-day source programs:
   enums, type aliases, indexing, slicing, and persistent collection updates;
 - `if`, `match`, destructuring, pinned patterns, checked match coverage, and
   source annotations with progressively stronger static checking;
-- imports, isolated cached modules, projects marked by `slug.toml`,
+- imports, isolated cached modules, projects marked by `project.toml`,
   configuration through `cfg`, compile-time `asset` embedding, module
   introspection with `describe`, and the built-in `print`, `println`, `len`,
   `keys`, `chan`, and `close` functions;

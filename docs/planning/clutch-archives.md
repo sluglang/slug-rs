@@ -136,3 +136,17 @@ This plan implements
 - [x] Docs: clutch reference (packing a project, `main`), configuration's
   project layout, changelog.
 
+## 8. Project manifest
+
+[Decision](../decisions/2026-12-08-project-manifest.md).
+
+- [x] `project.toml` marks a project root; `slug.toml` is configuration
+  only, read from the project root or a lone program's directory.
+- [x] `project.toml` keys: identity, `requires-slug` (checked on every
+  run), `[programs]`, `default-program`; refuse `[modules]`, `[tests]`,
+  `[native]`, and unknown keys.
+- [x] `slug pack` reads `project.toml` in place of the root `clutch.toml`.
+- [x] `slug <project>[:program]` runs a project program from source, with
+  the program's module as entry module.
+- [x] Fixtures, example projects, docs, and changelog.
+

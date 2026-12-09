@@ -58,8 +58,9 @@ impl Configuration {
 
     /// Collects configuration for a program a clutch runs: the library
     /// TOML, then `clutch_toml`, the text of the clutch's own `slug.toml`,
-    /// then the `slug.toml` at `project_root`, the project of the working
-    /// directory, then the environment and `arguments`.
+    /// then the `slug.toml` at `project_root`, the configuration root of the
+    /// working directory (its project root, or outside a project the
+    /// directory itself), then the environment and `arguments`.
     #[must_use]
     pub fn load_for_clutch(
         clutch_toml: Option<&str>,

@@ -234,8 +234,13 @@ A module that an installed clutch of another name provides is still a
 startup error, as for a project. No project clutches are read, and
 imports find only the library root and clutches, not the working directory.
 Configuration comes from the library's `slug.toml`, the clutch's own, the
-working directory's project, the environment, and the arguments; see
+working directory's project (or, outside one, the working directory), the
+environment, and the arguments; see
 [configuration](../language/configuration.md#sources-and-precedence).
+
+A project runs its programs the same way from source, with
+`slug path/to/project[:program]`, under its own layout and project clutches
+(see [project root](../language/configuration.md#project-root)).
 
 A program's module should not declare `foreign` functions: run as the entry
 program, its native library is not activated, and calling one reports that
@@ -266,25 +271,25 @@ is used. On any failure no archive is left.
 ### Packing a project
 
 `slug pack path/to/project` packs a
-[project](../language/configuration.md#project-root), a directory with
-`slug.toml` and `src/`, whose name does not end in `.clutch`. It needs a
-`clutch.toml` at the project root with the clutch's `name` and `version`,
-and may give `requires-slug`, `[programs]`, and `default-program`:
+[project](../language/configuration.md#project-root), a directory with a
+`project.toml`, whose name does not end in `.clutch`. Its `project.toml`
+must give the `name` and `version` the archive is named by:
 
 ```toml
 name = "ssg"
 version = "0.1.0"
 ```
 
-It has no `[modules]`: every `.slug` file under `src/` is a module, named as
-an import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
-are left out. Nor does it have `[tests]` or `[native]`: a project's tests are
-programs that may import by relative name, so `tests/` is not packed, and a
-project that indexes its own clutches in `clutch/manifest.toml` cannot be
-packed yet. The project's `slug.toml` and `assets/` go in as a clutch's do.
-When it lists no programs and `src/main.slug` exists, its one program is
-`main`, named after the clutch, so `./ssg-0.1.0.clutch build` runs what
-`slug src/main.slug build` does.
+The archive's `clutch.toml` is the project's `project.toml` with
+`[modules]` added: every `.slug` file under `src/` is a module, named as an
+import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
+are left out. A project's tests are programs that may import by relative
+name, so `tests/` is not packed, and a project that indexes its own
+clutches in `clutch/manifest.toml` cannot be packed yet. The project's
+`slug.toml` and `assets/` go in as a clutch's do. When `project.toml` lists
+no programs and `src/main.slug` exists, its one program is `main`, named
+after the project, so `./ssg-0.1.0.clutch build` runs what `slug . build`
+does in the project.
 
 ### The module `main`
 

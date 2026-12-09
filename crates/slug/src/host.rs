@@ -543,12 +543,12 @@ pub fn default_library_root(slug_home: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// The file whose presence marks a project root.
-pub const PROJECT_MARKER: &str = "slug.toml";
+pub const PROJECT_MARKER: &str = slug_desktop_loader::PROJECT_FILE;
 
 /// Where a program's modules, configuration, assets, and project clutches
 /// are.
 ///
-/// In a project, the directory holding `slug.toml` is the project root: its
+/// In a project, the directory holding `project.toml` is the project root: its
 /// `src/` is the module root, and it holds `assets/` and `clutch/`. Outside
 /// one, the program's directory is the module root and holds the rest.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -559,7 +559,7 @@ pub struct ProgramLayout {
 
 impl ProgramLayout {
     /// The layout of a program in `directory`: the project of the nearest of
-    /// `directory` and its ancestors that holds `slug.toml`, or no project,
+    /// `directory` and its ancestors that holds `project.toml`, or no project,
     /// with `directory` as the module root, when none does. A project root
     /// is canonical.
     #[must_use]
@@ -690,7 +690,7 @@ pub fn build_clutch_host_vm(
     let working = ProgramLayout::discover(Path::new("."));
     let configuration = Configuration::load_for_clutch(
         info.configuration.as_deref(),
-        working.project(),
+        Some(working.configuration_root()),
         slug_home,
         env::vars(),
         program_arguments,

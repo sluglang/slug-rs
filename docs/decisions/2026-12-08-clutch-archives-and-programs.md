@@ -166,18 +166,19 @@ working directory when no output directory is given. Packing:
 ### Packing a project
 
 A directory whose name does not end in `.clutch` is packed as a
-[project](../language/configuration.md#project-root): it must have a
-`slug.toml`, a `src/` folder, and a `clutch.toml` at its root. That
-`clutch.toml` has a clutch's keys, `name`, `version`, `requires-slug`,
-`[programs]`, and `default-program`, but no `[modules]`, `[tests]`, or
-`[native]`. Packing writes a clutch whose `[modules]` lists every `.slug`
+[project](../language/configuration.md#project-root). Its identity and
+programs come from its `project.toml`
+([project manifest](2026-12-08-project-manifest.md), which replaced the
+root `clutch.toml` first chosen here): a clutch's `name`, `version`,
+`requires-slug`, `[programs]`, and `default-program`, but no `[modules]`,
+`[tests]`, or `[native]`. Packing writes a clutch whose `[modules]` lists every `.slug`
 file under `src/`, named by its path there, as an import names it
 (`src/ssg/cli.slug` is `ssg.cli`), and whose sources keep their `src/`
 paths. The project's `slug.toml` and `assets/` folder go in as a clutch's
 do. Its `tests/` stay out: project tests are programs that may import by
 relative name, which no archive allows.
 
-When the project's `clutch.toml` lists no programs and `src/main.slug`
+When the project's `project.toml` lists no programs and `src/main.slug`
 exists, its one program is `main`, named after the clutch:
 `[programs] <name> = "main"`.
 
@@ -211,8 +212,8 @@ use `src/main.slug` as its entry without colliding with another.
 - Running a clutch from its development directory, such as
   `slug clutch/slug.games.crawl.clutch`, uses the same path as the archive.
 - `.cslug` artifacts, firmware images, and the VM are unchanged.
-- A project in the standard layout packs as it is, with one more file: a
-  root `clutch.toml` naming it and giving its version. Its `src/main.slug`
+- A project in the standard layout packs as it is, once its `project.toml`
+  names it and gives its version. Its `src/main.slug`
   becomes the program, and `main` becomes the de facto entry module of
   apps.
 - Left for later decisions: native archives and where their libraries are

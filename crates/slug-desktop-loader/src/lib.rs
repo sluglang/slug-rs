@@ -27,8 +27,9 @@ mod typed_native;
 use clutch::StagedClutchPlugin;
 pub use clutch::{
     ClutchInfo, ClutchPluginInitializer, ClutchPluginRegistrar, ClutchRepository,
-    ClutchRepositoryError, ClutchVersion, PACKED_PROGRAM_PREFIX, PackedClutch, ProviderOrigin,
-    pack_clutch, read_archive_location, read_clutch_info,
+    ClutchRepositoryError, ClutchVersion, PACKED_PROGRAM_PREFIX, PROJECT_FILE, PackedClutch,
+    ProjectInfo, ProviderOrigin, pack_clutch, read_archive_location, read_clutch_info,
+    read_project_identity, read_project_info,
 };
 pub use dynamic_library::NativeLibraryError;
 use slug_native_adapter::TextResults;
