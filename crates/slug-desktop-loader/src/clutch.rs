@@ -1,3 +1,6 @@
+mod root;
+
+pub(crate) use root::ClutchRoot;
 use slug_native_manifest::NativeManifest;
 use slug_vm::{NativeDescriptorError, NativeFunction};
 use std::{
@@ -12,11 +15,11 @@ use std::{
 /// Hosts may construct this mapping directly or load it from a local clutch
 /// repository manifest.
 /// A clutch root and the path of one of its test files within it.
-type TestFile = (PathBuf, String);
+type TestFile = (ClutchRoot, String);
 
 #[derive(Clone, Default)]
 pub struct ClutchRepository {
-    providers: HashMap<String, PathBuf>,
+    providers: HashMap<String, ClutchRoot>,
     /// Each indexed clutch's test files, by import name: the clutch root and
     /// the file's path in it, which is read only when the module resolves.
     tests: HashMap<String, TestFile>,
@@ -133,7 +136,10 @@ impl ClutchRepository {
             if !valid_module_name(&name) {
                 return Err(ClutchRepositoryError::InvalidModuleName(name));
             }
-            if indexed.insert(name.clone(), path).is_some() {
+            if indexed
+                .insert(name.clone(), ClutchRoot::Directory(path))
+                .is_some()
+            {
                 return Err(ClutchRepositoryError::DuplicateProvider { name });
             }
         }
@@ -188,13 +194,14 @@ impl ClutchRepository {
                     message,
                 }
             })?;
-            let manifest_path = path.join("clutch.toml");
-            let source = fs::read_to_string(&manifest_path).map_err(|error| {
-                ClutchRepositoryError::Read {
+            let clutch = ClutchRoot::Directory(path.clone());
+            let manifest_path = clutch.manifest_location();
+            let source = clutch
+                .read_manifest()
+                .map_err(|error| ClutchRepositoryError::Read {
                     path: manifest_path.clone(),
                     message: error.to_string(),
-                }
-            })?;
+                })?;
             let manifest =
                 parse_manifest(&source).map_err(|message| ClutchRepositoryError::Manifest {
                     path: manifest_path,
@@ -211,16 +218,16 @@ impl ClutchRepository {
                     path: path.join("clutch.toml"),
                     message,
                 };
-                let clutch = clutch_name(&path, &manifest).map_err(invalid)?;
+                let name_of_clutch = clutch_name(&path, &manifest).map_err(invalid)?;
                 for (test, file) in
-                    test_modules(&path, &clutch, &manifest.tests).map_err(invalid)?
+                    test_modules(&clutch, &name_of_clutch, &manifest.tests).map_err(invalid)?
                 {
                     if tests.insert(test.clone(), file).is_some() {
                         return Err(ClutchRepositoryError::DuplicateProvider { name: test });
                     }
                 }
             }
-            if providers.insert(name.clone(), path).is_some() {
+            if providers.insert(name.clone(), clutch).is_some() {
                 return Err(ClutchRepositoryError::DuplicateProvider { name });
             }
         }
@@ -281,7 +288,7 @@ impl ClutchRepository {
             .or_else(|| self.tests.get(name).map(|(root, _)| root))?;
         Some(ProviderOrigin {
             manifest: self.manifests.get(name).cloned(),
-            clutch: clutch.clone(),
+            clutch: clutch.path().to_path_buf(),
         })
     }
 
@@ -306,9 +313,7 @@ impl ClutchRepository {
         Ok(())
     }
 
-    #[must_use]
-    #[doc(hidden)]
-    pub fn provider(&self, name: &str) -> Option<&PathBuf> {
+    pub(crate) fn provider(&self, name: &str) -> Option<&ClutchRoot> {
         self.providers.get(name)
     }
 
@@ -316,6 +321,12 @@ impl ClutchRepository {
     /// a module's source file, a test file, or a program in the clutch.
     #[must_use]
     pub fn clutch_containing(&self, path: &Path) -> Option<PathBuf> {
+        self.root_containing(path)
+            .and_then(|root| fs::canonicalize(root.path()).ok())
+    }
+
+    /// The indexed clutch whose files include `path`.
+    pub(crate) fn root_containing(&self, path: &Path) -> Option<&ClutchRoot> {
         // An entry program's source need not be a file, but its directory is.
         let path = fs::canonicalize(path).ok().or_else(|| {
             let parent = match path.parent() {
@@ -324,10 +335,7 @@ impl ClutchRepository {
             };
             Some(fs::canonicalize(parent).ok()?.join(path.file_name()?))
         })?;
-        self.providers
-            .values()
-            .filter_map(|root| fs::canonicalize(root).ok())
-            .find(|root| path.starts_with(root))
+        self.providers.values().find(|root| root.contains(&path))
     }
 
     /// The names of every module a clutch in this repository provides.
@@ -335,14 +343,15 @@ impl ClutchRepository {
         self.providers.keys().map(String::as_str)
     }
 
-    /// The file of the test module an indexed clutch declares under `name`,
-    /// or `None` when no indexed clutch declares one. The inner error reports
-    /// a declared file that escapes its clutch or cannot be accessed.
-    #[must_use]
-    pub fn test_module(&self, name: &str) -> Option<Result<PathBuf, String>> {
+    /// The clutch and location of the test module an indexed clutch
+    /// declares under `name`, or `None` when no indexed clutch declares one.
+    /// The inner error reports a declared file that escapes its clutch or
+    /// cannot be accessed.
+    pub(crate) fn test_module(&self, name: &str) -> Option<Result<(&ClutchRoot, String), String>> {
         let (root, file) = self.tests.get(name)?;
         Some(
-            source_path(root, file)
+            root.locate_source(file)
+                .map(|location| (root, location))
                 .map_err(|message| message.replace("module source", "test file")),
         )
     }
@@ -556,10 +565,10 @@ impl StagedClutchPlugin {
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)]
-pub struct ClutchModule {
+pub(crate) struct ClutchModule {
     pub root: PathBuf,
-    pub path: PathBuf,
+    /// The module's key and diagnostic name.
+    pub location: String,
     pub plugin_entry: Option<String>,
     pub native_plugin: Option<NativeClutchPlugin>,
     pub host_plugin_module_names: Vec<String>,
@@ -574,8 +583,8 @@ pub struct NativeClutchPlugin {
     pub manifest: Rc<NativeManifest>,
 }
 
-#[doc(hidden)]
-pub fn load_module(root: &Path, name: &str) -> Result<ClutchModule, String> {
+pub(crate) fn load_module(clutch: &ClutchRoot, name: &str) -> Result<ClutchModule, String> {
+    let ClutchRoot::Directory(root) = clutch;
     if root.extension().and_then(|extension| extension.to_str()) != Some("clutch") {
         return Err("clutch root must end in `.clutch`".into());
     }
@@ -584,16 +593,19 @@ pub fn load_module(root: &Path, name: &str) -> Result<ClutchModule, String> {
     if !root.is_dir() {
         return Err(format!("clutch root {} is not a directory", root.display()));
     }
-    let manifest_path = root.join("clutch.toml");
-    let manifest = fs::read_to_string(&manifest_path)
-        .map_err(|error| format!("cannot read {}: {error}", manifest_path.display()))?;
+    let manifest = clutch.read_manifest().map_err(|error| {
+        format!(
+            "cannot read {}: {error}",
+            clutch.manifest_location().display()
+        )
+    })?;
     let manifest = parse_manifest(&manifest)?;
     clutch_name(&root, &manifest)?;
     let module = manifest
         .modules
         .get(name)
         .ok_or_else(|| format!("clutch does not provide indexed module `{name}`"))?;
-    let source_path = source_path(&root, &module.source)?;
+    let location = clutch.locate_source(&module.source)?;
     let native_plugin = manifest
         .native
         .as_ref()
@@ -614,7 +626,7 @@ pub fn load_module(root: &Path, name: &str) -> Result<ClutchModule, String> {
     });
     Ok(ClutchModule {
         root,
-        path: source_path,
+        location,
         plugin_entry: module.plugin_entry.clone(),
         native_plugin,
         host_plugin_module_names,
@@ -712,9 +724,13 @@ pub struct ClutchInfo {
 /// Returns a message when the manifest cannot be read or is invalid, its
 /// `name` disagrees with the directory, or it requires a later Slug.
 pub fn read_clutch_info(root: &Path) -> Result<ClutchInfo, String> {
-    let manifest_path = root.join("clutch.toml");
-    let source = fs::read_to_string(&manifest_path)
-        .map_err(|error| format!("cannot read {}: {error}", manifest_path.display()))?;
+    let clutch = ClutchRoot::Directory(root.to_path_buf());
+    let source = clutch.read_manifest().map_err(|error| {
+        format!(
+            "cannot read {}: {error}",
+            clutch.manifest_location().display()
+        )
+    })?;
     let manifest = parse_manifest(&source)?;
     let name = clutch_name(root, &manifest)?;
     let default_program = manifest.default_program.clone().or_else(|| {
@@ -974,7 +990,7 @@ fn parse_tests(value: &toml::Value) -> Result<Vec<String>, String> {
 /// Only the path's form is checked here; the file is read when the module
 /// resolves, as a module's source is.
 fn test_modules(
-    root: &Path,
+    root: &ClutchRoot,
     clutch: &str,
     files: &[String],
 ) -> Result<Vec<(String, TestFile)>, String> {
@@ -1009,7 +1025,7 @@ fn test_modules(
                     "test file `{file}` would be module `{name}`, which is not a valid module name"
                 ));
             }
-            Ok((name, (root.to_path_buf(), file.clone())))
+            Ok((name, (root.clone(), file.clone())))
         })
         .collect()
 }

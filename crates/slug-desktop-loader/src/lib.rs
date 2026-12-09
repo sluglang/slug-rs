@@ -407,14 +407,16 @@ impl DesktopResolver {
                 location: name.into(),
                 message,
             })
-            .and_then(|path| {
-                let text = fs::read_to_string(&path).map_err(|error| ModuleLoadError::Read {
-                    location: path.to_string_lossy().into_owned(),
-                    message: error.to_string(),
-                })?;
+            .and_then(|(root, location)| {
+                let text = root
+                    .read_text(&location)
+                    .map_err(|error| ModuleLoadError::Read {
+                        location: location.clone(),
+                        message: error.to_string(),
+                    })?;
                 Ok(ModuleSource {
-                    key: ModuleKey::new(path.to_string_lossy()),
-                    diagnostic_name: path.to_string_lossy().into_owned(),
+                    key: ModuleKey::new(&location),
+                    diagnostic_name: location,
                     text,
                     activation: None,
                 })
@@ -499,14 +501,16 @@ impl ModuleResolver for DesktopResolver {
         if let Some(root) = self.clutch_repository.provider(request.name) {
             let module = clutch::load_module(root, request.name).map_err(|message| {
                 ModuleLoadError::Clutch {
-                    location: root.to_string_lossy().into_owned(),
+                    location: root.path().to_string_lossy().into_owned(),
                     message,
                 }
             })?;
-            let text = fs::read_to_string(&module.path).map_err(|error| ModuleLoadError::Read {
-                location: module.path.to_string_lossy().into_owned(),
-                message: error.to_string(),
-            })?;
+            let text = root
+                .read_text(&module.location)
+                .map_err(|error| ModuleLoadError::Read {
+                    location: module.location.clone(),
+                    message: error.to_string(),
+                })?;
             let activation = match (module.plugin_entry, module.native_plugin) {
                 (Some(entry), None) => Some(ClutchPluginSource::Host {
                     root: module.root,
@@ -530,8 +534,8 @@ impl ModuleResolver for DesktopResolver {
                 lease
             });
             return Ok(ModuleSource {
-                key: ModuleKey::new(module.path.to_string_lossy()),
-                diagnostic_name: module.path.to_string_lossy().into_owned(),
+                key: ModuleKey::new(&module.location),
+                diagnostic_name: module.location,
                 text,
                 activation: lease,
             });
@@ -546,8 +550,8 @@ impl ModuleResolver for DesktopResolver {
     /// clutch its source file is in, or else of the project it is in.
     fn asset(&self, module: &ModuleKey, name: &str) -> Result<Vec<u8>, String> {
         let path = Path::new(module.as_str());
-        if let Some(root) = self.clutch_repository.clutch_containing(path) {
-            return clutch::read_asset(&root, name);
+        if let Some(root) = self.clutch_repository.root_containing(path) {
+            return root.read_asset(name);
         }
         let project = self.project_root.as_ref().filter(|root| {
             let canonical = fs::canonicalize(path).ok();

@@ -31,15 +31,15 @@ This plan implements
 
 ## 2. Clutch roots behind one interface
 
-- [ ] Introduce a clutch root type in `slug-desktop-loader` with directory
+- [x] Introduce a clutch root type in `slug-desktop-loader` with directory
   and archive variants. Route `clutch.toml`, module sources, test files,
   assets, and `slug.toml` reads through it. Today these read the file
   system directly in `clutch.rs` (`from_manifest`, asset lookup) and
   `lib.rs` (`resolve`, `resolve_test_module`, `asset`).
-- [ ] Decide how an archive member's identity fits into `ModuleKey` and
-  `clutch_containing`, which compare canonical paths today. Archive
-  members get the `<archive>!/<member>` form.
-- [ ] Only the directory variant exists at this point.
+- [x] Decide how an archive member's identity fits into `ModuleKey` and
+  `clutch_containing`: a member's location string, `<archive>!/<member>`,
+  is its key, and `ClutchRoot::contains` answers which clutch holds a key.
+- [x] Only the directory variant exists at this point.
 
 **Gate:** no observable change. All existing suites pass unmodified.
 
