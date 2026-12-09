@@ -20,7 +20,16 @@ game that this one grew from; nothing here applies to it.
 From the repository root:
 
 ```sh
-target/release/slug clutch/slug.games.crawl.clutch/play.slug --host=0.0.0.0
+target/release/slug clutch/slug.games.crawl.clutch --host=0.0.0.0
+```
+
+That runs the clutch's one program, `play` (the module
+`slug.games.crawl.play`). To run Crawl elsewhere, pack it into one file,
+which runs on any machine with this version of Slug or later installed:
+
+```sh
+target/release/slug pack clutch/slug.games.crawl.clutch
+./slug.games.crawl-0.6.0.clutch --host=0.0.0.0
 ```
 
 The server prints its address and the world's seed. Phones and other
@@ -41,6 +50,9 @@ Write options as `--name=value`.
 | `--tick=MS` | 150 | Milliseconds between ticks. |
 | `--pace=N` | 4 | Ticks for each move of the monsters. |
 | `--save=N` | 20 | Ticks between saves. |
+
+The same options can go in a `slug.toml` in the directory the server runs
+from, under `[slug.games.crawl.play]`, as `port = 9000`.
 
 The world is saved every few seconds and when the server stops on Ctrl-C or
 SIGTERM; a second Ctrl-C stops it at once, unsaved. Started again on the same

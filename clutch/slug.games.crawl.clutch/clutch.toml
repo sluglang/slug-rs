@@ -6,7 +6,11 @@
 # factions and territory (empire), what people tell of its history (lore), and
 # a web front end over slug.net.http and HTMX, with the world saved in
 # SQLite by store, through slug.db.sqlite; HTMX
-# ships unchanged as assets/htmx.js (htmx 2.0.4, Zero-Clause BSD).
+# ships unchanged as assets/htmx.js (htmx 2.0.4, Zero-Clause BSD). Its
+# program, play, serves the game: `slug slug.games.crawl.clutch`.
+name = "slug.games.crawl"
+version = "0.6.0"
+
 [modules]
 "slug.games.crawl" = { source = "modules/game.slug" }
 "slug.games.crawl.data" = { source = "modules/data.slug" }
@@ -19,6 +23,10 @@
 "slug.games.crawl.empire" = { source = "modules/empire.slug" }
 "slug.games.crawl.lore" = { source = "modules/lore.slug" }
 "slug.games.crawl.bestiary" = { source = "modules/bestiary.slug" }
+"slug.games.crawl.play" = { source = "modules/play.slug" }
+
+[programs]
+play = "slug.games.crawl.play"
 
 [tests]
 files = ["tests/web.slug", "tests/world.slug", "tests/players.slug", "tests/tick.slug", "tests/store.slug", "tests/meeting.slug", "tests/towns.slug", "tests/regions.slug", "tests/empire.slug", "tests/history.slug", "tests/lore.slug", "tests/graves.slug", "tests/bestiary.slug"]

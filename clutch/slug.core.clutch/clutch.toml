@@ -1,3 +1,6 @@
+name = "slug.core"
+version = "0.6.0"
+
 [modules]
 "slug.std" = { source = "modules/std.slug" }
 "slug.io.stdin" = { source = "modules/stdin.slug" }

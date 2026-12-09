@@ -1,6 +1,6 @@
 # Runnable examples
 
-Each directory is a separate project with its own `slug.toml`. Run these
+Each directory is a separate project with its own `project.toml`. Run these
 commands from this `examples/` directory with the existing runner, written
 `slug` here. See [setup](../getting-started.md#runner-and-library) first for
 its path; do not download or build a replacement

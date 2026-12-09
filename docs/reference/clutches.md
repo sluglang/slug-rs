@@ -60,6 +60,38 @@ source-visible path or arbitrary native-library search instruction: it names
 a Rust plugin the host registered, which only tests and Rust embedders use. The
 repository's clutches use a `[native]` library instead.
 
+A clutch may state its identity in top-level keys:
+
+```toml
+name = "slug.games.crawl"
+version = "0.1.0"
+requires-slug = "0.6"
+```
+
+`name` has the syntax of a module name and must equal the directory name
+without `.clutch`; without it, the directory name is the clutch's name.
+`version` is `MAJOR.MINOR.PATCH`, decimal numbers without leading zeros and
+without pre-release or build suffixes. `requires-slug` is the lowest Slug
+version the clutch runs on, `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`; on an older
+Slug, indexing or loading the clutch is an error naming both versions. All
+three are optional. The standard clutches carry Slug's own version.
+
+A clutch may name modules it can run as programs:
+
+```toml
+default-program = "play"
+
+[programs]
+play = "slug.games.crawl.play"
+```
+
+A program name starts with an ASCII letter and holds only letters, digits,
+`-`, and `_`. Each value must be a module that `[modules]` lists, which stays
+an ordinary importable module; running it calls its `main` under the
+[entrypoint rule](../decisions/2026-08-30-main-argument-entrypoints.md).
+`default-program` must name a listed program. A clutch with one program needs
+no `default-program`; one with several and none has no default.
+
 Optionally, a clutch may provide one native implementation library for any
 subset of its modules. Its `[native]` table uses
 [typed native bindings](native-abi.md#typed-native-bindings), which bind the
@@ -112,9 +144,9 @@ files = ["tests/string.slug", "tests/math.slug"]
 ```
 
 Each path is relative to the clutch root, must stay within it, and must name a
-`.slug` file. A test file's module identity is the clutch's name, its
-directory name without `.clutch`, followed by the file's path without `.slug`,
-with `/` written as `.`: `tests/string.slug` in `slug.core.clutch` is
+`.slug` file. A test file's module identity is the clutch's name followed by
+the file's path without `.slug`, with `/` written as `.`: `tests/string.slug`
+in `slug.core.clutch` is
 `slug.core.tests.string`. It must be a valid module name and must not match a
 module the repository provides. Test modules see their clutch's unexported
 declarations through `describe`, so an indexed clutch's test modules resolve
@@ -123,8 +155,8 @@ only when the user running slug grants `describe.unexported` with
 file is reported when its module is imported, so it never stops other
 programs from loading the repository.
 
-Version 0 does not define archive encoding, signatures, remote fetching,
-lock files, a package registry, dependency solving, or a `.cslug` entry.
+Version 0 does not define signatures, remote fetching, lock files, a package
+registry, dependency solving, or a `.cslug` entry.
 
 ### Assets
 
@@ -150,11 +182,129 @@ most 16 MiB that stays inside the folder once links resolve. A static or nil
 host provides no assets. `slug.net.http`'s `mediaType(name)` gives an asset's
 media type from its extension when it is served.
 
+### Archives
+
+A clutch archive is a zip file holding a clutch's files at its root:
+`clutch.toml` and the folders beside it, not a folder that holds them.
+Wherever a clutch directory is accepted, an archive is too, and its modules,
+test files, and assets follow the same rules. Its manifest must have `name`
+and `version`, and its file name must be `<name>-<version>.clutch`, such as
+`slug.games.crawl-0.1.0.clutch`; any other name is an error that gives the
+expected one. The name `<name>-<version>-<platform>.clutch` is reserved for
+native archives built for one platform. An archive with a `[native]` table,
+or such a name, is an error: native clutch archives are not supported yet.
+
+The loader reads an archive once, when it indexes it, and checks it before
+using any of it:
+
+- Member names are relative and `/`-separated, with no empty, `.`, or `..`
+  segment, and contain no `\`, `:`, or control characters.
+- No two member names, or directories they imply, are equal ignoring case,
+  and no name is both a file and a directory.
+- Members are regular files or directories, stored or deflated, and not
+  encrypted. Links, other compression methods, zip64, and archives that span
+  disks are errors.
+- A member holds at most 16 MiB, and an archive at most 10,000 members and
+  256 MiB in all. A member that decompresses to another size than it states,
+  or fails its checksum, is an error when it is read.
+- Before the first member there may be nothing, or one line that starts with
+  `#!`.
+
+A module in an archive is named `<archive>!/<member>`, such as
+`/opt/slug/clutch/demo-1.0.0.clutch!/modules/demo.slug`, in diagnostics and
+stack traces. It imports by identity only: the importer's directory and the
+project root are not searched for it, only the library root and clutches.
+
+## Running a clutch
+
+```text
+slug path/to/app.clutch[:program] [arguments...]
+```
+
+runs a program of a clutch directory or archive: the one named, or the
+default one (see [programs](#local-clutch-identity)). A clutch with no
+programs, an unknown program, or several programs and no default is a usage
+error that lists the programs. The program's module is the entry program: it
+runs under the [entrypoint rule](../decisions/2026-08-30-main-argument-entrypoints.md),
+receives the arguments, and scopes undotted options.
+
+The clutch is layered over the installed repository, in place of an
+installed clutch of the same `name`, which is set aside whole for the run.
+A module that an installed clutch of another name provides is still a
+startup error, as for a project. No project clutches are read, and
+imports find only the library root and clutches, not the working directory.
+Configuration comes from the library's `slug.toml`, the clutch's own, the
+working directory's project (or, outside one, the working directory), the
+environment, and the arguments; see
+[configuration](../language/configuration.md#sources-and-precedence).
+
+A project runs its programs the same way from source, with
+`slug path/to/project[:program]`, under its own layout and project clutches
+(see [project root](../language/configuration.md#project-root)).
+
+A program's module should not declare `foreign` functions: run as the entry
+program, its native library is not activated, and calling one reports that
+the foreign function is not registered. Such code belongs in a module the
+program imports.
+
+## Packing a clutch
+
+```text
+slug pack path/to/app.clutch [output-directory]
+```
+
+writes the clutch directory as an archive, `<name>-<version>.clutch`, in the
+output directory or the working directory, and prints its path. The archive
+holds `clutch.toml`, each `[modules]` source and `[tests]` file, the root
+`slug.toml` if there is one, and every file in `assets/`; nothing else.
+Members are deflated, in name order, with fixed timestamps and permissions,
+so the same files always pack to the same bytes. A clutch with programs gets
+a `#!/usr/bin/env slug` first line and, on Unix, is made executable, so
+`./app-1.0.0.clutch` runs its default program where `slug` is on the path.
+
+Packing refuses a clutch without `name` or `version`, or with a `[native]`
+table. It then loads the archive it wrote, as running it would, and compiles
+each module with its static imports from it, so a module that imports a
+file beside it by a relative name fails here rather than where the archive
+is used. On any failure no archive is left.
+
+### Packing a project
+
+`slug pack path/to/project` packs a
+[project](../language/configuration.md#project-root), a directory with a
+`project.toml`, whose name does not end in `.clutch`. Its `project.toml`
+must give the `name` and `version` the archive is named by:
+
+```toml
+name = "ssg"
+version = "0.1.0"
+```
+
+The archive's `clutch.toml` is the project's `project.toml` with
+`[modules]` added: every `.slug` file under `src/` is a module, named as an
+import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
+are left out. A project's tests are programs that may import by relative
+name, so `tests/` is not packed, and a project that indexes its own
+clutches in `clutch/manifest.toml` cannot be packed yet. The project's
+`slug.toml` and `assets/` go in as a clutch's do. When `project.toml` lists
+no programs and `src/main.slug` exists, its one program is `main`, named
+after the project, so `./ssg-0.1.0.clutch build` runs what `slug . build`
+does in the project.
+
+### The module `main`
+
+`main` is private to its clutch. A clutch may list a module named `main`,
+and its programs may run it, but no repository manifest, and no
+`ClutchRepository::new`, may index it; only a clutch being run provides one.
+The entry program and the clutch's own modules can import it; a module of
+another clutch cannot. So a clutch's `main` never meets another, and every
+app can keep its entry in `src/main.slug`.
+
 ## Repository index and resolution
 
 `$SLUG_HOME/clutch/manifest.toml` is the explicit local repository index. Its
 `[modules]` table maps each exact import identity to a direct relative clutch
-directory:
+directory or [archive](#archives):
 
 ```toml
 [modules]
@@ -162,7 +312,7 @@ directory:
 ```
 
 Only clutches named by this file are importable. A target must remain inside
-the repository, end in `.clutch`, and declare the same module identity in its
+the repository, end in `.clutch`, be a directory or an archive, and declare the same module identity in its
 own `clutch.toml`. Rust hosts and tests may instead configure an explicit
 repository index.
 

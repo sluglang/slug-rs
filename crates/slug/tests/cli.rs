@@ -29,6 +29,8 @@ fn fixture_path(kind: &str) -> std::path::PathBuf {
 // here so each module can focus on one observable source-language boundary.
 #[path = "cli/basics.rs"]
 mod basics;
+#[path = "cli/clutch_programs.rs"]
+mod clutch_programs;
 #[path = "cli/collections.rs"]
 mod collections;
 #[cfg(feature = "concurrency")]

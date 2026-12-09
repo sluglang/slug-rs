@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
 };
 
-use slug_desktop_loader::{ClutchRepository, ClutchRepositoryError, DesktopResolver};
+use slug_desktop_loader::{ClutchInfo, ClutchRepository, ClutchRepositoryError, DesktopResolver};
 use slug_frontend::{
     InteractiveCompilation, InteractiveCompilerState, ModuleGraph, ModuleGraphHost, ModuleInstance,
     SourceError,
@@ -152,6 +152,16 @@ impl DesktopLoader {
             requested.to_path_buf(),
             io::Error::from(io::ErrorKind::NotFound),
         ))
+    }
+
+    /// Resolves the module `name` as an import with no importer would: its
+    /// key and source, for running a module as the entry program.
+    ///
+    /// # Errors
+    ///
+    /// Returns the loader error when the module cannot be found or read.
+    pub fn resolve_module(&self, name: &str) -> Result<ModuleSource, ModuleLoadError> {
+        self.state.resolver.resolve(ModuleRequest::new(None, name))
     }
 
     /// Compiles entry source while resolving imports through this desktop host.
@@ -533,12 +543,12 @@ pub fn default_library_root(slug_home: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// The file whose presence marks a project root.
-pub const PROJECT_MARKER: &str = "slug.toml";
+pub const PROJECT_MARKER: &str = slug_desktop_loader::PROJECT_FILE;
 
 /// Where a program's modules, configuration, assets, and project clutches
 /// are.
 ///
-/// In a project, the directory holding `slug.toml` is the project root: its
+/// In a project, the directory holding `project.toml` is the project root: its
 /// `src/` is the module root, and it holds `assets/` and `clutch/`. Outside
 /// one, the program's directory is the module root and holds the rest.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -549,7 +559,7 @@ pub struct ProgramLayout {
 
 impl ProgramLayout {
     /// The layout of a program in `directory`: the project of the nearest of
-    /// `directory` and its ancestors that holds `slug.toml`, or no project,
+    /// `directory` and its ancestors that holds `project.toml`, or no project,
     /// with `directory` as the module root, when none does. A project root
     /// is canonical.
     #[must_use]
@@ -628,10 +638,7 @@ pub fn build_default_host_vm(
         entry_module,
     );
     let home = slug_home.map(|home| home.join("clutch"));
-    let mut clutches = match &home {
-        Some(home) if home.join("manifest.toml").exists() => ClutchRepository::from_manifest(home)?,
-        _ => ClutchRepository::default(),
-    };
+    let mut clutches = home_repository(home.as_deref())?;
     // A project's clutches layer over the installed ones, unless the project
     // repository is the installed one, as for a program at `$SLUG_HOME`.
     let project = layout.configuration_root().join("clutch");
@@ -649,6 +656,53 @@ pub fn build_default_host_vm(
     if let Some(project) = layout.project() {
         resolver = resolver.with_project_root(project.to_path_buf());
     }
+    let loader = DesktopLoader::with_resolver(resolver, configuration);
+    Ok((Vm::with_host(slug_vm::Shared::new(loader.clone())), loader))
+}
+
+/// The installed clutch repository at `home`, `$SLUG_HOME/clutch`, or an
+/// empty one when there is none.
+fn home_repository(home: Option<&Path>) -> Result<ClutchRepository, ClutchRepositoryError> {
+    match home {
+        Some(home) if home.join("manifest.toml").exists() => ClutchRepository::from_manifest(home),
+        _ => Ok(ClutchRepository::default()),
+    }
+}
+
+/// Builds the host VM for a program that the clutch at `clutch`, described
+/// by `info`, runs, whose module is `entry_module`. The clutch is layered
+/// over the installed clutches, in place of any of its name, and imports
+/// find only the library and clutches. Configuration comes from the
+/// library, the clutch's `slug.toml`, the project of the working directory,
+/// the environment, and `program_arguments`.
+///
+/// # Errors
+///
+/// Returns an error when the installed repository or the clutch cannot be
+/// indexed, or when both provide the same module.
+pub fn build_clutch_host_vm(
+    clutch: &Path,
+    info: &ClutchInfo,
+    slug_home: Option<&Path>,
+    program_arguments: &[String],
+    entry_module: &str,
+) -> Result<(Vm, DesktopLoader), ClutchRepositoryError> {
+    let working = ProgramLayout::discover(Path::new("."));
+    let configuration = Configuration::load_for_clutch(
+        info.configuration.as_deref(),
+        Some(working.configuration_root()),
+        slug_home,
+        env::vars(),
+        program_arguments,
+        entry_module,
+    );
+    // The clutch runs in place of an installed clutch of its name, if any.
+    let clutches = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?
+        .without_clutch(&info.name)
+        .layer(ClutchRepository::from_clutch(clutch)?)?;
+    let resolver =
+        DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
+            .without_project_modules();
     let loader = DesktopLoader::with_resolver(resolver, configuration);
     Ok((Vm::with_host(slug_vm::Shared::new(loader.clone())), loader))
 }

@@ -90,7 +90,7 @@ superseded implementation work. The most useful for context:
 
 | Document | Purpose |
 |---|---|
-| [project-roots-and-layered-clutches.md](planning/completed/project-roots-and-layered-clutches.md) | `slug.toml` project-root discovery, then project clutch repositories layered over `$SLUG_HOME`. |
+| [project-roots-and-layered-clutches.md](planning/completed/project-roots-and-layered-clutches.md) | project-root discovery (then `slug.toml`, now `project.toml`), then project clutch repositories layered over `$SLUG_HOME`. |
 | [runtime-owned-builtins.md](planning/completed/runtime-owned-builtins.md) | The runtime defines every builtin; `slug.builtin` becomes a host-supplied contract. |
 | [uploads-and-binary-files.md](planning/completed/uploads-and-binary-files.md) | Binary files and directories, streamed request bodies, SHA-256, and multipart uploads, for Orble's files milestone. |
 | [net-tcp.md](planning/completed/net-tcp.md) | `slug.net.tcp` clutch and the HTTP agent project built on it. |

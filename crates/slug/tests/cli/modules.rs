@@ -568,7 +568,8 @@ fn a_program_in_a_project_imports_from_its_src_and_reads_its_slug_toml() {
     let root = project_fixture("marker");
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
     fs::create_dir_all(root.join("src/app")).expect("create source directory");
-    fs::write(root.join("slug.toml"), "[app]\nname = \"root\"\n").expect("write marker");
+    fs::write(root.join("project.toml"), "").expect("write marker");
+    fs::write(root.join("slug.toml"), "[app]\nname = \"root\"\n").expect("write configuration");
     fs::write(root.join("src/app/jobs.slug"), "export val one = 1\n").expect("write module");
     // A test program's helper beside it resolves relative to it.
     fs::write(
@@ -612,15 +613,84 @@ fn a_program_in_a_project_imports_from_its_src_and_reads_its_slug_toml() {
 }
 
 #[test]
-fn the_nearest_slug_toml_marks_the_project_root() {
+fn a_slug_toml_alone_configures_but_does_not_mark_a_project() {
+    let root = project_fixture("slug-toml-alone");
+    fs::create_dir_all(root.join("src")).expect("create source directory");
+    fs::create_dir_all(root.join("tests")).expect("create tests directory");
+    fs::write(root.join("slug.toml"), "[check]\nname = \"beside\"\n").expect("write configuration");
+    fs::write(root.join("src/jobs.slug"), "export val one = 1\n").expect("write module");
+    // Beside the program, slug.toml configures it, as it always has.
+    fs::write(
+        root.join("check.slug"),
+        "println(cfg(\"name\", \"none\"))\n",
+    )
+    .expect("write program");
+    let (code, stdout, stderr) = output_text(
+        &slug()
+            .arg(root.join("check.slug"))
+            .output()
+            .expect("run program"),
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "beside\n");
+    // It does not make a project: src/ is not searched from tests/.
+    let program = root.join("tests/check.slug");
+    fs::write(&program, "println(import(\"jobs\").one)\n").expect("write test program");
+    let (code, _, stderr) = output_text(&slug().arg(&program).output().expect("run test program"));
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("module `jobs` was not found"), "{stderr}");
+    fs::write(root.join("project.toml"), "").expect("write marker");
+    let (code, stdout, stderr) =
+        output_text(&slug().arg(&program).output().expect("run in the project"));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "1\n");
+    fs::remove_dir_all(root).expect("remove project fixture");
+}
+
+#[test]
+fn a_project_toml_is_checked_on_every_run() {
+    let root = project_fixture("project-toml-checked");
+    fs::create_dir_all(root.join("src")).expect("create source directory");
+    let program = root.join("src/main.slug");
+    fs::write(&program, "println(1)\n").expect("write program");
+    for (manifest, expected) in [
+        (
+            "requires-slug = \"999.0\"\n",
+            "requires Slug 999.0.0 or later",
+        ),
+        ("[modules]\n", "`modules` is not a project key"),
+        ("colour = \"red\"\n", "unknown key `colour` in project"),
+        (
+            "version = \"1\"\n",
+            "`version` `1` must be MAJOR.MINOR.PATCH",
+        ),
+    ] {
+        fs::write(root.join("project.toml"), manifest).expect("write project.toml");
+        let (code, _, stderr) = output_text(&slug().arg(&program).output().expect("run program"));
+        assert_eq!(code, Some(1), "{manifest}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+        assert!(
+            stderr.contains("project.toml") || expected.starts_with("requires"),
+            "{stderr}"
+        );
+    }
+    fs::write(root.join("project.toml"), "requires-slug = \"0.1\"\n").expect("write project.toml");
+    let (code, stdout, stderr) = output_text(&slug().arg(&program).output().expect("run program"));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(stdout, "1\n");
+    fs::remove_dir_all(root).expect("remove project fixture");
+}
+
+#[test]
+fn the_nearest_project_toml_marks_the_project_root() {
     let root = project_fixture("nested");
     fs::create_dir_all(root.join("inner/tests")).expect("create nested project");
-    fs::write(root.join("slug.toml"), "").expect("write outer marker");
+    fs::write(root.join("project.toml"), "").expect("write outer marker");
     fs::create_dir_all(root.join("src")).expect("create outer sources");
     fs::create_dir_all(root.join("inner/src")).expect("create inner sources");
     fs::write(root.join("src/outer.slug"), "export val name = \"outer\"\n")
         .expect("write outer module");
-    fs::write(root.join("inner/slug.toml"), "").expect("write inner marker");
+    fs::write(root.join("inner/project.toml"), "").expect("write inner marker");
     fs::write(
         root.join("inner/src/inner.slug"),
         "export val name = \"inner\"\n",
@@ -642,7 +712,7 @@ fn the_nearest_slug_toml_marks_the_project_root() {
 #[test]
 fn a_project_searches_only_its_src_for_modules() {
     let root = project_fixture("src-only");
-    fs::write(root.join("slug.toml"), "").expect("write marker");
+    fs::write(root.join("project.toml"), "").expect("write marker");
     fs::write(root.join("jobs.slug"), "export val one = 1\n").expect("write root module");
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
     let program = root.join("tests/basic.slug");
@@ -684,7 +754,7 @@ fn a_project_searches_only_its_src_for_modules() {
 #[test]
 fn a_project_embeds_assets_from_its_assets_folder() {
     let root = project_fixture("assets");
-    fs::write(root.join("slug.toml"), "").expect("write marker");
+    fs::write(root.join("project.toml"), "").expect("write marker");
     fs::create_dir_all(root.join("src")).expect("create source directory");
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
     fs::write(
@@ -742,10 +812,11 @@ fn a_project_embeds_assets_from_its_assets_folder() {
 }
 
 #[test]
-fn a_configured_root_or_a_library_entry_does_not_search_for_slug_toml() {
+fn a_configured_root_or_a_library_entry_does_not_search_for_project_toml() {
     let root = project_fixture("no-search");
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
-    fs::write(root.join("slug.toml"), "[app]\nname = \"root\"\n").expect("write marker");
+    fs::write(root.join("project.toml"), "").expect("write marker");
+    fs::write(root.join("slug.toml"), "[app]\nname = \"root\"\n").expect("write configuration");
     let program = root.join("tests/basic.slug");
     fs::write(&program, "println(cfg(\"app.name\", \"none\"))\n").expect("write program");
     let output = slug()
@@ -760,7 +831,9 @@ fn a_configured_root_or_a_library_entry_does_not_search_for_slug_toml() {
     // `slug tools/hello` reads `$SLUG_HOME/lib/tools/hello.slug`; the
     // marker above the library does not make a project of it.
     fs::create_dir_all(root.join("home/lib/tools")).expect("create library");
-    fs::write(root.join("home/slug.toml"), "[app]\nname = \"home\"\n").expect("write home marker");
+    fs::write(root.join("home/project.toml"), "").expect("write home marker");
+    fs::write(root.join("home/slug.toml"), "[app]\nname = \"home\"\n")
+        .expect("write home configuration");
     fs::write(
         root.join("home/lib/tools/hello.slug"),
         "println(cfg(\"app.name\", \"none\"))\n",
@@ -806,7 +879,7 @@ fn write_clutch_repository(repository: &std::path::Path, directory: &str, module
 fn a_project_clutch_layers_over_the_installed_clutches() {
     let root = project_fixture("clutch");
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
-    fs::write(root.join("slug.toml"), "").expect("write marker");
+    fs::write(root.join("project.toml"), "").expect("write marker");
     write_clutch_repository(&root.join("clutch"), "app.clutch", "app.greeting");
     // `slug.string` comes from the installed clutches, `app.greeting` from
     // the project's.
@@ -1294,7 +1367,7 @@ fn a_slug_builtin_file_does_not_replace_the_builtins() {
     fs::write(root.join("loose/slug/builtin.slug"), replacement).expect("write replacement");
     fs::write(root.join("loose/main.slug"), program).expect("write loose program");
     fs::create_dir_all(root.join("project/src/slug")).expect("create project");
-    fs::write(root.join("project/slug.toml"), "").expect("write marker");
+    fs::write(root.join("project/project.toml"), "").expect("write marker");
     fs::write(root.join("project/src/slug/builtin.slug"), replacement)
         .expect("write project replacement");
     fs::write(root.join("project/src/main.slug"), program).expect("write project program");

@@ -306,18 +306,7 @@ fn main() -> ExitCode {
             println!("slug-vm {}{}", env!("CARGO_PKG_VERSION"), build_details());
             ExitCode::SUCCESS
         }
-        Some("--help" | "-h") | None => {
-            let build = if cfg!(feature = "concurrency") {
-                "full build"
-            } else {
-                "slim build"
-            };
-            println!(
-                "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
-                env!("CARGO_PKG_VERSION"),
-            );
-            ExitCode::SUCCESS
-        }
+        Some("--help" | "-h") | None => print_usage(&executable),
         Some("compile") => {
             let Some(source_path) = remaining.next() else {
                 eprint_startup_error(
@@ -348,6 +337,20 @@ fn main() -> ExitCode {
             }
             compile(&source_path, &output_path, json)
         }
+        Some("pack") => {
+            let (Some(directory), output, None) =
+                (remaining.next(), remaining.next(), remaining.next())
+            else {
+                eprint_startup_error(
+                    "usage",
+                    "pack",
+                    "pack requires a clutch directory and accepts an output directory".into(),
+                    json,
+                );
+                return ExitCode::from(1);
+            };
+            pack(&directory, output.as_deref(), json)
+        }
         Some("report") => {
             let (Some(path), None) = (remaining.next(), remaining.next()) else {
                 eprint_startup_error(
@@ -367,11 +370,39 @@ fn main() -> ExitCode {
             };
             run_artifact(&artifact_path, &remaining.collect::<Vec<_>>(), json)
         }
-        Some(path) => {
-            let program_arguments = remaining.collect::<Vec<_>>();
-            run(path, &program_arguments, json, allow_unexported)
-        }
+        Some(path) => run_entry(path, &remaining.collect::<Vec<_>>(), json, allow_unexported),
     }
+}
+
+/// Prints the command-line usage.
+fn print_usage(executable: &str) -> ExitCode {
+    let build = if cfg!(feature = "concurrency") {
+        "full build"
+    } else {
+        "slim build"
+    };
+    println!(
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        env!("CARGO_PKG_VERSION"),
+    );
+    ExitCode::SUCCESS
+}
+
+/// Runs the entry program `path` names: a clutch's program, a project's
+/// program, or a source file.
+fn run_entry(
+    path: &str,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    if let Some((clutch, program)) = clutch_target(path) {
+        return run_clutch(clutch, program, program_arguments, json, allow_unexported);
+    }
+    if let Some((project, program)) = project_target(path) {
+        return run_project(project, program, program_arguments, json, allow_unexported);
+    }
+    run(path, None, program_arguments, json, allow_unexported)
 }
 
 /// Reads an entry source and builds the desktop loader that resolves its imports.
@@ -414,6 +445,7 @@ fn load_entry_source(path: &str, json: bool) -> Result<(String, String, DesktopL
         || entry_layout(&resolved_path, path),
         ProgramLayout::module_root,
     );
+    check_project(&layout, json)?;
     let entry_module = resolved_path
         .file_stem()
         .and_then(|name| name.to_str())
@@ -552,6 +584,9 @@ fn run_artifact(path: &str, program_arguments: &[String], json: bool) -> ExitCod
     };
     let artifact_path = Path::new(path);
     let layout = ProgramLayout::discover(program_directory(artifact_path));
+    if let Err(code) = check_project(&layout, json) {
+        return code;
+    }
     let entry_module = artifact_path
         .file_stem()
         .and_then(|name| name.to_str())
@@ -612,7 +647,15 @@ fn run_artifact(path: &str, program_arguments: &[String], json: bool) -> ExitCod
     }
 }
 
-fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: bool) -> ExitCode {
+/// Runs the source program at `path`, as module `entry_module`, or as the
+/// module its file name names.
+fn run(
+    path: &str,
+    entry_module: Option<&str>,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
     let configured_source_root = env::var_os("SLUG_FIXTURE_MODULE_ROOT").map(PathBuf::from);
     let slug_home = slug::slug_home();
     let library_root = default_library_root(slug_home.as_deref());
@@ -636,11 +679,16 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
         || entry_layout(&resolved_path, path),
         ProgramLayout::module_root,
     );
-    let entry_module = resolved_path
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    let (mut vm, loader) = match build_default_host_vm(
+    if let Err(code) = check_project(&layout, json) {
+        return code;
+    }
+    let entry_module = entry_module.unwrap_or_else(|| {
+        resolved_path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+    });
+    let (vm, loader) = match build_default_host_vm(
         &layout,
         slug_home.as_deref(),
         program_arguments,
@@ -652,14 +700,299 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
             return ExitCode::from(1);
         }
     };
+    execute(
+        vm,
+        &loader,
+        &resolved_path.to_string_lossy(),
+        &source,
+        entry_module,
+        json,
+        allow_unexported,
+    )
+}
+
+/// Checks the `project.toml` of the layout's project, if it is in one: its
+/// keys, and that this Slug meets its `requires-slug`.
+fn check_project(layout: &ProgramLayout, json: bool) -> Result<(), ExitCode> {
+    match layout
+        .project()
+        .map(slug_desktop_loader::read_project_identity)
+    {
+        Some(Err(message)) => {
+            eprint_startup_error("host", "project", message, json);
+            Err(ExitCode::from(1))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The project directory an entry argument names, `path` or
+/// `path:program`, with the program when it names one; `None` when the
+/// argument names no directory.
+fn project_target(argument: &str) -> Option<(&str, Option<&str>)> {
+    if Path::new(argument).is_dir() {
+        return Some((argument, None));
+    }
+    let (path, program) = argument.rsplit_once(':')?;
+    (!path.is_empty() && Path::new(path).is_dir()).then_some((path, Some(program)))
+}
+
+/// Runs `program`, or the default program, of the project whose root is
+/// `path`, from its source under `src/`.
+fn run_project(
+    path: &str,
+    program: Option<&str>,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let root = Path::new(path);
+    if !root.join(slug::PROJECT_MARKER).is_file() {
+        eprint_startup_error(
+            "usage",
+            "run",
+            format!(
+                "{path} is a directory but not a project: a project's root holds {}",
+                slug::PROJECT_MARKER
+            ),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    let info = match slug_desktop_loader::read_project_info(root) {
+        Ok(info) => info,
+        Err(message) => {
+            eprint_startup_error("host", "project", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let module = match choose_program(
+        path,
+        &info.programs,
+        info.default_program.as_deref(),
+        program,
+        "its project.toml lists none in [programs], and it has no src/main.slug",
+    ) {
+        Ok(module) => module,
+        Err(message) => {
+            eprint_startup_error("usage", "run", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let source = root
+        .join("src")
+        .join(format!("{}.slug", module.replace('.', "/")));
+    run(
+        &source.to_string_lossy(),
+        Some(module),
+        program_arguments,
+        json,
+        allow_unexported,
+    )
+}
+
+/// The module of `program`, or of the default program, among `programs` of
+/// the clutch or project at `path`; `none` says why it has none.
+fn choose_program<'a>(
+    path: &str,
+    programs: &'a std::collections::BTreeMap<String, String>,
+    default_program: Option<&'a str>,
+    program: Option<&'a str>,
+    none: &str,
+) -> Result<&'a str, String> {
+    let listed = || {
+        programs
+            .keys()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if programs.is_empty() {
+        return Err(format!("{path} has no programs to run: {none}"));
+    }
+    let Some(name) = program.or(default_program) else {
+        return Err(format!(
+            "{path} has several programs and no default-program; name one, as {path}:<program>: {}",
+            listed()
+        ));
+    };
+    programs.get(name).map(String::as_str).ok_or_else(|| {
+        format!(
+            "{path} has no program `{name}`; its programs are {}",
+            listed()
+        )
+    })
+}
+
+/// The clutch an entry argument names, `path` or `path:program`, with the
+/// program when it names one; `None` when the argument is not a clutch.
+fn clutch_target(argument: &str) -> Option<(&str, Option<&str>)> {
+    let is_clutch = |path: &str| path.trim_end_matches(['/', '\\']).ends_with(".clutch");
+    if is_clutch(argument) {
+        return Some((argument, None));
+    }
+    let (path, program) = argument.rsplit_once(':')?;
+    is_clutch(path).then_some((path, Some(program)))
+}
+
+/// Runs `program`, or the default program, of the clutch directory or
+/// archive at `path`.
+fn run_clutch(
+    path: &str,
+    program: Option<&str>,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let info = match slug_desktop_loader::read_clutch_info(Path::new(path)) {
+        Ok(info) => info,
+        Err(message) => {
+            eprint_startup_error("host", "clutch", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let module = match choose_program(
+        path,
+        &info.programs,
+        info.default_program.as_deref(),
+        program,
+        "its clutch.toml lists none in [programs]",
+    ) {
+        Ok(module) => module,
+        Err(message) => {
+            eprint_startup_error("usage", "run", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let slug_home = slug::slug_home();
+    let (vm, loader) = match slug::build_clutch_host_vm(
+        Path::new(path),
+        &info,
+        slug_home.as_deref(),
+        program_arguments,
+        module,
+    ) {
+        Ok(host) => host,
+        Err(error) => {
+            eprint_startup_error("host", "clutch", error.to_string(), json);
+            return ExitCode::from(1);
+        }
+    };
+    let source = match loader.resolve_module(module) {
+        Ok(source) => source,
+        Err(error) => {
+            eprint_startup_error("io", "entry_read", error.to_string(), json);
+            return ExitCode::from(1);
+        }
+    };
+    execute(
+        vm,
+        &loader,
+        source.key.as_str(),
+        &source.text,
+        module,
+        json,
+        allow_unexported,
+    )
+}
+
+/// Packs the clutch directory at `directory` as an archive in `output`, or
+/// the working directory, checks the archive by compiling each of its
+/// modules from it, and prints its path.
+fn pack(directory: &str, output: Option<&str>, json: bool) -> ExitCode {
+    let packed = match slug_desktop_loader::pack_clutch(Path::new(directory)) {
+        Ok(packed) => packed,
+        Err(message) => {
+            eprint_startup_error(
+                "artifact",
+                "pack",
+                format!("cannot pack {directory}: {message}"),
+                json,
+            );
+            return ExitCode::from(1);
+        }
+    };
+    let path = Path::new(output.unwrap_or(".")).join(&packed.file_name);
+    if let Err(error) = fs::write(&path, &packed.bytes) {
+        eprint_startup_error(
+            "io",
+            "pack",
+            format!("cannot write {}: {error}", path.display()),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    if let Err(message) = check_packed(&path, &packed.info) {
+        let _ = fs::remove_file(&path);
+        eprint_startup_error(
+            "artifact",
+            "pack",
+            format!("cannot pack {directory}: {message}"),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    #[cfg(unix)]
+    if !packed.info.programs.is_empty() {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(error) = fs::set_permissions(&path, fs::Permissions::from_mode(0o755)) {
+            eprint_startup_error(
+                "io",
+                "pack",
+                format!("cannot make {} executable: {error}", path.display()),
+                json,
+            );
+            return ExitCode::from(1);
+        }
+    }
+    println!("{}", path.display());
+    ExitCode::SUCCESS
+}
+
+/// Loads the packed archive at `path` as `slug path` would, and compiles
+/// each of its modules, with its static imports, from the archive.
+fn check_packed(path: &Path, info: &slug_desktop_loader::ClutchInfo) -> Result<(), String> {
+    let slug_home = slug::slug_home();
+    let modules = slug_desktop_loader::ClutchRepository::from_clutch(path)
+        .map_err(|error| error.to_string())?;
+    let (_, loader) = slug::build_clutch_host_vm(path, info, slug_home.as_deref(), &[], "")
+        .map_err(|error| error.to_string())?;
+    let mut names = modules
+        .module_names()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    names.sort();
+    for name in names {
+        let source = loader
+            .resolve_module(&name)
+            .map_err(|error| error.to_string())?;
+        loader
+            .compile_artifact(source.key.as_str(), &source.text)
+            .map_err(|error| {
+                format!("module `{name}` does not compile from the archive: {error}")
+            })?;
+    }
+    Ok(())
+}
+
+/// Compiles the entry program `source`, read from `resolved_path`, as the
+/// module `entry_module`, and runs it.
+fn execute(
+    mut vm: Vm,
+    loader: &DesktopLoader,
+    resolved_path: &str,
+    source: &str,
+    entry_module: &str,
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
     if allow_unexported {
         loader.grant(slug_vm::DESCRIBE_UNEXPORTED);
     }
-    let resolved_path = resolved_path.to_string_lossy();
-    let mut program = match loader.compile_source(&resolved_path, &source) {
+    let mut program = match loader.compile_source(resolved_path, source) {
         Ok(program) => program,
         Err(error) => {
-            eprint_source_error(&error, &resolved_path, &source, json);
+            eprint_source_error(&error, resolved_path, source, json);
             return ExitCode::from(1);
         }
     };
@@ -690,7 +1023,7 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
             exit_status(program.has_entrypoint(), &result, json)
         }
         Err(error) => {
-            eprint_runtime_error(&error, &resolved_path, &source, json);
+            eprint_runtime_error(&error, resolved_path, source, json);
             ExitCode::from(1)
         }
     }
@@ -789,7 +1122,9 @@ fn source_reader<'a>(input_path: &'a str, input: &'a str) -> impl Fn(&str) -> Op
         if path == input_path {
             Some(input.to_owned())
         } else {
-            fs::read_to_string(path).ok()
+            fs::read_to_string(path)
+                .ok()
+                .or_else(|| slug_desktop_loader::read_archive_location(path))
         }
     }
 }

@@ -1,7 +1,13 @@
+mod archive;
+mod root;
+
+#[doc(hidden)]
+pub use archive::write_archive;
+pub(crate) use root::ClutchRoot;
 use slug_native_manifest::NativeManifest;
 use slug_vm::{NativeDescriptorError, NativeFunction};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt, fs,
     path::{Component, Path, PathBuf},
     rc::Rc,
@@ -12,11 +18,11 @@ use std::{
 /// Hosts may construct this mapping directly or load it from a local clutch
 /// repository manifest.
 /// A clutch root and the path of one of its test files within it.
-type TestFile = (PathBuf, String);
+type TestFile = (ClutchRoot, String);
 
 #[derive(Clone, Default)]
 pub struct ClutchRepository {
-    providers: HashMap<String, PathBuf>,
+    providers: HashMap<String, ClutchRoot>,
     /// Each indexed clutch's test files, by import name: the clutch root and
     /// the file's path in it, which is read only when the module resolves.
     tests: HashMap<String, TestFile>,
@@ -133,7 +139,17 @@ impl ClutchRepository {
             if !valid_module_name(&name) {
                 return Err(ClutchRepositoryError::InvalidModuleName(name));
             }
-            if indexed.insert(name.clone(), path).is_some() {
+            if name == PRIVATE_MAIN {
+                return Err(ClutchRepositoryError::Manifest {
+                    path,
+                    message: PRIVATE_MAIN_MESSAGE.into(),
+                });
+            }
+            let root = ClutchRoot::open(&path).map_err(|message| ClutchRepositoryError::Read {
+                path: path.clone(),
+                message,
+            })?;
+            if indexed.insert(name.clone(), root).is_some() {
                 return Err(ClutchRepositoryError::DuplicateProvider { name });
             }
         }
@@ -188,13 +204,18 @@ impl ClutchRepository {
                     message,
                 }
             })?;
-            let manifest_path = path.join("clutch.toml");
-            let source = fs::read_to_string(&manifest_path).map_err(|error| {
-                ClutchRepositoryError::Read {
+            let clutch =
+                ClutchRoot::open(&path).map_err(|message| ClutchRepositoryError::Read {
+                    path: path.clone(),
+                    message,
+                })?;
+            let manifest_path = clutch.manifest_location();
+            let source = clutch
+                .read_manifest()
+                .map_err(|error| ClutchRepositoryError::Read {
                     path: manifest_path.clone(),
                     message: error.to_string(),
-                }
-            })?;
+                })?;
             let manifest =
                 parse_manifest(&source).map_err(|message| ClutchRepositoryError::Manifest {
                     path: manifest_path,
@@ -207,18 +228,20 @@ impl ClutchRepository {
                 });
             }
             if clutches.insert(path.clone()) {
-                for (test, file) in test_modules(&path, &manifest.tests).map_err(|message| {
-                    ClutchRepositoryError::Manifest {
-                        path: path.join("clutch.toml"),
-                        message,
-                    }
-                })? {
+                let invalid = |message| ClutchRepositoryError::Manifest {
+                    path: path.join("clutch.toml"),
+                    message,
+                };
+                let name_of_clutch = clutch_name(&clutch, &manifest).map_err(invalid)?;
+                for (test, file) in
+                    test_modules(&clutch, &name_of_clutch, &manifest.tests).map_err(invalid)?
+                {
                     if tests.insert(test.clone(), file).is_some() {
                         return Err(ClutchRepositoryError::DuplicateProvider { name: test });
                     }
                 }
             }
-            if providers.insert(name.clone(), path).is_some() {
+            if providers.insert(name.clone(), clutch).is_some() {
                 return Err(ClutchRepositoryError::DuplicateProvider { name });
             }
         }
@@ -271,6 +294,68 @@ impl ClutchRepository {
         Ok(self)
     }
 
+    /// Indexes every module and test file of the one clutch at `path`, a
+    /// directory or an archive, under the checks a repository applies.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the clutch cannot be read, its manifest is
+    /// invalid, or it fails a check of its identity.
+    pub fn from_clutch(path: impl AsRef<Path>) -> Result<Self, ClutchRepositoryError> {
+        let path = path.as_ref();
+        let read = |message| ClutchRepositoryError::Read {
+            path: path.to_path_buf(),
+            message,
+        };
+        let canonical = fs::canonicalize(path).map_err(|error| read(error.to_string()))?;
+        let clutch = ClutchRoot::open(&canonical).map_err(read)?;
+        let manifest_path = clutch.manifest_location();
+        let invalid = |message| ClutchRepositoryError::Manifest {
+            path: manifest_path.clone(),
+            message,
+        };
+        let source = clutch
+            .read_manifest()
+            .map_err(|error| ClutchRepositoryError::Read {
+                path: manifest_path.clone(),
+                message: error.to_string(),
+            })?;
+        let manifest = parse_manifest(&source).map_err(invalid)?;
+        let name = clutch_name(&clutch, &manifest).map_err(invalid)?;
+        let tests = test_modules(&clutch, &name, &manifest.tests)
+            .map_err(invalid)?
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        let providers = manifest
+            .modules
+            .into_keys()
+            .map(|module| (module, clutch.clone()))
+            .collect::<HashMap<_, _>>();
+        if let Some(name) = tests.keys().find(|test| providers.contains_key(*test)) {
+            return Err(ClutchRepositoryError::DuplicateProvider { name: name.clone() });
+        }
+        Ok(Self {
+            providers,
+            tests,
+            manifests: HashMap::new(),
+            plugin_initializers: HashMap::new(),
+        })
+    }
+
+    /// This repository without the clutch named `name`: none of its
+    /// modules or test modules, as when a clutch of that name runs in its
+    /// place.
+    #[must_use]
+    pub fn without_clutch(mut self, name: &str) -> Self {
+        let named = |root: &ClutchRoot| root.clutch_name().as_deref() == Some(name);
+        self.providers.retain(|_, root| !named(root));
+        self.tests.retain(|_, (root, _)| !named(root));
+        let (providers, tests) = (&self.providers, &self.tests);
+        self.manifests
+            .retain(|module, _| providers.contains_key(module) || tests.contains_key(module));
+        self
+    }
+
     /// Where the provider or test module indexed under `name` comes from.
     fn origin(&self, name: &str) -> Option<ProviderOrigin> {
         let clutch = self
@@ -279,7 +364,7 @@ impl ClutchRepository {
             .or_else(|| self.tests.get(name).map(|(root, _)| root))?;
         Some(ProviderOrigin {
             manifest: self.manifests.get(name).cloned(),
-            clutch: clutch.clone(),
+            clutch: clutch.path().to_path_buf(),
         })
     }
 
@@ -304,9 +389,7 @@ impl ClutchRepository {
         Ok(())
     }
 
-    #[must_use]
-    #[doc(hidden)]
-    pub fn provider(&self, name: &str) -> Option<&PathBuf> {
+    pub(crate) fn provider(&self, name: &str) -> Option<&ClutchRoot> {
         self.providers.get(name)
     }
 
@@ -314,6 +397,15 @@ impl ClutchRepository {
     /// a module's source file, a test file, or a program in the clutch.
     #[must_use]
     pub fn clutch_containing(&self, path: &Path) -> Option<PathBuf> {
+        self.root_containing(path)
+            .and_then(|root| fs::canonicalize(root.path()).ok())
+    }
+
+    /// The indexed clutch whose files include `path`.
+    pub(crate) fn root_containing(&self, path: &Path) -> Option<&ClutchRoot> {
+        if path.to_str().is_some_and(ClutchRoot::is_archive_location) {
+            return self.providers.values().find(|root| root.contains(path));
+        }
         // An entry program's source need not be a file, but its directory is.
         let path = fs::canonicalize(path).ok().or_else(|| {
             let parent = match path.parent() {
@@ -322,10 +414,7 @@ impl ClutchRepository {
             };
             Some(fs::canonicalize(parent).ok()?.join(path.file_name()?))
         })?;
-        self.providers
-            .values()
-            .filter_map(|root| fs::canonicalize(root).ok())
-            .find(|root| path.starts_with(root))
+        self.providers.values().find(|root| root.contains(&path))
     }
 
     /// The names of every module a clutch in this repository provides.
@@ -333,14 +422,15 @@ impl ClutchRepository {
         self.providers.keys().map(String::as_str)
     }
 
-    /// The file of the test module an indexed clutch declares under `name`,
-    /// or `None` when no indexed clutch declares one. The inner error reports
-    /// a declared file that escapes its clutch or cannot be accessed.
-    #[must_use]
-    pub fn test_module(&self, name: &str) -> Option<Result<PathBuf, String>> {
+    /// The clutch and location of the test module an indexed clutch
+    /// declares under `name`, or `None` when no indexed clutch declares one.
+    /// The inner error reports a declared file that escapes its clutch or
+    /// cannot be accessed.
+    pub(crate) fn test_module(&self, name: &str) -> Option<Result<(&ClutchRoot, String), String>> {
         let (root, file) = self.tests.get(name)?;
         Some(
-            source_path(root, file)
+            root.locate_source(file)
+                .map(|location| (root, location))
                 .map_err(|message| message.replace("module source", "test file")),
         )
     }
@@ -351,6 +441,12 @@ impl ClutchRepository {
         self.plugin_initializers.get(entry).cloned()
     }
 }
+
+/// The module each clutch may have for itself alone: no repository indexes
+/// it, and only its own clutch's modules import it.
+pub(crate) const PRIVATE_MAIN: &str = "main";
+
+const PRIVATE_MAIN_MESSAGE: &str = "a repository cannot index `main`: it is private to its clutch, which provides it only when it runs";
 
 fn parse_repository_manifest(source: &str) -> Result<HashMap<String, String>, String> {
     let value = source
@@ -372,6 +468,9 @@ fn parse_repository_manifest(source: &str) -> Result<HashMap<String, String>, St
         if !valid_module_name(name) {
             return Err(format!("invalid module name `{name}`"));
         }
+        if name == PRIVATE_MAIN {
+            return Err(PRIVATE_MAIN_MESSAGE.into());
+        }
         let directory = directory.as_str().ok_or_else(|| {
             format!("repository module `{name}` must name a clutch directory string")
         })?;
@@ -391,8 +490,10 @@ fn clutch_directory(root: &Path, directory: &str) -> Result<PathBuf, String> {
             "clutch directory `{directory}` escapes the repository root"
         ));
     }
-    if !canonical.is_dir() {
-        return Err(format!("clutch directory `{directory}` is not a directory"));
+    if !canonical.is_dir() && !canonical.is_file() {
+        return Err(format!(
+            "clutch `{directory}` is neither a directory nor an archive"
+        ));
     }
     Ok(canonical)
 }
@@ -554,10 +655,10 @@ impl StagedClutchPlugin {
 }
 
 #[derive(Clone, Debug)]
-#[doc(hidden)]
-pub struct ClutchModule {
+pub(crate) struct ClutchModule {
     pub root: PathBuf,
-    pub path: PathBuf,
+    /// The module's key and diagnostic name.
+    pub location: String,
     pub plugin_entry: Option<String>,
     pub native_plugin: Option<NativeClutchPlugin>,
     pub host_plugin_module_names: Vec<String>,
@@ -572,25 +673,36 @@ pub struct NativeClutchPlugin {
     pub manifest: Rc<NativeManifest>,
 }
 
-#[doc(hidden)]
-pub fn load_module(root: &Path, name: &str) -> Result<ClutchModule, String> {
+pub(crate) fn load_module(clutch: &ClutchRoot, name: &str) -> Result<ClutchModule, String> {
+    let root = clutch.path();
     if root.extension().and_then(|extension| extension.to_str()) != Some("clutch") {
         return Err("clutch root must end in `.clutch`".into());
     }
-    let root = fs::canonicalize(root)
-        .map_err(|error| format!("cannot access clutch root {}: {error}", root.display()))?;
-    if !root.is_dir() {
-        return Err(format!("clutch root {} is not a directory", root.display()));
-    }
-    let manifest_path = root.join("clutch.toml");
-    let manifest = fs::read_to_string(&manifest_path)
-        .map_err(|error| format!("cannot read {}: {error}", manifest_path.display()))?;
+    let root = match clutch {
+        ClutchRoot::Directory(root) => {
+            let root = fs::canonicalize(root).map_err(|error| {
+                format!("cannot access clutch root {}: {error}", root.display())
+            })?;
+            if !root.is_dir() {
+                return Err(format!("clutch root {} is not a directory", root.display()));
+            }
+            root
+        }
+        ClutchRoot::Archive(archive) => archive.path().to_path_buf(),
+    };
+    let manifest = clutch.read_manifest().map_err(|error| {
+        format!(
+            "cannot read {}: {error}",
+            clutch.manifest_location().display()
+        )
+    })?;
     let manifest = parse_manifest(&manifest)?;
+    clutch_name(clutch, &manifest)?;
     let module = manifest
         .modules
         .get(name)
         .ok_or_else(|| format!("clutch does not provide indexed module `{name}`"))?;
-    let source_path = source_path(&root, &module.source)?;
+    let location = clutch.locate_source(&module.source)?;
     let native_plugin = manifest
         .native
         .as_ref()
@@ -611,7 +723,7 @@ pub fn load_module(root: &Path, name: &str) -> Result<ClutchModule, String> {
     });
     Ok(ClutchModule {
         root,
-        path: source_path,
+        location,
         plugin_entry: module.plugin_entry.clone(),
         native_plugin,
         host_plugin_module_names,
@@ -625,6 +737,571 @@ struct ClutchManifest {
     native: Option<NativeClutch>,
     /// The clutch's test files, relative to its root, from `[tests] files`.
     tests: Vec<String>,
+    /// `name`, which must match the directory name when present.
+    name: Option<String>,
+    version: Option<ClutchVersion>,
+    requires_slug: Option<ClutchVersion>,
+    /// `[programs]`: each program name and the module it runs.
+    programs: BTreeMap<String, String>,
+    default_program: Option<String>,
+}
+
+/// A clutch's `version`, or the Slug version its `requires-slug` names:
+/// `MAJOR.MINOR.PATCH`, without pre-release or build suffixes.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ClutchVersion {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+impl ClutchVersion {
+    /// Parses `MAJOR.MINOR.PATCH`, or also `MAJOR.MINOR` (patch 0) when
+    /// `allow_short`: decimal numbers without leading zeros.
+    fn parse(text: &str, allow_short: bool) -> Option<Self> {
+        let parts = text
+            .split('.')
+            .map(|part| {
+                let canonical = !part.is_empty()
+                    && part.bytes().all(|byte| byte.is_ascii_digit())
+                    && (part == "0" || !part.starts_with('0'));
+                canonical.then(|| part.parse::<u64>().ok()).flatten()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        match parts[..] {
+            [major, minor, patch] => Some(Self {
+                major,
+                minor,
+                patch,
+            }),
+            [major, minor] if allow_short => Some(Self {
+                major,
+                minor,
+                patch: 0,
+            }),
+            _ => None,
+        }
+    }
+
+    /// The version of Slug this loader belongs to. A pre-release or build
+    /// suffix, as in `0.7.0-rc.1`, is dropped, so it counts as `0.7.0`.
+    #[must_use]
+    pub fn slug() -> Self {
+        let version = env!("CARGO_PKG_VERSION");
+        let release = version.split(['-', '+']).next().unwrap_or(version);
+        Self::parse(release, false).expect("the workspace version is MAJOR.MINOR.PATCH")
+    }
+}
+
+impl fmt::Display for ClutchVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
+/// What a clutch says about itself in `clutch.toml`: its identity and the
+/// programs it can run.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ClutchInfo {
+    /// `name`, or the directory name without `.clutch`.
+    pub name: String,
+    pub version: Option<ClutchVersion>,
+    pub requires_slug: Option<ClutchVersion>,
+    /// Each program name and the module identity it runs.
+    pub programs: BTreeMap<String, String>,
+    /// The program that runs when none is named: `default-program`, or the
+    /// only program.
+    pub default_program: Option<String>,
+    /// The text of the `slug.toml` at the clutch's root, if it has one.
+    pub configuration: Option<String>,
+}
+
+/// A clutch directory packed as an archive by [`pack_clutch`].
+#[derive(Clone, Debug)]
+pub struct PackedClutch {
+    /// What the archive must be named: `<name>-<version>.clutch`.
+    pub file_name: String,
+    /// The archive.
+    pub bytes: Vec<u8>,
+    /// What the clutch says about itself, its programs among it.
+    pub info: ClutchInfo,
+}
+
+/// The `#!` line a packed clutch with programs starts with, so that it runs
+/// as `./app.clutch` where `slug` is on the path.
+pub const PACKED_PROGRAM_PREFIX: &[u8] = b"#!/usr/bin/env slug\n";
+
+/// Packs the clutch directory at `directory` as an archive: its manifest,
+/// each module source and test file, its root `slug.toml`, and every file
+/// in `assets/`, in name order, so the same files always pack to the same
+/// bytes. A clutch with programs starts with [`PACKED_PROGRAM_PREFIX`].
+///
+/// # Errors
+///
+/// Returns a message when the directory is not a valid clutch, has no
+/// `name` or `version`, has native code, or holds a file that breaks an
+/// archive rule.
+pub fn pack_clutch(directory: &Path) -> Result<PackedClutch, String> {
+    if !directory.is_dir() {
+        return Err(format!(
+            "{} is not a clutch directory or a project",
+            directory.display()
+        ));
+    }
+    let root = fs::canonicalize(directory)
+        .map_err(|error| format!("cannot access {}: {error}", directory.display()))?;
+    if root.extension().and_then(|extension| extension.to_str()) == Some("clutch") {
+        pack_directory(&root)
+    } else {
+        pack_project(&root)
+    }
+}
+
+/// Packs the clutch directory at `root`, canonical.
+fn pack_directory(root: &Path) -> Result<PackedClutch, String> {
+    let clutch = ClutchRoot::Directory(root.to_path_buf());
+    let info = read_clutch_info(root)?;
+    let source = clutch.read_manifest().map_err(|error| error.to_string())?;
+    let manifest = parse_manifest(&source)?;
+    check_packable(&manifest, "clutch.toml")?;
+    let mut files = BTreeMap::new();
+    files.insert("clutch.toml".to_owned(), source.into_bytes());
+    let sources = manifest
+        .modules
+        .values()
+        .map(|module| &module.source)
+        .chain(&manifest.tests);
+    for relative in sources {
+        let location = clutch
+            .locate_source(relative)
+            .map_err(|message| message.replace("module source", "source"))?;
+        let contents =
+            fs::read(&location).map_err(|error| format!("cannot read {location}: {error}"))?;
+        files.insert(relative.replace('\\', "/"), contents);
+    }
+    finish_pack(root, info, files)
+}
+
+/// The file whose presence marks a project root, and which gives the
+/// project's identity and programs.
+pub const PROJECT_FILE: &str = "project.toml";
+
+/// What a project's `project.toml` says about it, with its programs
+/// completed from `src/`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ProjectInfo {
+    pub name: Option<String>,
+    pub version: Option<ClutchVersion>,
+    pub requires_slug: Option<ClutchVersion>,
+    /// Each program's name and the module it runs, which is a file under
+    /// `src/`.
+    pub programs: BTreeMap<String, String>,
+    /// The program run when none is named: `default-program`, or the only
+    /// program.
+    pub default_program: Option<String>,
+}
+
+/// Reads the `project.toml` at project root `root`: checks its keys and
+/// identity, and that this Slug meets its `requires-slug`. It does not look
+/// at `src/`, so it is cheap enough for every run in the project.
+///
+/// # Errors
+///
+/// Returns a message when the file cannot be read, holds a key a project
+/// does not take, or requires a later Slug.
+pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
+    let table = read_project_table(root)?;
+    let (name, version, requires_slug) =
+        parse_identity(&table).map_err(|message| project_error(root, &message))?;
+    if let Some(required) = requires_slug
+        && ClutchVersion::slug() < required
+    {
+        let project = name
+            .as_deref()
+            .map_or_else(|| root.display().to_string(), |name| format!("`{name}`"));
+        return Err(format!(
+            "{project} requires Slug {required} or later; this is Slug {}",
+            ClutchVersion::slug()
+        ));
+    }
+    Ok(ProjectInfo {
+        name,
+        version,
+        requires_slug,
+        ..ProjectInfo::default()
+    })
+}
+
+/// Reads the project at project root `root`, with its programs: those its
+/// `project.toml` lists, each a module under `src/`, or, when it lists none
+/// and `src/main.slug` exists, the one program `main`, named after the
+/// project.
+///
+/// # Errors
+///
+/// Returns a message as [`read_project_identity`] does, or when a program
+/// names a module that is not under `src/`.
+pub fn read_project_info(root: &Path) -> Result<ProjectInfo, String> {
+    let project = load_project(root)?;
+    let manifest = project.manifest;
+    let default_program = manifest.default_program.clone().or_else(|| {
+        (manifest.programs.len() == 1)
+            .then(|| manifest.programs.keys().next().cloned())
+            .flatten()
+    });
+    Ok(ProjectInfo {
+        name: manifest.name,
+        version: manifest.version,
+        requires_slug: manifest.requires_slug,
+        programs: manifest.programs,
+        default_program,
+    })
+}
+
+/// A project read as the clutch it packs to.
+struct Project {
+    manifest: ClutchManifest,
+    /// The clutch manifest: `project.toml` with `[modules]`, and with the
+    /// default program when it lists none.
+    generated: String,
+    /// Each module source, by its path in the project.
+    sources: BTreeMap<String, Vec<u8>>,
+}
+
+fn load_project(root: &Path) -> Result<Project, String> {
+    read_project_identity(root)?;
+    let mut table = read_project_table(root)?;
+    let mut sources = BTreeMap::new();
+    if root.join("src").is_dir() {
+        pack_folder(
+            &root.join("src"),
+            "src",
+            &|name| {
+                Path::new(name)
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    == Some("slug")
+            },
+            &mut sources,
+        )?;
+    }
+    if sources.is_empty() {
+        return Err(format!(
+            "{} has no modules: a project's modules are the `.slug` files under its src/",
+            root.display()
+        ));
+    }
+    let mut modules = toml::Table::new();
+    for member in sources.keys() {
+        let identity = member
+            .strip_prefix("src/")
+            .and_then(|path| path.strip_suffix(".slug"))
+            .map(|path| path.replace('/', "."))
+            .unwrap_or_default();
+        if !valid_module_name(&identity) {
+            return Err(format!(
+                "{member} would be module `{identity}`, which is not a valid module name"
+            ));
+        }
+        let mut entry = toml::Table::new();
+        entry.insert("source".into(), toml::Value::String(member.clone()));
+        modules.insert(identity, toml::Value::Table(entry));
+    }
+    if !table.contains_key("programs") && modules.contains_key(PRIVATE_MAIN) {
+        let name = table
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .unwrap_or(PRIVATE_MAIN)
+            .to_owned();
+        let mut programs = toml::Table::new();
+        programs.insert(name, toml::Value::String(PRIVATE_MAIN.into()));
+        table.insert("programs".into(), toml::Value::Table(programs));
+    }
+    table.insert("modules".into(), toml::Value::Table(modules));
+    let generated = toml::to_string(&table)
+        .map_err(|error| format!("cannot write the clutch manifest: {error}"))?;
+    let manifest = parse_manifest(&generated).map_err(|message| {
+        project_error(
+            root,
+            &message.replace("`modules` does not list", "is not a module under src/"),
+        )
+    })?;
+    Ok(Project {
+        manifest,
+        generated,
+        sources,
+    })
+}
+
+/// The table in `root`'s `project.toml`, refusing the keys a project does
+/// not take.
+fn read_project_table(root: &Path) -> Result<toml::Table, String> {
+    let path = root.join(PROJECT_FILE);
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let table = source
+        .parse::<toml::Table>()
+        .map_err(|error| format!("invalid TOML in {}: {error}", path.display()))?;
+    for (key, reason) in [
+        (
+            "modules",
+            "a project's modules are the `.slug` files under src/",
+        ),
+        ("tests", "a project's tests are the programs in tests/"),
+        (
+            "native",
+            "a project's native code is in its clutches under clutch/",
+        ),
+    ] {
+        if table.contains_key(key) {
+            return Err(project_error(
+                root,
+                &format!("`{key}` is not a project key: {reason}"),
+            ));
+        }
+    }
+    require_keys(
+        &table,
+        &[
+            "name",
+            "version",
+            "requires-slug",
+            "programs",
+            "default-program",
+        ],
+        "project",
+    )
+    .map_err(|message| project_error(root, &message))?;
+    Ok(table)
+}
+
+fn project_error(root: &Path, message: &str) -> String {
+    format!("{}: {message}", root.join(PROJECT_FILE).display())
+}
+
+/// Packs the project at `root`, canonical: its `project.toml`, with
+/// `[modules]` made from the `.slug` files under `src/`.
+fn pack_project(root: &Path) -> Result<PackedClutch, String> {
+    let shown = root.display();
+    if !root.join(PROJECT_FILE).is_file() {
+        return Err(format!(
+            "{shown} is not a clutch directory, whose name ends in `.clutch`, or a project, with a project.toml"
+        ));
+    }
+    if root.join("clutch/manifest.toml").exists() {
+        return Err(format!(
+            "{shown} indexes its own clutches in clutch/manifest.toml, which an archive cannot carry yet"
+        ));
+    }
+    let Project {
+        manifest,
+        generated,
+        mut sources,
+    } = load_project(root)?;
+    check_packable(&manifest, "project.toml")?;
+    let name = manifest.name.clone().unwrap_or_default();
+    let configuration = fs::read_to_string(root.join("slug.toml")).ok();
+    let info = clutch_info(name, manifest, configuration);
+    sources.insert("clutch.toml".to_owned(), generated.into_bytes());
+    finish_pack(root, info, sources)
+}
+
+/// Requires the `name` and `version` an archive is named by, and no native
+/// code.
+fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
+    if manifest.name.is_none() {
+        return Err(format!("a packed clutch needs a `name` in {file}"));
+    }
+    if manifest.version.is_none() {
+        return Err(format!("a packed clutch needs a `version` in {file}"));
+    }
+    if manifest.native.is_some() {
+        return Err(
+            "native clutch archives are not supported yet; this clutch has a `[native]` table"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// Adds the root's `slug.toml` and `assets/` to `files` and writes the
+/// archive.
+fn finish_pack(
+    root: &Path,
+    info: ClutchInfo,
+    mut files: BTreeMap<String, Vec<u8>>,
+) -> Result<PackedClutch, String> {
+    if root.join("slug.toml").is_file() {
+        let contents = fs::read(root.join("slug.toml"))
+            .map_err(|error| format!("cannot read slug.toml: {error}"))?;
+        files.insert("slug.toml".to_owned(), contents);
+    }
+    let assets = root.join("assets");
+    if assets.is_dir() {
+        pack_folder(&assets, "assets", &|_| true, &mut files)?;
+    }
+    let version = info.version.expect("a packable clutch has a version");
+    let prefix = if info.programs.is_empty() {
+        &[][..]
+    } else {
+        PACKED_PROGRAM_PREFIX
+    };
+    Ok(PackedClutch {
+        file_name: format!("{}-{version}.clutch", info.name),
+        bytes: archive::write_archive(prefix, &files),
+        info,
+    })
+}
+
+/// Adds every file under `folder` whose name `keep` accepts, named under
+/// `prefix`, to `files`. A link is followed only to a file inside the
+/// folder, as the asset rules allow.
+fn pack_folder(
+    folder: &Path,
+    prefix: &str,
+    keep: &dyn Fn(&str) -> bool,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let read_error =
+        |path: &Path, error: std::io::Error| format!("cannot read {}: {error}", path.display());
+    let assets = fs::canonicalize(folder).map_err(|error| read_error(folder, error))?;
+    let mut pending = vec![(folder.to_path_buf(), prefix.to_owned())];
+    while let Some((directory, name)) = pending.pop() {
+        for entry in fs::read_dir(&directory).map_err(|error| read_error(&directory, error))? {
+            let entry = entry.map_err(|error| read_error(&directory, error))?;
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                return Err(format!(
+                    "{} has a name that is not UTF-8",
+                    entry.path().display()
+                ));
+            };
+            let member = format!("{name}/{file_name}");
+            let path = entry.path();
+            let canonical = fs::canonicalize(&path).map_err(|error| read_error(&path, error))?;
+            if !canonical.starts_with(&assets) {
+                return Err(format!("`{member}` links outside its folder"));
+            }
+            if canonical.is_dir() {
+                pending.push((path, member));
+            } else if canonical.is_file() && keep(file_name) {
+                let contents = fs::read(&canonical).map_err(|error| read_error(&path, error))?;
+                files.insert(member, contents);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The text of the archive member at `location`, `<archive>!/<member>`,
+/// as a module in a clutch archive is named, for showing its source in a
+/// diagnostic. `None` when it is not such a location or cannot be read.
+#[must_use]
+pub fn read_archive_location(location: &str) -> Option<String> {
+    let (archive, member) = location.split_once(".clutch!/")?;
+    let archive = archive::ClutchArchive::open(Path::new(&format!("{archive}.clutch"))).ok()?;
+    String::from_utf8(archive.read(member).ok()?).ok()
+}
+
+/// Reads and checks the identity and programs of the clutch at `root`.
+///
+/// # Errors
+///
+/// Returns a message when the manifest cannot be read or is invalid, its
+/// `name` disagrees with the directory, or it requires a later Slug.
+pub fn read_clutch_info(root: &Path) -> Result<ClutchInfo, String> {
+    let clutch = ClutchRoot::open(root)?;
+    let source = clutch.read_manifest().map_err(|error| {
+        format!(
+            "cannot read {}: {error}",
+            clutch.manifest_location().display()
+        )
+    })?;
+    let manifest = parse_manifest(&source)?;
+    let name = clutch_name(&clutch, &manifest)?;
+    Ok(clutch_info(
+        name,
+        manifest,
+        clutch.read_root_file("slug.toml"),
+    ))
+}
+
+fn clutch_info(
+    name: String,
+    manifest: ClutchManifest,
+    configuration: Option<String>,
+) -> ClutchInfo {
+    let default_program = manifest.default_program.clone().or_else(|| {
+        (manifest.programs.len() == 1)
+            .then(|| manifest.programs.keys().next().cloned())
+            .flatten()
+    });
+    ClutchInfo {
+        name,
+        version: manifest.version,
+        requires_slug: manifest.requires_slug,
+        programs: manifest.programs,
+        default_program,
+        configuration,
+    }
+}
+
+/// The clutch's name, checked against its directory, once its
+/// `requires-slug` is checked against this Slug.
+fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, String> {
+    let path = root.path();
+    let stem = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".clutch"))
+        .ok_or_else(|| format!("clutch root {} must end in `.clutch`", path.display()))?;
+    let name = match root {
+        ClutchRoot::Directory(_) => {
+            if let Some(name) = &manifest.name
+                && name != stem
+            {
+                return Err(format!(
+                    "`name` is `{name}`, but the clutch directory is `{stem}.clutch`"
+                ));
+            }
+            stem.to_owned()
+        }
+        ClutchRoot::Archive(_) => archive_name(stem, manifest)?,
+    };
+    if let Some(required) = manifest.requires_slug {
+        let running = ClutchVersion::slug();
+        if running < required {
+            return Err(format!(
+                "clutch `{name}` requires Slug {required} or later; this is Slug {running}"
+            ));
+        }
+    }
+    Ok(name)
+}
+
+/// The name of an archive whose file name, without `.clutch`, is `stem`:
+/// its manifest must have a `name` and `version`, which the file name must
+/// spell as `<name>-<version>`, and no native code.
+fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String> {
+    let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
+        return Err("a clutch archive's manifest must have a `name` and a `version`".into());
+    };
+    let expected = format!("{name}-{version}");
+    let platform = stem
+        .split_once('-')
+        .and_then(|(_, rest)| rest.split_once('-'))
+        .map(|(_, platform)| platform);
+    if manifest.native.is_some() || platform.is_some_and(supported_platform) {
+        return Err(
+            "native clutch archives are not supported yet; use an exploded clutch directory".into(),
+        );
+    }
+    if stem != expected {
+        return Err(format!(
+            "the archive is named `{stem}.clutch`, but its manifest makes it `{expected}.clutch`"
+        ));
+    }
+    Ok(name.clone())
 }
 
 #[derive(Debug)]
@@ -646,7 +1323,20 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
     let table = value
         .as_table()
         .ok_or_else(|| "manifest root must be a table".to_string())?;
-    require_keys(table, &["modules", "native", "tests"], "manifest")?;
+    require_keys(
+        table,
+        &[
+            "modules",
+            "native",
+            "tests",
+            "name",
+            "version",
+            "requires-slug",
+            "programs",
+            "default-program",
+        ],
+        "manifest",
+    )?;
     let modules = table_value(table, "modules", "manifest")?;
     let modules = modules
         .as_table()
@@ -702,11 +1392,108 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
         .map(parse_tests)
         .transpose()?
         .unwrap_or_default();
+    let (name, version, requires_slug) = parse_identity(table)?;
+    let programs = table
+        .get("programs")
+        .map(|programs| parse_programs(programs, &result))
+        .transpose()?
+        .unwrap_or_default();
+    let default_program = optional_string(table, "default-program")?;
+    if let Some(program) = &default_program
+        && !programs.contains_key(program)
+    {
+        return Err(format!(
+            "`default-program` names `{program}`, which `programs` does not list"
+        ));
+    }
     Ok(ClutchManifest {
         modules: result,
         native,
         tests,
+        name,
+        version,
+        requires_slug,
+        programs,
+        default_program,
     })
+}
+
+/// The manifest's `name`, `version`, and `requires-slug`.
+type Identity = (Option<String>, Option<ClutchVersion>, Option<ClutchVersion>);
+
+fn parse_identity(table: &toml::map::Map<String, toml::Value>) -> Result<Identity, String> {
+    let name = optional_string(table, "name")?;
+    if let Some(name) = &name
+        && !valid_module_name(name)
+    {
+        return Err(format!("`name` `{name}` is not a valid module name"));
+    }
+    let version = optional_string(table, "version")?
+        .map(|text| {
+            ClutchVersion::parse(&text, false).ok_or_else(|| {
+                format!("`version` `{text}` must be MAJOR.MINOR.PATCH, such as `0.1.0`")
+            })
+        })
+        .transpose()?;
+    let requires_slug = optional_string(table, "requires-slug")?
+        .map(|text| {
+            ClutchVersion::parse(&text, true).ok_or_else(|| {
+                format!("`requires-slug` `{text}` must be MAJOR.MINOR or MAJOR.MINOR.PATCH")
+            })
+        })
+        .transpose()?;
+    Ok((name, version, requires_slug))
+}
+
+fn optional_string(
+    table: &toml::map::Map<String, toml::Value>,
+    key: &str,
+) -> Result<Option<String>, String> {
+    table
+        .get(key)
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| format!("`{key}` must be a string"))
+        })
+        .transpose()
+}
+
+fn parse_programs(
+    value: &toml::Value,
+    modules: &HashMap<String, ClutchModuleEntry>,
+) -> Result<BTreeMap<String, String>, String> {
+    let table = value
+        .as_table()
+        .ok_or_else(|| "`programs` must be a table".to_string())?;
+    table
+        .iter()
+        .map(|(program, module)| {
+            if !valid_program_name(program) {
+                return Err(format!(
+                    "program name `{program}` must start with a letter and hold only letters, digits, `-`, and `_`"
+                ));
+            }
+            let module = module
+                .as_str()
+                .ok_or_else(|| format!("program `{program}` must name a module"))?;
+            if !modules.contains_key(module) {
+                return Err(format!(
+                    "program `{program}` runs `{module}`, which `modules` does not list"
+                ));
+            }
+            Ok((program.clone(), module.to_owned()))
+        })
+        .collect()
+}
+
+fn valid_program_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && chars.all(|value| value.is_ascii_alphanumeric() || value == '-' || value == '_')
 }
 
 fn parse_tests(value: &toml::Value) -> Result<Vec<String>, String> {
@@ -728,17 +1515,16 @@ fn parse_tests(value: &toml::Value) -> Result<Vec<String>, String> {
 }
 
 /// Each test file's import name, with the clutch root and the file's path:
-/// the clutch's name, its directory name without `.clutch`, followed by the
+/// the clutch's name, `clutch`, followed by the
 /// file's path without `.slug`, with `/` written as `.`, so
 /// `tests/string.slug` in `slug.core.clutch` is `slug.core.tests.string`.
 /// Only the path's form is checked here; the file is read when the module
 /// resolves, as a module's source is.
-fn test_modules(root: &Path, files: &[String]) -> Result<Vec<(String, TestFile)>, String> {
-    let clutch = root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_suffix(".clutch"))
-        .ok_or_else(|| format!("clutch root {} must end in `.clutch`", root.display()))?;
+fn test_modules(
+    root: &ClutchRoot,
+    clutch: &str,
+    files: &[String],
+) -> Result<Vec<(String, TestFile)>, String> {
     files
         .iter()
         .map(|file| {
@@ -770,7 +1556,7 @@ fn test_modules(root: &Path, files: &[String]) -> Result<Vec<(String, TestFile)>
                     "test file `{file}` would be module `{name}`, which is not a valid module name"
                 ));
             }
-            Ok((name, (root.to_path_buf(), file.clone())))
+            Ok((name, (root.clone(), file.clone())))
         })
         .collect()
 }

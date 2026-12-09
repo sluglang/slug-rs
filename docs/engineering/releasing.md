@@ -41,7 +41,9 @@ clears it).
 
 ## Cutting a release
 
-1. On a branch, set `[workspace.package] version` in `Cargo.toml`, rename
+1. On a branch, set `[workspace.package] version` in `Cargo.toml` and
+   `version` in each `clutch/*.clutch/clutch.toml` (a test checks they
+   agree; a pre-release suffix is left off the clutches), rename
    `## Unreleased` in `changelog.md` to `## <version> (<date>)`, and add a
    fresh `## Unreleased` above it. Merge it to `master` with CI green.
 2. Tag the merge commit and push the tag:

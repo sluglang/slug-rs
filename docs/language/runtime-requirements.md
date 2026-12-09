@@ -230,8 +230,9 @@ The reference configuration sources, from lowest to highest precedence, are:
 2. `slug.toml` in the selected module root, which replaces colliding library
    keys. Unless the host selects a module root, the command-line runner reads
    `slug.toml` from the project root, the nearest directory from the entry
-   program's own upward that holds one, and uses that project's `src/` as the
-   module root; outside a project, the program's directory is the module root
+   program's own upward that holds a `project.toml`, and uses that project's
+   `src/` as the module root; outside a project, the program's directory is
+   the module root and holds the `slug.toml`
    ([project root](configuration.md#project-root));
 3. environment variables beginning with `SLUG__`;
 4. command-line options after the entry program name.

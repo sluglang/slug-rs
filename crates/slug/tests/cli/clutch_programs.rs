@@ -1,0 +1,623 @@
+//! Running a clutch's programs: `slug path.clutch[:program]`, from a clutch
+//! directory or archive.
+
+use super::*;
+
+use std::{collections::BTreeMap, path::Path, path::PathBuf};
+
+const MANIFEST: &str = "name = \"demo\"\nversion = \"0.1.0\"\ndefault-program = \"hello\"\n\n\
+    [modules]\n\
+    \"demo.hello\" = { source = \"modules/hello.slug\" }\n\
+    \"demo.greet\" = { source = \"modules/greet.slug\" }\n\
+    \"demo.fail\" = { source = \"modules/fail.slug\" }\n\n\
+    [programs]\nhello = \"demo.hello\"\nfail = \"demo.fail\"\n";
+
+/// The demo clutch's files, with `manifest` as its `clutch.toml`.
+fn demo_files(manifest: &str) -> BTreeMap<String, Vec<u8>> {
+    [
+        ("clutch.toml", manifest),
+        (
+            "modules/greet.slug",
+            "export val greet = fn(name:str) { \"hello, \" + name }\n",
+        ),
+        (
+            "modules/hello.slug",
+            "val {greet} = import(\"demo.greet\")\n\
+             val main = fn(args:list) {\n    println(greet(cfg(\"name\", \"world\")))\n    println(args)\n    7\n}\n",
+        ),
+        ("modules/fail.slug", "val main = fn() {\n    val x:num = \"oops\"\n}\n"),
+        ("slug.toml", "[demo.hello]\nname = \"clutch\"\n"),
+    ]
+    .into_iter()
+    .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+    .collect()
+}
+
+/// A fresh directory for one test, holding `work/`, a working directory.
+fn scratch(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("slug-cli-clutch-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("work")).expect("create scratch directory");
+    root
+}
+
+fn write_directory(path: &Path, files: &BTreeMap<String, Vec<u8>>) {
+    for (name, contents) in files {
+        let file = path.join(name);
+        fs::create_dir_all(file.parent().unwrap()).expect("create clutch folder");
+        fs::write(file, contents).expect("write clutch file");
+    }
+}
+
+fn write_archive(path: &Path, files: &BTreeMap<String, Vec<u8>>) {
+    fs::write(path, slug_desktop_loader::clutch::write_archive(b"", files))
+        .expect("write clutch archive");
+}
+
+/// Runs slug in `directory` with `arguments`: (status, stdout, stderr).
+fn run_in(directory: &Path, arguments: &[&str]) -> (Option<i32>, String, String) {
+    let output = slug()
+        .current_dir(directory)
+        .args(arguments)
+        .output()
+        .expect("run slug");
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn runs_default_and_named_programs_from_clutch_directories_and_archives() {
+    let root = scratch("programs");
+    let files = demo_files(MANIFEST);
+    write_directory(&root.join("demo.clutch"), &files);
+    write_archive(&root.join("demo-0.1.0.clutch"), &files);
+    let work = root.join("work");
+
+    for clutch in ["../demo.clutch", "../demo.clutch/", "../demo-0.1.0.clutch"] {
+        let (status, stdout, stderr) = run_in(&work, &[clutch, "a", "b"]);
+        assert_eq!(status, Some(7), "{clutch}: {stderr}");
+        assert_eq!(stdout, "hello, clutch\n[\"a\", \"b\"]\n", "{clutch}");
+
+        let named = format!("{clutch}:hello");
+        let (status, stdout, _) = run_in(&work, &[&named]);
+        assert_eq!(status, Some(7), "{named}");
+        assert_eq!(stdout, "hello, clutch\n[]\n", "{named}");
+    }
+
+    // An error in an archive's program shows its source under the archive.
+    let (status, _, stderr) = run_in(&work, &["../demo-0.1.0.clutch:fail"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("demo-0.1.0.clutch!/modules/fail.slug:2:17"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("> 2 |     val x:num = \"oops\""),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn clutch_programs_take_configuration_from_the_clutch_and_the_working_project() {
+    let root = scratch("configuration");
+    write_archive(&root.join("demo-0.1.0.clutch"), &demo_files(MANIFEST));
+    let work = root.join("work");
+    let clutch = "../demo-0.1.0.clutch";
+    let name = |output: (Option<i32>, String, String)| {
+        output.1.lines().next().unwrap_or_default().to_owned()
+    };
+
+    assert_eq!(name(run_in(&work, &[clutch])), "hello, clutch");
+    fs::write(work.join("slug.toml"), "[demo.hello]\nname = \"project\"\n")
+        .expect("write project configuration");
+    assert_eq!(name(run_in(&work, &[clutch])), "hello, project");
+    let output = slug()
+        .current_dir(&work)
+        .env("SLUG__demo__hello__name", "environment")
+        .arg(clutch)
+        .output()
+        .expect("run with environment");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().lines().next(),
+        Some("hello, environment")
+    );
+    assert_eq!(
+        name(run_in(&work, &[clutch, "--name=argument"])),
+        "hello, argument"
+    );
+
+    // The working project's modules are not the program's.
+    fs::create_dir_all(work.join("demo")).expect("create project module folder");
+    fs::write(work.join("demo/greet.slug"), "export val greet = 1\n")
+        .expect("write project module");
+    assert_eq!(name(run_in(&work, &[clutch])), "hello, project");
+    write_directory(&root.join("demo.clutch"), &demo_files(MANIFEST));
+    assert_eq!(name(run_in(&work, &["../demo.clutch"])), "hello, project");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn reports_clutches_without_the_program_asked_for() {
+    let root = scratch("usage");
+    let work = root.join("work");
+    write_directory(&root.join("demo.clutch"), &demo_files(MANIFEST));
+    let (status, _, stderr) = run_in(&work, &["../demo.clutch:missing"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr
+            .contains("../demo.clutch has no program `missing`; its programs are `fail`, `hello`"),
+        "{stderr}"
+    );
+
+    write_directory(
+        &root.join("demo.clutch"),
+        &demo_files(&MANIFEST.replace("default-program = \"hello\"\n", "")),
+    );
+    let (status, _, stderr) = run_in(&work, &["../demo.clutch"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("has several programs and no default-program; name one, as ../demo.clutch:<program>: `fail`, `hello`"),
+        "{stderr}"
+    );
+
+    let without = MANIFEST
+        .replace("default-program = \"hello\"\n", "")
+        .replace(
+            "[programs]\nhello = \"demo.hello\"\nfail = \"demo.fail\"\n",
+            "",
+        );
+    write_directory(&root.join("demo.clutch"), &demo_files(&without));
+    let (status, _, stderr) = run_in(&work, &["../demo.clutch"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("has no programs to run"), "{stderr}");
+
+    let (status, _, stderr) = run_in(&work, &["../absent.clutch"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("absent.clutch"), "{stderr}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
+    let root = scratch("layers");
+    let work = root.join("work");
+    let home = root.join("home");
+    let mut installed = demo_files(MANIFEST);
+    installed.insert(
+        "slug.toml".into(),
+        b"[demo.hello]\nname = \"installed\"\n".to_vec(),
+    );
+    installed.insert(
+        "tests/hello.slug".into(),
+        b"export val ok = true\n".to_vec(),
+    );
+    installed.insert(
+        "clutch.toml".into(),
+        format!("{MANIFEST}\n[tests]\nfiles = [\"tests/hello.slug\"]\n").into_bytes(),
+    );
+    write_directory(&home.join("clutch/demo.clutch"), &installed);
+    fs::write(
+        home.join("clutch/manifest.toml"),
+        "[modules]\n\"demo.hello\" = \"demo.clutch\"\n\"demo.greet\" = \"demo.clutch\"\n\"demo.fail\" = \"demo.clutch\"\n",
+    )
+    .expect("write home repository");
+    let run = |clutch: &Path| {
+        let output = slug()
+            .current_dir(&work)
+            .env("SLUG_HOME", &home)
+            .arg(clutch)
+            .output()
+            .expect("run a clutch");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    // The installed clutch runs from where it is installed.
+    let (status, stdout, stderr) = run(&home.join("clutch/demo.clutch"));
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hello, installed\n[]\n");
+
+    // An archive of the same name runs in its place, modules and all.
+    let mut newer = demo_files(MANIFEST);
+    newer.insert(
+        "modules/greet.slug".into(),
+        b"export val greet = fn(name:str) { \"hi again, \" + name }\n".to_vec(),
+    );
+    write_archive(&root.join("demo-0.1.0.clutch"), &newer);
+    let (status, stdout, stderr) = run(&root.join("demo-0.1.0.clutch"));
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hi again, clutch\n[]\n");
+
+    // A clutch of another name cannot take over a module the installed
+    // clutch provides.
+    let other = MANIFEST.replace("name = \"demo\"", "name = \"other\"");
+    write_archive(&root.join("other-0.1.0.clutch"), &demo_files(&other));
+    let (status, _, stderr) = run(&root.join("other-0.1.0.clutch"));
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("is provided by both"), "{stderr}");
+
+    // Nor can it take over a standard module.
+    let replacing = MANIFEST.replace(
+        "\"demo.greet\" =",
+        "\"slug.std\" = { source = \"modules/greet.slug\" }\n\"demo.greet\" =",
+    );
+    write_archive(&root.join("demo-0.1.0.clutch"), &demo_files(&replacing));
+    let (status, _, stderr) = run_in(&work, &["../demo-0.1.0.clutch"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("module `slug.std` is provided by both"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+/// The demo manifest without its module that does not compile.
+fn packable() -> String {
+    MANIFEST
+        .replace("\"demo.fail\" = { source = \"modules/fail.slug\" }\n", "")
+        .replace("fail = \"demo.fail\"\n", "")
+}
+
+/// Packs `directory` into `output`: (status, stdout, stderr).
+fn pack(directory: &Path, output: &Path) -> (Option<i32>, String, String) {
+    let output = slug()
+        .arg("pack")
+        .arg(directory)
+        .arg(output)
+        .output()
+        .expect("run slug pack");
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn packs_a_clutch_directory_reproducibly_with_only_its_files() {
+    let root = scratch("pack");
+    let clutch = root.join("demo.clutch");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let mut files = demo_files(&packable());
+    files.insert("assets/images/dot.png".into(), vec![0x89, 0x50]);
+    files.insert(
+        "tests/hello.slug".into(),
+        b"export val ok = true\n".to_vec(),
+    );
+    let manifest = format!("{}\n[tests]\nfiles = [\"tests/hello.slug\"]\n", packable());
+    files.insert("clutch.toml".into(), manifest.into_bytes());
+    write_directory(&clutch, &files);
+
+    let (status, stdout, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("demo-0.1.0.clutch");
+    assert_eq!(stdout.trim(), archive.display().to_string());
+    let first = fs::read(&archive).expect("read packed archive");
+    assert!(first.starts_with(b"#!/usr/bin/env slug\n"));
+
+    // Files the clutch does not ship are left out, so they change nothing.
+    fs::write(clutch.join("notes.txt"), "not shipped").expect("write stray file");
+    fs::write(clutch.join("modules/unlisted.slug"), "val x = 1\n").expect("write stray module");
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(fs::read(&archive).expect("read repacked archive"), first);
+
+    // The archive runs from anywhere, with its assets and configuration.
+    let (status, stdout, stderr) = run_in(&root.join("work"), &[&archive.to_string_lossy()]);
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hello, clutch\n[]\n");
+    let info = slug_desktop_loader::read_clutch_info(&archive).expect("read packed clutch");
+    assert_eq!(
+        info.configuration.as_deref(),
+        Some("[demo.hello]\nname = \"clutch\"\n")
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&archive).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111, "a packed program is executable");
+        let bin = Path::new(env!("CARGO_BIN_EXE_slug")).parent().unwrap();
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let output = Command::new(&archive)
+            .current_dir(root.join("work"))
+            .env("PATH", path)
+            .env("SLUG_HOME", workspace_root())
+            .arg("direct")
+            .output()
+            .expect("run the archive directly");
+        assert_eq!(
+            output.status.code(),
+            Some(7),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "hello, clutch\n[\"direct\"]\n"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn pack_refuses_clutches_an_archive_cannot_hold() {
+    let root = scratch("pack-refused");
+    let clutch = root.join("demo.clutch");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let cases = [
+        (
+            packable().replace("version = \"0.1.0\"\n", ""),
+            "a packed clutch needs a `version`",
+        ),
+        (
+            packable().replace("name = \"demo\"\n", ""),
+            "a packed clutch needs a `name`",
+        ),
+        (
+            format!(
+                "{}\n[native]\nprofile = \"core\"\n\
+                 [native.libraries]\n\"macos-aarch64\" = \"native/lib.dylib\"\n",
+                packable()
+            ),
+            "native clutch archives are not supported yet",
+        ),
+    ];
+    for (manifest, expected) in cases {
+        let _ = fs::remove_dir_all(&clutch);
+        write_directory(&clutch, &demo_files(&manifest));
+        let (status, _, stderr) = pack(&clutch, &out);
+        assert_eq!(status, Some(1), "{expected}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+
+    // A module that imports by a relative name fails the archive's check,
+    // and no archive is left behind.
+    let _ = fs::remove_dir_all(&clutch);
+    let mut files = demo_files(&packable());
+    files.insert(
+        "modules/hello.slug".into(),
+        b"val {greet} = import(\"greet\")\nval main = fn() { greet(\"x\") }\n".to_vec(),
+    );
+    write_directory(&clutch, &files);
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("module `demo.hello` does not compile from the archive"),
+        "{stderr}"
+    );
+    assert!(!out.join("demo-0.1.0.clutch").exists());
+
+    // A library clutch, with no programs, packs with no `#!` line.
+    let _ = fs::remove_dir_all(&clutch);
+    let library = MANIFEST
+        .replace("default-program = \"hello\"\n", "")
+        .replace(
+            "[programs]\nhello = \"demo.hello\"\nfail = \"demo.fail\"\n",
+            "",
+        )
+        .replace("\"demo.fail\" = { source = \"modules/fail.slug\" }\n", "");
+    write_directory(&clutch, &demo_files(&library));
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let bytes = fs::read(out.join("demo-0.1.0.clutch")).expect("read library archive");
+    assert!(bytes.starts_with(b"PK\x03\x04"));
+    let (status, _, stderr) = run_in(&root, &["pack"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("pack requires a clutch directory"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+/// A project in the standard layout, with `project` as its `project.toml`:
+/// an entry `src/main.slug`, a module, an asset, its configuration, and a
+/// test program.
+fn write_project(root: &Path, project: &str) {
+    let files: BTreeMap<String, Vec<u8>> = [
+        ("slug.toml", "[main]\nname = \"project\"\n"),
+        ("project.toml", project),
+        (
+            "src/main.slug",
+            "val {greet} = import(\"demo.greet\")\n\
+             val main = fn(args:list) {\n    println(greet(cfg(\"name\", \"world\")))\n    \
+             println(asset(\"note.txt\"))\n    println(args)\n}\n",
+        ),
+        (
+            "src/demo/greet.slug",
+            "export val greet = fn(name:str) { \"hello, \" + name }\n",
+        ),
+        ("src/demo/notes.md", "not a module\n"),
+        ("assets/note.txt", "note"),
+        ("tests/support.slug", "export val ok = true\n"),
+        (
+            "tests/all.slug",
+            "val {ok} = import(\"support\")\nprintln(ok)\n",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+    .collect();
+    write_directory(root, &files);
+}
+
+#[test]
+fn packs_a_project_with_main_as_its_program() {
+    let root = scratch("pack-project");
+    let project = root.join("demo");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    write_project(&project, "name = \"demo\"\nversion = \"1.0.0\"\n");
+
+    // The project runs as it is, and packed.
+    let (status, stdout, stderr) = run_in(&project, &["src/main.slug", "x"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    let (status, _, stderr) = pack(&project, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("demo-1.0.0.clutch");
+    let (status, packed, stderr) = run_in(&root.join("work"), &[&archive.to_string_lossy(), "x"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(packed, stdout);
+    assert_eq!(packed, "hello, project\n0x\"6e6f7465\"\n[\"x\"]\n");
+
+    let info = slug_desktop_loader::read_clutch_info(&archive).expect("read packed project");
+    assert_eq!(info.programs.get("demo").map(String::as_str), Some("main"));
+    assert_eq!(info.default_program.as_deref(), Some("demo"));
+    let repository =
+        slug_desktop_loader::ClutchRepository::from_clutch(&archive).expect("index packed project");
+    let mut modules = repository.module_names().collect::<Vec<_>>();
+    modules.sort_unstable();
+    assert_eq!(
+        modules,
+        ["demo.greet", "main"],
+        "tests and other files stay out"
+    );
+
+    // Named programs in the project's clutch.toml are kept as written.
+    write_project(
+        &project,
+        "name = \"demo\"\nversion = \"1.0.0\"\n[programs]\ngreet = \"main\"\n",
+    );
+    let (status, _, stderr) = pack(&project, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let info = slug_desktop_loader::read_clutch_info(&archive).expect("read packed project");
+    assert_eq!(info.programs.keys().collect::<Vec<_>>(), ["greet"]);
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn pack_refuses_projects_an_archive_cannot_hold() {
+    let root = scratch("pack-project-refused");
+    let project = root.join("demo");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    for (clutch, expected) in [
+        (
+            "name = \"demo\"\nversion = \"1.0.0\"\n[modules]\n\"x\" = { source = \"src/main.slug\" }\n",
+            "`modules` is not a project key",
+        ),
+        (
+            "name = \"demo\"\nversion = \"1.0.0\"\n[tests]\nfiles = []\n",
+            "`tests` is not a project key",
+        ),
+        (
+            "name = \"demo\"\n",
+            "a packed clutch needs a `version` in project.toml",
+        ),
+    ] {
+        let _ = fs::remove_dir_all(&project);
+        write_project(&project, clutch);
+        let (status, _, stderr) = pack(&project, &out);
+        assert_eq!(status, Some(1), "{expected}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+
+    let _ = fs::remove_dir_all(&project);
+    write_project(&project, "name = \"demo\"\nversion = \"1.0.0\"\n");
+    fs::remove_file(project.join("project.toml")).expect("remove project.toml");
+    let (status, _, stderr) = pack(&project, &out);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("or a project, with a project.toml"),
+        "{stderr}"
+    );
+
+    write_project(&project, "name = \"demo\"\nversion = \"1.0.0\"\n");
+    fs::create_dir_all(project.join("clutch")).expect("create project repository");
+    fs::write(project.join("clutch/manifest.toml"), "[modules]\n").expect("write manifest");
+    let (status, _, stderr) = pack(&project, &out);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("indexes its own clutches"), "{stderr}");
+
+    let (status, _, stderr) = pack(&root.join("work"), &out);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("is not a clutch directory"), "{stderr}");
+    assert!(!out.join("demo-1.0.0.clutch").exists());
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn runs_a_project_directory_as_its_archive_runs() {
+    let root = scratch("run-project");
+    let project = root.join("demo");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    write_project(&project, "name = \"demo\"\nversion = \"1.0.0\"\n");
+    fs::write(
+        project.join("src/demo/seed.slug"),
+        "val main = fn(args:list) { println(\"seed \" + cfg(\"count\", \"0\")) }\n",
+    )
+    .expect("write second program");
+    let expected = "hello, project\n0x\"6e6f7465\"\n[\"x\"]\n";
+
+    // From the project's root, by its path, and from elsewhere.
+    let (status, stdout, stderr) = run_in(&project, &[".", "x"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, expected);
+    let (status, stdout, stderr) = run_in(&root.join("work"), &[&project.to_string_lossy(), "x"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, expected);
+    let (status, _, stderr) = pack(&project, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("demo-1.0.0.clutch");
+    let (status, stdout, stderr) = run_in(&project, &[&archive.to_string_lossy(), "x"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, expected);
+
+    // A named program runs its module, which names its options, as packed.
+    write_project(
+        &project,
+        "name = \"demo\"\nversion = \"1.0.0\"\ndefault-program = \"demo\"\n\
+         [programs]\ndemo = \"main\"\nseed = \"demo.seed\"\n",
+    );
+    let (status, _, stderr) = pack(&project, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    for target in [
+        format!("{}:seed", project.display()),
+        format!("{}:seed", archive.display()),
+    ] {
+        let (status, stdout, stderr) = run_in(&root.join("work"), &[&target, "--count=3"]);
+        assert_eq!(status, Some(0), "{target}: {stderr}");
+        assert_eq!(stdout, "seed 3\n", "{target}");
+    }
+    let (status, stdout, stderr) = run_in(&project, &[".", "x"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, expected);
+
+    let (status, _, stderr) = run_in(&project, &[".:other"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("has no program `other`; its programs are `demo`, `seed`"),
+        "{stderr}"
+    );
+    write_project(&project, "[programs]\nbroken = \"demo.missing\"\n");
+    let (status, _, stderr) = run_in(&project, &["."]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("is not a module under src/"), "{stderr}");
+    write_project(&project, "");
+    fs::remove_file(project.join("src/main.slug")).expect("remove main");
+    let (status, _, stderr) = run_in(&project, &["."]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("has no programs to run"), "{stderr}");
+    let (status, _, stderr) = run_in(&root, &["out"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("is a directory but not a project"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}

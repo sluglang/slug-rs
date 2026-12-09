@@ -2,6 +2,52 @@
 
 ## Unreleased
 
+- **Breaking:** `project.toml` marks a project root in place of
+  `slug.toml`, which is now configuration only. Add a `project.toml`, empty
+  or with the project's `name`, `version`, `requires-slug`, and
+  `[programs]`, to every project; its `requires-slug` is checked on every
+  run.
+- A clutch's `clutch.toml` can state its `name` (which must match its
+  directory), its `version` (`MAJOR.MINOR.PATCH`), and `requires-slug`, the
+  lowest Slug it runs on; an older Slug reports an error naming both
+  versions. `[programs]` names the modules a clutch can run, with
+  `default-program` choosing one when there are several. The standard
+  clutches carry Slug's version. First step of
+  [clutch archives and programs](docs/decisions/2026-12-08-clutch-archives-and-programs.md).
+- A clutch can be a zip archive, `<name>-<version>.clutch`, wherever a
+  clutch directory is accepted, as in a repository's `manifest.toml`. The
+  loader checks the whole archive when it indexes it (names, links,
+  encryption, sizes, and limits of 16 MiB a member, 10,000 members, and
+  256 MiB in all), and names a module in one `<archive>!/<member>`. A
+  module in an archive imports by identity only. Native clutches cannot be
+  archives yet.
+- `slug app.clutch[:program] [arguments...]` runs a program of a clutch
+  directory or archive, the default one when none is named. The clutch
+  layers over the installed ones, in place of an installed clutch of its
+  name; imports find only the library and clutches; configuration adds the
+  clutch's own `slug.toml` under the working directory's project.
+- `slug pack app.clutch [output-directory]` packs a clutch directory as
+  `<name>-<version>.clutch`, the same bytes for the same files, with a
+  `#!/usr/bin/env slug` line and the executable bit when it has programs.
+  It compiles every module from the archive it wrote, so a relative import
+  fails there, and leaves nothing behind when packing fails.
+- `slug pack` packs a project in the standard layout too: its
+  `project.toml` gives its `name` and `version`, every `.slug` file under
+  `src/` becomes a module, and `src/main.slug` becomes its program unless
+  it lists others. `slug.toml` and `assets/` go in; `tests/` stay out.
+- `slug path/to/project[:program]` runs a project's program from source,
+  with the program's module as its entry module, as its packed archive
+  would.
+- The module `main` is private to its clutch: no repository indexes it,
+  and only its own clutch's modules and the entry program import it, so
+  every app can have one.
+- **Breaking:** Crawl's server is the clutch's program `play`, the module
+  `slug.games.crawl.play` (was `play.slug`): run it with
+  `slug clutch/slug.games.crawl.clutch`, or pack it and run
+  `./slug.games.crawl-0.6.0.clutch`. Its options' configuration keys are
+  now `slug.games.crawl.play.*` (were `play.*`). `make check` packs Crawl
+  and serves its first page from the archive.
+
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and
   `await`s check nothing; generic calls check no result. Every such value

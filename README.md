@@ -49,7 +49,7 @@ The implemented subset already covers the core of day-to-day source programs:
   enums, type aliases, indexing, slicing, and persistent collection updates;
 - `if`, `match`, destructuring, pinned patterns, checked match coverage, and
   source annotations with progressively stronger static checking;
-- imports, isolated cached modules, projects marked by `slug.toml`,
+- imports, isolated cached modules, projects marked by `project.toml`,
   configuration through `cfg`, compile-time `asset` embedding, module
   introspection with `describe`, and the built-in `print`, `println`, `len`,
   `keys`, `chan`, and `close` functions;
@@ -145,6 +145,24 @@ Staged platform libraries are local build outputs, not release artifacts. The
 clutch format is still version 0 and may change. See
 [clutches](docs/reference/clutches.md) for the provider model and [native ABI](docs/reference/native-abi.md) for the host
 boundary.
+
+### Run and pack a clutch
+
+A clutch can name the programs it runs in its `clutch.toml`, and
+`slug path/to/app.clutch[:program]` runs one. `slug pack` turns a clutch
+directory into a single archive file, `<name>-<version>.clutch`, that runs
+on any machine with Slug installed:
+
+```sh
+slug clutch/slug.games.crawl.clutch --port=8080      # Crawl, from its directory
+slug pack clutch/slug.games.crawl.clutch             # writes slug.games.crawl-0.6.0.clutch
+./slug.games.crawl-0.6.0.clutch --port=8080          # the same, from the archive
+```
+
+An archive uses the installed clutches for everything it imports, and runs
+in place of an installed clutch of its own name. Clutches with native code
+cannot be packed yet. See [running](docs/reference/clutches.md#running-a-clutch)
+and [packing](docs/reference/clutches.md#packing-a-clutch) a clutch.
 
 ## Inside the project
 
