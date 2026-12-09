@@ -159,7 +159,8 @@ working directory when no output directory is given. Packing:
 - for a clutch with programs, writes a `#!/usr/bin/env slug` first line and,
   on Unix, makes the file executable;
 - checks the archive it wrote by loading it under the rules above and
-  compiling each program's module.
+  compiling each of its modules, with their static imports, from it; on
+  failure, it deletes the archive.
 
 ## Consequences
 

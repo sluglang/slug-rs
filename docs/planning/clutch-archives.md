@@ -89,12 +89,13 @@ This plan implements
 
 ## 5. `slug pack`
 
-- [ ] Implement the decision's member selection, deterministic ordering,
+- [x] Implement the decision's member selection, deterministic ordering,
   timestamps, and permissions, plus the `#!` line and executable bit for a
   clutch with programs.
-- [ ] Check the written archive by loading it and compiling each program's
-  module. On failure, delete the output.
-- [ ] CLI tests: packing twice gives identical bytes; stray files are left
+- [x] Check the written archive by loading it and compiling every module,
+  with its static imports, from it (stricter than programs only). On
+  failure, delete the output.
+- [x] CLI tests: packing twice gives identical bytes; stray files are left
   out; a clutch using a relative import fails the check; native and
   versionless clutches are refused; on Unix, the packed file runs directly.
 

@@ -241,6 +241,27 @@ program, its native library is not activated, and calling one reports that
 the foreign function is not registered. Such code belongs in a module the
 program imports.
 
+## Packing a clutch
+
+```text
+slug pack path/to/app.clutch [output-directory]
+```
+
+writes the clutch directory as an archive, `<name>-<version>.clutch`, in the
+output directory or the working directory, and prints its path. The archive
+holds `clutch.toml`, each `[modules]` source and `[tests]` file, the root
+`slug.toml` if there is one, and every file in `assets/`; nothing else.
+Members are deflated, in name order, with fixed timestamps and permissions,
+so the same files always pack to the same bytes. A clutch with programs gets
+a `#!/usr/bin/env slug` first line and, on Unix, is made executable, so
+`./app-1.0.0.clutch` runs its default program where `slug` is on the path.
+
+Packing refuses a clutch without `name` or `version`, or with a `[native]`
+table. It then loads the archive it wrote, as running it would, and compiles
+each module with its static imports from it, so a module that imports a
+file beside it by a relative name fails here rather than where the archive
+is used. On any failure no archive is left.
+
 ## Repository index and resolution
 
 `$SLUG_HOME/clutch/manifest.toml` is the explicit local repository index. Its

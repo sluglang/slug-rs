@@ -306,18 +306,7 @@ fn main() -> ExitCode {
             println!("slug-vm {}{}", env!("CARGO_PKG_VERSION"), build_details());
             ExitCode::SUCCESS
         }
-        Some("--help" | "-h") | None => {
-            let build = if cfg!(feature = "concurrency") {
-                "full build"
-            } else {
-                "slim build"
-            };
-            println!(
-                "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
-                env!("CARGO_PKG_VERSION"),
-            );
-            ExitCode::SUCCESS
-        }
+        Some("--help" | "-h") | None => print_usage(&executable),
         Some("compile") => {
             let Some(source_path) = remaining.next() else {
                 eprint_startup_error(
@@ -348,6 +337,20 @@ fn main() -> ExitCode {
             }
             compile(&source_path, &output_path, json)
         }
+        Some("pack") => {
+            let (Some(directory), output, None) =
+                (remaining.next(), remaining.next(), remaining.next())
+            else {
+                eprint_startup_error(
+                    "usage",
+                    "pack",
+                    "pack requires a clutch directory and accepts an output directory".into(),
+                    json,
+                );
+                return ExitCode::from(1);
+            };
+            pack(&directory, output.as_deref(), json)
+        }
         Some("report") => {
             let (Some(path), None) = (remaining.next(), remaining.next()) else {
                 eprint_startup_error(
@@ -369,6 +372,20 @@ fn main() -> ExitCode {
         }
         Some(path) => run_entry(path, &remaining.collect::<Vec<_>>(), json, allow_unexported),
     }
+}
+
+/// Prints the command-line usage.
+fn print_usage(executable: &str) -> ExitCode {
+    let build = if cfg!(feature = "concurrency") {
+        "full build"
+    } else {
+        "slim build"
+    };
+    println!(
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch [output-directory]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        env!("CARGO_PKG_VERSION"),
+    );
+    ExitCode::SUCCESS
 }
 
 /// Runs the entry program `path` names: a clutch's program or a source file.
@@ -760,6 +777,85 @@ fn run_clutch(
         json,
         allow_unexported,
     )
+}
+
+/// Packs the clutch directory at `directory` as an archive in `output`, or
+/// the working directory, checks the archive by compiling each of its
+/// modules from it, and prints its path.
+fn pack(directory: &str, output: Option<&str>, json: bool) -> ExitCode {
+    let packed = match slug_desktop_loader::pack_clutch(Path::new(directory)) {
+        Ok(packed) => packed,
+        Err(message) => {
+            eprint_startup_error(
+                "artifact",
+                "pack",
+                format!("cannot pack {directory}: {message}"),
+                json,
+            );
+            return ExitCode::from(1);
+        }
+    };
+    let path = Path::new(output.unwrap_or(".")).join(&packed.file_name);
+    if let Err(error) = fs::write(&path, &packed.bytes) {
+        eprint_startup_error(
+            "io",
+            "pack",
+            format!("cannot write {}: {error}", path.display()),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    if let Err(message) = check_packed(&path, &packed.info) {
+        let _ = fs::remove_file(&path);
+        eprint_startup_error(
+            "artifact",
+            "pack",
+            format!("cannot pack {directory}: {message}"),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    #[cfg(unix)]
+    if !packed.info.programs.is_empty() {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(error) = fs::set_permissions(&path, fs::Permissions::from_mode(0o755)) {
+            eprint_startup_error(
+                "io",
+                "pack",
+                format!("cannot make {} executable: {error}", path.display()),
+                json,
+            );
+            return ExitCode::from(1);
+        }
+    }
+    println!("{}", path.display());
+    ExitCode::SUCCESS
+}
+
+/// Loads the packed archive at `path` as `slug path` would, and compiles
+/// each of its modules, with its static imports, from the archive.
+fn check_packed(path: &Path, info: &slug_desktop_loader::ClutchInfo) -> Result<(), String> {
+    let slug_home = slug::slug_home();
+    let modules = slug_desktop_loader::ClutchRepository::from_clutch(path)
+        .map_err(|error| error.to_string())?;
+    let (_, loader) = slug::build_clutch_host_vm(path, info, slug_home.as_deref(), &[], "")
+        .map_err(|error| error.to_string())?;
+    let mut names = modules
+        .module_names()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    names.sort();
+    for name in names {
+        let source = loader
+            .resolve_module(&name)
+            .map_err(|error| error.to_string())?;
+        loader
+            .compile_artifact(source.key.as_str(), &source.text)
+            .map_err(|error| {
+                format!("module `{name}` does not compile from the archive: {error}")
+            })?;
+    }
+    Ok(())
 }
 
 /// Compiles the entry program `source`, read from `resolved_path`, as the

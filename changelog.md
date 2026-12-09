@@ -21,6 +21,11 @@
   layers over the installed ones; imports find only the library and
   clutches; configuration adds the clutch's own `slug.toml` under the
   working directory's project.
+- `slug pack app.clutch [output-directory]` packs a clutch directory as
+  `<name>-<version>.clutch`, the same bytes for the same files, with a
+  `#!/usr/bin/env slug` line and the executable bit when it has programs.
+  It compiles every module from the archive it wrote, so a relative import
+  fails there, and leaves nothing behind when packing fails.
 
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and

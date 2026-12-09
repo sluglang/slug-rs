@@ -223,3 +223,169 @@ fn a_clutch_cannot_replace_an_installed_module_but_may_be_installed_itself() {
     );
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+/// The demo manifest without its module that does not compile.
+fn packable() -> String {
+    MANIFEST
+        .replace("\"demo.fail\" = { source = \"modules/fail.slug\" }\n", "")
+        .replace("fail = \"demo.fail\"\n", "")
+}
+
+/// Packs `directory` into `output`: (status, stdout, stderr).
+fn pack(directory: &Path, output: &Path) -> (Option<i32>, String, String) {
+    let output = slug()
+        .arg("pack")
+        .arg(directory)
+        .arg(output)
+        .output()
+        .expect("run slug pack");
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn packs_a_clutch_directory_reproducibly_with_only_its_files() {
+    let root = scratch("pack");
+    let clutch = root.join("demo.clutch");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let mut files = demo_files(&packable());
+    files.insert("assets/images/dot.png".into(), vec![0x89, 0x50]);
+    files.insert(
+        "tests/hello.slug".into(),
+        b"export val ok = true\n".to_vec(),
+    );
+    let manifest = format!("{}\n[tests]\nfiles = [\"tests/hello.slug\"]\n", packable());
+    files.insert("clutch.toml".into(), manifest.into_bytes());
+    write_directory(&clutch, &files);
+
+    let (status, stdout, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("demo-0.1.0.clutch");
+    assert_eq!(stdout.trim(), archive.display().to_string());
+    let first = fs::read(&archive).expect("read packed archive");
+    assert!(first.starts_with(b"#!/usr/bin/env slug\n"));
+
+    // Files the clutch does not ship are left out, so they change nothing.
+    fs::write(clutch.join("notes.txt"), "not shipped").expect("write stray file");
+    fs::write(clutch.join("modules/unlisted.slug"), "val x = 1\n").expect("write stray module");
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(fs::read(&archive).expect("read repacked archive"), first);
+
+    // The archive runs from anywhere, with its assets and configuration.
+    let (status, stdout, stderr) = run_in(&root.join("work"), &[&archive.to_string_lossy()]);
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hello, clutch\n[]\n");
+    let info = slug_desktop_loader::read_clutch_info(&archive).expect("read packed clutch");
+    assert_eq!(
+        info.configuration.as_deref(),
+        Some("[demo.hello]\nname = \"clutch\"\n")
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&archive).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111, "a packed program is executable");
+        let bin = Path::new(env!("CARGO_BIN_EXE_slug")).parent().unwrap();
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let output = Command::new(&archive)
+            .current_dir(root.join("work"))
+            .env("PATH", path)
+            .env("SLUG_HOME", workspace_root())
+            .arg("direct")
+            .output()
+            .expect("run the archive directly");
+        assert_eq!(
+            output.status.code(),
+            Some(7),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "hello, clutch\n[\"direct\"]\n"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn pack_refuses_clutches_an_archive_cannot_hold() {
+    let root = scratch("pack-refused");
+    let clutch = root.join("demo.clutch");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let cases = [
+        (
+            packable().replace("version = \"0.1.0\"\n", ""),
+            "a packed clutch needs a `version`",
+        ),
+        (
+            packable().replace("name = \"demo\"\n", ""),
+            "a packed clutch needs a `name`",
+        ),
+        (
+            format!(
+                "{}\n[native]\nprofile = \"core\"\n\
+                 [native.libraries]\n\"macos-aarch64\" = \"native/lib.dylib\"\n",
+                packable()
+            ),
+            "native clutch archives are not supported yet",
+        ),
+    ];
+    for (manifest, expected) in cases {
+        let _ = fs::remove_dir_all(&clutch);
+        write_directory(&clutch, &demo_files(&manifest));
+        let (status, _, stderr) = pack(&clutch, &out);
+        assert_eq!(status, Some(1), "{expected}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+
+    // A module that imports by a relative name fails the archive's check,
+    // and no archive is left behind.
+    let _ = fs::remove_dir_all(&clutch);
+    let mut files = demo_files(&packable());
+    files.insert(
+        "modules/hello.slug".into(),
+        b"val {greet} = import(\"greet\")\nval main = fn() { greet(\"x\") }\n".to_vec(),
+    );
+    write_directory(&clutch, &files);
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("module `demo.hello` does not compile from the archive"),
+        "{stderr}"
+    );
+    assert!(!out.join("demo-0.1.0.clutch").exists());
+
+    // A library clutch, with no programs, packs with no `#!` line.
+    let _ = fs::remove_dir_all(&clutch);
+    let library = MANIFEST
+        .replace("default-program = \"hello\"\n", "")
+        .replace(
+            "[programs]\nhello = \"demo.hello\"\nfail = \"demo.fail\"\n",
+            "",
+        )
+        .replace("\"demo.fail\" = { source = \"modules/fail.slug\" }\n", "");
+    write_directory(&clutch, &demo_files(&library));
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let bytes = fs::read(out.join("demo-0.1.0.clutch")).expect("read library archive");
+    assert!(bytes.starts_with(b"PK\x03\x04"));
+    let (status, _, stderr) = run_in(&root, &["pack"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("pack requires a clutch directory"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}

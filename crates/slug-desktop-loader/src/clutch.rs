@@ -798,6 +798,128 @@ pub struct ClutchInfo {
     pub configuration: Option<String>,
 }
 
+/// A clutch directory packed as an archive by [`pack_clutch`].
+#[derive(Clone, Debug)]
+pub struct PackedClutch {
+    /// What the archive must be named: `<name>-<version>.clutch`.
+    pub file_name: String,
+    /// The archive.
+    pub bytes: Vec<u8>,
+    /// What the clutch says about itself, its programs among it.
+    pub info: ClutchInfo,
+}
+
+/// The `#!` line a packed clutch with programs starts with, so that it runs
+/// as `./app.clutch` where `slug` is on the path.
+pub const PACKED_PROGRAM_PREFIX: &[u8] = b"#!/usr/bin/env slug\n";
+
+/// Packs the clutch directory at `directory` as an archive: its manifest,
+/// each module source and test file, its root `slug.toml`, and every file
+/// in `assets/`, in name order, so the same files always pack to the same
+/// bytes. A clutch with programs starts with [`PACKED_PROGRAM_PREFIX`].
+///
+/// # Errors
+///
+/// Returns a message when the directory is not a valid clutch, has no
+/// `name` or `version`, has native code, or holds a file that breaks an
+/// archive rule.
+pub fn pack_clutch(directory: &Path) -> Result<PackedClutch, String> {
+    if !directory.is_dir() {
+        return Err(format!("{} is not a clutch directory", directory.display()));
+    }
+    let root = fs::canonicalize(directory)
+        .map_err(|error| format!("cannot access {}: {error}", directory.display()))?;
+    let clutch = ClutchRoot::Directory(root.clone());
+    let info = read_clutch_info(&root)?;
+    let source = clutch.read_manifest().map_err(|error| error.to_string())?;
+    let manifest = parse_manifest(&source)?;
+    let Some(version) = manifest.version else {
+        return Err("a packed clutch needs a `version` in its clutch.toml".into());
+    };
+    if manifest.name.is_none() {
+        return Err("a packed clutch needs a `name` in its clutch.toml".into());
+    }
+    if manifest.native.is_some() {
+        return Err(
+            "native clutch archives are not supported yet; this clutch has a `[native]` table"
+                .into(),
+        );
+    }
+    let mut files = BTreeMap::new();
+    files.insert("clutch.toml".to_owned(), source.into_bytes());
+    let sources = manifest
+        .modules
+        .values()
+        .map(|module| &module.source)
+        .chain(&manifest.tests);
+    for relative in sources {
+        let location = clutch
+            .locate_source(relative)
+            .map_err(|message| message.replace("module source", "source"))?;
+        let contents =
+            fs::read(&location).map_err(|error| format!("cannot read {location}: {error}"))?;
+        files.insert(relative.replace('\\', "/"), contents);
+    }
+    if root.join("slug.toml").is_file() {
+        let contents = fs::read(root.join("slug.toml"))
+            .map_err(|error| format!("cannot read slug.toml: {error}"))?;
+        files.insert("slug.toml".to_owned(), contents);
+    }
+    let assets = root.join("assets");
+    if assets.is_dir() {
+        pack_assets(&assets, "assets", &mut files)?;
+    }
+    let prefix = if info.programs.is_empty() {
+        &[][..]
+    } else {
+        PACKED_PROGRAM_PREFIX
+    };
+    Ok(PackedClutch {
+        file_name: format!("{}-{version}.clutch", info.name),
+        bytes: archive::write_archive(prefix, &files),
+        info,
+    })
+}
+
+/// Adds every file under `folder`, named under `prefix`, to `files`. A link
+/// is followed only to a file inside the assets folder, as the asset rules
+/// allow.
+fn pack_assets(
+    folder: &Path,
+    prefix: &str,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let read_error =
+        |path: &Path, error: std::io::Error| format!("cannot read {}: {error}", path.display());
+    let assets = fs::canonicalize(folder).map_err(|error| read_error(folder, error))?;
+    let mut pending = vec![(folder.to_path_buf(), prefix.to_owned())];
+    while let Some((directory, name)) = pending.pop() {
+        for entry in fs::read_dir(&directory).map_err(|error| read_error(&directory, error))? {
+            let entry = entry.map_err(|error| read_error(&directory, error))?;
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                return Err(format!(
+                    "asset {} has a name that is not UTF-8",
+                    entry.path().display()
+                ));
+            };
+            let member = format!("{name}/{file_name}");
+            let path = entry.path();
+            let canonical = fs::canonicalize(&path).map_err(|error| read_error(&path, error))?;
+            if !canonical.starts_with(&assets) {
+                return Err(format!("asset `{member}` links outside the assets folder"));
+            }
+            if canonical.is_dir() {
+                pending.push((path, member));
+            } else if canonical.is_file() {
+                let contents = fs::read(&canonical).map_err(|error| read_error(&path, error))?;
+                files.insert(member, contents);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The text of the archive member at `location`, `<archive>!/<member>`,
 /// as a module in a clutch archive is named, for showing its source in a
 /// diagnostic. `None` when it is not such a location or cannot be read.
