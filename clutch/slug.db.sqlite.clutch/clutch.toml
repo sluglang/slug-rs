@@ -1,3 +1,6 @@
+name = "slug.db.sqlite"
+version = "0.6.0"
+
 [modules]
 "slug.db.sqlite" = { source = "modules/sqlite.slug" }
 "slug.db.sqlite.statement" = { source = "modules/statement.slug" }

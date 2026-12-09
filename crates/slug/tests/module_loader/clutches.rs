@@ -630,3 +630,190 @@ fn rejects_foreign_bindings_that_cannot_accept_the_declared_arity() {
     );
     fs::remove_dir_all(root).expect("remove module directory");
 }
+
+/// Writes `example.clutch` under `root` with two modules, `top` manifest
+/// text before its `[modules]` table and `tables` after it, and returns the
+/// clutch.
+fn write_identity_clutch(root: &std::path::Path, top: &str, tables: &str) -> std::path::PathBuf {
+    let clutch = root.join("example.clutch");
+    fs::create_dir_all(clutch.join("modules")).expect("create clutch module directory");
+    for module in ["play", "seed"] {
+        fs::write(
+            clutch.join(format!("modules/{module}.slug")),
+            "val main = fn() { 0 }\n",
+        )
+        .expect("write clutch module");
+    }
+    fs::write(
+        clutch.join("clutch.toml"),
+        format!(
+            "{top}\n[modules]\n\
+             \"example.play\" = {{ source = \"modules/play.slug\" }}\n\
+             \"example.seed\" = {{ source = \"modules/seed.slug\" }}\n\
+             {tables}\n"
+        ),
+    )
+    .expect("write clutch manifest");
+    clutch
+}
+
+#[test]
+fn clutch_manifest_declares_identity_and_programs() {
+    use slug_desktop_loader::{ClutchVersion, read_clutch_info};
+
+    let root = root("clutch-identity");
+    let clutch = write_identity_clutch(
+        &root,
+        "name = \"example\"\nversion = \"1.20.3\"\nrequires-slug = \"0.1\"\ndefault-program = \"seed\"",
+        "[programs]\nplay = \"example.play\"\nseed = \"example.seed\"",
+    );
+    let info = read_clutch_info(&clutch).expect("read clutch info");
+    assert_eq!(info.name, "example");
+    assert_eq!(
+        info.version,
+        Some(ClutchVersion {
+            major: 1,
+            minor: 20,
+            patch: 3
+        })
+    );
+    assert_eq!(
+        info.requires_slug
+            .map(|version| version.to_string())
+            .as_deref(),
+        Some("0.1.0")
+    );
+    assert_eq!(info.programs.len(), 2);
+    assert_eq!(info.programs["play"], "example.play");
+    assert_eq!(info.default_program.as_deref(), Some("seed"));
+
+    // One program is the default; several without `default-program` have none.
+    write_identity_clutch(&root, "", "[programs]\nplay = \"example.play\"");
+    let info = read_clutch_info(&clutch).expect("read single-program clutch");
+    assert_eq!(info.name, "example");
+    assert_eq!(info.version, None);
+    assert_eq!(info.default_program.as_deref(), Some("play"));
+    write_identity_clutch(
+        &root,
+        "",
+        "[programs]\nplay = \"example.play\"\nseed = \"example.seed\"",
+    );
+    assert_eq!(
+        read_clutch_info(&clutch)
+            .expect("read clutch")
+            .default_program,
+        None
+    );
+    fs::remove_dir_all(root).expect("remove identity clutch root");
+}
+
+#[test]
+fn clutch_manifest_rejects_invalid_identity_and_programs() {
+    use slug_desktop_loader::read_clutch_info;
+
+    let root = root("clutch-identity-invalid");
+    let cases = [
+        (
+            "name = \"other\"",
+            "",
+            "the clutch directory is `example.clutch`",
+        ),
+        ("name = \"not valid\"", "", "not a valid module name"),
+        ("name = 3", "", "`name` must be a string"),
+        ("version = \"1.0\"", "", "must be MAJOR.MINOR.PATCH"),
+        ("version = \"01.0.0\"", "", "must be MAJOR.MINOR.PATCH"),
+        ("version = \"1.0.0-beta\"", "", "must be MAJOR.MINOR.PATCH"),
+        (
+            "requires-slug = \"1\"",
+            "",
+            "must be MAJOR.MINOR or MAJOR.MINOR.PATCH",
+        ),
+        (
+            "requires-slug = \"999.0\"",
+            "",
+            "requires Slug 999.0.0 or later; this is Slug",
+        ),
+        (
+            "",
+            "[programs]\nplay = \"example.missing\"",
+            "which `modules` does not list",
+        ),
+        (
+            "",
+            "[programs]\n1play = \"example.play\"",
+            "must start with a letter",
+        ),
+        (
+            "",
+            "[programs]\nplay = 3",
+            "program `play` must name a module",
+        ),
+        (
+            "default-program = \"play\"",
+            "",
+            "which `programs` does not list",
+        ),
+        ("description = \"x\"", "", "unknown key `description`"),
+    ];
+    for (top, tables, expected) in cases {
+        let clutch = write_identity_clutch(&root, top, tables);
+        let error = read_clutch_info(&clutch).expect_err(top);
+        assert!(error.contains(expected), "{top} {tables}: {error}");
+    }
+    fs::remove_dir_all(root).expect("remove invalid identity clutch root");
+}
+
+#[test]
+fn repository_checks_clutch_identity_when_indexing() {
+    let root = root("clutch-identity-repository");
+    let repository = root.join("clutch");
+    fs::create_dir_all(&repository).expect("create clutch repository root");
+    fs::write(
+        repository.join("manifest.toml"),
+        "[modules]\n\"example.play\" = \"example.clutch\"\n",
+    )
+    .expect("write repository manifest");
+    for (top, expected) in [
+        (
+            "name = \"other\"",
+            "the clutch directory is `example.clutch`",
+        ),
+        (
+            "requires-slug = \"999.0\"",
+            "requires Slug 999.0.0 or later",
+        ),
+    ] {
+        write_identity_clutch(&repository, top, "");
+        let error = ClutchRepository::from_manifest(&repository).expect_err(top);
+        assert!(
+            matches!(&error, ClutchRepositoryError::Manifest { message, .. } if message.contains(expected)),
+            "{top}: {error}"
+        );
+    }
+    write_identity_clutch(&repository, "name = \"example\"\nversion = \"0.1.0\"", "");
+    ClutchRepository::from_manifest(&repository).expect("index a clutch with a matching name");
+    fs::remove_dir_all(root).expect("remove identity repository root");
+}
+
+#[test]
+fn standard_clutches_carry_the_workspace_version() {
+    use slug_desktop_loader::{ClutchVersion, read_clutch_info};
+
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clutch");
+    let mut checked = 0;
+    for entry in fs::read_dir(&repository).expect("read the clutch repository") {
+        let path = entry.expect("read a repository entry").path();
+        if path.extension().and_then(|extension| extension.to_str()) != Some("clutch") {
+            continue;
+        }
+        let info = read_clutch_info(&path).expect("read a standard clutch");
+        assert_eq!(
+            info.version,
+            Some(ClutchVersion::slug()),
+            "{} should have the workspace version",
+            path.display()
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "no clutches found in {}", repository.display());
+}

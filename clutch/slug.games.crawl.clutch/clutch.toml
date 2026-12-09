@@ -7,6 +7,9 @@
 # a web front end over slug.net.http and HTMX, with the world saved in
 # SQLite by store, through slug.db.sqlite; HTMX
 # ships unchanged as assets/htmx.js (htmx 2.0.4, Zero-Clause BSD).
+name = "slug.games.crawl"
+version = "0.6.0"
+
 [modules]
 "slug.games.crawl" = { source = "modules/game.slug" }
 "slug.games.crawl.data" = { source = "modules/data.slug" }

@@ -60,6 +60,38 @@ source-visible path or arbitrary native-library search instruction: it names
 a Rust plugin the host registered, which only tests and Rust embedders use. The
 repository's clutches use a `[native]` library instead.
 
+A clutch may state its identity in top-level keys:
+
+```toml
+name = "slug.games.crawl"
+version = "0.1.0"
+requires-slug = "0.6"
+```
+
+`name` has the syntax of a module name and must equal the directory name
+without `.clutch`; without it, the directory name is the clutch's name.
+`version` is `MAJOR.MINOR.PATCH`, decimal numbers without leading zeros and
+without pre-release or build suffixes. `requires-slug` is the lowest Slug
+version the clutch runs on, `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`; on an older
+Slug, indexing or loading the clutch is an error naming both versions. All
+three are optional. The standard clutches carry Slug's own version.
+
+A clutch may name modules it can run as programs:
+
+```toml
+default-program = "play"
+
+[programs]
+play = "slug.games.crawl.play"
+```
+
+A program name starts with an ASCII letter and holds only letters, digits,
+`-`, and `_`. Each value must be a module that `[modules]` lists, which stays
+an ordinary importable module; running it calls its `main` under the
+[entrypoint rule](../decisions/2026-08-30-main-argument-entrypoints.md).
+`default-program` must name a listed program. A clutch with one program needs
+no `default-program`; one with several and none has no default.
+
 Optionally, a clutch may provide one native implementation library for any
 subset of its modules. Its `[native]` table uses
 [typed native bindings](native-abi.md#typed-native-bindings), which bind the
@@ -112,9 +144,9 @@ files = ["tests/string.slug", "tests/math.slug"]
 ```
 
 Each path is relative to the clutch root, must stay within it, and must name a
-`.slug` file. A test file's module identity is the clutch's name, its
-directory name without `.clutch`, followed by the file's path without `.slug`,
-with `/` written as `.`: `tests/string.slug` in `slug.core.clutch` is
+`.slug` file. A test file's module identity is the clutch's name followed by
+the file's path without `.slug`, with `/` written as `.`: `tests/string.slug`
+in `slug.core.clutch` is
 `slug.core.tests.string`. It must be a valid module name and must not match a
 module the repository provides. Test modules see their clutch's unexported
 declarations through `describe`, so an indexed clutch's test modules resolve

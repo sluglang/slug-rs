@@ -1,3 +1,6 @@
+name = "slug.embedded"
+version = "0.6.0"
+
 [modules]
 "slug.gpio" = { source = "modules/gpio.slug" }
 "slug.time" = { source = "modules/time.slug" }

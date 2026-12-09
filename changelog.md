@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A clutch's `clutch.toml` can state its `name` (which must match its
+  directory), its `version` (`MAJOR.MINOR.PATCH`), and `requires-slug`, the
+  lowest Slug it runs on; an older Slug reports an error naming both
+  versions. `[programs]` names the modules a clutch can run, with
+  `default-program` choosing one when there are several. The standard
+  clutches carry Slug's version. First step of
+  [clutch archives and programs](docs/decisions/2026-12-08-clutch-archives-and-programs.md).
+
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and
   `await`s check nothing; generic calls check no result. Every such value

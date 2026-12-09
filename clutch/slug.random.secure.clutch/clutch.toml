@@ -1,6 +1,9 @@
 # Unpredictable random bytes from the operating system's secure generator,
 # for tokens, ids, and fresh seeds; slug.random stays the seeded generator
 # for anything that must repeat.
+name = "slug.random.secure"
+version = "0.6.0"
+
 [modules]
 "slug.random.secure" = { source = "modules/secure.slug" }
 

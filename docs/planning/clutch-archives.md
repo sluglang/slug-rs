@@ -16,18 +16,18 @@ This plan implements
 
 ## 1. Clutch identity and programs in the manifest
 
-- [ ] Parse `name`, `version`, `requires-slug`, `default-program`, and
+- [x] Parse `name`, `version`, `requires-slug`, `default-program`, and
   `[programs]` in `clutch.toml`, with the decision's validation, and add
   them to the allowed top-level keys (`require_keys` in `clutch.rs`).
-- [ ] Name test modules from the clutch's `name`, falling back to the
+- [x] Name test modules from the clutch's `name`, falling back to the
   directory name.
-- [ ] Check `requires-slug` against the workspace version at index time.
-- [ ] Give each standard clutch `name` and `version = "0.6.0"`. Add a
+- [x] Check `requires-slug` against the workspace version at index time.
+- [x] Give each standard clutch `name` and `version = "0.6.0"`. Add a
   test that every clutch in `clutch/` carries the workspace version, so a
   release bump cannot miss one.
-- [ ] Loader tests: name mismatch, bad version forms, `requires-slug`
+- [x] Loader tests: name mismatch, bad version forms, `requires-slug`
   too new, program naming an unlisted module, unknown `default-program`.
-- [ ] Update `reference/clutches.md` (identity, programs).
+- [x] Update `reference/clutches.md` (identity, programs).
 
 ## 2. Clutch roots behind one interface
 
