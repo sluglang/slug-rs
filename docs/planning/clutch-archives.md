@@ -1,0 +1,105 @@
+# Clutch Archives Plan
+
+This plan implements
+[clutch archives and programs](../decisions/2026-12-08-clutch-archives-and-programs.md).
+
+## Scope and invariants
+
+- No VM, `slug-loader`, or embedded change. Archive reading lives in
+  `slug-desktop-loader`, and running and packing live in the CLI
+  (`crates/slug`).
+- A directory clutch without the new keys behaves exactly as now, including
+  its test-module names and diagnostics.
+- Import candidate order does not change for modules outside archives.
+- Each step ends with the full CLI, module-loader, and clutch suites
+  passing.
+
+## 1. Clutch identity and programs in the manifest
+
+- [ ] Parse `name`, `version`, `requires-slug`, `default-program`, and
+  `[programs]` in `clutch.toml`, with the decision's validation, and add
+  them to the allowed top-level keys (`require_keys` in `clutch.rs`).
+- [ ] Name test modules from the clutch's `name`, falling back to the
+  directory name.
+- [ ] Check `requires-slug` against the workspace version at index time.
+- [ ] Give each standard clutch `name` and `version = "0.6.0"`. Add a
+  test that every clutch in `clutch/` carries the workspace version, so a
+  release bump cannot miss one.
+- [ ] Loader tests: name mismatch, bad version forms, `requires-slug`
+  too new, program naming an unlisted module, unknown `default-program`.
+- [ ] Update `reference/clutches.md` (identity, programs).
+
+## 2. Clutch roots behind one interface
+
+- [ ] Introduce a clutch root type in `slug-desktop-loader` with directory
+  and archive variants. Route `clutch.toml`, module sources, test files,
+  assets, and `slug.toml` reads through it. Today these read the file
+  system directly in `clutch.rs` (`from_manifest`, asset lookup) and
+  `lib.rs` (`resolve`, `resolve_test_module`, `asset`).
+- [ ] Decide how an archive member's identity fits into `ModuleKey` and
+  `clutch_containing`, which compare canonical paths today. Archive
+  members get the `<archive>!/<member>` form.
+- [ ] Only the directory variant exists at this point.
+
+**Gate:** no observable change. All existing suites pass unmodified.
+
+## 3. Archive reading
+
+- [ ] Choose the zip reader. Start from the `zip` crate with default
+  features off and deflate only, and compare it with a small purpose-built
+  reader, since only reading stored and deflate members with strict
+  validation is needed. Check `cargo +esp check` stays unaffected (it
+  should, as `slug-vm` does not change).
+- [ ] Add the archive variant: read the file once into memory, validate the
+  central directory under the decision's rules and limits, and decompress
+  members on demand with the size limits enforced.
+- [ ] Repository manifest entries may name an archive file. Check its file
+  name against its manifest. Reject `[native]` and platform-suffixed names.
+- [ ] Skip a leading `#!` line.
+- [ ] No importer-relative or project-root lookup for modules inside an
+  archive.
+- [ ] Loader tests with archives built in the tests: module, test file, and
+  asset from an archive; `..`, absolute, `\`, duplicate, case-duplicate,
+  symlink, and encrypted members; per-member, count, and total limits,
+  including a member whose stated size lies; file name mismatch; native
+  rejected; diagnostics show `!/` paths.
+
+## 4. Running a clutch
+
+- [ ] In `main.rs`, treat an entry argument ending in `.clutch`, with an
+  optional `:program`, as a clutch run. Accept both archives and
+  directories.
+- [ ] In `host.rs`, layer the clutch over home, skipping the layer when
+  home already indexes the same clutch, and read no project clutch layer.
+- [ ] Configuration sources: library TOML, clutch `slug.toml`, the
+  working-directory project `slug.toml`, environment, and arguments.
+  Update `language/configuration.md`.
+- [ ] Usage errors: unknown program (list the programs), no default (list
+  them), no programs.
+- [ ] CLI tests: default and named programs from a directory and from an
+  archive; arguments reach `main`; conflict with an installed module;
+  configuration precedence; an archive run from another working directory.
+- [ ] Add the new form to `slug --help`.
+
+## 5. `slug pack`
+
+- [ ] Implement the decision's member selection, deterministic ordering,
+  timestamps, and permissions, plus the `#!` line and executable bit for a
+  clutch with programs.
+- [ ] Check the written archive by loading it and compiling each program's
+  module. On failure, delete the output.
+- [ ] CLI tests: packing twice gives identical bytes; stray files are left
+  out; a clutch using a relative import fails the check; native and
+  versionless clutches are refused; on Unix, the packed file runs directly.
+
+## 6. Crawl as the first user
+
+- [ ] Move `play.slug` to `modules/play.slug` as `slug.games.crawl.play`.
+  Add `name`, `version`, and `[programs]`, and index the new module in
+  `clutch/manifest.toml`.
+- [ ] Update docs and scripts that run `play.slug`.
+- [ ] CI smoke test: pack Crawl, then run the archive from a temporary
+  directory against a fresh database, check that it serves the first page,
+  and stop it.
+- [ ] Changelog entry; `README.md` section on running and packing clutches;
+  mark the decision Accepted.
