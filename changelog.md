@@ -26,6 +26,13 @@
   `#!/usr/bin/env slug` line and the executable bit when it has programs.
   It compiles every module from the archive it wrote, so a relative import
   fails there, and leaves nothing behind when packing fails.
+- `slug pack` packs a project in the standard layout too: a root
+  `clutch.toml` gives its `name` and `version`, every `.slug` file under
+  `src/` becomes a module, and `src/main.slug` becomes its program unless
+  it lists others. `slug.toml` and `assets/` go in; `tests/` stay out.
+- The module `main` is private to its clutch: no repository indexes it,
+  and only its own clutch's modules and the entry program import it, so
+  every app can have one.
 - **Breaking:** Crawl's server is the clutch's program `play`, the module
   `slug.games.crawl.play` (was `play.slug`): run it with
   `slug clutch/slug.games.crawl.clutch`, or pack it and run

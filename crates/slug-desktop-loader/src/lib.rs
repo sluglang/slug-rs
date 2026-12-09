@@ -520,6 +520,7 @@ impl ModuleResolver for DesktopResolver {
             }
         }
         if let Some(root) = self.clutch_repository.provider(request.name) {
+            self.check_private_main(request, root)?;
             let module = clutch::load_module(root, request.name).map_err(|message| {
                 ModuleLoadError::Clutch {
                     location: root.path().to_string_lossy().into_owned(),
@@ -592,6 +593,32 @@ impl ModuleResolver for DesktopResolver {
             ));
         }
         clutch::read_asset(project, name)
+    }
+}
+
+impl DesktopResolver {
+    /// A clutch's `main` is its own: the entry program, or a module of the
+    /// same clutch, may import it, and nothing else.
+    fn check_private_main(
+        &self,
+        request: ModuleRequest<'_>,
+        provider: &clutch::ClutchRoot,
+    ) -> Result<(), ModuleLoadError> {
+        match request.importer {
+            Some(importer)
+                if request.name == clutch::PRIVATE_MAIN
+                    && self
+                        .clutch_repository
+                        .root_containing(Path::new(importer.as_str()))
+                        != Some(provider) =>
+            {
+                Err(ModuleLoadError::Clutch {
+                    location: importer.as_str().into(),
+                    message: "`main` is private to the clutch that provides it; only its own modules can import it".into(),
+                })
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -1349,6 +1376,96 @@ mod tests {
             .resolve(ModuleRequest::new(None, "demo.other"))
             .expect("resolve from an explicit archive");
         assert_eq!(other.text, "export val other = 1\n");
+        fs::remove_dir_all(root).expect("remove temporary resolver directory");
+    }
+
+    /// Writes clutch directory `name.clutch` under `root` with `modules`,
+    /// each a module name, file, and source, and returns it.
+    fn directory_clutch(
+        root: &std::path::Path,
+        name: &str,
+        modules: &[(&str, &str, &str)],
+    ) -> std::path::PathBuf {
+        use std::fmt::Write as _;
+        let clutch = root.join(format!("{name}.clutch"));
+        fs::create_dir_all(clutch.join("modules")).expect("create clutch");
+        let mut manifest = String::from("[modules]\n");
+        for (module, file, source) in modules {
+            fs::write(clutch.join("modules").join(file), source).expect("write module");
+            writeln!(manifest, "\"{module}\" = {{ source = \"modules/{file}\" }}")
+                .expect("write to a string");
+        }
+        fs::write(clutch.join("clutch.toml"), manifest).expect("write manifest");
+        clutch
+    }
+
+    #[test]
+    fn main_is_private_to_its_clutch() {
+        let root = root();
+        let app = directory_clutch(
+            &root,
+            "app",
+            &[
+                ("main", "main.slug", "export val entry = true\n"),
+                ("app.helper", "helper.slug", "export val x = 1\n"),
+            ],
+        );
+        let other = directory_clutch(
+            &root,
+            "other",
+            &[("other.lib", "lib.slug", "export val y = 2\n")],
+        );
+
+        // No repository indexes `main`.
+        fs::write(
+            root.join("manifest.toml"),
+            "[modules]\n\"main\" = \"app.clutch\"\n",
+        )
+        .expect("write repository manifest");
+        let error = ClutchRepository::from_manifest(&root).expect_err("`main` is not indexed");
+        assert!(
+            error
+                .to_string()
+                .contains("a repository cannot index `main`"),
+            "{error}"
+        );
+        let error = ClutchRepository::new([("main".to_owned(), app.clone())])
+            .expect_err("`main` is not indexed explicitly either");
+        assert!(
+            error
+                .to_string()
+                .contains("a repository cannot index `main`"),
+            "{error}"
+        );
+
+        // A running clutch provides its `main` to itself and the entry only.
+        let repository = ClutchRepository::new([("other.lib".to_owned(), other)])
+            .expect("index the other clutch")
+            .layer(ClutchRepository::from_clutch(&app).expect("index the running clutch"))
+            .expect("layer the running clutch");
+        let resolver = DesktopResolver::with_clutch_repository(&root, None, repository);
+        let main = resolver
+            .resolve(ModuleRequest::new(None, "main"))
+            .expect("the entry resolves `main`");
+        assert_eq!(main.text, "export val entry = true\n");
+        let helper = resolver
+            .resolve(ModuleRequest::new(None, "app.helper"))
+            .expect("resolve the clutch's helper");
+        resolver
+            .resolve(ModuleRequest::new(Some(&helper.key), "main"))
+            .expect("the clutch's own module imports `main`");
+        let lib = resolver
+            .resolve(ModuleRequest::new(None, "other.lib"))
+            .expect("resolve the other clutch's module");
+        let error = resolver
+            .resolve(ModuleRequest::new(Some(&lib.key), "main"))
+            .expect_err("another clutch cannot import `main`");
+        assert!(
+            error
+                .to_string()
+                .contains("`main` is private to the clutch"),
+            "{error}"
+        );
         fs::remove_dir_all(root).expect("remove temporary resolver directory");
     }
 }

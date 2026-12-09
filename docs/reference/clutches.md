@@ -263,6 +263,38 @@ each module with its static imports from it, so a module that imports a
 file beside it by a relative name fails here rather than where the archive
 is used. On any failure no archive is left.
 
+### Packing a project
+
+`slug pack path/to/project` packs a
+[project](../language/configuration.md#project-root), a directory with
+`slug.toml` and `src/`, whose name does not end in `.clutch`. It needs a
+`clutch.toml` at the project root with the clutch's `name` and `version`,
+and may give `requires-slug`, `[programs]`, and `default-program`:
+
+```toml
+name = "ssg"
+version = "0.1.0"
+```
+
+It has no `[modules]`: every `.slug` file under `src/` is a module, named as
+an import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
+are left out. Nor does it have `[tests]` or `[native]`: a project's tests are
+programs that may import by relative name, so `tests/` is not packed, and a
+project that indexes its own clutches in `clutch/manifest.toml` cannot be
+packed yet. The project's `slug.toml` and `assets/` go in as a clutch's do.
+When it lists no programs and `src/main.slug` exists, its one program is
+`main`, named after the clutch, so `./ssg-0.1.0.clutch build` runs what
+`slug src/main.slug build` does.
+
+### The module `main`
+
+`main` is private to its clutch. A clutch may list a module named `main`,
+and its programs may run it, but no repository manifest, and no
+`ClutchRepository::new`, may index it; only a clutch being run provides one.
+The entry program and the clutch's own modules can import it; a module of
+another clutch cannot. So a clutch's `main` never meets another, and every
+app can keep its entry in `src/main.slug`.
+
 ## Repository index and resolution
 
 `$SLUG_HOME/clutch/manifest.toml` is the explicit local repository index. Its

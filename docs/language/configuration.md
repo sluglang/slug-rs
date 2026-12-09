@@ -81,6 +81,7 @@ project/
   assets/        files `asset("name")` embeds
   tests/         the project's test programs
   clutch/        optional project clutches, for native code
+  clutch.toml    optional: the name and version `slug pack` packs it under
 ```
 
 In a project, imports search the importing file's directory, then `src/`, then the library root, then clutches. The
@@ -88,7 +89,8 @@ project root itself is not searched: `src/orble/app.slug` is the module `orble.a
 `slug.toml` is not a module. Any program in the project, such as `slug src/main.slug` or `slug tests/all.slug`, reads
 the project's `slug.toml` and imports from its `src/`, wherever it runs from. Every directory but the root is optional
 to have, and none can be renamed. Native code lives in a project clutch under `clutch/` (see
-[Clutches](../reference/clutches.md#repository-index-and-resolution)).
+[Clutches](../reference/clutches.md#repository-index-and-resolution)). With a `clutch.toml`, `slug pack` packs the
+project into one runnable archive (see [packing a project](../reference/clutches.md#packing-a-project)).
 
 With no `slug.toml` at or above the entry, the program is in no project: its directory is the module root, holds any
 `slug.toml` and `clutch/` it uses, and it has no assets. An entry program found in the library (`slug hello` reading

@@ -163,6 +163,36 @@ working directory when no output directory is given. Packing:
   compiling each of its modules, with their static imports, from it; on
   failure, it deletes the archive.
 
+### Packing a project
+
+A directory whose name does not end in `.clutch` is packed as a
+[project](../language/configuration.md#project-root): it must have a
+`slug.toml`, a `src/` folder, and a `clutch.toml` at its root. That
+`clutch.toml` has a clutch's keys, `name`, `version`, `requires-slug`,
+`[programs]`, and `default-program`, but no `[modules]`, `[tests]`, or
+`[native]`. Packing writes a clutch whose `[modules]` lists every `.slug`
+file under `src/`, named by its path there, as an import names it
+(`src/ssg/cli.slug` is `ssg.cli`), and whose sources keep their `src/`
+paths. The project's `slug.toml` and `assets/` folder go in as a clutch's
+do. Its `tests/` stay out: project tests are programs that may import by
+relative name, which no archive allows.
+
+When the project's `clutch.toml` lists no programs and `src/main.slug`
+exists, its one program is `main`, named after the clutch:
+`[programs] <name> = "main"`.
+
+A project with a `clutch/manifest.toml` is refused: its own clutches would
+need to ship beside it, which waits for bundles.
+
+### The module `main`
+
+`main` is private to its clutch. A clutch may list a module named `main`,
+and a program may run it, but no repository manifest may index it: indexing
+`main` is an error, and only a clutch being run provides one. Only the
+clutch's own modules, and the entry program, can import it. Since no other
+clutch can provide a `main`, a clutch's own always wins, and every app can
+use `src/main.slug` as its entry without colliding with another.
+
 ## Consequences
 
 - A runnable clutch is one file. `./slug.games.crawl-0.1.0.clutch --port=8080`
@@ -181,6 +211,10 @@ working directory when no output directory is given. Packing:
 - Running a clutch from its development directory, such as
   `slug clutch/slug.games.crawl.clutch`, uses the same path as the archive.
 - `.cslug` artifacts, firmware images, and the VM are unchanged.
+- A project in the standard layout packs as it is, with one more file: a
+  root `clutch.toml` naming it and giving its version. Its `src/main.slug`
+  becomes the program, and `main` becomes the de facto entry module of
+  apps.
 - Left for later decisions: native archives and where their libraries are
   extracted; self-contained bundles of several clutches; dependency
   declarations and version ranges; pre-release versions; signatures; an

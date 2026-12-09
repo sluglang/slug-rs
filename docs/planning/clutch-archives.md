@@ -114,3 +114,25 @@ This plan implements
   rule its archive could run nowhere.
 - [x] Changelog entry; `README.md` section on running and packing clutches;
   mark the decision Accepted.
+
+## 7. Projects and the private `main`
+
+- [x] Repository manifests and `ClutchRepository::new` refuse `main`; an
+  import of `main` resolves only from its own clutch's modules or as the
+  entry.
+- [x] `pack_clutch` packs a project: root `clutch.toml` without
+  `[modules]`, `[tests]`, or `[native]`; modules from `src/`; `slug.toml`
+  and `assets/`; no `tests/`; default program `<name> = "main"` when
+  `src/main.slug` exists and none is listed; refuse a project
+  `clutch/manifest.toml`.
+- [x] Tests: repository refuses `main`; another clutch cannot import a
+  running clutch's `main`; a project packs and runs, with its assets and
+  configuration, and without its tests; the refusals.
+- [x] Try it on a scratch copy of `../ssg`: ssg's `watch` and `preview`
+  do not compile on this Slug (they use the `chan<T>` type, which became
+  `sink<T>`/`source<T>`), so pack refused it, as it should. With those two
+  cut from the copy, it packs (51 KB) and `./ssg-0.1.0.clutch build
+  --project website` writes the same 33 pages as `slug src/main.slug`.
+- [x] Docs: clutch reference (packing a project, `main`), configuration's
+  project layout, changelog.
+
