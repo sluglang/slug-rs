@@ -155,8 +155,8 @@ only when the user running slug grants `describe.unexported` with
 file is reported when its module is imported, so it never stops other
 programs from loading the repository.
 
-Version 0 does not define archive encoding, signatures, remote fetching,
-lock files, a package registry, dependency solving, or a `.cslug` entry.
+Version 0 does not define signatures, remote fetching, lock files, a package
+registry, dependency solving, or a `.cslug` entry.
 
 ### Assets
 
@@ -182,11 +182,44 @@ most 16 MiB that stays inside the folder once links resolve. A static or nil
 host provides no assets. `slug.net.http`'s `mediaType(name)` gives an asset's
 media type from its extension when it is served.
 
+### Archives
+
+A clutch archive is a zip file holding a clutch's files at its root:
+`clutch.toml` and the folders beside it, not a folder that holds them.
+Wherever a clutch directory is accepted, an archive is too, and its modules,
+test files, and assets follow the same rules. Its manifest must have `name`
+and `version`, and its file name must be `<name>-<version>.clutch`, such as
+`slug.games.crawl-0.1.0.clutch`; any other name is an error that gives the
+expected one. The name `<name>-<version>-<platform>.clutch` is reserved for
+native archives built for one platform. An archive with a `[native]` table,
+or such a name, is an error: native clutch archives are not supported yet.
+
+The loader reads an archive once, when it indexes it, and checks it before
+using any of it:
+
+- Member names are relative and `/`-separated, with no empty, `.`, or `..`
+  segment, and contain no `\`, `:`, or control characters.
+- No two member names, or directories they imply, are equal ignoring case,
+  and no name is both a file and a directory.
+- Members are regular files or directories, stored or deflated, and not
+  encrypted. Links, other compression methods, zip64, and archives that span
+  disks are errors.
+- A member holds at most 16 MiB, and an archive at most 10,000 members and
+  256 MiB in all. A member that decompresses to another size than it states,
+  or fails its checksum, is an error when it is read.
+- Before the first member there may be nothing, or one line that starts with
+  `#!`.
+
+A module in an archive is named `<archive>!/<member>`, such as
+`/opt/slug/clutch/demo-1.0.0.clutch!/modules/demo.slug`, in diagnostics and
+stack traces. It imports by identity only: the importer's directory and the
+project root are not searched for it, only the library root and clutches.
+
 ## Repository index and resolution
 
 `$SLUG_HOME/clutch/manifest.toml` is the explicit local repository index. Its
 `[modules]` table maps each exact import identity to a direct relative clutch
-directory:
+directory or [archive](#archives):
 
 ```toml
 [modules]
@@ -194,7 +227,7 @@ directory:
 ```
 
 Only clutches named by this file are importable. A target must remain inside
-the repository, end in `.clutch`, and declare the same module identity in its
+the repository, end in `.clutch`, be a directory or an archive, and declare the same module identity in its
 own `clutch.toml`. Rust hosts and tests may instead configure an explicit
 repository index.
 

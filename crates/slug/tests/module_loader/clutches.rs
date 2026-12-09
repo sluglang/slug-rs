@@ -817,3 +817,68 @@ fn standard_clutches_carry_the_workspace_version() {
     }
     assert!(checked > 0, "no clutches found in {}", repository.display());
 }
+
+#[test]
+fn programs_import_modules_from_clutch_archives() {
+    let root = root("clutch-archive-import");
+    let repository = root.join("clutch");
+    fs::create_dir_all(&repository).expect("create clutch repository root");
+    let write = |library: &str| {
+        let files = [
+            (
+                "clutch.toml",
+                "name = \"example\"\nversion = \"0.1.0\"\n\n[modules]\n\
+                 \"example.library\" = { source = \"modules/library.slug\" }\n",
+            ),
+            ("modules/library.slug", library),
+        ]
+        .into_iter()
+        .map(|(name, contents)| (name.to_owned(), contents.as_bytes().to_vec()))
+        .collect();
+        fs::write(
+            repository.join("example-0.1.0.clutch"),
+            slug_desktop_loader::clutch::write_archive(b"", &files),
+        )
+        .expect("write clutch archive");
+    };
+    fs::write(
+        repository.join("manifest.toml"),
+        "[modules]\n\"example.library\" = \"example-0.1.0.clutch\"\n",
+    )
+    .expect("write repository manifest");
+    let compile = || {
+        let loader = ModuleLoader::with_clutch_repository(
+            &root,
+            None,
+            ClutchRepository::from_manifest(&repository).expect("index the archive"),
+        );
+        let program = loader.compile_source(
+            &root.join("main.slug").to_string_lossy(),
+            "val library = import(\"example.library\")\nexport val answer = library.answer\n",
+        );
+        (loader, program)
+    };
+
+    write("export val answer = 40 + 2\n");
+    let (loader, program) = compile();
+    let program = program.expect("compile archive importer");
+    let mut vm = Vm::with_module_loader(loader);
+    vm.run_named(&program, "main")
+        .expect("run archive importer");
+    assert_eq!(vm.exported_values(&program).to_string(), "{\"answer\": 42}");
+
+    // A compile error names the module's place in the archive.
+    write("export val answer:num = \"forty-two\"\n");
+    let (loader, program) = compile();
+    let program = program.expect("compile archive importer");
+    let mut vm = Vm::with_module_loader(loader);
+    let message = vm
+        .run_named(&program, "main")
+        .expect_err("archive module does not compile")
+        .to_string();
+    assert!(
+        message.contains("example-0.1.0.clutch!/modules/library.slug"),
+        "{message}"
+    );
+    fs::remove_dir_all(root).expect("remove clutch archive root");
+}

@@ -27,7 +27,7 @@ mod typed_native;
 use clutch::StagedClutchPlugin;
 pub use clutch::{
     ClutchInfo, ClutchPluginInitializer, ClutchPluginRegistrar, ClutchRepository,
-    ClutchRepositoryError, ClutchVersion, ProviderOrigin, read_clutch_info,
+    ClutchRepositoryError, ClutchVersion, ProviderOrigin, read_archive_location, read_clutch_info,
 };
 pub use dynamic_library::NativeLibraryError;
 use slug_native_adapter::TextResults;
@@ -461,10 +461,16 @@ impl ModuleResolver for DesktopResolver {
     fn resolve(&self, request: ModuleRequest<'_>) -> Result<ModuleSource, ModuleLoadError> {
         let relative = module_path(request.name)?;
         let mut candidates = Vec::new();
+        // A module in a clutch archive imports by identity: nothing beside
+        // it or in the project, only the library and clutches.
+        let in_archive = request
+            .importer
+            .is_some_and(|importer| clutch::ClutchRoot::is_archive_location(importer.as_str()));
         // A bare importer file name has the empty path as its parent, which
         // names no directory; it means the current directory.
         if let Some(importer) = request
             .importer
+            .filter(|_| !in_archive)
             .map(ModuleKey::as_str)
             .map(Path::new)
             .and_then(Path::parent)
@@ -478,7 +484,9 @@ impl ModuleResolver for DesktopResolver {
         {
             candidates.push((importer, importer.join(&relative)));
         }
-        candidates.push((&self.source_root, self.source_root.join(&relative)));
+        if !in_archive {
+            candidates.push((&self.source_root, self.source_root.join(&relative)));
+        }
         if let Some(library_root) = &self.library_root {
             candidates.push((library_root, library_root.join(&relative)));
         }
@@ -1128,6 +1136,206 @@ mod tests {
         assert!(matches!(error, super::ModuleLoadError::Read { .. }));
         assert!(error.to_string().contains("escapes configured import root"));
 
+        fs::remove_dir_all(root).expect("remove temporary resolver directory");
+    }
+
+    const ARCHIVE_MANIFEST: &str = "name = \"demo\"\nversion = \"1.2.3\"\n\n\
+        [modules]\n\"demo.lib\" = { source = \"modules/lib.slug\" }\n\
+        \"demo.other\" = { source = \"modules/other.slug\" }\n\n\
+        [tests]\nfiles = [\"tests/lib.slug\"]\n";
+
+    /// Writes a repository at `root/repository` indexing a clutch archive
+    /// named `file`, whose manifest is `manifest`, and loads it.
+    fn archive_repository(
+        root: &std::path::Path,
+        file: &str,
+        manifest: &str,
+    ) -> Result<ClutchRepository, crate::ClutchRepositoryError> {
+        let repository = root.join("repository");
+        fs::create_dir_all(&repository).expect("create repository");
+        let files = [
+            ("clutch.toml", manifest.as_bytes()),
+            (
+                "modules/lib.slug",
+                b"export val answer = import(\"helper\")\n".as_slice(),
+            ),
+            ("modules/other.slug", b"export val other = 1\n"),
+            ("tests/lib.slug", b"export val checked = true\n"),
+            ("assets/data.txt", b"hello"),
+            ("assets/Images/dot.png", &[0x89, 0x50]),
+        ]
+        .into_iter()
+        .map(|(name, contents)| (name.to_owned(), contents.to_vec()))
+        .collect();
+        fs::write(
+            repository.join(file),
+            crate::clutch::write_archive(b"", &files),
+        )
+        .expect("write archive");
+        fs::write(
+            repository.join("manifest.toml"),
+            format!("[modules]\n\"demo.lib\" = \"{file}\"\n\"demo.other\" = \"{file}\"\n"),
+        )
+        .expect("write repository manifest");
+        ClutchRepository::from_manifest(&repository)
+    }
+
+    #[test]
+    fn resolves_modules_tests_and_assets_from_a_clutch_archive() {
+        let root = root();
+        // The project has a `helper.slug`, which an archive's module must not
+        // see: it imports by identity only.
+        fs::create_dir_all(&root).expect("create project");
+        fs::write(root.join("helper.slug"), "export val x = 1\n").expect("write helper");
+        let repository = archive_repository(&root, "demo-1.2.3.clutch", ARCHIVE_MANIFEST)
+            .expect("index the archive");
+        let archive = fs::canonicalize(root.join("repository/demo-1.2.3.clutch"))
+            .expect("canonical archive path");
+        let resolver = DesktopResolver::with_clutch_repository(&root, None, repository);
+
+        let lib = resolver
+            .resolve(ModuleRequest::new(None, "demo.lib"))
+            .expect("resolve archive module");
+        let location = format!("{}!/modules/lib.slug", archive.display());
+        assert_eq!(lib.key.as_str(), location);
+        assert_eq!(lib.diagnostic_name, location);
+        assert_eq!(lib.text, "export val answer = import(\"helper\")\n");
+        assert!(lib.activation.is_none());
+        assert_eq!(
+            crate::read_archive_location(&location).as_deref(),
+            Some(lib.text.as_str())
+        );
+        assert_eq!(crate::read_archive_location("plain/path.slug"), None);
+
+        let error = resolver
+            .resolve(ModuleRequest::new(Some(&lib.key), "helper"))
+            .expect_err("an archive module sees no project modules");
+        assert!(
+            !error
+                .to_string()
+                .contains(&root.join("helper.slug").display().to_string()),
+            "{error}"
+        );
+        let other = resolver
+            .resolve(ModuleRequest::new(Some(&lib.key), "demo.other"))
+            .expect("an archive module imports by identity");
+        assert_eq!(other.text, "export val other = 1\n");
+
+        resolver.enable_test_modules();
+        let test = resolver
+            .resolve(ModuleRequest::new(None, "demo.tests.lib"))
+            .expect("resolve archive test module");
+        assert_eq!(
+            test.key.as_str(),
+            format!("{}!/tests/lib.slug", archive.display())
+        );
+
+        assert_eq!(
+            resolver.asset(&lib.key, "data.txt").expect("read asset"),
+            b"hello"
+        );
+        assert_eq!(
+            resolver
+                .asset(&test.key, "Images/dot.png")
+                .expect("read nested asset"),
+            [0x89, 0x50]
+        );
+        for (name, expected) in [
+            (
+                "missing.txt",
+                "no asset `missing.txt` in demo-1.2.3.clutch's assets folder",
+            ),
+            (
+                "images/dot.png",
+                "`Images` differs from `images` only in case",
+            ),
+            (
+                "Images",
+                "asset `Images` in demo-1.2.3.clutch is not a file",
+            ),
+        ] {
+            let error = resolver.asset(&lib.key, name).expect_err(name);
+            assert!(error.contains(expected), "{name}: {error}");
+        }
+        fs::remove_dir_all(root).expect("remove temporary resolver directory");
+    }
+
+    #[test]
+    fn clutch_archives_are_named_for_their_manifest_and_hold_no_native_code() {
+        let root = root();
+        let native = format!(
+            "{ARCHIVE_MANIFEST}\n[native]\nprofile = \"core\"\n\
+             [native.libraries]\n\"macos-aarch64\" = \"native/lib.dylib\"\n"
+        );
+        let unversioned = ARCHIVE_MANIFEST.replace("version = \"1.2.3\"\n", "");
+        for (file, manifest, expected) in [
+            (
+                "demo-1.2.4.clutch",
+                ARCHIVE_MANIFEST,
+                "the archive is named `demo-1.2.4.clutch`, but its manifest makes it `demo-1.2.3.clutch`",
+            ),
+            (
+                "demo.clutch",
+                ARCHIVE_MANIFEST,
+                "manifest makes it `demo-1.2.3.clutch`",
+            ),
+            (
+                "demo-1.2.3.clutch",
+                &unversioned,
+                "must have a `name` and a `version`",
+            ),
+            (
+                "demo-1.2.3.clutch",
+                &native,
+                "native clutch archives are not supported yet",
+            ),
+            (
+                "demo-1.2.3-macos-aarch64.clutch",
+                ARCHIVE_MANIFEST,
+                "native clutch archives are not supported yet",
+            ),
+        ] {
+            let error = archive_repository(&root, file, manifest).expect_err(file);
+            assert!(error.to_string().contains(expected), "{file}: {error}");
+            fs::remove_dir_all(&root).expect("remove repository");
+        }
+
+        // A file that is not a zip is reported as an archive.
+        let repository = root.join("repository");
+        fs::create_dir_all(&repository).expect("create repository");
+        fs::write(repository.join("demo-1.2.3.clutch"), "not a zip").expect("write file");
+        fs::write(
+            repository.join("manifest.toml"),
+            "[modules]\n\"demo.lib\" = \"demo-1.2.3.clutch\"\n",
+        )
+        .expect("write repository manifest");
+        let error = ClutchRepository::from_manifest(&repository).expect_err("not a zip");
+        assert!(
+            error.to_string().contains("invalid clutch archive"),
+            "{error}"
+        );
+        fs::remove_dir_all(root).expect("remove temporary resolver directory");
+    }
+
+    #[test]
+    fn explicit_repositories_and_clutch_info_accept_archives() {
+        let root = root();
+        archive_repository(&root, "demo-1.2.3.clutch", ARCHIVE_MANIFEST).expect("write archive");
+        let archive = root.join("repository/demo-1.2.3.clutch");
+        let info = crate::read_clutch_info(&archive).expect("read archive info");
+        assert_eq!(info.name, "demo");
+        assert_eq!(
+            info.version.map(|version| version.to_string()).as_deref(),
+            Some("1.2.3")
+        );
+
+        let repository = ClutchRepository::new([("demo.other".to_owned(), archive.clone())])
+            .expect("index an archive explicitly");
+        let resolver = DesktopResolver::with_clutch_repository(&root, None, repository);
+        let other = resolver
+            .resolve(ModuleRequest::new(None, "demo.other"))
+            .expect("resolve from an explicit archive");
+        assert_eq!(other.text, "export val other = 1\n");
         fs::remove_dir_all(root).expect("remove temporary resolver directory");
     }
 }

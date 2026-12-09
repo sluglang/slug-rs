@@ -45,24 +45,27 @@ This plan implements
 
 ## 3. Archive reading
 
-- [ ] Choose the zip reader. Start from the `zip` crate with default
-  features off and deflate only, and compare it with a small purpose-built
-  reader, since only reading stored and deflate members with strict
-  validation is needed. Check `cargo +esp check` stays unaffected (it
-  should, as `slug-vm` does not change).
-- [ ] Add the archive variant: read the file once into memory, validate the
+- [x] Choose the zip reader: a purpose-built reader and writer
+  (`clutch/archive.rs`) over `miniz_oxide` for deflate, rather than the
+  `zip` crate. The validation is ours either way, and owning the writer
+  keeps `slug pack` byte-for-byte reproducible. `slug-vm` is unchanged, so
+  the ESP32 build is unaffected. Checked against the system `zip` and
+  `unzip` in both directions.
+- [x] Add the archive variant: read the file once into memory, validate the
   central directory under the decision's rules and limits, and decompress
   members on demand with the size limits enforced.
-- [ ] Repository manifest entries may name an archive file. Check its file
+- [x] Repository manifest entries may name an archive file. Check its file
   name against its manifest. Reject `[native]` and platform-suffixed names.
-- [ ] Skip a leading `#!` line.
-- [ ] No importer-relative or project-root lookup for modules inside an
+- [x] Skip a leading `#!` line.
+- [x] No importer-relative or project-root lookup for modules inside an
   archive.
-- [ ] Loader tests with archives built in the tests: module, test file, and
+- [x] Loader tests with archives built in the tests: module, test file, and
   asset from an archive; `..`, absolute, `\`, duplicate, case-duplicate,
   symlink, and encrypted members; per-member, count, and total limits,
   including a member whose stated size lies; file name mismatch; native
   rejected; diagnostics show `!/` paths.
+- [x] The CLI shows source lines of archive modules in diagnostics
+  (`read_archive_location`).
 
 ## 4. Running a clutch
 

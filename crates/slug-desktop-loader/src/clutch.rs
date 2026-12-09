@@ -1,5 +1,8 @@
+mod archive;
 mod root;
 
+#[doc(hidden)]
+pub use archive::write_archive;
 pub(crate) use root::ClutchRoot;
 use slug_native_manifest::NativeManifest;
 use slug_vm::{NativeDescriptorError, NativeFunction};
@@ -136,10 +139,11 @@ impl ClutchRepository {
             if !valid_module_name(&name) {
                 return Err(ClutchRepositoryError::InvalidModuleName(name));
             }
-            if indexed
-                .insert(name.clone(), ClutchRoot::Directory(path))
-                .is_some()
-            {
+            let root = ClutchRoot::open(&path).map_err(|message| ClutchRepositoryError::Read {
+                path: path.clone(),
+                message,
+            })?;
+            if indexed.insert(name.clone(), root).is_some() {
                 return Err(ClutchRepositoryError::DuplicateProvider { name });
             }
         }
@@ -194,7 +198,11 @@ impl ClutchRepository {
                     message,
                 }
             })?;
-            let clutch = ClutchRoot::Directory(path.clone());
+            let clutch =
+                ClutchRoot::open(&path).map_err(|message| ClutchRepositoryError::Read {
+                    path: path.clone(),
+                    message,
+                })?;
             let manifest_path = clutch.manifest_location();
             let source = clutch
                 .read_manifest()
@@ -218,7 +226,7 @@ impl ClutchRepository {
                     path: path.join("clutch.toml"),
                     message,
                 };
-                let name_of_clutch = clutch_name(&path, &manifest).map_err(invalid)?;
+                let name_of_clutch = clutch_name(&clutch, &manifest).map_err(invalid)?;
                 for (test, file) in
                     test_modules(&clutch, &name_of_clutch, &manifest.tests).map_err(invalid)?
                 {
@@ -327,6 +335,9 @@ impl ClutchRepository {
 
     /// The indexed clutch whose files include `path`.
     pub(crate) fn root_containing(&self, path: &Path) -> Option<&ClutchRoot> {
+        if path.to_str().is_some_and(ClutchRoot::is_archive_location) {
+            return self.providers.values().find(|root| root.contains(path));
+        }
         // An entry program's source need not be a file, but its directory is.
         let path = fs::canonicalize(path).ok().or_else(|| {
             let parent = match path.parent() {
@@ -402,8 +413,10 @@ fn clutch_directory(root: &Path, directory: &str) -> Result<PathBuf, String> {
             "clutch directory `{directory}` escapes the repository root"
         ));
     }
-    if !canonical.is_dir() {
-        return Err(format!("clutch directory `{directory}` is not a directory"));
+    if !canonical.is_dir() && !canonical.is_file() {
+        return Err(format!(
+            "clutch `{directory}` is neither a directory nor an archive"
+        ));
     }
     Ok(canonical)
 }
@@ -584,15 +597,22 @@ pub struct NativeClutchPlugin {
 }
 
 pub(crate) fn load_module(clutch: &ClutchRoot, name: &str) -> Result<ClutchModule, String> {
-    let ClutchRoot::Directory(root) = clutch;
+    let root = clutch.path();
     if root.extension().and_then(|extension| extension.to_str()) != Some("clutch") {
         return Err("clutch root must end in `.clutch`".into());
     }
-    let root = fs::canonicalize(root)
-        .map_err(|error| format!("cannot access clutch root {}: {error}", root.display()))?;
-    if !root.is_dir() {
-        return Err(format!("clutch root {} is not a directory", root.display()));
-    }
+    let root = match clutch {
+        ClutchRoot::Directory(root) => {
+            let root = fs::canonicalize(root).map_err(|error| {
+                format!("cannot access clutch root {}: {error}", root.display())
+            })?;
+            if !root.is_dir() {
+                return Err(format!("clutch root {} is not a directory", root.display()));
+            }
+            root
+        }
+        ClutchRoot::Archive(archive) => archive.path().to_path_buf(),
+    };
     let manifest = clutch.read_manifest().map_err(|error| {
         format!(
             "cannot read {}: {error}",
@@ -600,7 +620,7 @@ pub(crate) fn load_module(clutch: &ClutchRoot, name: &str) -> Result<ClutchModul
         )
     })?;
     let manifest = parse_manifest(&manifest)?;
-    clutch_name(&root, &manifest)?;
+    clutch_name(clutch, &manifest)?;
     let module = manifest
         .modules
         .get(name)
@@ -717,6 +737,16 @@ pub struct ClutchInfo {
     pub default_program: Option<String>,
 }
 
+/// The text of the archive member at `location`, `<archive>!/<member>`,
+/// as a module in a clutch archive is named, for showing its source in a
+/// diagnostic. `None` when it is not such a location or cannot be read.
+#[must_use]
+pub fn read_archive_location(location: &str) -> Option<String> {
+    let (archive, member) = location.split_once(".clutch!/")?;
+    let archive = archive::ClutchArchive::open(Path::new(&format!("{archive}.clutch"))).ok()?;
+    String::from_utf8(archive.read(member).ok()?).ok()
+}
+
 /// Reads and checks the identity and programs of the clutch at `root`.
 ///
 /// # Errors
@@ -724,7 +754,7 @@ pub struct ClutchInfo {
 /// Returns a message when the manifest cannot be read or is invalid, its
 /// `name` disagrees with the directory, or it requires a later Slug.
 pub fn read_clutch_info(root: &Path) -> Result<ClutchInfo, String> {
-    let clutch = ClutchRoot::Directory(root.to_path_buf());
+    let clutch = ClutchRoot::open(root)?;
     let source = clutch.read_manifest().map_err(|error| {
         format!(
             "cannot read {}: {error}",
@@ -732,7 +762,7 @@ pub fn read_clutch_info(root: &Path) -> Result<ClutchInfo, String> {
         )
     })?;
     let manifest = parse_manifest(&source)?;
-    let name = clutch_name(root, &manifest)?;
+    let name = clutch_name(&clutch, &manifest)?;
     let default_program = manifest.default_program.clone().or_else(|| {
         (manifest.programs.len() == 1)
             .then(|| manifest.programs.keys().next().cloned())
@@ -749,28 +779,60 @@ pub fn read_clutch_info(root: &Path) -> Result<ClutchInfo, String> {
 
 /// The clutch's name, checked against its directory, once its
 /// `requires-slug` is checked against this Slug.
-fn clutch_name(root: &Path, manifest: &ClutchManifest) -> Result<String, String> {
-    let directory = root
+fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, String> {
+    let path = root.path();
+    let stem = path
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(|name| name.strip_suffix(".clutch"))
-        .ok_or_else(|| format!("clutch root {} must end in `.clutch`", root.display()))?;
-    if let Some(name) = &manifest.name
-        && name != directory
-    {
-        return Err(format!(
-            "`name` is `{name}`, but the clutch directory is `{directory}.clutch`"
-        ));
-    }
+        .ok_or_else(|| format!("clutch root {} must end in `.clutch`", path.display()))?;
+    let name = match root {
+        ClutchRoot::Directory(_) => {
+            if let Some(name) = &manifest.name
+                && name != stem
+            {
+                return Err(format!(
+                    "`name` is `{name}`, but the clutch directory is `{stem}.clutch`"
+                ));
+            }
+            stem.to_owned()
+        }
+        ClutchRoot::Archive(_) => archive_name(stem, manifest)?,
+    };
     if let Some(required) = manifest.requires_slug {
         let running = ClutchVersion::slug();
         if running < required {
             return Err(format!(
-                "clutch `{directory}` requires Slug {required} or later; this is Slug {running}"
+                "clutch `{name}` requires Slug {required} or later; this is Slug {running}"
             ));
         }
     }
-    Ok(directory.to_owned())
+    Ok(name)
+}
+
+/// The name of an archive whose file name, without `.clutch`, is `stem`:
+/// its manifest must have a `name` and `version`, which the file name must
+/// spell as `<name>-<version>`, and no native code.
+fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String> {
+    let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
+        return Err("a clutch archive's manifest must have a `name` and a `version`".into());
+    };
+    let expected = format!("{name}-{version}");
+    let platform = stem
+        .split_once('-')
+        .and_then(|(_, rest)| rest.split_once('-'))
+        .map(|(_, platform)| platform);
+    if manifest.native.is_some() || platform.is_some_and(supported_platform) {
+        return Err(
+            "native clutch archives are not supported yet; use an exploded clutch directory".into(),
+        );
+    }
+    if stem != expected {
+        return Err(format!(
+            "the archive is named `{stem}.clutch`, but its manifest makes it `{expected}.clutch`"
+        ));
+    }
+    Ok(name.clone())
 }
 
 #[derive(Debug)]

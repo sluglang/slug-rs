@@ -9,6 +9,13 @@
   `default-program` choosing one when there are several. The standard
   clutches carry Slug's version. First step of
   [clutch archives and programs](docs/decisions/2026-12-08-clutch-archives-and-programs.md).
+- A clutch can be a zip archive, `<name>-<version>.clutch`, wherever a
+  clutch directory is accepted, as in a repository's `manifest.toml`. The
+  loader checks the whole archive when it indexes it (names, links,
+  encryption, sizes, and limits of 16 MiB a member, 10,000 members, and
+  256 MiB in all), and names a module in one `<archive>!/<member>`. A
+  module in an archive imports by identity only. Native clutches cannot be
+  archives yet.
 
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and

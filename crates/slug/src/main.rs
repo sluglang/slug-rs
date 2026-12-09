@@ -789,7 +789,9 @@ fn source_reader<'a>(input_path: &'a str, input: &'a str) -> impl Fn(&str) -> Op
         if path == input_path {
             Some(input.to_owned())
         } else {
-            fs::read_to_string(path).ok()
+            fs::read_to_string(path)
+                .ok()
+                .or_else(|| slug_desktop_loader::read_archive_location(path))
         }
     }
 }
