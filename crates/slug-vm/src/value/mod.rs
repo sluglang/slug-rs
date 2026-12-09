@@ -143,7 +143,10 @@ pub enum Value {
     StructSchema(Rc<StructSchema>),
     Struct(Rc<StructValue>),
     Enum(Rc<EnumValue>),
-    Channel(Rc<Channel>),
+    /// The end of a channel values are sent into.
+    Sink(Rc<Channel>),
+    /// The end of a channel values are received from.
+    Source(Rc<Channel>),
     Closure(crate::sync::Code<Closure>),
     #[cfg(feature = "concurrency")]
     Task(Rc<Task>),
@@ -180,7 +183,8 @@ pub enum ValueKind {
     StructSchema,
     Struct,
     Enum,
-    Channel,
+    Sink,
+    Source,
     Function,
     #[allow(dead_code)]
     Task,
@@ -234,7 +238,8 @@ impl Value {
             Self::StructSchema(_) => ValueKind::StructSchema,
             Self::Struct(_) => ValueKind::Struct,
             Self::Enum(_) => ValueKind::Enum,
-            Self::Channel(_) => ValueKind::Channel,
+            Self::Sink(_) => ValueKind::Sink,
+            Self::Source(_) => ValueKind::Source,
             Self::Closure(_)
             | Self::Native(_)
             | Self::DeclaredNative { .. }
@@ -288,7 +293,8 @@ impl Value {
             Self::StructSchema(_) => k::SCHEMA,
             Self::Struct(_) => k::STRUCT,
             Self::Enum(_) => k::ENUM,
-            Self::Channel(_) => k::CHANNEL,
+            Self::Sink(_) => k::SINK,
+            Self::Source(_) => k::SOURCE,
             Self::Closure(_)
             | Self::Native(_)
             | Self::DeclaredNative { .. }
@@ -316,7 +322,8 @@ impl Value {
             Self::StructSchema(_) => "struct schema",
             Self::Struct(_) => "struct",
             Self::Enum(_) => "enum",
-            Self::Channel(_) => "chan",
+            Self::Sink(_) => "sink",
+            Self::Source(_) => "source",
             Self::Closure(_)
             | Self::Native(_)
             | Self::DeclaredNative { .. }

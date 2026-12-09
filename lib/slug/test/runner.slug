@@ -133,7 +133,7 @@ export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = fa
         if (discovery.threw) {
             report(moduleName, Outcome {kind: "error", msg: "cannot discover module", error: discovery.value}, nil, false)
         } else {
-            each(test.assertType<list<Declaration>>(discovery.value), fn(declaration:Declaration) { runDeclaration(moduleName, declaration) })
+            each(discovery.value as list<Declaration>, fn(declaration:Declaration) { runDeclaration(moduleName, declaration) })
         }
         nil
     })

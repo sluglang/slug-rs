@@ -922,7 +922,7 @@ impl Vm {
         if let Some(signature) = resource_signature {
             self.validate_foreign_resource_arguments(function, signature, arguments, span)?;
         }
-        let invocation = self.start_native(function, arguments);
+        let invocation = self.start_native(function, arguments, resource_signature);
         self.settle_native(function, invocation, resource_signature, span)
     }
 
@@ -932,16 +932,18 @@ impl Vm {
         &mut self,
         function: &NativeFunction,
         arguments: &[Value],
+        signature: Option<&ForeignResourceSignature>,
     ) -> NativeInvocation {
         #[cfg(feature = "concurrency")]
         let domain = self.domain;
         #[cfg(not(feature = "concurrency"))]
         let domain = 0;
-        let invocation = function.invoke(arguments, domain);
+        let sends = signature.map_or(&[][..], ForeignResourceSignature::send_types);
+        let invocation = function.invoke(arguments, domain, sends);
         // A producer minted from a channel argument needs progress wakeups,
         // as a native-created channel result does.
         for argument in arguments {
-            if let Value::Channel(channel) = argument
+            if let Value::Sink(channel) | Value::Source(channel) = argument
                 && channel.has_native_producer()
             {
                 self.progress.track_native_channel(channel);
@@ -953,7 +955,7 @@ impl Vm {
     /// Watches a channel a native returned that a native producer feeds,
     /// for progress wakeups.
     pub(crate) fn track_native_result(&mut self, value: &Value) {
-        if let Value::Channel(channel) = value
+        if let Value::Sink(channel) | Value::Source(channel) = value
             && channel.has_native_producer()
         {
             self.progress.track_native_channel(channel);
@@ -1230,65 +1232,5 @@ impl Vm {
     pub(crate) fn provided_bitmap(&self, provided: Vec<bool>) -> ProvidedArguments {
         self.record_provided_argument_bitmap(provided.capacity());
         ProvidedArguments::Bitmap(provided)
-    }
-}
-
-/// Whether `callee` is a closure whose chunk's result signature is the
-/// value constant `signature` of `constants`, a caller's: then every value
-/// it returns passed the function's own result check, or was proven to, so
-/// a check of it against that type would pass. Signatures are canonical
-/// forms of the lowered check, so equal types compare equal however they
-/// were spelled.
-fn signature_proves(constants: &[crate::Constant], callee: &Value, signature: usize) -> bool {
-    let Value::Closure(closure) = callee else {
-        return false;
-    };
-    let Some(chunk) = closure.program.chunk(closure.chunk) else {
-        return false;
-    };
-    let Some(own) = chunk.result_signature else {
-        return false;
-    };
-    matches!(
-        (chunk.constants.get(own), constants.get(signature)),
-        (
-            Some(crate::Constant::Value(Value::Str(own))),
-            Some(crate::Constant::Value(Value::Str(expected))),
-        ) if own == expected
-    )
-}
-
-impl Vm {
-    /// Whether the callee of a `CallPositionalResult` of `count` arguments,
-    /// whose expected result type `chunk`'s constant `signature` names,
-    /// proves its result (see [`signature_proves`]).
-    #[inline(never)]
-    pub(super) fn result_proven(
-        &self,
-        chunk: &crate::bytecode::CompiledChunk,
-        signature: usize,
-        count: usize,
-    ) -> bool {
-        self.stack
-            .len()
-            .checked_sub(count + 1)
-            .and_then(|index| self.stack.get(index))
-            .is_some_and(|callee| signature_proves(&chunk.constants, callee, signature))
-    }
-
-    /// For native code: whether `called`, called by a `CallPositionalResult`
-    /// of the running closure `running` naming its constant `signature`,
-    /// proves the result the next instructions check.
-    #[cfg(feature = "native-hooks")]
-    #[doc(hidden)]
-    #[must_use]
-    pub fn native_result_proven(running: &Value, called: &Value, signature: usize) -> bool {
-        let Value::Closure(running) = running else {
-            return false;
-        };
-        running
-            .program
-            .chunk(running.chunk)
-            .is_some_and(|chunk| signature_proves(&chunk.constants, called, signature))
     }
 }

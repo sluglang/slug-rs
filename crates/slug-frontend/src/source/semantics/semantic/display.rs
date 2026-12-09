@@ -45,7 +45,8 @@ impl fmt::Display for Type {
                 }
             }
             Self::Task(argument) => display_application(formatter, "task", argument.as_deref()),
-            Self::Channel(argument) => display_application(formatter, "chan", argument.as_deref()),
+            Self::Sink(argument) => display_application(formatter, "sink", argument.as_deref()),
+            Self::Source(argument) => display_application(formatter, "source", argument.as_deref()),
             Self::Schema => formatter.write_str("schema"),
             // A payload case's structs are its enum's values, so they are
             // shown as the case: `Result.Ok<num, str>`.

@@ -1,6 +1,6 @@
 // `select` in a fork waits on its spawner's channels and on timers.
 val main = fn() {
-    val ch:chan<str> = chan(1)
+    val [into, ch] = chan<str>(1)
     val waiting = fork {
         select {
             recv ch /> fn(v:str|nil):str|nil { v }
@@ -9,11 +9,11 @@ val main = fn() {
     }
     val idle = fork {
         select {
-            recv chan<str>(1) /> fn(v:str|nil):str|nil { v }
+            recv chan<str>(1)[1] /> fn(v:str|nil):str|nil { v }
             after 10 /> fn(_):str { "timed out" }
         }
     }
-    select { send ch, "hi" /> fn(_) { nil } }
+    select { send into, "hi" /> fn(_) { nil } }
     println(select { await waiting })
     println(select { await idle })
 }

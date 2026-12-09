@@ -54,12 +54,11 @@ val fromBytesRejectsWhatIsNotUtf8 = fn() {
 
 @test
 val sortAndJoinRejectNonStrings = fn() {
-    // Converted to looser function types, so what the checker would reject
-    // is left to the runtime check under test: `strings:list<str>` checks it
-    // on entry. A conversion to a function type checks only that it is one.
+    // Called as bare `fn`s, so what the checker would reject is left to the
+    // runtime check under test: `strings:list<str>` checks it on entry.
     val strings = import("slug.string")
-    val looseSort = strings.sort as fn<any|nil, list<any|nil>>
-    val looseJoin = strings.join as fn<any|nil, list<any|nil>, str>
+    val looseSort = strings.sort as fn
+    val looseJoin = strings.join as fn
     val mixed:list<any|nil> = keys({a: 1, [2]: 2})
     val rejected = [
         "annotation_mismatch",

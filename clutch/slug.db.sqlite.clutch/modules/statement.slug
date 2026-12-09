@@ -173,16 +173,15 @@ export val exec = fn(statement:Statement, ...parameters:any|nil):num {
  * Executes `statement` with positional parameters and returns all result rows.
  *
  * Rows use the same column-name maps and SQLite-to-Slug value conversion as
- * `slug.db.sqlite.query`, and are of the row type `T` the caller expects,
- * checked when they arrive. The statement is reset and its bindings are
+ * `slug.db.sqlite.query`: a caller that expects rows of a type converts
+ * them, as `statement.query(s) as list<{id: num}>`, which checks each. The statement is reset and its bindings are
  * cleared after the query completes, so it may be reused.
  */
-export val query = fn<T>(statement:Statement, ...parameters:any|nil):list<T> {
+export val query = fn(statement:Statement, ...parameters:any|nil):list<sqlite.Row> {
     defer {
         resetRaw(statement)
         clearRaw(statement)
     }
     bindAll(statement, parameters, 1)
-    // As the caller's row type, which the caller checks.
-    rows(statement, []) as list<T>
+    rows(statement, [])
 }

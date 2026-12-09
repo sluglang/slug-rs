@@ -19,15 +19,15 @@ resource ConnectingHandle
 resource ConnectionHandle
 
 // Typed native bindings, declared in this clutch's manifest.
-foreign listenRaw = fn(host:str, port:num, backlog:num, ready:chan<num>):[num, ListenerHandle|nil, num]
+foreign listenRaw = fn(host:str, port:num, backlog:num, ready:sink<num>):[num, ListenerHandle|nil, num]
 foreign localPortRaw = fn(listener:ListenerHandle):num
 foreign adoptRaw = fn(listener:ListenerHandle):[num, ConnectionHandle|nil]
 foreign closeListenerRaw = fn(listener:ListenerHandle):nil
-foreign connectRaw = fn(host:str, port:num, timeout:num, done:chan<num>):[num, ConnectingHandle|nil, num]
+foreign connectRaw = fn(host:str, port:num, timeout:num, done:sink<num>):[num, ConnectingHandle|nil, num]
 foreign finishConnectRaw = fn(connecting:ConnectingHandle):[num, ConnectionHandle|nil, num]
 foreign closeConnectingRaw = fn(connecting:ConnectingHandle):nil
 foreign closeConnectionRaw = fn(connection:ConnectionHandle):nil
-foreign startRaw = fn(connection:ConnectionHandle, chunks:chan, writable:chan<num>):[num, num]
+foreign startRaw = fn(connection:ConnectionHandle, chunks:sink<bytes|num>, writable:sink<num>):[num, num]
 foreign writeRaw = fn(connection:ConnectionHandle, data:bytes):[num, num, num]
 foreign writeTextRaw = fn(connection:ConnectionHandle, text:str):[num, num, num]
 foreign waitWritableRaw = fn(connection:ConnectionHandle):[num, num, num]
@@ -36,11 +36,11 @@ foreign shutdownWriteRaw = fn(connection:ConnectionHandle):[num, num]
 foreign peerRaw = fn(connection:ConnectionHandle):str
 foreign messageRaw = fn(status:num, detail:num):str
 
-val ListenerSchema = struct { handle: ListenerHandle, ready: chan<num> }
+val ListenerSchema = struct { handle: ListenerHandle, ready: source<num> }
 val ConnectionSchema = struct {
     handle: ConnectionHandle,
-    chunks: chan<bytes|num>,
-    writable: chan<num>,
+    chunks: source<bytes|num>,
+    writable: source<num>,
 }
 
 // Queued bytes above which `write` waits for the writer to catch up.
@@ -70,10 +70,10 @@ val fail = fn(status:num, detail:num) {
 // writer sending what `write` queues. At 16 unread chunks reading pauses, and
 // the peer's sending slows.
 val connection = fn(handle:ConnectionHandle):Connection {
-    val chunks:chan<bytes|num> = chan(16)
+    val [read, chunks] = chan<bytes|num>(16)
     // One tick is enough to wake a waiting write.
-    val writable:chan<num> = chan(1)
-    match startRaw(handle, chunks, writable) {
+    val [written, writable] = chan<num>(1)
+    match startRaw(handle, read, written) {
         [0, _] => ConnectionSchema {handle: handle, chunks: chunks, writable: writable}
         [status, detail] => {
             closeConnectionRaw(handle)
@@ -106,8 +106,8 @@ val requirePort = fn(port:num) {
 export val listen = fn(host:str, port:num, backlog:num = 128):Listener {
     requirePort(port)
     // Each accepted connection is one tick; at 64 untaken, accepting pauses.
-    val ready:chan<num> = chan(64)
-    val [status, handle, detail] = listenRaw(host, port, backlog, ready)
+    val [accepted, ready] = chan<num>(64)
+    val [status, handle, detail] = listenRaw(host, port, backlog, accepted)
     ListenerSchema {handle: made(status, handle, detail), ready: ready}
 }
 
@@ -167,8 +167,8 @@ export val accept = fn(listener:Listener, timeout:num|nil = nil):Connection|nil 
  */
 export val connect = fn(host:str, port:num, timeout:num = 10000):Connection {
     requirePort(port)
-    val done:chan<num> = chan(1)
-    val [status, pending, detail] = connectRaw(host, port, timeout, done)
+    val [connected, done] = chan<num>(1)
+    val [status, pending, detail] = connectRaw(host, port, timeout, connected)
     val connecting = made(status, pending, detail)
     defer closeConnectingRaw(connecting)
     select { recv done }
@@ -207,7 +207,7 @@ export val read = fn(connection:Connection, timeout:num|nil = nil):bytes|nil {
  * other channels or timers. It receives bytes, and closes at end of stream. A
  * failed receive sends a number, the system's error code, before it closes.
  */
-export val chunks = fn(connection:Connection):chan<bytes|num> {
+export val chunks = fn(connection:Connection):source<bytes|num> {
     connection.chunks
 }
 
@@ -279,7 +279,7 @@ export val peer = fn(connection:Connection):str {
 // Waits, parking only the calling task, for the writer of a closed
 // connection to stop: it sends what is queued, giving up once the peer takes
 // nothing for the write timeout, and then closes `writable`.
-val drain = fn(writable:chan<num>) {
+val drain = fn(writable:source<num>) {
     if (select { recv writable } != nil) { recur(writable) }
 }
 

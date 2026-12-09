@@ -3,15 +3,14 @@
 use super::*;
 
 #[test]
-fn a_generic_narrows_a_value_of_any_type_by_its_callers_check() {
-    // `any|nil` given back as `T` is checked where the call instantiates
-    // `T`; any other type must be `T`.
-    let narrowing = "type P = {name: str}\n\
-         val assertType = fn<T>(value:any|nil):T { value }\n\
-         val p = assertType<P>({name: \"a\"})\n\
-         val s:str = p.name\n";
-    assert!(check_count(narrowing) > 0);
-    assert!(compile_with_builtins("val f = fn<T>(value:num):T { value }\n").is_err());
+fn a_value_of_any_type_is_not_given_back_as_a_type_parameter() {
+    // Nothing at run time can check it is a `T`, which is erased.
+    for body in [
+        "val f = fn<T>(value:any|nil):T { value }\n",
+        "val f = fn<T>(value:num):T { value }\n",
+    ] {
+        assert!(compile_with_builtins(body).is_err(), "{body}");
+    }
 }
 
 #[test]
@@ -93,26 +92,144 @@ fn a_generic_call_that_leaves_its_result_open_is_where_the_type_is_lost() {
     refuses("val c = chan(1)\n", open);
     // Not the binding the result reaches, nor a callee given it.
     refuses(
-        "val first = fn<T>(c:chan<T>):T|nil { nil }\nval v = first(chan(1))\nval n:num|nil = v\n",
+        "val first = fn<T>(c:[sink<T>, source<T>]):T|nil { nil }\nval v = first(chan(1))\nval n:num|nil = v\n",
         open,
     );
-    compiles("val c = chan<num>(1)\nval d:chan<str> = chan(1)\n");
+    compiles("val c = chan<num>(1)\nval d:[sink<str>, source<str>] = chan(1)\n");
 }
 
 #[test]
-fn as_of_a_type_parameter_leaves_its_check_to_the_caller() {
-    let checks = recorded_checks(
-        "val rowsOf = fn<T>(data:any|nil):list<T> { data as list<T> }\n\
-         val one = fn<T>(data:any|nil):T { data as T }\n\
-         val rows:list<{id: num}> = rowsOf([{id: 1}])\n\
-         val n:num = one(1)\n",
-    );
-    for line in [3, 4] {
+fn as_refuses_a_promise_about_later_and_keeps_its_bare_kind() {
+    let refused = [
+        (
+            "val v:any|nil = 1\nval f = v as fn<num, num>\n",
+            "a function type",
+        ),
+        ("val v:any|nil = 1\nval t = v as task<num>\n", "a task type"),
+        ("val v:any|nil = 1\nval s = v as sink<num>\n", "a sink type"),
+        (
+            "val v:any|nil = 1\nval s = v as source<num>\n",
+            "a source type",
+        ),
+        // Inside another type too.
+        (
+            "val v:any|nil = 1\nval r = v as {run: fn<num>, name: str}\n",
+            "a function type",
+        ),
+        (
+            "val v:any|nil = 1\nval r = v as list<task<str>>\n",
+            "a task type",
+        ),
+    ];
+    for (body, kind) in refused {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::UncheckableConversion, "{body}");
+        assert!(error.message.contains(kind), "{body}: {}", error.message);
+    }
+    // A check sees the bare kind, and every task and source is one of
+    // `any|nil`; a call through a bare `fn` gives `any|nil`.
+    compile_with_builtins(
+        "val v:any|nil = fn(x:num) { x }\n\
+         val f = v as fn\n\
+         val r:any|nil = f(1)\n\
+         val g:any|nil = (v as fn)(2)\n\
+         val t = v as task\n\
+         val s = v as source<any|nil>\n\
+         val k = v as sink\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_bare_kind_does_not_serve_where_its_promise_is_expected() {
+    for (body, expected, why) in [
+        (
+            "val v:any|nil = 1\nval f = v as fn\nval g:fn<num, num> = f\n",
+            "expected fn<num, num>, got fn",
+            "no check at run time can find out",
+        ),
+        (
+            "val v:any|nil = 1\nval f = v as fn\nval r:{run: fn<num>} = {run: f}\n",
+            "field `run` is fn, but must be fn<num>",
+            "no check at run time can find out",
+        ),
+        // A bare `task` is one of `any|nil`.
+        (
+            "val v:any|nil = 1\nval t = v as task\nval u:task<num> = t\n",
+            "expected task<num>, got task<any|nil>",
+            "to this type it cannot be",
+        ),
+    ] {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::TypeMismatch, "{body}");
         assert!(
-            checks
-                .iter()
-                .any(|(at, place, _)| *at == line && matches!(place, CheckPlace::CallResult)),
-            "line {line}: {checks:?}"
+            error.message.contains(expected),
+            "{body}: {}",
+            error.message
+        );
+        assert!(error.message.contains(why), "{body}: {}", error.message);
+    }
+    // A bare `task` serves where a task of any value is expected.
+    compile_with_builtins("val v:any|nil = 1\nval t = v as task\nval u:task<any|nil> = t\n")
+        .unwrap_or_else(|error| panic!("{}", error.message));
+}
+
+#[test]
+fn a_foreign_result_is_a_type_its_check_can_establish() {
+    for (body, kind) in [
+        ("foreign f = fn():fn<num>\n", "a function type"),
+        ("foreign f = fn():source<str>\n", "a source type"),
+        ("foreign f = fn():[sink<str>, source<str>]\n", "a sink type"),
+        ("foreign f = fn<T>(x:T):T\n", "a type parameter"),
+    ] {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::UncheckableConversion, "{body}");
+        assert!(
+            error.message.contains("the result of `foreign f`") && error.message.contains(kind),
+            "{body}: {}",
+            error.message
+        );
+    }
+    // Bare kinds are checked; generic parameters pass proven values out,
+    // and a sink of a concrete type has what host code sends checked.
+    compile_with_builtins(
+        "foreign f = fn():[sink, source]\nforeign g = fn<T>(x:T, c:sink<str>):fn\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    // A sink of a type parameter fixes no type to check those sends against.
+    let error = compile_with_builtins("foreign g = fn<T>(c:sink<T>, x:T):nil\n")
+        .expect_err("a generic sink");
+    assert_eq!(error.code, SourceErrorCode::UncheckableConversion);
+    assert!(
+        error
+            .message
+            .contains("what host code sends into `c` of `foreign g`"),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn as_refuses_a_type_that_holds_a_type_parameter() {
+    for (body, target) in [
+        ("val one = fn<T>(data:any|nil):T { data as T }\n", "`T`"),
+        (
+            "val rowsOf = fn<T>(data:any|nil):list<T> { data as list<T> }\n",
+            "`list<T>`",
+        ),
+        (
+            "val keyed = fn<K, V>(data:any|nil):map<K, V> { data as map<K, V> }\n",
+            "`map<K, V>`",
+        ),
+    ] {
+        let error = compile_with_builtins(body).expect_err(body);
+        assert_eq!(error.code, SourceErrorCode::UncheckableConversion, "{body}");
+        assert!(
+            error
+                .message
+                .contains(&format!("`as` cannot convert to {target}")),
+            "{body}: {}",
+            error.message
         );
     }
 }
@@ -139,22 +256,6 @@ fn an_inner_function_names_its_enclosing_functions_type_parameters() {
 }
 
 #[test]
-fn a_generic_result_made_by_an_unproven_generic_call_is_checked_by_its_caller() {
-    // `rowsOf` returns `cast`'s result, which nothing in it could test:
-    // its own caller checks it, as it would `cast`'s.
-    let source = "val cast = fn<U>(v:any|nil):U { v }\n\
-         val rowsOf = fn<T>(data:any|nil):list<T> { cast(data) }\n\
-         val rows:list<{id: num}> = rowsOf([{id: \"x\"}])\n";
-    let checks = recorded_checks(source);
-    assert!(
-        checks.iter().any(|(line, place, expected)| *line == 3
-            && matches!(place, CheckPlace::CallResult)
-            && expected == "list<{id: num}>"),
-        "{checks:?}"
-    );
-}
-
-#[test]
 fn a_generic_call_takes_a_recursive_type() {
     // Solving `V` to a recursive type once looked for functions in it by
     // unfolding it without end.
@@ -166,40 +267,29 @@ fn a_generic_call_takes_a_recursive_type() {
 }
 
 #[test]
-fn a_generic_call_checks_a_result_its_callee_could_not_prove() {
-    let checks = recorded_checks(
-        "val dynamic = fn(x) { x }\n\
-         val launder = fn<T>(x:T):T { dynamic(x) }\n\
-         val n:num = launder(1)\n\
-         val early = fn():num { later(1) }\n\
-         val later = fn<T>(x:T):T { dynamic(x) }\n\
-         val identity = fn<T>(x:T):T { x }\n\
-         val m:num = identity(1)\n\
-         val outer = fn():num {\n\
-           val first = fn():num { second(1) }\n\
-           val second = fn<T>(x:T):T { dynamic(x) }\n\
-           first()\n\
-         }\n",
+fn a_generic_result_is_proven_where_the_function_gives_it() {
+    // No check at run time can see a type parameter, so a function giving a
+    // value the checker cannot prove at one is refused, not checked by
+    // its callers.
+    let error = compile_with_builtins(
+        "val dynamic = fn(x) { x }\nval launder = fn<T>(x:T):T { dynamic(x) }\n",
+    )
+    .expect_err("an unproven generic result");
+    assert_eq!(error.code, SourceErrorCode::TypeMismatch);
+    assert!(
+        error
+            .message
+            .contains("cannot prove is of the type parameter"),
+        "{}",
+        error.message
     );
-    assert_eq!(
-        checks,
-        vec![
-            (3, CheckPlace::CallResult, "num".into()),
-            // A call before its callee is checked takes its declared
-            // result, which the callee turns out not to prove: the
-            // call checks it, as any other.
-            (4, CheckPlace::CallResult, "num".into()),
-            (9, CheckPlace::CallResult, "num".into()),
-        ]
-    );
-}
-
-#[test]
-fn a_type_argument_from_an_unchecked_function_value_leaves_the_result_unproven() {
+    // A generic call checks no result: a function value it is given is
+    // proven of its type, so whatever it gives back at a type parameter is.
     let checks = recorded_checks(
         "val apply = fn<T, U>(x:T, f:fn<U, T>):U { f(x) }\n\
          val viaValue = fn(g:fn<str, num>):str { apply(1, g) }\n\
-         val viaLiteral = fn():str { apply(1, fn(n) { \"s\" }) }\n",
+         val identity = fn<T>(x:T):T { x }\n\
+         val m:num = identity(1)\n",
     );
     let parameter = |name: &str, index| CheckPlace::Parameter {
         name: name.into(),
@@ -210,17 +300,7 @@ fn a_type_argument_from_an_unchecked_function_value_leaves_the_result_unproven()
         checks,
         vec![
             (1, parameter("f", 1), "fn<T1, T0>".into()),
-            (2, CheckPlace::CallResult, "str".into()),
             (2, parameter("g", 0), "fn<str, num>".into()),
-            (
-                3,
-                CheckPlace::Parameter {
-                    name: "n".into(),
-                    index: 0,
-                    inferred: true,
-                },
-                "num".into()
-            ),
         ]
     );
 }
@@ -263,8 +343,7 @@ fn generic_list_element_inference_preserves_known_result_types() {
             inferred: false,
         }],
         result: Type::union([Type::Generic(0), Type::Nil]),
-        result_unproven: Some(false),
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     };
     let database = Type::Resource(ResourceIdentity::declared("db.slug", "Database"));
@@ -313,8 +392,12 @@ fn generic_inference_descends_through_structured_container_positions() {
             Type::Map(Some((Box::new(Type::Str), Box::new(Type::Num)))),
         ),
         (
-            Type::Channel(Some(Box::new(Type::Generic(0)))),
-            Type::Channel(Some(Box::new(Type::Str))),
+            Type::Sink(Some(Box::new(Type::Generic(0)))),
+            Type::Sink(Some(Box::new(Type::Str))),
+        ),
+        (
+            Type::Source(Some(Box::new(Type::Generic(0)))),
+            Type::Source(Some(Box::new(Type::Str))),
         ),
         (
             Type::Task(Some(Box::new(Type::Generic(0)))),
@@ -436,8 +519,7 @@ fn explicit_generic_arguments_match_inferred_substitutions() {
             inferred: false,
         }],
         result: Type::union([Type::Generic(0), Type::Nil]),
-        result_unproven: Some(false),
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     };
     let actual = Type::List(Some(Box::new(Type::Str)));
@@ -564,8 +646,7 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
             },
         ],
         result: Type::Generic(0),
-        result_unproven: Some(false),
-        parametric: false,
+        result_unproven: false,
         bounds: Vec::new(),
     };
     let result = instantiate_candidate(
@@ -583,36 +664,6 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
         panic!("incompatible generic arguments must fail");
     };
     assert!(error.message.contains("generic T0 was inferred as str"));
-}
-
-#[test]
-fn a_function_value_matters_only_to_a_callee_that_can_call_for_its_type_parameters() {
-    // `keep` gives back what it was given, so the functions `s` holds make
-    // nothing it returns unproven. `run` calls one for its `T`, and `open`
-    // and `unwrap` may, through a generic struct's field and an enum case's,
-    // so their results are checked.
-    let checks = recorded_checks(
-        "type Scope = {find: fn<num, str>}\n\
-         val keep = fn<T>(value:T|nil):T { if (value == nil) { throw(\"none\") } else { value } }\n\
-         val kept = fn(s:Scope):Scope { keep(s) }\n\
-         val run = fn<T>(f:fn<T>):T { f() }\n\
-         val ran = fn(g:fn<num>):num { run(g) }\n\
-         val Box = struct<T> { get: fn<T> }\n\
-         val open = fn<T>(b:struct<Box<T>>):T { b.get() }\n\
-         val opened = fn(b:struct<Box<num>>):num { open(b) }\n\
-         enum Maybe<T> { Got { get: fn<T> }, Empty }\n\
-         val unwrap = fn<T>(m:Maybe<T>):T|nil { match m { {get}: Maybe.Got => get(); _ => nil } }\n\
-         val unwrapped = fn(m:Maybe<num>):num|nil { unwrap(m) }\n",
-    );
-    let results = checks
-        .iter()
-        .filter(|(_, place, _)| matches!(place, CheckPlace::CallResult))
-        .map(|(line, _, expected)| (*line, expected.as_str()))
-        .collect::<Vec<_>>();
-    assert!(!results.iter().any(|(line, _)| *line == 3), "{checks:?}");
-    assert!(results.contains(&(5, "num")), "{checks:?}");
-    assert!(results.contains(&(8, "num")), "{checks:?}");
-    assert!(results.contains(&(11, "num|nil")), "{checks:?}");
 }
 
 #[test]

@@ -480,11 +480,17 @@ fn producer_arguments_need_the_events_profile_and_match_channels() {
         }],
         result: Some("num".into()),
     };
-    for annotation in ["chan", "chan<str>"] {
+    for annotation in ["sink<str>", "sink<list<num>>"] {
         check_foreign_declarations(&manifest, "io", &[declaration(annotation)])
             .unwrap_or_else(|error| panic!("{annotation}: {error}"));
     }
-    assert!(check_foreign_declarations(&manifest, "io", &[declaration("str")]).is_err());
+    // A bare sink takes no value, and a source cannot be sent to.
+    for annotation in ["str", "sink", "source<str>"] {
+        assert!(
+            check_foreign_declarations(&manifest, "io", &[declaration(annotation)]).is_err(),
+            "{annotation}"
+        );
+    }
 
     for (profile, signature, message) in [
         (

@@ -12,7 +12,8 @@ pub(super) fn is_map_key_type(value: &Type) -> bool {
         | Type::Bytes
         | Type::Enum(..)
         | Type::Resource(_)
-        | Type::Channel(_)
+        | Type::Sink(_)
+        | Type::Source(_)
         | Type::List(None)
         | Type::Struct(..) => true,
         Type::List(Some(element)) => is_map_key_type(element) || is_dynamic_operation_type(element),
@@ -103,12 +104,14 @@ pub(super) fn type_intersection(left: &Type, right: &Type) -> Option<Type> {
         | (Type::Map(_) | Type::Record { map: true, .. }, Type::Map(None))
         | (Type::Function(_), Type::Function(None))
         | (Type::Task(_), Type::Task(None))
-        | (Type::Channel(_), Type::Channel(None)) => Some(left.clone()),
+        | (Type::Sink(_), Type::Sink(None))
+        | (Type::Source(_), Type::Source(None)) => Some(left.clone()),
         (Type::List(None), Type::List(_) | Type::Tuple(_))
         | (Type::Map(None), Type::Map(_) | Type::Record { map: true, .. })
         | (Type::Function(None), Type::Function(_))
         | (Type::Task(None), Type::Task(_))
-        | (Type::Channel(None), Type::Channel(_)) => Some(right.clone()),
+        | (Type::Sink(None), Type::Sink(_))
+        | (Type::Source(None), Type::Source(_)) => Some(right.clone()),
         // A tuple is a list of its elements.
         (Type::Tuple(_), Type::List(_)) if left.is_assignable_to(right) => Some(left.clone()),
         (Type::List(_), Type::Tuple(_)) if right.is_assignable_to(left) => Some(right.clone()),

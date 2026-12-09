@@ -32,9 +32,9 @@ val main = fn() {
 - `watch(directory:str, recursive:bool = false, exclude:list<str> = []):Watcher`
   establishes monitoring before returning. Install it before scanning initial
   inputs. The root must exist and be a directory, not a final symbolic link.
-- `ready(watcher:Watcher):chan<bool>` returns the same buffered notification
-  channel on every call. Its booleans are coalesced wakeups, not event counts.
-  One consumer owns receiving and draining. Do not send into this channel.
+- `ready(watcher:Watcher):source<bool>` returns the source of the same
+  buffered notification channel on every call. Its booleans are coalesced
+  wakeups, not event counts. One consumer owns receiving and draining.
 - `drain(watcher:Watcher):WatchBatch|nil` takes pending invalidations without
   waiting for an event. `WatchBatch` is `{paths:list<str>, rescan:bool}`.
   An open subscription may return an empty batch after a redundant wakeup.

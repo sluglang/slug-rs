@@ -7,6 +7,10 @@ use std::collections::HashMap;
 
 use slug_vm::{SourceSpan, Value};
 
+use super::call_facts::{
+    check_generic_result, enters_past_checks, names_function, note_key_parameters,
+    selected_by_predicate,
+};
 use super::declarations::expression_binding;
 use super::expectation::{as_expected_tuple, expect_down};
 use super::generics::{
@@ -15,10 +19,6 @@ use super::generics::{
 };
 use super::interfaces::{check_interface_import, interface_import_arguments, names_written_out};
 use super::module::imported_modules;
-use super::parametricity::{
-    check_generic_result, enters_past_checks, names_function, note_key_parameters,
-    selected_by_predicate, trust_closures,
-};
 use super::type_relations::{holds_unknown, is_dynamic_operation_type};
 use super::{check_expression, require};
 use crate::source::{
@@ -175,22 +175,13 @@ pub(super) fn check_call(
             };
             actuals.push(actual);
         }
-        // A call through a generic function's function-typed parameter must
-        // pass exactly what it takes, for the function to be parametric.
-        if let ExprKind::Name(name) = &callee.kind
-            && let Some(takes) = environment.through_parameter(name)
+        // A spread's values reach the parameters unproven, checked only on
+        // entry.
+        if arguments
+            .iter()
+            .any(|argument| matches!(argument, CallArgument::Spread(_)))
         {
-            let exact = arguments
-                .iter()
-                .all(|argument| matches!(argument, CallArgument::Positional(_)))
-                && actuals.len() == takes.len()
-                && actuals
-                    .iter()
-                    .zip(&takes)
-                    .all(|(actual, takes)| actual.is_exactly_assignable_to(takes));
-            if !exact {
-                environment.note_unparametric();
-            }
+            environment.record_unchecked_call(&expression.span);
         }
         let mut shapes = vec![ArgumentShape::Positional; actuals.len() - arguments.len()];
         shapes.extend(arguments.iter().map(|argument| match argument {
@@ -212,16 +203,22 @@ pub(super) fn check_call(
                 None,
             ),
         };
-        // A callee with no binding of its own, as a record's field `g.state`
-        // or a call's result, is a function value of the type it has.
+        // A callee with no binding of its own, as a record's field `g.state`,
+        // a call's result, or a conversion to `fn`, is a function value of
+        // the type it has.
         let binding = binding.or_else(|| {
-            matches!(callee_type.unfolded(), Type::Function(Some(_)))
+            matches!(callee_type.unfolded(), Type::Function(_))
                 .then(|| SemanticBinding::value(callee_type.clone()))
         });
         let Some(binding) = binding else {
             return Ok(Type::Unknown);
         };
         if binding.callables.is_empty() {
+            // A bare `fn` says nothing of what it takes: the call's values
+            // are checked only on entry.
+            if matches!(binding.value_type.unfolded(), Type::Function(None)) {
+                environment.record_unchecked_call(&expression.span);
+            }
             let result = check_function_value_call(
                 &name,
                 &binding.value_type,
@@ -229,18 +226,32 @@ pub(super) fn check_call(
                 &actuals,
                 &expression.span,
             )?;
-            // A function value was checked only to be a function, so what
-            // its type says it returns is checked when it does. Checks are
-            // kept by where an expression starts, so a call of a call's
-            // result, as `seer()(x, y)`, would check the inner call: it is
-            // not checked.
-            if !(callee.span == expression.span && matches!(callee.kind, ExprKind::Call { .. })) {
-                environment.record_boundary_check(
-                    &expression.span,
-                    &Type::Unknown,
-                    &result,
-                    CheckPlace::CallResult,
-                );
+            // A value of a function type is proven to be such a function,
+            // so a positional call through it returns what the type says and
+            // enters past the function's entry checks, checking here each
+            // argument not proven of the type the function type gives it.
+            // Checks are kept by where an expression starts, so a call of a
+            // call's result, as `seer()(x, y)`, which starts where the
+            // inner call does, keeps its entry checks.
+            if let Type::Function(Some(signature)) = binding.value_type.unfolded()
+                && shapes
+                    .iter()
+                    .all(|shape| matches!(shape, ArgumentShape::Positional))
+                && !(callee.span == expression.span && matches!(callee.kind, ExprKind::Call { .. }))
+            {
+                for (index, (expected, actual)) in signature[1..].iter().zip(&actuals).enumerate() {
+                    environment.record_boundary_check(
+                        &expression.span,
+                        actual,
+                        expected,
+                        CheckPlace::Parameter {
+                            name: String::new(),
+                            index,
+                            inferred: false,
+                        },
+                    );
+                }
+                environment.record_proven_call(expression.span.clone(), true);
             }
             return Ok(result);
         }
@@ -360,21 +371,13 @@ pub(super) fn check_call(
             }
             environment.record_proven_call(expression.span.clone(), enters);
         }
-        if let [signature] = callables.as_slice()
-            && signature.parametric
-        {
-            trust_closures(
-                most_specific[0],
-                arguments,
-                &actuals,
-                piped_count,
-                environment,
-            );
-        }
         // A conversion, `value as Type`, is checked where it is written,
         // unless the checker proves its value is of the type already.
         let conversion = matches!(&callee.kind,
             ExprKind::TypeApply { callee, .. } if matches!(&callee.kind, ExprKind::Name(name) if name == "as"));
+        if conversion {
+            uncheckable_conversion(&most_specific[0].result, expression)?;
+        }
         if conversion
             && actuals.last().is_some_and(|actual| {
                 !actual.contains_part(&|part| matches!(part, Type::Any | Type::Unknown))
@@ -404,16 +407,12 @@ pub(super) fn check_call(
         check_generic_result(
             &callables,
             selected,
-            arguments,
-            &actuals[..piped_count],
             expression,
             environment,
             if conversion {
                 CheckPlace::Conversion
-            } else if configuration {
-                CheckPlace::Configuration
             } else {
-                CheckPlace::CallResult
+                CheckPlace::Configuration
             },
         );
         if configuration {
@@ -426,24 +425,128 @@ pub(super) fn check_call(
     })
 }
 
-/// Whether `value_type` is `any` or `any|nil`: a value of no known kind.
-pub(super) fn is_any_value(value_type: &Type) -> bool {
+/// Refuses `value as target` when no run-time check can establish
+/// `target`: when it holds a type parameter, which is erased, or a function,
+/// task, or channel end type with what it gives or takes, a promise about
+/// later that a check of the value now cannot keep.
+fn uncheckable_conversion(target: &Type, expression: &Expr) -> Result<(), SourceError> {
+    let Some(reason) = uncheckable_reason(target) else {
+        return Ok(());
+    };
+    Err(SourceError::semantic(
+        SourceErrorCode::UncheckableConversion,
+        format!("`as` cannot convert to `{target}`: {reason}"),
+        expression.span.clone(),
+    )
+    .with_extent(expression))
+}
+
+/// Whether `value_type` is `any|nil`, of which every value is one.
+fn holds_everything(value_type: &Type) -> bool {
+    Type::universal().is_exactly_assignable_to(value_type)
+}
+
+/// Whether a parameter of `value_type` takes a value no entry check can
+/// establish, so that a call whose values the checker did not prove, as one
+/// through a bare `fn`, may not enter its function: one that holds a
+/// function, sink, source, or task type, which promise what happens later,
+/// or a generic struct or enum whose fields do once its type arguments
+/// are given. A value at a type parameter alone is fine: values are
+/// immutable, so the body can only pass it on, compare, narrow, or return
+/// it, and such a call's result is `any|nil`.
+pub(super) fn entry_cannot_establish(value_type: &Type) -> bool {
+    entry_cannot_establish_in(value_type, &mut Vec::new())
+}
+
+fn entry_cannot_establish_in(value_type: &Type, entered: &mut Vec<Type>) -> bool {
+    let mut holds = |value_type: &Type| entry_cannot_establish_in(value_type, entered);
     match value_type {
-        Type::Any => true,
-        Type::Union(members) => {
-            members.iter().any(|member| matches!(member, Type::Any))
-                && members
+        Type::Function(Some(_)) | Type::Sink(Some(_)) => true,
+        Type::Task(Some(given)) | Type::Source(Some(given)) => !holds_everything(given),
+        Type::List(Some(value)) => holds(value),
+        Type::Map(Some((key, value))) => holds(key) || holds(value),
+        Type::Tuple(values) | Type::Union(values) => values.iter().any(holds),
+        Type::Record { fields, .. } => fields.iter().any(|(_, value)| holds(value)),
+        Type::Recursive { body, .. } => holds(body),
+        Type::Struct(Some(identity), arguments) | Type::Enum(identity, arguments)
+            if arguments.iter().any(|argument| {
+                argument.contains_part(&|part| matches!(part, Type::Generic(_)))
+            }) =>
+        {
+            if arguments.iter().any(&mut holds) {
+                return true;
+            }
+            if entered.contains(value_type) {
+                return false;
+            }
+            entered.push(value_type.clone());
+            let fields = crate::source::semantic::nominal_field_types(identity, arguments);
+            let held = fields.is_none_or(|fields| {
+                fields
                     .iter()
-                    .all(|member| matches!(member, Type::Any | Type::Nil))
+                    .any(|field| entry_cannot_establish_in(field, entered))
+            });
+            entered.pop();
+            held
         }
+        Type::Struct(_, arguments)
+        | Type::Enum(_, arguments)
+        | Type::AliasApplication(_, arguments) => arguments.iter().any(holds),
         _ => false,
     }
 }
 
-pub(super) fn note_generic_result(environment: &Environment, actual: &Type, expected: &Type) {
-    if first_generic_parameter(expected).is_some() {
-        environment.note_result(actual, expected);
+/// Why no run-time check can establish `target`, or `None` when one can.
+pub(super) fn uncheckable_reason(target: &Type) -> Option<String> {
+    if target.contains_part(&|part| matches!(part, Type::Generic(_))) {
+        return Some(
+            "it holds a type parameter, which no check at run time can see, so the value would be trusted unchecked. Convert to a concrete type where the value is used, or take the value as a typed parameter".to_owned(),
+        );
     }
+    let promises = [
+        (
+            "a function type",
+            "what a function returns and accepts",
+            "fn",
+        ),
+        ("a task type", "what a task finishes with", "task"),
+        ("a sink type", "what a channel accepts", "sink"),
+        ("a source type", "what a channel delivers", "source"),
+    ];
+    let (kind, promise, bare) = promises.into_iter().find(|(_, _, bare)| {
+        target.contains_part(&|part| match part {
+            Type::Function(Some(_)) => *bare == "fn",
+            // Every task and source is one of `any|nil`: covariant, they are
+            // the bare `task` and `source`.
+            Type::Task(Some(given)) => *bare == "task" && !holds_everything(given),
+            Type::Sink(Some(_)) => *bare == "sink",
+            Type::Source(Some(given)) => *bare == "source" && !holds_everything(given),
+            _ => false,
+        })
+    })?;
+    Some(format!(
+        "it holds {kind}, and {promise} is a promise about later that no check of the value now can keep; a check sees only that it is a `{bare}`. Convert to the bare `{bare}`, or keep the type from where the value is made: a typed parameter, a record or enum that holds it, a union narrowed by `match`, or `import<I>(...)` for code chosen at run time"
+    ))
+}
+
+/// Requires a function's result of type `actual`, where it declares
+/// `expected`, which has a type parameter, to be proven of it there: no
+/// check at run time can see a type parameter, so callers trust it.
+pub(super) fn require_generic_result(
+    actual: &Type,
+    expected: &Type,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    if first_generic_parameter(expected).is_none() || actual.is_exactly_assignable_to(expected) {
+        return Ok(());
+    }
+    Err(SourceError::semantic(
+        SourceErrorCode::TypeMismatch,
+        format!(
+            "expected {expected}, got {actual}, which the checker cannot prove is of the type parameter: no check at run time can see one, so give the result a concrete type, or make the value from what the function was given"
+        ),
+        span.clone(),
+    ))
 }
 
 pub(super) fn check_function_value_call(
@@ -714,7 +817,8 @@ pub(super) fn is_undetermined(value_type: &Type) -> bool {
             | Type::Map(None)
             | Type::Function(None)
             | Type::Task(None)
-            | Type::Channel(None)
+            | Type::Sink(None)
+            | Type::Source(None)
     )
 }
 

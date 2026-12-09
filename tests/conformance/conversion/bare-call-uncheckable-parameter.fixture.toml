@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "[1, 2, 3]\nannotation_mismatch: expected a function whose parameters a check can establish, got fn: a call through a bare `fn` or with a spread: its parameter `f` is fn<num, num>, which no check at run time can establish\nannotation_mismatch\nannotation_mismatch\nannotation_mismatch\n"
+stderr = ""

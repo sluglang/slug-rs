@@ -136,8 +136,8 @@ val reader = fn(connection:tcp.Connection, options:Options):Input {
     val idleTimeout = options.idleTimeout ?? 5000
     val headerTimeout = options.headerTimeout ?? 5000
     var buffer = 0x""
-    var expired:chan<num>|nil = nil
-    var cancelled:chan<num>|nil = nil
+    var expired:source<num>|nil = nil
+    var cancelled:sink<num>|nil = nil
     // Bytes taken as lines since the request began, line endings included.
     var lineBytes = 0
 
@@ -208,14 +208,14 @@ val reader = fn(connection:tcp.Connection, options:Options):Input {
 
     val startHead = fn():nil {
         lineBytes = 0
-        val fired:chan<num> = chan(1)
-        val cancel:chan<num> = chan(1)
+        val [fire, fired] = chan<num>(1)
+        val [stop, cancel] = chan<num>(1)
         expired = fired
-        cancelled = cancel
+        cancelled = stop
         spawn {
             select {
                 recv cancel /> fn(_) { nil }
-                after headerTimeout /> fn(_) { send(fired, 1) }
+                after headerTimeout /> fn(_) { send(fire, 1) }
             }
         }
         nil

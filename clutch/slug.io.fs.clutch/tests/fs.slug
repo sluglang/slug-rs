@@ -159,7 +159,7 @@ val waitingOnTheDiskLetsOtherTasksRun = fn() {
         val chunk = double(0x"00", 16)
         // Closed when the writer finishes. A spawned task snapshots its
         // local bindings, so a `var` could not carry this.
-        val done = chan<nil>(1)
+        val [finish, done] = chan<nil>(1)
         val writer = spawn {
             val write = fn(n:num) {
                 if (n > 0) {
@@ -168,7 +168,7 @@ val waitingOnTheDiskLetsOtherTasksRun = fn() {
                 }
             }
             write(64)
-            close(done)
+            close(finish)
         }
         // Counts its turns while the writer is still writing. Were a write
         // to block the VM, the writer would finish first and this would

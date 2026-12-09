@@ -247,8 +247,8 @@ uses thread-safe storage.
 
 ## Channel producer capability
 
-The channel runtime may issue a native producer capability paired with a Slug
-channel receiver. The producer is opaque, cloneable, reference-counted, and is
+The channel runtime may issue a native producer capability for a channel's
+sink, whose source Slug code receives from. The producer is opaque, cloneable, reference-counted, and is
 the only version 1 interface operation that can publish Slug-visible work from
 an arbitrary thread.
 
@@ -513,12 +513,17 @@ In summary:
   `native.plugin_inactive` instead of calling into the library, and its open
   handles are still released.
 - **Producers.** Under `profile = "events"`, a `producer` argument, annotated
-  `chan` or `chan<T>` in Slug, mints a producer capability from a buffered
-  Slug channel and passes C a `slug_producer *`. C sends nil, bool, integer,
+  `sink<T>` in Slug, mints a producer capability from the sink of a buffered
+  Slug channel and passes C a `slug_producer *`; a bare `sink`, which says
+  nothing of what the channel holds, is refused. C sends nil, bool, integer,
   float, text, and bytes values through the host function table that the
   capability carries, with the inline wrappers in the generated
   `slug_producer.h`. Sends never block: they report `sent`, `full`, `closed`,
   or `invalid`, and the host copies text and bytes, so C keeps its buffer.
+  Each value is checked against the sink's type, `T`, as the `foreign`
+  declaration gives it, before it enters the channel: one that is not a `T`
+  is `invalid` and is not sent. `T` must be a concrete type, not a type
+  parameter.
   Native and Slug sends share the channel's capacity. C may send from any
   thread, and must release each capability exactly once. A library that has
   received a producer stays loaded for the process lifetime. `slug.io.stdin`

@@ -37,22 +37,27 @@ val post = fn(path:str, body:str, id:str|nil = nil):http.Answer {
     answer(web.handler()({method: "POST", path: path, query: {}, headers: headers, body: toBytes(body), params: {}}))
 }
 
-// A response's body as text, as bytes, or as the channel it streams.
+// A response's body as text, as bytes, or as the source it streams from.
 val textOf = fn(response:http.Answer):str {
     match response.body { text:str => text; _ => "" }
 }
 val bytesOf = fn(response:http.Answer):bytes {
     match response.body { data:bytes => data; _ => 0x"" }
 }
-val streamOf = fn(response:http.Answer):chan<str> {
-    match response.body { stream:chan => stream as chan<str>; _ => throw Error {type: "test", msg: "the response does not stream"} }
+val streamOf = fn(response:http.Answer):source<str|bytes> {
+    match response.body { stream:source => stream; _ => throw Error {type: "test", msg: "the response does not stream"} }
 }
 
 // A map event's data: where the player is, and the rows in view.
 type Drawn = {you: [num, num], rows: list<str>, left: num, top: num, sight: list<json.Json>}
 
 // The next event `response` streams, which must come within a second.
-val nextEvent = fn(response:http.Answer):str { must(recv(streamOf(response), 1000)) }
+val nextEvent = fn(response:http.Answer):str {
+    match recv(streamOf(response), 1000) {
+        event:str => event
+        other => throw Error {type: "test", msg: "expected an event, got ${other}"}
+    }
+}
 
 // The id a response's cookie gives.
 val cookieOf = fn(response:http.Answer):str {
@@ -412,7 +417,8 @@ val streamed = fn(forks:num):list<list<str>> {
         val drain = fn(out:list<str>):list<str> {
             match recv(stream, 0) {
                 nil => out
-                event => recur(out :+ event)
+                event:str => recur(out :+ event)
+                other => throw Error {type: "test", msg: "expected an event, got ${other}"}
             }
         }
         drain([])

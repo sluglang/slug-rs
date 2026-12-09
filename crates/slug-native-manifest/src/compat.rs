@@ -203,14 +203,14 @@ fn argument_annotation(native_type: &NativeType) -> String {
         NativeType::Bool => "bool".into(),
         NativeType::Str { .. } | NativeType::Cstr { .. } => "str".into(),
         NativeType::Bytes { .. } => "bytes".into(),
-        NativeType::Producer => "chan".into(),
+        NativeType::Producer => "sink".into(),
         NativeType::Handle { resource, .. } => resource.clone(),
         _ => "num".into(),
     }
 }
 
 /// The members of a union annotation, split at its top-level `|`s, so that
-/// `chan<list<any|nil>>` is one member.
+/// `sink<list<any|nil>>` is one member.
 fn union_members(annotation: &str) -> Vec<&str> {
     let mut members = Vec::new();
     let (mut depth, mut start) = (0_i32, 0);
@@ -275,8 +275,9 @@ fn annotation_matches(annotation: &str, expected: &str) -> bool {
                 Some((_, resource)) => member
                     .rsplit_once('.')
                     .is_some_and(|(_, name)| name == resource),
-                // A producer accepts any channel element type.
-                None if *wanted == "chan" => *member == "chan" || member.starts_with("chan<"),
+                // A producer takes a sink of any element type, which it says:
+                // what the host sends is checked against it.
+                None if *wanted == "sink" => member.starts_with("sink<"),
                 None => member == wanted,
             });
         position.map(|index| members.swap_remove(index)).is_some()

@@ -271,7 +271,7 @@ fn statement_failures_clear_partial_bindings_before_reuse() {
              val query = statement.prepare(db, \"select ? as left_value, ? as right_value\")\n\
              defer { statement.close(query) }\n\
              statement.query(query, \"old\", \"stale\")\n\
-             recover(fn() { statement.query<sqlite.Row>(query, \"discard\", []) })\n\
+             recover(fn() { statement.query(query, \"discard\", []) })\n\
              export val rows:list<sqlite.Row> = sqlite.query(db, \"select left_value, right_value from pair order by rowid\")\n\
              export val query_rows:list<sqlite.Row> = statement.query(query, \"fresh\")\n",
         ),
@@ -306,8 +306,8 @@ fn failures_throw_errors_with_sqlite_types() {
              }\n\
              val db = sqlite.open(\":memory:\")\n\
              export val syntax = report(fn() { sqlite.exec(db, \"selekt 1\") })\n\
-             export val parameter = report(fn() { sqlite.query<sqlite.Row>(db, \"select ?\", [1]) })\n\
-             export val table = report(fn() { sqlite.query<sqlite.Row>(db, \"select * from missing\") })\n\
+             export val parameter = report(fn() { sqlite.query(db, \"select ?\", [1]) })\n\
+             export val table = report(fn() { sqlite.query(db, \"select * from missing\") })\n\
              val open = statement.prepare(db, \"select 1\")\n\
              export val busy = report(fn() { sqlite.close(db) })\n\
              export val stillOpen:list<sqlite.Row> = sqlite.query(db, \"select 7 as seven\")\n\

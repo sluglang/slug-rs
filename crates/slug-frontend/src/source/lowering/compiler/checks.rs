@@ -4,7 +4,6 @@
 use slug_vm::{ForeignResourceSignature, MatchPattern, MatchType, Op, SourceSpan, Value};
 
 use super::super::SourceError;
-use super::super::ast::{CallArgument, Expr, ExprKind, Parameter};
 use super::super::environment::{BoundaryCheck, CheckPlace};
 use super::super::state::State;
 use super::Compiler;
@@ -63,7 +62,8 @@ pub(super) fn lower_check_type_in(
             .map(MatchType::Recur),
         Type::Function(_) => Some(MatchType::Function),
         Type::Task(_) => Some(MatchType::Task),
-        Type::Channel(_) => Some(MatchType::Channel),
+        Type::Sink(_) => Some(MatchType::Sink),
+        Type::Source(_) => Some(MatchType::Source),
         Type::List(Some(element)) => Some(MatchType::List(
             part(element, operands, reachable, recursion).map(Box::new),
         )),
@@ -163,7 +163,8 @@ pub(super) fn check_kinds(constraint: &MatchType) -> Option<u32> {
         }
         MatchType::Function => k::FUNCTION,
         MatchType::Task => k::TASK,
-        MatchType::Channel => k::CHANNEL,
+        MatchType::Sink => k::SINK,
+        MatchType::Source => k::SOURCE,
         MatchType::Schema => k::SCHEMA,
         MatchType::Struct(None) => k::STRUCT,
         MatchType::Union(members) => members
@@ -203,6 +204,11 @@ pub(super) fn check_place_text(place: &CheckPlace) -> String {
         CheckPlace::Binding(None) => "the declared value".into(),
         CheckPlace::Assignment(name) => format!("the value assigned to `{name}`"),
         CheckPlace::Result => "the function's result".into(),
+        // An argument of a call through a function value, whose type names
+        // no parameter.
+        CheckPlace::Parameter { name, index, .. } if name.is_empty() => {
+            format!("argument {}", index + 1)
+        }
         CheckPlace::Parameter {
             name,
             inferred: false,
@@ -212,62 +218,33 @@ pub(super) fn check_place_text(place: &CheckPlace) -> String {
             format!("the argument `{name}`, whose type the function's body relies on")
         }
         CheckPlace::Field(name) => format!("the field `{name}`"),
-        CheckPlace::CallResult => "the call's result".into(),
         CheckPlace::Conversion => "the converted value".into(),
         CheckPlace::Configuration => "the configured value".into(),
         CheckPlace::ForeignResult => "the foreign function's result".into(),
+        CheckPlace::ForeignSend(index) => format!("what host code sends into argument {index}"),
     }
 }
 
 impl Compiler {
-    /// A named function given to a parametric function, as a literal that
-    /// calls it by name past its checks, `fn(a, b) { insert(a, b) }`: the
-    /// function passes it only values its other arguments and results prove,
-    /// as it would a literal of its own.
-    pub(super) fn trusted_reference(
-        &mut self,
-        state: &mut State,
-        expression: &Expr,
-        name: &str,
-        arity: usize,
-    ) -> Result<(), SourceError> {
-        let span = expression.span.clone();
-        let names = (0..arity)
-            .map(|index| format!(" {name} {index}"))
-            .collect::<Vec<_>>();
-        let at = |kind: ExprKind| Expr::new(kind, span.clone(), expression.end);
-        let call = at(ExprKind::Call {
-            callee: Box::new(at(ExprKind::Name(name.to_string()))),
-            arguments: names
-                .iter()
-                .map(|parameter| CallArgument::Positional(at(ExprKind::Name(parameter.clone()))))
-                .collect(),
-        });
-        let literal = at(ExprKind::Function {
-            type_parameters: Vec::new(),
-            type_bounds: Vec::new(),
-            parameters: names
-                .into_iter()
-                .map(|parameter| Parameter {
-                    name: parameter,
-                    discard: false,
-                    tags: Vec::new(),
-                    annotation: None,
-                    default: None,
-                    variadic: false,
-                })
-                .collect(),
-            return_annotation: None,
-            body: Box::new(call),
-        });
-        self.trusted_closures.insert(span.clone());
-        self.proven_calls.insert(span.clone());
-        // The literal and its call share the name's place, which the
-        // reference is compiled once for.
-        self.trusted_references.remove(&span);
-        let result = self.expression_inner(state, &literal);
-        self.trusted_references.insert(span, arity);
-        result
+    /// Emits a check that the function on the stack, which stays there, may
+    /// be entered by the call at `site`, whose values the checker did not
+    /// prove: every one of its parameters' entry checks establishes its type.
+    pub(super) fn emit_unchecked_call_guard(state: &mut State, site: &SourceSpan) {
+        let failed = state.match_case(
+            MatchPattern::Constrained {
+                pattern: Box::new(MatchPattern::Wildcard),
+                constraint: MatchType::EntersUnchecked,
+            },
+            0,
+            site,
+        );
+        let end = state.jump(site);
+        state.patch(failed);
+        let message = state.constant(Value::string(
+            "a function whose parameters a check can establish\0a call through a bare `fn` or with a spread",
+        ));
+        state.emit(Op::CheckFailed(message), site);
+        state.patch(end);
     }
 
     /// Emits the runtime checks the checker recorded at `site` whose places
@@ -324,15 +301,18 @@ impl Compiler {
         Some((kinds, check.expected.to_string()))
     }
 
-    /// `signature`, with its result checked by kind when the checker
-    /// recorded a check of the result of the `foreign` declaration at
-    /// `site`. Host code gives its result, which is checked when it returns;
-    /// as only its kind is checked, `list<str>` is checked to be a list.
+    /// `signature`, with its result checked when the checker recorded a
+    /// check of the result of the `foreign` declaration at `site`. Host code
+    /// gives its result, which is checked in full when it returns: a
+    /// `list<str>` is checked to be a list of strings. A type whose check
+    /// needs a value from where it is written, as a schema it names, is
+    /// checked by its outermost part's kind.
     pub(super) fn check_foreign_result(
         &self,
         signature: ForeignResourceSignature,
         site: &SourceSpan,
     ) -> ForeignResourceSignature {
+        let signature = self.check_foreign_sends(signature, site);
         let check = self.boundary_checks.get(site).and_then(|checks| {
             checks
                 .iter()
@@ -342,42 +322,44 @@ impl Compiler {
             return signature;
         };
         let mut operands = Vec::new();
-        let kinds = lower_check_type(&check.runtime, &mut operands, &mut |_| false)
-            .and_then(|constraint| shallow_check_kinds(&constraint));
-        match kinds {
-            Some(kinds) => signature.with_result_kinds(kinds, check.expected.to_string()),
+        let Some(constraint) = lower_check_type(&check.runtime, &mut operands, &mut |_| false)
+        else {
+            return signature;
+        };
+        let expected = check.expected.to_string();
+        if let Some(kinds) = check_kinds(&constraint) {
+            return signature.with_result_kinds(kinds, expected);
+        }
+        if operands.is_empty() {
+            return signature.with_result_type(constraint, expected);
+        }
+        match shallow_check_kinds(&constraint) {
+            Some(kinds) => signature.with_result_kinds(kinds, expected),
             None => signature,
         }
     }
 
-    /// The value constant naming the deep check of `value_type`, in the
-    /// canonical form a function's result signature and a
-    /// `CallPositionalResult` compare: the lowered check's structure, which
-    /// equal checks share. `None` when the check is not a deep one, or
-    /// needs operands, as a schema named by a value does.
-    pub(super) fn signature_constant(
-        &mut self,
-        state: &mut State,
-        value_type: &super::super::semantic::Type,
-    ) -> Option<usize> {
-        let mut operands = Vec::new();
-        let mut reachable = |name: &str| {
-            let first = name.split('.').next().unwrap_or(name);
-            state.lookup(first).is_some()
-                || self.globals.contains_key(first)
-                || self.is_builtin(first)
-        };
-        let constraint = lower_check_type(value_type, &mut operands, &mut reachable)?;
-        if !operands.is_empty() || check_kinds(&constraint).is_some() {
-            return None;
+    /// `signature`, with what host code sends into each sink the `foreign`
+    /// declaration at `site` takes checked against the sink's type, when
+    /// the checker recorded that check and it needs no value from where it
+    /// is written. A sink of `any|nil` takes every value, and checks none.
+    fn check_foreign_sends(
+        &self,
+        mut signature: ForeignResourceSignature,
+        site: &SourceSpan,
+    ) -> ForeignResourceSignature {
+        for check in self.boundary_checks.get(site).into_iter().flatten() {
+            let CheckPlace::ForeignSend(index) = check.place else {
+                continue;
+            };
+            let mut operands = Vec::new();
+            if let Some(accepts) = lower_check_type(&check.runtime, &mut operands, &mut |_| false)
+                && operands.is_empty()
+            {
+                signature = signature.with_send_type(index, accepts);
+            }
         }
-        let text = format!("{constraint:?}");
-        let value = self
-            .signatures
-            .entry(text)
-            .or_insert_with_key(|text| Value::string(text.clone()))
-            .clone();
-        Some(state.constant(value))
+        signature
     }
 
     /// Emits one check of the value on the stack: a match against

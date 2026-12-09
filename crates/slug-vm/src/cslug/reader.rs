@@ -331,7 +331,8 @@ impl<'a> Reader<'a> {
             )),
             10 => Ok(MatchType::Function),
             11 => Ok(MatchType::Task),
-            12 => Ok(MatchType::Channel),
+            12 => Ok(MatchType::Sink),
+            24 => Ok(MatchType::Source),
             13 => Ok(MatchType::Schema),
             14 => Ok(MatchType::Struct(
                 match self.byte("match struct type presence")? {
@@ -393,6 +394,7 @@ impl<'a> Reader<'a> {
             }
             22 => Ok(MatchType::Text(self.string("match text type")?)),
             23 => Ok(MatchType::Number(self.i64("match number type")?)),
+            25 => Ok(MatchType::EntersUnchecked),
             _ => Err(Error::InvalidStructure("match type kind".into())),
         }
     }
@@ -449,11 +451,17 @@ impl<'a> Reader<'a> {
                 ),
                 _ => return Err(Error::InvalidStructure("parameter kinds".into())),
             };
+            let uncheckable = match self.byte("parameter uncheckable type")? {
+                0 => None,
+                1 => Some(self.string("parameter uncheckable type")?),
+                _ => return Err(Error::InvalidStructure("parameter uncheckable type".into())),
+            };
             parameters.push(ParameterSignature {
                 name,
                 has_default,
                 variadic,
                 kinds,
+                uncheckable,
             });
         }
         let callable_identity = match self.byte("chunk callable identity")? {
@@ -463,11 +471,6 @@ impl<'a> Reader<'a> {
         };
         let locals = self.count("chunk local count")?;
         let recur_entry = self.usize("chunk recur entry")?;
-        let result_signature = match self.byte("chunk result signature")? {
-            0 => None,
-            1 => Some(self.usize("chunk result signature")?),
-            _ => return Err(Error::InvalidStructure("chunk result signature".into())),
-        };
         let constant_count = self.count("constant count")?;
         let mut constants = Vec::with_capacity(constant_count);
         for _ in 0..constant_count {
@@ -500,7 +503,6 @@ impl<'a> Reader<'a> {
             callable_identity,
             locals,
             recur_entry,
-            result_signature,
             constants,
             code,
             Vec::new(),

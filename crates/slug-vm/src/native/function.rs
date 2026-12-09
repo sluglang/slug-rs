@@ -3,6 +3,7 @@
 
 use crate::sync::Rc;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -11,6 +12,7 @@ use super::catch_native_unwind;
 use super::module::NativeModule;
 use super::values::{NativeArity, NativeError, NativeStatus};
 use crate::Value;
+use crate::bytecode::MatchType;
 use crate::platform::HashSet;
 
 #[derive(Clone)]
@@ -132,7 +134,14 @@ impl NativeFunction {
 
     /// Calls the function with `arguments` for a task of fork `domain`, or
     /// zero outside forks.
-    pub(crate) fn invoke(&self, arguments: &[Value], domain: u32) -> NativeInvocation {
+    /// `sends` gives, for each argument that is a sink, what a producer
+    /// minted from it must send.
+    pub(crate) fn invoke(
+        &self,
+        arguments: &[Value],
+        domain: u32,
+        sends: &[Option<Arc<MatchType>>],
+    ) -> NativeInvocation {
         if !self.0.arity.accepts(arguments.len()) {
             return NativeInvocation::Error(
                 NativeError::new(
@@ -155,6 +164,7 @@ impl NativeFunction {
             violation: None,
             resources: Vec::new(),
             domain,
+            sends,
         };
         let status = catch_native_unwind(|| (self.0.callback)(&mut call));
         let Ok(status) = status else {

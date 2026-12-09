@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 pub const HEADER_LENGTH: usize = 12;
 
 const MAGIC: [u8; 4] = *b"CSLG";
-const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 3;
 const VM_COMPATIBILITY_VERSION: u16 = 1;
 const DEFAULT_STRING_BYTES: usize = 1024 * 1024;
 

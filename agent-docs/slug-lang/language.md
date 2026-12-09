@@ -52,7 +52,13 @@ function's result comes from the paths that do not recurse:
 from an empty literal, `var seen:list<str> = []`. A value of type `any|nil`,
 as an element of a bare `list` or `map`, a caught error, or parsed JSON, is
 narrowed with `match`, a nil test, or `as` before it is used, passed to a
-typed parameter, or returned (`unnarrowed_any`, `type_mismatch`).
+typed parameter, or returned (`unnarrowed_any`, `type_mismatch`). `value as T`
+checks the value where it is written, so `T` must be a type a check can
+establish (`uncheckable_conversion`): not a type parameter of the enclosing
+function, as `as list<T>`, so convert to the concrete type where the value is
+used; and not `fn<...>`, `task<T>`, `sink<T>`, or `source<T>`, whose check
+sees only the kind, so convert to the bare `fn`, `task`, `sink`, or `source`.
+A call through a bare `fn` gives `any|nil`.
 
 ```slug
 val display = fn(value:str|nil):str {
@@ -185,11 +191,11 @@ before they initialize. See the [multi-module example](examples/README.md).
 val main = fn() {
     val channels = import("slug.channel")
     nursery {
-        val messages = chan<str>()
-        val sender = spawn { channels.send(messages, "hello") }
+        val [outbox, messages] = chan<str>()
+        val sender = spawn { channels.send(outbox, "hello") }
         println(channels.recv(messages))
         channels.await(sender)
-        close(messages)
+        close(outbox)
     }
 }
 ```
@@ -197,7 +203,8 @@ val main = fn() {
 `spawn` shares captured bindings; the nursery owns and joins its children.
 `fork` sees a snapshot and restricts shared writes, transferred values, native
 calls, and module initialization. Initialize dependencies before forking.
-Channels carry non-nil messages; receive returns `nil` after a closed channel
-drains. `select` supports receive, send, task completion, and timers. Awaiting a
+`chan<T>()` gives a channel's two ends, `[sink<T>, source<T>]`: send into the
+sink, receive from the source. Channels carry non-nil messages; receive
+returns `nil` after a closed channel drains. `select` supports receive, send, task completion, and timers. Awaiting a
 task uses `slug.channel.await`, not an `await` expression keyword. Consult the
 runtime requirements before designing cancellation or parallel work.

@@ -1,0 +1,11 @@
+// The bare `fn` is checkable, and a call through it gives `any|nil`; the
+// function it calls checks its arguments on entry.
+val v:any|nil = fn(x:num) { x + 1 }
+val f = v as fn
+println(f(1))
+val wrong = fn():str {
+    defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
+    f("one")
+    "called"
+}
+println(wrong())

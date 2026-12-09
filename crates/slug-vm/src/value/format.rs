@@ -193,7 +193,8 @@ impl Value {
             Self::Bytes(value) => write!(f, "0x\"{}\"", hex(BytesView::new(value).as_slice())),
             Self::StructSchema(_) => write!(f, "<struct schema>"),
             Self::Enum(value) => write!(f, "{}.{}", value.name, value.case),
-            Self::Channel(_) => write!(f, "<chan>"),
+            Self::Sink(_) => write!(f, "<sink>"),
+            Self::Source(_) => write!(f, "<source>"),
             Self::Closure(_) => write!(f, "<fn>"),
             #[cfg(feature = "concurrency")]
             Self::Task(_) => write!(f, "<task>"),

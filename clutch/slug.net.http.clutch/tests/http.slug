@@ -68,10 +68,10 @@ val rejectsMalformedRequests = fn() {
 
 @test
 val answersAnInvalidResponseWith500 = fn() {
-    // A handler's result is checked, so an invalid one arrives through a
-    // conversion, which throws in the handler.
+    // A handler's result is proven, so an invalid one can only be a
+    // conversion that fails, which throws in the handler.
     val invalid:any|nil = {status: "abc"}
-    val answer = exchange(fn(request:http.Request) { invalid as http.Response }, "GET / HTTP/1.0\r\n\r\n")
+    val answer = exchange(fn(request:http.Request) { invalid as str }, "GET / HTTP/1.0\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
@@ -106,13 +106,13 @@ val mediaTypesComeFromExtensions = fn() {
 @test
 val streamsAChannelBodyUntilItCloses = fn() {
     val handler = fn(request:http.Request) {
-        val body = chan<str|bytes>(4)
+        val [body, stream] = chan<str|bytes>(4)
         spawn {
             send(body, "data: one\n\n")
             send(body, toBytes("data: two\n\n"))
             close(body)
         }
-        {status: 200, headers: {"Content-Type": "text/event-stream"}, body: body}
+        {status: 200, headers: {"Content-Type": "text/event-stream"}, body: stream}
     }
     val answer = exchange(handler, "GET /events HTTP/1.1\r\nHost: test\r\n\r\n")
     assertEqual(answer, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: one\n\ndata: two\n\n")
@@ -120,14 +120,14 @@ val streamsAChannelBodyUntilItCloses = fn() {
 
 @test
 val closesAStreamWhoseClientLeaves = fn() {
-    val body = chan<str|bytes>(1)
+    val [body, stream] = chan<str|bytes>(1)
     // Should the server not close the channel, closing it and the listener
     // here ends the stream and the server, so a failure cannot leave the
     // server waiting.
     defer close(body)
     val listener = tcp.listen("127.0.0.1", 0)
     defer tcp.close(listener)
-    val server = spawn { http.serve(listener, fn(request:http.Request) { {status: 200, body: body} }, {idleTimeout: 1000}) }
+    val server = spawn { http.serve(listener, fn(request:http.Request) { {status: 200, body: stream} }, {idleTimeout: 1000}) }
     val client = tcp.connect("127.0.0.1", tcp.localPort(listener))
     tcp.write(client, "GET / HTTP/1.1\r\nHost: test\r\n\r\n")
     tcp.read(client, timeout = 5000)

@@ -299,7 +299,6 @@ impl Program {
             callable_identity: chunk.callable_identity,
             locals: chunk.locals,
             recur_entry: chunk.recur_entry.unwrap_or(0),
-            result_signature: chunk.result_signature,
             constants: chunk.constants.clone(),
             index_hints: super::chunk::index_hints(chunk.constants.len()),
             #[cfg(feature = "native-hooks")]

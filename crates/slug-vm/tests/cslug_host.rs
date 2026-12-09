@@ -196,6 +196,47 @@ fn artifact_host_rejects_imports_absent_from_its_graph() {
     );
 }
 
+fn returns_mixed_list(call: &mut NativeCall<'_>) -> NativeStatus {
+    call.return_value(slug_vm::NativeOwnedValue::list(vec![
+        slug_vm::NativeOwnedValue::integer(1),
+        slug_vm::NativeOwnedValue::string("two"),
+    ]))
+}
+
+#[test]
+fn a_decoded_artifact_checks_a_foreign_result_in_full() {
+    let artifact = host([(
+        "slug.gpio",
+        "export foreign pins = fn():list<num>\nexport foreign mixed = fn():list<num|str>\n",
+    )])
+    .compile_artifact(
+        "entry.slug",
+        "val gpio = import(\"slug.gpio\")\nval main = fn() { [gpio.mixed(), gpio.pins()] }\n",
+    )
+    .expect("compile artifact");
+    let bytes = cslug::encode(&artifact).expect("encode artifact");
+    let artifact = cslug::decode(&bytes, cslug::Limits::default()).expect("decode artifact");
+    let artifact = cslug::ArtifactHost::new(artifact, slug_vm::Shared::new(EmptyVmConfiguration))
+        .expect("valid artifact");
+    let module = NativeModule::new("slug.gpio", ()).expect("valid native module");
+    for name in ["pins", "mixed"] {
+        artifact
+            .register_foreign(
+                module
+                    .function(name, NativeArity::Exact(0), returns_mixed_list)
+                    .expect("valid native function"),
+            )
+            .expect("register static provider");
+    }
+    let error = artifact.run().expect_err("\"two\" is not a num");
+    assert!(
+        error.message.contains(
+            "expected list<num>, got list: the result of foreign `slug.gpio.pins`: the part `[1]` is str, but must be num"
+        ),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn artifact_host_registers_static_module_qualified_foreign_functions() {
     let artifact = host([("slug.gpio", "export foreign write = fn():num\n")])
@@ -382,11 +423,11 @@ fn firmware_artifact_runs_tasks_on_channels_and_timers() {
         .compile_artifact(
             "firmware-tasks.slug",
             "val main = fn() {\n\
-                 val results = chan<num>(2)\n\
+                 val [results, arrived] = chan<num>(2)\n\
                  spawn { select { after 5 }; select { send results, 2 } }\n\
                  spawn { select { send results, 1 } }\n\
-                 val first = select { recv results }\n\
-                 val second = select { recv results }\n\
+                 val first = select { recv arrived }\n\
+                 val second = select { recv arrived }\n\
                  close(results)\n\
                  (first ?? 0) * 10 + (second ?? 0)\n\
              }\n",

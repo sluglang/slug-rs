@@ -464,17 +464,17 @@ fn typed_resources_of_the_same_name_stay_distinct_between_modules() {
         (
             format!(
                 "val more = import(\"fixture.more\")\n\
-                 val invoke = fn(write:fn<num, any|nil, str>, handle:any|nil, text:str):num {{ write(handle, text) }}\n\
-                 [invoke(files.write as fn<num, any|nil, str>, files.openWrite(\"{file}\"), \"a\"), \
-                  invoke(more.write as fn<num, any|nil, str>, more.openWrite(\"{file}\"), \"bc\")]"
+                 val invoke = fn(write:fn, handle:any|nil, text:str):any|nil {{ write(handle, text) }}\n\
+                 [invoke(files.write, files.openWrite(\"{file}\"), \"a\"), \
+                  invoke(more.write, more.openWrite(\"{file}\"), \"bc\")]"
             ),
             Ok("[1, 2]"),
         ),
         (
             format!(
                 "val more = import(\"fixture.more\")\n\
-                 val invoke = fn(write:fn<num, any|nil, str>, handle:any|nil):num {{ write(handle, \"x\") }}\n\
-                 invoke(files.write as fn<num, any|nil, str>, more.openWrite(\"{file}\"))"
+                 val invoke = fn(write:fn, handle:any|nil):any|nil {{ write(handle, \"x\") }}\n\
+                 invoke(files.write, more.openWrite(\"{file}\"))"
             ),
             Err("native_contract"),
         ),
@@ -502,7 +502,7 @@ fn typed_dynamic_calls_check_resource_arguments() {
     let error = run(
         &directory,
         repository,
-        "val invoke = fn(callback:fn<any|nil, any|nil>, value:any|nil):any|nil { callback(value) }\ninvoke(files.close as fn<any|nil, any|nil>, 1)",
+        "val invoke = fn(callback:fn, value:any|nil):any|nil { callback(value) }\ninvoke(files.close, 1)",
     )
     .expect_err("a dynamic call passes a number where a handle is declared");
     assert!(error.starts_with("native_contract"), "{error}");
@@ -817,8 +817,8 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     .expect("write repository manifest");
     fs::write(
         root.join("modules/stream.slug"),
-        "export foreign start = fn(numbers:chan, count:num):num\n\
-         export foreign pair = fn(items:chan):num\n",
+        "export foreign start = fn(numbers:sink<num>, count:num):num\n\
+         export foreign pair = fn(items:sink<list<any|nil>>):num\n",
     )
     .expect("write module");
     fs::write(root.join("native/stream.h"), STREAM_HEADER).expect("write header");
@@ -862,15 +862,17 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     fs::write(
         &program,
         "val stream = import(\"fixture.stream\")\n\
-         val numbers:chan<any|nil> = chan(4)\n\
+         val [numbers, arrived] = chan<num>(4)\n\
          println(stream.start(numbers, 200))\n\
          val total = fn(sum:num):num {\n\
-           val value = select { recv numbers }\n\
-           if (value == nil) { sum } else { recur(sum + (value as num)) }\n\
+           match select { recv arrived } {\n\
+             nil => sum\n\
+             value => recur(sum + value)\n\
+           }\n\
          }\n\
          println(total(0))\n\
-         val items:chan<any|nil> = chan(1)\n\
-         println(stream.pair(items), select { recv items }, select { recv items })\n",
+         val [items, listed] = chan<list<any|nil>>(1)\n\
+         println(stream.pair(items), select { recv listed }, select { recv listed })\n",
     )
     .expect("write stream program");
     let output = Command::new(env!("CARGO_BIN_EXE_slug"))
@@ -889,6 +891,59 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "0\n20100\n0 [42, \"ok\", 0x\"cafe\", nil, true, 0.5] nil\n"
+    );
+}
+
+#[test]
+fn a_foreign_result_is_checked_in_full_not_by_kind() {
+    let directory = TemporaryDirectory::new();
+    fs::create_dir_all(directory.path().join("slug")).expect("create module directory");
+    // The host gives `[1, "two"]` for each; one is declared a list of strings.
+    fs::write(
+        directory.path().join("slug/listed.slug"),
+        "export foreign mixed = fn():list<num|str>\n\
+         export foreign names = fn():list<str>\n\
+         export foreign pair = fn():[num, str]\n",
+    )
+    .expect("write module source");
+    let loader = ModuleLoader::new(directory.path(), None);
+    let mut vm = Vm::with_host(slug_vm::Shared::new(loader.clone()));
+    let module = NativeModule::new("slug.listed", ()).expect("static module is valid");
+    vm.define_foreign_batch(
+        ["mixed", "names", "pair"]
+            .into_iter()
+            .map(|name| {
+                module
+                    .function(name, NativeArity::Exact(0), |call| {
+                        call.return_value(NativeOwnedValue::list(vec![
+                            NativeOwnedValue::integer(1),
+                            NativeOwnedValue::string("two"),
+                        ]))
+                    })
+                    .expect("static function is valid")
+            })
+            .collect(),
+    )
+    .expect("register static natives");
+    let run = |vm: &mut Vm, call: &str| {
+        let program = loader
+            .compile_source(
+                &directory.path().join("main.slug").to_string_lossy(),
+                &format!("val listed = import(\"slug.listed\")\n{call}\n"),
+            )
+            .expect("compile foreign call");
+        vm.run_named(&program, "main")
+            .map(|value| value.to_string())
+            .map_err(|error| error.to_string())
+    };
+    assert_eq!(run(&mut vm, "listed.mixed()"), Ok("[1, \"two\"]".into()));
+    assert_eq!(run(&mut vm, "listed.pair()"), Ok("[1, \"two\"]".into()));
+    let error = run(&mut vm, "listed.names()").expect_err("1 is not a str");
+    assert!(
+        error.contains(
+            "expected list<str>, got list: the result of foreign `slug.listed.names`: the part `[0]` is num, but must be str"
+        ),
+        "{error}"
     );
 }
 

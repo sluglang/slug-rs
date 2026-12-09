@@ -293,7 +293,8 @@ pub(super) fn lower_match_type(
             .map(MatchType::Map),
         Type::Function(None) => Ok(MatchType::Function),
         Type::Task(None) => Ok(MatchType::Task),
-        Type::Channel(None) => Ok(MatchType::Channel),
+        Type::Sink(None) => Ok(MatchType::Sink),
+        Type::Source(None) => Ok(MatchType::Source),
         Type::Schema => Ok(MatchType::Schema),
         Type::Struct(None, _) => Ok(MatchType::Struct(None)),
         Type::Struct(Some(identity), _) => {
@@ -321,7 +322,8 @@ pub(super) fn lower_match_type(
         | Type::Unknown
         | Type::Function(Some(_))
         | Type::Task(Some(_))
-        | Type::Channel(Some(_))
+        | Type::Sink(Some(_))
+        | Type::Source(Some(_))
         | Type::Tuple(_)
         | Type::Generic(_)
         | Type::AliasApplication(..)

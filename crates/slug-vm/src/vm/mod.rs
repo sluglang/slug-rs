@@ -889,6 +889,8 @@ impl Vm {
     pub fn run_named(&mut self, program: &Program, entry: &str) -> VmResult<Value> {
         self.reset_metrics();
         let program = self.install_compat_named(program, entry)?;
+        self.install_implicit_builtins();
+        self.bind_foreign_declarations(&program.program)?;
         let result = self.run_installed_execution(&program);
         self.after_forks(result)
     }
@@ -902,6 +904,8 @@ impl Vm {
     pub fn start_named(&mut self, program: &Program, entry: &str) -> VmResult<()> {
         self.reset_metrics();
         let program = self.install_compat_named(program, entry)?;
+        self.install_implicit_builtins();
+        self.bind_foreign_declarations(&program.program)?;
         self.start_installed_execution(&program)
     }
 
@@ -1754,14 +1758,6 @@ impl Vm {
                     }
                     (count, proven)
                 } else {
-                    // A call whose result is checked next returns past the
-                    // check when the callee's signature proves it.
-                    if instruction.c != 0
-                        && self.result_proven(chunk, instruction.c as usize - 1, operand)
-                    {
-                        *ip += 3;
-                        self.frames.last_mut().expect("active frame was checked").ip = *ip;
-                    }
                     (operand, instruction.b != 0)
                 };
                 self.call_positional(program, count, proven)?;

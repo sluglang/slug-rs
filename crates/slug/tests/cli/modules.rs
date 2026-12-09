@@ -903,7 +903,7 @@ fn describes_a_modules_declarations_and_gates_unexported_ones() {
     // evaluated tags, and values.
     let exported = "val all = describe(\"lib\")\n\
          println(len(all), all[0].name, all[0].exported, all[0].mutable, all[0].documentation)\n\
-         println(all[0].tags, (all[0].value as fn<num, num, num>)(20, 22))\n\
+         println(all[0].tags, (all[0].value as fn)(20, 22))\n\
          println(all[1].name, all[1].mutable, all[1].documentation, all[1].value)\n";
     for allow in [false, true] {
         let (code, stdout, stderr) = run(exported, allow);
@@ -918,7 +918,7 @@ fn describes_a_modules_declarations_and_gates_unexported_ones() {
 
     // Unexported declarations need the user's permission.
     let unexported = "val all = describe(\"lib\", unexported = true)\n\
-         println(len(all), all[1].name, all[1].exported, all[1].tags, (all[1].value as fn<bool>)())\n";
+         println(len(all), all[1].name, all[1].exported, all[1].tags, (all[1].value as fn)())\n";
     let (code, stdout, stderr) = run(unexported, true);
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(

@@ -76,6 +76,7 @@ pub(super) fn analyze_expressions(
         identity
     };
     let mut environment = Environment::with_imports_and_session(imports, session);
+    environment.builtin_contract = module_name == Some("slug.builtin");
     if let Some(builtins) = environment.import_snapshot("slug.builtin") {
         for name in ["chan", "close", "Error", "print", "println", "len", "keys"] {
             environment.install_implicit_export(&builtins, name);
@@ -415,7 +416,8 @@ pub(super) fn exported_schemas(
             }
             Type::List(Some(element))
             | Type::Task(Some(element))
-            | Type::Channel(Some(element)) => {
+            | Type::Sink(Some(element))
+            | Type::Source(Some(element)) => {
                 collect(element, identities);
             }
             Type::Map(Some((key, value))) => {

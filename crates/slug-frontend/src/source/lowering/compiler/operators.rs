@@ -5,10 +5,11 @@ use std::collections::HashSet;
 
 use slug_vm::Op;
 
-use super::super::ast::{Binary, Expr, ExprKind};
+use super::super::ast::{Binary, CallArgument, Expr, ExprKind};
 use super::super::environment::CheckPlace;
 use super::super::state::State;
 use super::super::{SourceError, SourceErrorCode};
+use super::branches::runs_no_code;
 use super::{Compiler, inert_key};
 
 impl Compiler {
@@ -45,11 +46,35 @@ impl Compiler {
                         right.span.clone(),
                     )
                     .with_extent(right));
+                } else if let ExprKind::Call { callee, arguments } = &right.kind
+                    && self.proven_calls.contains(&right.span)
+                    && runs_no_code(left)
+                    && arguments
+                        .iter()
+                        .all(|argument| matches!(argument, CallArgument::Positional(_)))
+                {
+                    // A proven call, as one through a function value, is
+                    // the call with the piped value first: compiled so, it
+                    // enters past the callee's checks. A piped value that
+                    // runs no code may be read after the callee.
+                    let call = Expr::new(
+                        ExprKind::Call {
+                            callee: callee.clone(),
+                            arguments: std::iter::once(CallArgument::Positional(
+                                left.as_ref().clone(),
+                            ))
+                            .chain(arguments.iter().cloned())
+                            .collect(),
+                        },
+                        right.span.clone(),
+                        right.end,
+                    );
+                    self.expression(state, &call)?;
                 } else {
                     self.expression(state, left)?;
                     self.compile_pipeline_call(state, right)?;
                     self.emit_checks(state, &right.span, |place| {
-                        matches!(place, CheckPlace::CallResult | CheckPlace::Configuration)
+                        matches!(place, CheckPlace::Configuration)
                     })?;
                 }
             }

@@ -425,16 +425,30 @@ pub(super) fn decode_resource_signature(
     }
     let result = decode_resource_identity(reader)?;
     let signature = ForeignResourceSignature::new(parameters, result);
-    match reader.byte("foreign result kinds")? {
-        0 => Ok(signature),
+    let mut signature = match reader.byte("foreign result kinds")? {
+        0 => signature,
         1 => {
             let kinds = u32::try_from(reader.usize("foreign result kinds")?)
                 .map_err(|_| Error::InvalidStructure("foreign result kinds".into()))?;
             let expected = reader.string("foreign result type")?;
-            Ok(signature.with_result_kinds(kinds, expected))
+            signature.with_result_kinds(kinds, expected)
         }
-        _ => Err(Error::InvalidStructure("foreign result kinds".into())),
+        2 => {
+            let constraint = reader.match_type(0)?;
+            let expected = reader.string("foreign result type")?;
+            signature.with_result_type(constraint, expected)
+        }
+        _ => return Err(Error::InvalidStructure("foreign result kinds".into())),
+    };
+    let sends = reader.count("foreign send types")?;
+    for index in 0..sends {
+        match reader.byte("foreign send type")? {
+            0 => {}
+            1 => signature = signature.with_send_type(index, reader.match_type(0)?),
+            _ => return Err(Error::InvalidStructure("foreign send type".into())),
+        }
     }
+    Ok(signature)
 }
 
 pub(super) fn decode_resource_identity(

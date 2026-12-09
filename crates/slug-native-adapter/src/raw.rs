@@ -250,6 +250,7 @@ unsafe fn send(handle: *mut ProducerHandle, value: NativeSendValue) -> i32 {
         NativeProducerStatus::Sent => SENT,
         NativeProducerStatus::Full(_) => FULL,
         NativeProducerStatus::Closed(_) => CLOSED,
+        NativeProducerStatus::Invalid(_) => INVALID,
     }
 }
 

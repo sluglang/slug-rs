@@ -171,9 +171,10 @@ pub(super) fn instantiate_candidate(
 pub(super) fn first_generic_parameter(value_type: &Type) -> Option<usize> {
     match value_type {
         Type::Generic(index) => Some(*index),
-        Type::List(Some(value)) | Type::Task(Some(value)) | Type::Channel(Some(value)) => {
-            first_generic_parameter(value)
-        }
+        Type::List(Some(value))
+        | Type::Task(Some(value))
+        | Type::Sink(Some(value))
+        | Type::Source(Some(value)) => first_generic_parameter(value),
         Type::Map(Some((key, value))) => {
             first_generic_parameter(key).or_else(|| first_generic_parameter(value))
         }
@@ -203,7 +204,8 @@ pub(super) fn first_generic_parameter(value_type: &Type) -> Option<usize> {
         | Type::Map(None)
         | Type::Function(None)
         | Type::Task(None)
-        | Type::Channel(None)
+        | Type::Sink(None)
+        | Type::Source(None)
         | Type::Schema
         | Type::RecursionVar(_) => None,
     }
@@ -388,11 +390,10 @@ pub(super) fn infer(
         (Type::List(Some(_)), Type::Tuple(_)) => {
             infer(expected, &actual.as_list(), substitutions, span)
         }
-        (Type::Channel(Some(expected)), Type::Channel(Some(actual))) => {
-            infer_channel_payload(expected, actual, substitutions, span)
-        }
-        (Type::Task(Some(expected)), Type::Task(Some(actual))) => {
-            infer_task_payload(expected, actual, substitutions, span)
+        (Type::Sink(Some(expected)), Type::Sink(Some(actual)))
+        | (Type::Source(Some(expected)), Type::Source(Some(actual)))
+        | (Type::Task(Some(expected)), Type::Task(Some(actual))) => {
+            infer_payload(expected, actual, substitutions, span)
         }
         (
             Type::Map(Some((expected_key, expected_value))),
@@ -516,24 +517,6 @@ pub(super) fn infer_union(
         actual,
         span,
     )
-}
-
-pub(super) fn infer_task_payload(
-    expected: &Type,
-    actual: &Type,
-    substitutions: &mut HashMap<usize, Type>,
-    span: &SourceSpan,
-) -> Result<(), SourceError> {
-    infer_payload(expected, actual, substitutions, span)
-}
-
-pub(super) fn infer_channel_payload(
-    expected: &Type,
-    actual: &Type,
-    substitutions: &mut HashMap<usize, Type>,
-    span: &SourceSpan,
-) -> Result<(), SourceError> {
-    infer_payload(expected, actual, substitutions, span)
 }
 
 pub(super) fn infer_payload(

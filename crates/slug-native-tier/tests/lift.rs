@@ -331,7 +331,7 @@ fn every_chunk_of_the_repository_sources_lifts_and_checks() {
 }
 
 #[test]
-fn a_call_through_a_function_value_can_skip_a_result_its_signature_proves() {
+fn a_call_through_a_function_value_is_proven_and_checks_no_result() {
     let program = compile(
         "type Box = {find: fn<list<num>|nil, str>}\n\
          val make = fn():Box { {find: fn(name:str):list<num>|nil { if (name == \"a\") { [1] } else { nil } }} }\n\
@@ -340,27 +340,21 @@ fn a_call_through_a_function_value_can_skip_a_result_its_signature_proves() {
     let chunks = (0..program.chunk_count())
         .map(|chunk| program.verified_chunk(chunk).expect("chunk verifies"))
         .collect::<Vec<_>>();
-    // The call compares the callee's signature with the one it checks.
-    let expected = chunks
-        .iter()
-        .find_map(|chunk| {
-            chunk
-                .instructions
-                .iter()
-                .find_map(|instruction| match instruction.op {
-                    Op::CallPositionalResult { signature, .. } => Some(&chunk.constants[signature]),
-                    _ => None,
-                })
-        })
-        .expect("the call through `find` checks its result by signature");
-    // The literal's annotated result is that signature.
+    // A value of a function type is proven of it: the call enters past the
+    // callee's checks, and nothing checks what it returns.
     assert!(
-        (0..program.chunk_count()).any(|index| {
-            program
-                .chunk(index)
-                .and_then(|chunk| chunk.result_signature())
-                .is_some_and(|signature| format!("{signature:?}") == format!("{expected:?}"))
-        }),
-        "no function declares the signature {expected:?}"
+        chunks.iter().any(|chunk| chunk
+            .instructions
+            .iter()
+            .any(|instruction| matches!(instruction.op, Op::CallPositionalProven(1)))),
+        "the call through `find` is proven"
+    );
+    assert!(
+        chunks.iter().all(|chunk| chunk
+            .instructions
+            .iter()
+            .all(|instruction| !matches!(instruction.op, Op::CheckFailed(_)))
+            || chunk.name != "main"),
+        "main checks nothing"
     );
 }

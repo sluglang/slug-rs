@@ -92,15 +92,6 @@ export val assertThrows = fn(work:fn<any|nil>, type:str|nil = nil):any|nil {
 }
 
 /**
- * `value` as a `T`, named as a type argument: `assertType<level.Chunk>(lv)`.
- * The call checks that `value` is one, failing the test with a type error
- * naming the part that differs when it is not; what it gives is then of
- * that type. For a value a test inspects whose type it does not otherwise
- * know, as a decoded snapshot.
- */
-export val assertType = fn<T>(value:any|nil):T { value as T }
-
-/**
  * Calls `work` and returns `{threw: false, value}` with its result, or
  * `{threw: true, value}` with what it threw.
  */
@@ -159,8 +150,8 @@ export val check = fn(function:fn, arguments:any|nil, expected:any|nil):Failure|
  * Runs a function tagged `@test`, returning `nil` when it passes and
  * otherwise a failure map, as `check` returns.
  */
-export val runTest = fn(function:fn<any|nil>):Failure|nil {
-    val outcome = attempt(function)
+export val runTest = fn(function:fn):Failure|nil {
+    val outcome = attempt(fn() { function() })
     if (outcome.threw) {
         describeThrown(outcome.value)
     } else if (outcome.value == false) {

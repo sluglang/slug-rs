@@ -131,7 +131,7 @@ pub(super) fn encode_scalar_program(program: &Program) -> Result<Vec<u8>, Error>
             None => output.push(0),
             Some(signature) => {
                 output.push(1);
-                encode_resource_signature(signature, &mut output);
+                encode_resource_signature(signature, &mut output)?;
             }
         }
         optional_string(declaration.documentation.as_deref(), &mut output);
@@ -168,20 +168,37 @@ pub(super) fn encode_scalar_program(program: &Program) -> Result<Vec<u8>, Error>
 pub(super) fn encode_resource_signature(
     signature: &ForeignResourceSignature,
     output: &mut Vec<u8>,
-) {
+) -> Result<(), Error> {
     uleb(signature.cslug_parameter_count(), output);
     for identity in signature.cslug_parameter_identities() {
         encode_resource_identity(identity, output);
     }
     encode_resource_identity(signature.cslug_result_identity(), output);
-    match signature.result_kinds() {
+    match signature.result_check() {
         None => output.push(0),
-        Some((kinds, expected)) => {
+        Some((crate::bytecode::ForeignResultCheck::Kinds(kinds), expected)) => {
             output.push(1);
-            uleb(kinds as usize, output);
+            uleb(*kinds as usize, output);
+            string(expected, output);
+        }
+        Some((crate::bytecode::ForeignResultCheck::Deep(constraint), expected)) => {
+            output.push(2);
+            encode_match_type(constraint, 0, output)?;
             string(expected, output);
         }
     }
+    let sends = signature.send_types();
+    uleb(sends.len(), output);
+    for accepts in sends {
+        match accepts {
+            None => output.push(0),
+            Some(accepts) => {
+                output.push(1);
+                encode_match_type(accepts, 0, output)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn encode_resource_identity(
@@ -466,7 +483,8 @@ pub(super) fn encode_match_type(
         }
         MatchType::Function => output.push(10),
         MatchType::Task => output.push(11),
-        MatchType::Channel => output.push(12),
+        MatchType::Sink => output.push(12),
+        MatchType::Source => output.push(24),
         MatchType::Schema => output.push(13),
         MatchType::Struct(value) => {
             output.push(14);
@@ -506,6 +524,7 @@ pub(super) fn encode_match_type(
             output.push(23);
             uleb_u64((value.unsigned_abs() << 1) - u64::from(*value < 0), output);
         }
+        MatchType::EntersUnchecked => output.push(25),
         MatchType::DeclaredStruct { path, line, column } => {
             output.push(21);
             string(path, output);
@@ -544,7 +563,6 @@ pub(super) fn encode_chunk(chunk: &CompiledChunk, output: &mut Vec<u8>) -> Resul
         callable_identity,
         locals,
         recur_entry,
-        result_signature,
         constants,
         code,
         captures,
@@ -563,11 +581,17 @@ pub(super) fn encode_chunk(chunk: &CompiledChunk, output: &mut Vec<u8>) -> Resul
                 uleb(kinds as usize, output);
             }
         }
+        match &parameter.uncheckable {
+            None => output.push(0),
+            Some(value_type) => {
+                output.push(1);
+                string(value_type, output);
+            }
+        }
     }
     optional_usize(callable_identity, output);
     uleb(locals, output);
     uleb(recur_entry, output);
-    optional_usize(result_signature, output);
     uleb(constants.len(), output);
     for constant in constants {
         match constant {

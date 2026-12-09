@@ -638,7 +638,7 @@ fn generic_containers_retain_imported_resource_identity() {
              val check = fn(file:api.File) {\n\
                val values:list<api.File> = [file]\n\
                val entries:map<str, api.File> = {file: file}\n\
-               val inbox:chan<api.File> = chan()\n\
+               val inbox:[sink<api.File>, source<api.File>] = chan()\n\
                val pending:task<api.File> = spawn { file }\n\
                val invalid:list<File> = values\n\
              }\n",

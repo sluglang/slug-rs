@@ -10,8 +10,8 @@ println(moved.name, moved.x)
 val Settlement = struct { name:str, x:num }
 println(shift(Settlement {name: "Elmby", x: 4}).x)
 val loose:any|nil = {y: 3}
-// A conversion to a function type checks only that the value is a function.
-val looseShift = shift as fn<any|nil, any|nil>
+// Called as a bare `fn`, its bound is checked when it runs.
+val looseShift = shift as fn
 val unproven = fn():any|nil {
     defer onerror(e) { return match e { {type: t:str} => t; _ => throw e } }
     looseShift(loose)

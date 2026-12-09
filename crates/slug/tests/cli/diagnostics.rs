@@ -163,7 +163,7 @@ fn a_line_ending_in_type_arguments_ends_the_statement() {
          type Pairs = list<struct<Pair>>\n\
          type Table = map<str, list<num>>\n\
          type Grid = list<list<num>>\n\
-         val ready:chan<num> = chan(1)\n\
+         val ready:source<num> = chan<num>(1)[1]\n\
          val wide = 3 >\n  2\n\
          println(wide)\n",
     )

@@ -52,20 +52,15 @@ pub(super) struct Compiler {
     declarations: Vec<ModuleDeclaration>,
     selected_calls: HashMap<SourceSpan, CallableIdentity>,
     proven_calls: HashSet<SourceSpan>,
+    uncheckable_parameters: HashMap<SourceSpan, HashMap<usize, crate::source::semantic::Type>>,
+    unchecked_calls: HashSet<SourceSpan>,
     interface_imports: HashMap<SourceSpan, InterfaceImport>,
-    trusted_closures: HashSet<SourceSpan>,
-    trusted_references: HashMap<SourceSpan, usize>,
     function_identities: HashMap<SourceSpan, CallableIdentity>,
     foreign_identities: HashMap<SourceSpan, CallableIdentity>,
     foreign_resource_signatures: HashMap<SourceSpan, ForeignResourceSignature>,
     match_constraints: HashMap<SourceSpan, Vec<Option<super::semantic::Type>>>,
     pattern_constraints: HashMap<SourceSpan, super::semantic::Type>,
     expression_types: HashMap<SourceSpan, super::semantic::Type>,
-    /// Each function literal's resolved result annotation, by its span.
-    declared_results: HashMap<SourceSpan, super::semantic::Type>,
-    /// Canonical forms of checked types already made constants, so equal
-    /// signatures share one string and compare by address.
-    signatures: HashMap<String, Value>,
     /// The runtime checks the checker recorded, by the site that makes them.
     boundary_checks: HashMap<SourceSpan, Vec<BoundaryCheck>>,
     callable_identities: Vec<CallableIdentity>,
@@ -155,17 +150,15 @@ impl Compiler {
             declarations: Vec::new(),
             selected_calls: analysis.selected_calls.clone(),
             proven_calls: analysis.proven_calls.clone(),
+            uncheckable_parameters: analysis.uncheckable_parameters.clone(),
+            unchecked_calls: analysis.unchecked_calls.clone(),
             interface_imports: analysis.interface_imports.clone(),
-            trusted_closures: analysis.trusted_closures.clone(),
-            trusted_references: analysis.trusted_references.clone(),
             function_identities: analysis.function_identities.clone(),
             foreign_identities: analysis.foreign_identities.clone(),
             foreign_resource_signatures: analysis.foreign_resource_signatures.clone(),
             match_constraints: analysis.match_constraints.clone(),
             pattern_constraints: analysis.pattern_constraints.clone(),
             expression_types: analysis.expression_types.clone(),
-            declared_results: analysis.declared_results.clone(),
-            signatures: HashMap::new(),
             boundary_checks: analysis.boundary_checks.clone(),
             callable_identities: Vec::new(),
             guard_comparisons: false,
@@ -481,43 +474,21 @@ impl Compiler {
 
     fn expression(&mut self, state: &mut State, expression: &Expr) -> Result<(), SourceError> {
         super::stack::grow(|| {
-            if let ExprKind::Name(name) = &expression.kind
-                && let Some(arity) = self.trusted_references.get(&expression.span).copied()
-            {
-                return self.trusted_reference(state, expression, name, arity);
-            }
             self.expression_inner(state, expression)
                 .map_err(|error| error.claimed_by(expression))?;
             if let ExprKind::Call { callee, .. } = &expression.kind {
-                // A call of a conversion, as `(f as fn<num, num>)(1)`, has
+                // A call of a conversion, as `(f as fn)(1)`, has
                 // the conversion's span, so each emits only its own checks.
                 let conversion = matches!(&callee.kind,
                     ExprKind::TypeApply { callee, .. }
                         if matches!(&callee.kind, ExprKind::Name(name) if name == "as"));
-                // A call whose only check is its result's can skip it when
-                // the callee's result annotation is the type checked.
-                let call = state.chunk_len().checked_sub(1);
-                let result_check = (!conversion)
-                    .then(|| self.boundary_checks.get(&expression.span))
-                    .flatten()
-                    .and_then(|checks| match checks.as_slice() {
-                        [check] if check.place == CheckPlace::CallResult => {
-                            Some(check.runtime.clone())
-                        }
-                        _ => None,
-                    });
-                let signature =
-                    result_check.and_then(|expected| self.signature_constant(state, &expected));
                 self.emit_checks(state, &expression.span, |place| {
                     if conversion {
                         matches!(place, CheckPlace::Conversion)
                     } else {
-                        matches!(place, CheckPlace::CallResult | CheckPlace::Configuration)
+                        matches!(place, CheckPlace::Configuration)
                     }
                 })?;
-                if let (Some(call), Some(signature)) = (call, signature) {
-                    state.mark_result_check(call, signature);
-                }
             }
             Ok(())
         })

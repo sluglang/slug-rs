@@ -39,15 +39,22 @@ print = fn(...values):nil
 println = fn(...values):nil
 len = fn(value:str|bytes|list|map):num
 keys = fn<K, V>(m:map<K, V>):list<K>
-chan = fn<T>(capacity:num = 0):chan<T>
-close = fn<T>(channel:chan<T>):nil
+chan = fn<T>(capacity:num = 0):[sink<T>, source<T>]
+close = fn(channel:sink|source):nil
 ```
 
 `print` and `println` write and flush space-separated values; only `println`
 adds a newline. `len` counts Unicode scalars for strings, bytes for bytes, and
-elements for lists/maps. Map key order is unspecified. A channel capacity of
-zero is a rendezvous; capacity must be a non-negative integer. Closing is
-idempotent; receives drain queued values before returning `nil`.
+elements for lists/maps. Map key order is unspecified. `chan<T>(capacity)`
+gives a channel's two ends: `val [sink, source] = chan<str>(8)`. Values are
+sent into the `sink<T>` and received from the `source<T>`; a function given
+only one end can only do that. Both ends can be shared and closed, and close
+the same channel. `sink<T>` takes narrower types (a `sink<str|num>` is a
+`sink<str>`) and `source<T>` gives wider ones (a `source<str>` is a
+`source<str|num>`). A bare `source` gives `any|nil`; a bare `sink` can only
+be closed. There is no `chan<T>` type. A capacity of zero is a rendezvous;
+capacity must be a non-negative integer. Closing is idempotent; receives
+drain queued values before returning `nil`.
 
 `Error` is an implicit schema with required `msg:str`, `type:str = "Error"`,
 and `code`, `data`, and `cause` defaulting to `nil`:
@@ -236,7 +243,6 @@ assertTrue = fn(value:any|nil, message:str = "expected true"):nil
 assertFalse = fn(value:any|nil, message:str = "expected false"):nil
 assertNear = fn(actual:num, expected:num, tolerance:num, message:str = "values are not close"):nil
 assertThrows = fn(work:fn, type:str|nil = nil):any|nil
-assertType = fn<T>(value:any|nil):T
 attempt = fn(work:fn):{threw: bool, value: any|nil}
 examples = fn(tag:{arguments: list}):list<{arguments: any|nil, expected: any|nil}>
 check = fn(function:fn, arguments:any|nil, expected:any|nil):Failure|nil
@@ -246,9 +252,9 @@ runTest = fn(function:fn):Failure|nil
 Assertions throw `test.failure` on failure; `fail` always throws. `assertTrue`
 and `assertFalse` compare to the exact boolean. `assertNear` uses absolute
 tolerance. `assertThrows` calls a zero-argument function and optionally checks
-the thrown value's `type`; it returns the payload. `assertType<T>(value)`, with
-the type as a type argument, checks that a value of type `any|nil` is a `T` and
-returns it as one; a value that is not fails the test with a type error. `attempt` catches a thrown
+the thrown value's `type`; it returns the payload. To check that a value of
+type `any|nil` is of a type, convert it, `value as {name: str}`: a value
+that is not fails the test with a type error. `attempt` catches a thrown
 value into `{threw: true, value}` or returns `{threw: false, value}`.
 
 `@test` marks a zero-argument function: throwing or returning `false` fails.
@@ -290,14 +296,14 @@ parser is involved. The separate `slug test` tool still runs clutch suites.
 Creation and closing use the implicit `chan` and `close` builtins.
 
 ```text
-send = fn<T>(channel:chan<T>, payload:T):chan<T>
-trySend = fn<T>(channel:chan<T>, payload:T):chan<T>|nil
-recv = fn<T>(channel:chan<T>, timeout:num = 0):T|nil
-tryRecv = fn<T>(channel:chan<T>):T|nil
+send = fn<T>(channel:sink<T>, payload:T):sink<T>
+trySend = fn<T>(channel:sink<T>, payload:T):sink<T>|nil
+recv = fn<T>(channel:source<T>, timeout:num = 0):T|nil
+tryRecv = fn<T>(channel:source<T>):T|nil
 await = fn<T>(handle:task<T>, timeout:num = 0):T
 ```
 
-`send` blocks until accepted and returns the channel. Sending `nil` or sending
+`send` blocks until accepted and returns the sink. Sending `nil` or sending
 to a closed channel fails. `trySend` returns `nil` if it cannot send immediately.
 `recv` waits for a value or returns `nil` once closed and drained. `tryRecv`
 returns `nil` when no value is ready; it does not distinguish empty from closed.
@@ -341,24 +347,24 @@ stateful and unsuitable for secrets; see secure randomness in [desktop APIs](api
 [`slug.io.stdin` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.core.clutch/modules/stdin.slug):
 
 ```text
-readLines = fn():chan<str>
+readLines = fn():source<str>
 readLine = fn():str|nil
 prompt = fn(message:str):str|nil
 confirm = fn(message:str, default:bool = false):bool
 ```
 
 Input is one shared line stream, not a broadcast. Lines exclude the trailing
-newline; EOF closes the channel and makes `readLine` return `nil`. `prompt`
+newline; EOF closes the source and makes `readLine` return `nil`. `prompt`
 writes without a newline before reading. `confirm` uses its default for empty,
 unrecognized, or exhausted input. Native reader startup may throw `native.io`.
 
 [`slug.os.signal` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.core.clutch/modules/signal.slug):
 
 ```text
-notify = fn(names:list<str>):chan<str>
+notify = fn(names:list<str>):source<str>
 ```
 
-Names are `"int"` and `"term"`. The channel receives those strings so the
+Names are `"int"` and `"term"`. The source gives those strings so the
 application can shut down deliberately. Unknown/empty names throw `signal.name`;
 registration failure throws `signal.error`. After delivery, the next signal
 of that kind ends the process immediately unless it is registered again.

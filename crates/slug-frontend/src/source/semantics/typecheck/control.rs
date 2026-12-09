@@ -1,10 +1,11 @@
 //! Control flow beyond branches: `defer` and `onerror`, and `select`.
 
 use super::calls::callable_result_type;
-use super::calls::note_generic_result;
+use super::calls::require_generic_result;
 use super::check_expression;
 use super::require;
 use crate::source::SourceError;
+use crate::source::SourceErrorCode;
 use crate::source::ast::Expr;
 use crate::source::ast::ExprKind;
 use crate::source::ast::SelectCase;
@@ -48,7 +49,7 @@ pub(super) fn check_defer(
                 &expected,
                 CheckPlace::Result,
             );
-            note_generic_result(environment, &handled, &expected);
+            require_generic_result(&handled, &expected, &value.span)?;
         }
         environment.record_return(handled);
     }
@@ -57,6 +58,15 @@ pub(super) fn check_defer(
 
 /// A `select`: each case's channel, task, or timer, and the values its
 /// handlers give.
+/// A `select` case given a value of the wrong kind, as a `recv` of a sink.
+fn case_mismatch(case: &str, kind: &str, actual: &Type, value: &Expr) -> SourceError {
+    SourceError::semantic(
+        SourceErrorCode::TypeMismatch,
+        format!("{case} takes a {kind}, got {}", actual.diagnostic_display()),
+        value.span.clone(),
+    )
+}
+
 pub(super) fn check_select(
     _expression: &Expr,
     cases: &[SelectCase],
@@ -71,16 +81,18 @@ pub(super) fn check_select(
         let selected = match &case.kind {
             SelectCaseKind::Receive(value) => {
                 match check_expression(value, environment, type_parameters)?.unfolded() {
-                    Type::Channel(Some(element)) => {
+                    Type::Source(Some(element)) => {
                         Type::union([element.as_ref().clone(), Type::Nil])
                     }
-                    _ => Type::Unknown,
+                    Type::Unknown => Type::Unknown,
+                    other => return Err(case_mismatch("a `recv` case", "source", &other, value)),
                 }
             }
             SelectCaseKind::Await(value) => {
                 match check_expression(value, environment, type_parameters)?.unfolded() {
                     Type::Task(Some(result)) => result.as_ref().clone(),
-                    _ => Type::Unknown,
+                    Type::Unknown => Type::Unknown,
+                    other => return Err(case_mismatch("an `await` case", "task", &other, value)),
                 }
             }
             SelectCaseKind::After(value) => {
@@ -88,8 +100,21 @@ pub(super) fn check_select(
                 Type::Nil
             }
             SelectCaseKind::Send { channel, value } => {
-                check_expression(channel, environment, type_parameters)?;
-                check_expression(value, environment, type_parameters)?;
+                let sink = check_expression(channel, environment, type_parameters)?.unfolded();
+                let sent = check_expression(value, environment, type_parameters)?;
+                match &sink {
+                    Type::Sink(Some(element)) => require(element, &sent, &value.span)?,
+                    Type::Sink(None) => {
+                        return Err(SourceError::semantic(
+                            SourceErrorCode::TypeMismatch,
+                            "a bare `sink` takes no value, as what its channel holds is not \
+                             known: give it a type, as `sink<str>`",
+                            channel.span.clone(),
+                        ));
+                    }
+                    Type::Unknown => {}
+                    other => return Err(case_mismatch("a `send` case", "sink", other, channel)),
+                }
                 Type::Nil
             }
             SelectCaseKind::Default => Type::Nil,

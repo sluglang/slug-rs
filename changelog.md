@@ -2,6 +2,73 @@
 
 ## Unreleased
 
+- Calls through a value of a function type check no result and enter past
+  the function's entry checks, as a direct call does; receives and
+  `await`s check nothing; generic calls check no result. Every such value
+  is proven, so the parametricity analysis, which let function literals
+  given to `map` and its kin skip their entry checks, is gone, and with it
+  `CallPositionalResult` and chunk result signatures.
+- **Breaking:** a function whose result at a type parameter the checker
+  cannot prove, as one giving back what an untyped helper returns, is a
+  type mismatch; its callers used to check the result.
+
+- **Breaking:** a bare `fn` no longer serves where a function type is
+  expected: `val g:fn<num, num> = f` for an `f:fn`, or passing it to a
+  `fn<...>` parameter, is a type mismatch, since no check can establish what
+  it takes or returns. A call through a bare `fn` or with a spread argument
+  to a function with a parameter no entry check can establish, a `fn<...>`,
+  `sink<T>`, `source<T>`, or `task<T>`, or a generic struct or enum holding
+  one, is the run-time error `annotation_mismatch` naming the parameter.
+  `@testWith` examples of such functions, as `slug.std`'s `map` and
+  `filter`, move to `@test` functions; `slug.test`'s `runTest` takes a bare
+  `fn`.
+
+- **Breaking:** what host code gives is checked in full where it enters. A
+  `foreign` result is checked against its annotation deeply, as `as` checks:
+  a `list<str>` result holding a number is an `annotation_mismatch` naming
+  the part, where only its kind was checked. A value a native producer
+  sends into a `sink<T>` given to a `foreign` function is checked against
+  `T`: one that is not a `T` is `invalid` to C, `NativeProducerStatus::
+  Invalid` to Rust, and is not sent. A non-builtin `foreign` parameter that
+  is a sink of a type parameter, which fixes no type to check those sends
+  against, is the compile error `uncheckable_conversion`.
+
+- **Breaking:** `as` no longer converts to `fn<...>`, `task<T>`, `sink<T>`,
+  or `source<T>`, which it checked only to be a function, task, or channel
+  end: it is the compile error `uncheckable_conversion`. Convert to the bare
+  `fn`, `task`, `sink`, or `source`; a call through a bare `fn` gives
+  `any|nil`, and the function called checks its arguments on entry. A
+  `foreign` declaration outside the host's builtin contract cannot give such
+  a result, or one at a type parameter. A call of a conversion to the bare
+  `fn`, as `(v as fn)(1)`, compiles, and a bare `fn` is no longer reported
+  as a value with no type.
+
+- **Breaking:** a channel is a pair of ends. `chan<T>(capacity)` returns
+  `[sink<T>, source<T>]`: `val [jobs, queue] = chan<num>(8)`. `send`,
+  `trySend`, and `select`'s `send` case take a `sink<T>`; `recv`, `tryRecv`,
+  and `select`'s `recv` case take a `source<T>`. A sink is contravariant and
+  a source covariant, so a handler's `source<str>` is an `http.Answer`'s
+  `source<str|bytes>` body. Both ends can be shared and closed, and close
+  the same channel. The type `chan<T>` is removed, with the bare `chan`,
+  which accepted a send of any value into a typed channel: the bare `source`
+  gives `any|nil`, and the bare `sink` can only be closed. `match` tests
+  `sink` and `source`. `slug.io.stdin.readLines`, `slug.os.signal.notify`,
+  `slug.io.fs.ready`, and `slug.net.tcp.chunks` give sources; a `foreign`
+  function that publishes, and a native `producer` argument, take a
+  `sink<T>`. A `select` send case now checks its value against the sink's
+  type, which it did not. `.cslug` moves to format 3
+  ([trusted types are proven or checked](docs/decisions/2026-12-07-trusted-types-proven-or-checked.md)).
+
+- **Breaking:** `as` converts only to a type a run-time check can establish:
+  a conversion to a type that holds a type parameter, as `data as list<T>`,
+  is the compile error `uncheckable_conversion`, as no check can see an
+  erased type parameter; a function body giving back a value of type
+  `any|nil` as a `T` is a type mismatch. `slug.test.assertType<T>(value)` is
+  removed: write `value as T` with the concrete type. `slug.db.sqlite.query`
+  and `slug.db.sqlite.statement.query` return `list<sqlite.Row>`: convert the
+  rows where they are used, `sqlite.query(db, sql) as list<{id: num}>`,
+  which checks each.
+
 - **Breaking:** a call through a value of a function type gives exactly its
   type's parameters, positionally. One with another number of arguments, or
   a named argument, is a compile error saying so, as ``"`f` is a fn<num,

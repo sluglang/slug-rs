@@ -46,7 +46,7 @@ export foreign openRead = fn(path:str):File
 export foreign readLine = fn(file:File):str|nil
 
 val files:list<File> = []
-val pending:chan<File> = chan(8)
+val [queue, pending] = chan<File>(8)
 ```
 
 Resource types are distinct from every other type, including another resource
@@ -202,7 +202,7 @@ A recursive alias must be contractive and regular; otherwise it is a source
 error with code `recursive_type_alias`:
 
 - **Contractive.** Every cycle back to an alias being defined passes
-  through `list`, `map`, `task`, `chan`, a record field, a tuple, or a
+  through `list`, `map`, `task`, `sink`, `source`, a record field, a tuple, or a
   function type, so that the alias describes values. A cycle of several
   aliases needs one such place anywhere on it: `type Stmt = Block|Print`
   with `type Block = {body: list<Stmt>}` is allowed, though `Stmt` names

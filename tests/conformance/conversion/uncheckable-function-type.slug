@@ -1,0 +1,4 @@
+// A check of a function sees only that it is one: what it will return and
+// accept is a promise about later. `as` refuses `fn<...>`.
+val v:any|nil = fn(x:num) { x + 1 }
+println((v as fn<num, num>)(1))

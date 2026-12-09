@@ -130,9 +130,9 @@ var joined = 0
 // came; `text` is what the key "say" says.
 var queue:list<game.Action> = []
 
-// The open event streams by player id, each a list of channels, and how
+// The open event streams by player id, each a list of channels' sinks, and how
 // many ticks have run.
-var streams:map<str, list<chan<str|bytes>>> = {}
+var streams:map<str, list<sink<str|bytes>>> = {}
 var ticks = 0
 
 // Each player's window size, `{cols, rows}`, as their page asked, and
@@ -797,14 +797,14 @@ val onEvents = fn(request:http.Request):http.Answer { apart(fn() {
         val cols = bounded(request.query.cols, 20, level.WIDTH, level.WIDTH)
         val rows = bounded(request.query.rows, 8, level.HEIGHT, level.HEIGHT)
         sizes = sizes + {[id]: {cols: cols, rows: rows}}
-        val channel:chan<str|bytes> = chan(8)
+        val [channel, stream] = chan<str|bytes>(8)
         if (clientMaps) { trySend(channel, dataEvent("legend", LEGEND)) }
         // The page may have changed since it was served: everything, now,
         // to every stream the player has open.
         streams = streams + {[id]: (streams[id] ?? []) :+ channel}
         sendChanges(id, true)
         refreshed = refreshed + {[id]: true}
-        {status: 200, headers: {"Content-Type": "text/event-stream", "Cache-Control": "no-store"}, body: channel}
+        {status: 200, headers: {"Content-Type": "text/event-stream", "Cache-Control": "no-store"}, body: stream}
     })
 }) }
 
@@ -949,7 +949,7 @@ export val serve = fn(listener:tcp.Listener, options:ServeOptions = {}) {
     serving = false
     // Ends every open page's stream, so their connections finish and the
     // program can end.
-    map(keys(streams), fn(id:str) { map(streams[id] ?? [], fn(c:chan<str|bytes>) { close(c) }) })
+    map(keys(streams), fn(id:str) { map(streams[id] ?? [], fn(c:sink<str|bytes>) { close(c) }) })
     streams = {}
     match db {
         d: sqlite.Database => store.write(d, game.changes())

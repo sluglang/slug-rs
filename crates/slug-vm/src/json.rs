@@ -105,7 +105,8 @@ fn encode(value: &Value, depth: usize, output: &mut String) {
         Value::Float(_) => encode_opaque("num", value, output),
         Value::Uninitialized => encode_opaque("uninitialized", value, output),
         Value::StructSchema(_) => encode_opaque("schema", value, output),
-        Value::Channel(_) => encode_opaque("chan", value, output),
+        Value::Sink(_) => encode_opaque("sink", value, output),
+        Value::Source(_) => encode_opaque("source", value, output),
         #[cfg(feature = "concurrency")]
         Value::Task(_) => encode_opaque("task", value, output),
         Value::NativeResource(_) => encode_opaque("native_resource", value, output),

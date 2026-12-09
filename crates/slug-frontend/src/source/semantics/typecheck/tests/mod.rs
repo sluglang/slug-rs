@@ -195,8 +195,7 @@ pub(super) fn candidate(bound_types: Vec<Type>) -> InstantiatedCandidate {
             type_parameter_names: Vec::new(),
             parameters: Vec::new(),
             result: Type::Unknown,
-            result_unproven: Some(false),
-            parametric: false,
+            result_unproven: false,
             bounds: Vec::new(),
         }
         .identity(),

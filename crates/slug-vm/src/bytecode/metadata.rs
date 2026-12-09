@@ -106,9 +106,25 @@ impl CallableIdentity {
 pub struct ForeignResourceSignature {
     parameters: Vec<Option<(Option<String>, String)>>,
     result: Option<(Option<String>, String)>,
-    /// The kinds the result's annotation accepts, as `check_kinds` bits,
-    /// and the annotated type, which a failed check names.
-    result_kinds: Option<(u32, String)>,
+    /// How the result is checked against its annotation, and the annotated
+    /// type, which a failed check names.
+    result_check: Option<(ForeignResultCheck, String)>,
+    /// For each parameter that is a sink, what host code sends into it must
+    /// be: the sink's type.
+    sends: Vec<Option<Arc<MatchType>>>,
+}
+
+/// How a `foreign` result is checked when the host function returns.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub enum ForeignResultCheck {
+    /// Its kind is one of these `check_kinds` bits: all a check of a
+    /// first-order type, or the outermost part of a type a check by
+    /// `Deep` cannot express, tests.
+    Kinds(u32),
+    /// The value conforms to this type, in full: a `list<str>` is a list
+    /// of strings.
+    Deep(Rc<MatchType>),
 }
 
 impl ForeignResourceSignature {
@@ -121,8 +137,25 @@ impl ForeignResourceSignature {
         Self {
             parameters,
             result,
-            result_kinds: None,
+            result_check: None,
+            sends: Vec::new(),
         }
+    }
+
+    /// This signature, with what host code sends into its parameter at
+    /// `index`, a sink, checked against `accepts`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_send_type(mut self, index: usize, accepts: MatchType) -> Self {
+        if self.sends.len() <= index {
+            self.sends.resize(index + 1, None);
+        }
+        self.sends[index] = Some(Arc::new(accepts));
+        self
+    }
+
+    pub(crate) fn send_types(&self) -> &[Option<Arc<MatchType>>] {
+        &self.sends
     }
 
     /// This signature, with its result checked to be of one of `kinds`,
@@ -130,14 +163,23 @@ impl ForeignResourceSignature {
     #[doc(hidden)]
     #[must_use]
     pub fn with_result_kinds(mut self, kinds: u32, expected: String) -> Self {
-        self.result_kinds = Some((kinds, expected));
+        self.result_check = Some((ForeignResultCheck::Kinds(kinds), expected));
         self
     }
 
-    pub(crate) fn result_kinds(&self) -> Option<(u32, &str)> {
-        self.result_kinds
+    /// This signature, with its result checked in full against `constraint`,
+    /// the result's annotation `expected`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_result_type(mut self, constraint: MatchType, expected: String) -> Self {
+        self.result_check = Some((ForeignResultCheck::Deep(Rc::new(constraint)), expected));
+        self
+    }
+
+    pub(crate) fn result_check(&self) -> Option<(&ForeignResultCheck, &str)> {
+        self.result_check
             .as_ref()
-            .map(|(kinds, expected)| (*kinds, expected.as_str()))
+            .map(|(check, expected)| (check, expected.as_str()))
     }
 
     pub(crate) fn parameter_identity(&self, index: usize) -> Option<(Option<&str>, &str)> {
@@ -220,6 +262,10 @@ pub struct ParameterSignature {
     /// when it has one: a call to an overload set the compiler could not
     /// resolve takes a member whose parameters accept its arguments.
     pub kinds: Option<u32>,
+    /// The parameter's type, when no check at run time can establish it, as
+    /// `fn<num, num>` or a type parameter: a call whose values the compiler
+    /// did not prove may not enter the function.
+    pub uncheckable: Option<String>,
 }
 
 /// Retained evaluated tag metadata for a top-level source declaration.
@@ -317,7 +363,8 @@ pub enum MatchType {
     Map(Option<(Box<MatchType>, Box<MatchType>)>),
     Function,
     Task,
-    Channel,
+    Sink,
+    Source,
     Schema,
     Struct(Option<usize>),
     Union(Vec<MatchType>),
@@ -345,6 +392,10 @@ pub enum MatchType {
         line: u32,
         column: u32,
     },
+    /// A function that a call whose values the compiler did not prove may
+    /// enter, as one through a bare `fn`: one whose every parameter's entry
+    /// check establishes its type. Host functions check their own.
+    EntersUnchecked,
 }
 
 /// One source-order case consumed by the private select instruction.
