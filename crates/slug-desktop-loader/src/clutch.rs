@@ -288,6 +288,65 @@ impl ClutchRepository {
         Ok(self)
     }
 
+    /// Indexes every module and test file of the one clutch at `path`, a
+    /// directory or an archive, under the checks a repository applies.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the clutch cannot be read, its manifest is
+    /// invalid, or it fails a check of its identity.
+    pub fn from_clutch(path: impl AsRef<Path>) -> Result<Self, ClutchRepositoryError> {
+        let path = path.as_ref();
+        let read = |message| ClutchRepositoryError::Read {
+            path: path.to_path_buf(),
+            message,
+        };
+        let canonical = fs::canonicalize(path).map_err(|error| read(error.to_string()))?;
+        let clutch = ClutchRoot::open(&canonical).map_err(read)?;
+        let manifest_path = clutch.manifest_location();
+        let invalid = |message| ClutchRepositoryError::Manifest {
+            path: manifest_path.clone(),
+            message,
+        };
+        let source = clutch
+            .read_manifest()
+            .map_err(|error| ClutchRepositoryError::Read {
+                path: manifest_path.clone(),
+                message: error.to_string(),
+            })?;
+        let manifest = parse_manifest(&source).map_err(invalid)?;
+        let name = clutch_name(&clutch, &manifest).map_err(invalid)?;
+        let tests = test_modules(&clutch, &name, &manifest.tests)
+            .map_err(invalid)?
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        let providers = manifest
+            .modules
+            .into_keys()
+            .map(|module| (module, clutch.clone()))
+            .collect::<HashMap<_, _>>();
+        if let Some(name) = tests.keys().find(|test| providers.contains_key(*test)) {
+            return Err(ClutchRepositoryError::DuplicateProvider { name: name.clone() });
+        }
+        Ok(Self {
+            providers,
+            tests,
+            manifests: HashMap::new(),
+            plugin_initializers: HashMap::new(),
+        })
+    }
+
+    /// Whether this repository indexes the clutch at `path`.
+    #[must_use]
+    pub fn indexes_clutch(&self, path: &Path) -> bool {
+        let Ok(path) = fs::canonicalize(path) else {
+            return false;
+        };
+        self.providers
+            .values()
+            .any(|root| fs::canonicalize(root.path()).is_ok_and(|root| root == path))
+    }
+
     /// Where the provider or test module indexed under `name` comes from.
     fn origin(&self, name: &str) -> Option<ProviderOrigin> {
         let clutch = self
@@ -735,6 +794,8 @@ pub struct ClutchInfo {
     /// The program that runs when none is named: `default-program`, or the
     /// only program.
     pub default_program: Option<String>,
+    /// The text of the `slug.toml` at the clutch's root, if it has one.
+    pub configuration: Option<String>,
 }
 
 /// The text of the archive member at `location`, `<archive>!/<member>`,
@@ -768,12 +829,14 @@ pub fn read_clutch_info(root: &Path) -> Result<ClutchInfo, String> {
             .then(|| manifest.programs.keys().next().cloned())
             .flatten()
     });
+    let configuration = clutch.read_root_file("slug.toml");
     Ok(ClutchInfo {
         name,
         version: manifest.version,
         requires_slug: manifest.requires_slug,
         programs: manifest.programs,
         default_program,
+        configuration,
     })
 }
 

@@ -63,6 +63,18 @@ impl ClutchRoot {
         }
     }
 
+    /// The text of file `name` at the clutch's root, such as `slug.toml`,
+    /// or `None` when it has none or it cannot be read.
+    pub(crate) fn read_root_file(&self, name: &str) -> Option<String> {
+        match self {
+            Self::Directory(path) => fs::read_to_string(path.join(name)).ok(),
+            Self::Archive(archive) => archive
+                .is_file(name)
+                .then(|| read_member_text(archive, name).ok())
+                .flatten(),
+        }
+    }
+
     /// Checks that `relative`, a module source or test file the manifest
     /// names, is a file in the clutch, and returns its location: the key
     /// and diagnostic name of the module it holds.

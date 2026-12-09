@@ -36,6 +36,9 @@ use slug_native_adapter::TextResults;
 #[derive(Clone, Debug)]
 pub struct DesktopResolver {
     source_root: PathBuf,
+    /// Whether imports search `source_root`, as they do except when a
+    /// clutch's program runs.
+    project_modules: bool,
     library_root: Option<PathBuf>,
     /// The project root, whose `assets/` the project's modules embed from;
     /// `None` outside a project.
@@ -164,6 +167,7 @@ impl DesktopResolver {
     ) -> Self {
         Self {
             source_root: source_root.into(),
+            project_modules: true,
             library_root,
             project_root: None,
             clutch_repository,
@@ -180,6 +184,14 @@ impl DesktopResolver {
     #[must_use]
     pub fn with_project_root(mut self, root: PathBuf) -> Self {
         self.project_root = Some(root);
+        self
+    }
+
+    /// Stops imports searching the source root, for a clutch's program,
+    /// which imports only from the library and clutches.
+    #[must_use]
+    pub fn without_project_modules(mut self) -> Self {
+        self.project_modules = false;
         self
     }
 
@@ -484,7 +496,7 @@ impl ModuleResolver for DesktopResolver {
         {
             candidates.push((importer, importer.join(&relative)));
         }
-        if !in_archive {
+        if !in_archive && self.project_modules {
             candidates.push((&self.source_root, self.source_root.join(&relative)));
         }
         if let Some(library_root) = &self.library_root {

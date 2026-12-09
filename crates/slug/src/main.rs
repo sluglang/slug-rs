@@ -313,7 +313,7 @@ fn main() -> ExitCode {
                 "slim build"
             };
             println!(
-                "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+                "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
                 env!("CARGO_PKG_VERSION"),
             );
             ExitCode::SUCCESS
@@ -367,10 +367,22 @@ fn main() -> ExitCode {
             };
             run_artifact(&artifact_path, &remaining.collect::<Vec<_>>(), json)
         }
-        Some(path) => {
-            let program_arguments = remaining.collect::<Vec<_>>();
-            run(path, &program_arguments, json, allow_unexported)
+        Some(path) => run_entry(path, &remaining.collect::<Vec<_>>(), json, allow_unexported),
+    }
+}
+
+/// Runs the entry program `path` names: a clutch's program or a source file.
+fn run_entry(
+    path: &str,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    match clutch_target(path) {
+        Some((clutch, program)) => {
+            run_clutch(clutch, program, program_arguments, json, allow_unexported)
         }
+        None => run(path, program_arguments, json, allow_unexported),
     }
 }
 
@@ -640,7 +652,7 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or_default();
-    let (mut vm, loader) = match build_default_host_vm(
+    let (vm, loader) = match build_default_host_vm(
         &layout,
         slug_home.as_deref(),
         program_arguments,
@@ -652,14 +664,122 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
             return ExitCode::from(1);
         }
     };
+    execute(
+        vm,
+        &loader,
+        &resolved_path.to_string_lossy(),
+        &source,
+        entry_module,
+        json,
+        allow_unexported,
+    )
+}
+
+/// The clutch an entry argument names, `path` or `path:program`, with the
+/// program when it names one; `None` when the argument is not a clutch.
+fn clutch_target(argument: &str) -> Option<(&str, Option<&str>)> {
+    let is_clutch = |path: &str| path.trim_end_matches(['/', '\\']).ends_with(".clutch");
+    if is_clutch(argument) {
+        return Some((argument, None));
+    }
+    let (path, program) = argument.rsplit_once(':')?;
+    is_clutch(path).then_some((path, Some(program)))
+}
+
+/// Runs `program`, or the default program, of the clutch directory or
+/// archive at `path`.
+fn run_clutch(
+    path: &str,
+    program: Option<&str>,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let info = match slug_desktop_loader::read_clutch_info(Path::new(path)) {
+        Ok(info) => info,
+        Err(message) => {
+            eprint_startup_error("host", "clutch", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    let listed = || {
+        info.programs
+            .keys()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let usage = |message: String| {
+        eprint_startup_error("usage", "run", message, json);
+        ExitCode::from(1)
+    };
+    if info.programs.is_empty() {
+        return usage(format!(
+            "{path} has no programs to run: its clutch.toml lists none in [programs]"
+        ));
+    }
+    let Some(name) = program.or(info.default_program.as_deref()) else {
+        return usage(format!(
+            "{path} has several programs and no default-program; name one, as {path}:<program>: {}",
+            listed()
+        ));
+    };
+    let Some(module) = info.programs.get(name) else {
+        return usage(format!(
+            "{path} has no program `{name}`; its programs are {}",
+            listed()
+        ));
+    };
+    let slug_home = slug::slug_home();
+    let (vm, loader) = match slug::build_clutch_host_vm(
+        Path::new(path),
+        &info,
+        slug_home.as_deref(),
+        program_arguments,
+        module,
+    ) {
+        Ok(host) => host,
+        Err(error) => {
+            eprint_startup_error("host", "clutch", error.to_string(), json);
+            return ExitCode::from(1);
+        }
+    };
+    let source = match loader.resolve_module(module) {
+        Ok(source) => source,
+        Err(error) => {
+            eprint_startup_error("io", "entry_read", error.to_string(), json);
+            return ExitCode::from(1);
+        }
+    };
+    execute(
+        vm,
+        &loader,
+        source.key.as_str(),
+        &source.text,
+        module,
+        json,
+        allow_unexported,
+    )
+}
+
+/// Compiles the entry program `source`, read from `resolved_path`, as the
+/// module `entry_module`, and runs it.
+fn execute(
+    mut vm: Vm,
+    loader: &DesktopLoader,
+    resolved_path: &str,
+    source: &str,
+    entry_module: &str,
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
     if allow_unexported {
         loader.grant(slug_vm::DESCRIBE_UNEXPORTED);
     }
-    let resolved_path = resolved_path.to_string_lossy();
-    let mut program = match loader.compile_source(&resolved_path, &source) {
+    let mut program = match loader.compile_source(resolved_path, source) {
         Ok(program) => program,
         Err(error) => {
-            eprint_source_error(&error, &resolved_path, &source, json);
+            eprint_source_error(&error, resolved_path, source, json);
             return ExitCode::from(1);
         }
     };
@@ -690,7 +810,7 @@ fn run(path: &str, program_arguments: &[String], json: bool, allow_unexported: b
             exit_status(program.has_entrypoint(), &result, json)
         }
         Err(error) => {
-            eprint_runtime_error(&error, &resolved_path, &source, json);
+            eprint_runtime_error(&error, resolved_path, source, json);
             ExitCode::from(1)
         }
     }

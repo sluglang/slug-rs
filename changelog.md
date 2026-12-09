@@ -16,6 +16,11 @@
   256 MiB in all), and names a module in one `<archive>!/<member>`. A
   module in an archive imports by identity only. Native clutches cannot be
   archives yet.
+- `slug app.clutch[:program] [arguments...]` runs a program of a clutch
+  directory or archive, the default one when none is named. The clutch
+  layers over the installed ones; imports find only the library and
+  clutches; configuration adds the clutch's own `slug.toml` under the
+  working directory's project.
 
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and

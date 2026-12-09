@@ -63,6 +63,11 @@ fully-qualified key.
 Both TOML files are optional. An unavailable or malformed optional TOML file contributes no values and does not expose a
 host parsing failure to the Slug program.
 
+A program a clutch runs (`slug app.clutch[:program]`, see
+[Running a clutch](../reference/clutches.md#running-a-clutch)) adds the clutch's own `slug.toml` between the library and
+project TOML. Its project TOML is the `slug.toml` of the project found from the working directory, which supplies
+configuration only. Its entry module is the program's module, so `--port 8080` sets `<module>.port`.
+
 ## Project root
 
 A `slug.toml` file marks a project root, even an empty one. Unless the host selects a module root, the runner looks for

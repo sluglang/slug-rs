@@ -53,6 +53,42 @@ impl Configuration {
             merge_toml(&mut values, &slug_home.join("lib/slug.toml"));
         }
         merge_toml(&mut values, &module_root.join("slug.toml"));
+        Self::complete(values, environment, arguments, entry_module)
+    }
+
+    /// Collects configuration for a program a clutch runs: the library
+    /// TOML, then `clutch_toml`, the text of the clutch's own `slug.toml`,
+    /// then the `slug.toml` at `project_root`, the project of the working
+    /// directory, then the environment and `arguments`.
+    #[must_use]
+    pub fn load_for_clutch(
+        clutch_toml: Option<&str>,
+        project_root: Option<&Path>,
+        slug_home: Option<&Path>,
+        environment: impl IntoIterator<Item = (String, String)>,
+        arguments: &[String],
+        entry_module: &str,
+    ) -> Self {
+        let mut values = HashMap::new();
+        if let Some(slug_home) = slug_home {
+            merge_toml(&mut values, &slug_home.join("lib/slug.toml"));
+        }
+        if let Some(source) = clutch_toml {
+            merge_toml_source(&mut values, source);
+        }
+        if let Some(project_root) = project_root {
+            merge_toml(&mut values, &project_root.join("slug.toml"));
+        }
+        Self::complete(values, environment, arguments, entry_module)
+    }
+
+    /// Adds the environment and argument sources over the TOML `values`.
+    fn complete(
+        mut values: HashMap<String, ConfigurationValue>,
+        environment: impl IntoIterator<Item = (String, String)>,
+        arguments: &[String],
+        entry_module: &str,
+    ) -> Self {
         for (name, value) in environment {
             if let Some(key) = name.strip_prefix("SLUG__") {
                 values.insert(key.replace("__", "."), ConfigurationValue::Text(value));
@@ -166,13 +202,15 @@ fn convert_text(value: &str, fallback: &Value) -> Value {
 }
 
 fn merge_toml(values: &mut HashMap<String, ConfigurationValue>, path: &Path) {
-    let Ok(source) = fs::read_to_string(path) else {
-        return;
-    };
-    let Ok(document) = source.parse::<toml::Value>() else {
-        return;
-    };
-    flatten_toml(values, "", &document);
+    if let Ok(source) = fs::read_to_string(path) {
+        merge_toml_source(values, &source);
+    }
+}
+
+fn merge_toml_source(values: &mut HashMap<String, ConfigurationValue>, source: &str) {
+    if let Ok(document) = source.parse::<toml::Value>() {
+        flatten_toml(values, "", &document);
+    }
 }
 
 fn flatten_toml(

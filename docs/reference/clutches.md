@@ -215,6 +215,32 @@ A module in an archive is named `<archive>!/<member>`, such as
 stack traces. It imports by identity only: the importer's directory and the
 project root are not searched for it, only the library root and clutches.
 
+## Running a clutch
+
+```text
+slug path/to/app.clutch[:program] [arguments...]
+```
+
+runs a program of a clutch directory or archive: the one named, or the
+default one (see [programs](#local-clutch-identity)). A clutch with no
+programs, an unknown program, or several programs and no default is a usage
+error that lists the programs. The program's module is the entry program: it
+runs under the [entrypoint rule](../decisions/2026-08-30-main-argument-entrypoints.md),
+receives the arguments, and scopes undotted options.
+
+The clutch is layered over the installed repository, as a project's are,
+so it cannot replace an installed module; when the installed repository
+already indexes it, it is used from there. No project clutches are read, and
+imports find only the library root and clutches, not the working directory.
+Configuration comes from the library's `slug.toml`, the clutch's own, the
+working directory's project, the environment, and the arguments; see
+[configuration](../language/configuration.md#sources-and-precedence).
+
+A program's module should not declare `foreign` functions: run as the entry
+program, its native library is not activated, and calling one reports that
+the foreign function is not registered. Such code belongs in a module the
+program imports.
+
 ## Repository index and resolution
 
 `$SLUG_HOME/clutch/manifest.toml` is the explicit local repository index. Its

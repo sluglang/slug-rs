@@ -69,20 +69,23 @@ This plan implements
 
 ## 4. Running a clutch
 
-- [ ] In `main.rs`, treat an entry argument ending in `.clutch`, with an
+- [x] In `main.rs`, treat an entry argument ending in `.clutch`, with an
   optional `:program`, as a clutch run. Accept both archives and
   directories.
-- [ ] In `host.rs`, layer the clutch over home, skipping the layer when
+- [x] In `host.rs`, layer the clutch over home, skipping the layer when
   home already indexes the same clutch, and read no project clutch layer.
-- [ ] Configuration sources: library TOML, clutch `slug.toml`, the
+- [x] Configuration sources: library TOML, clutch `slug.toml`, the
   working-directory project `slug.toml`, environment, and arguments.
   Update `language/configuration.md`.
-- [ ] Usage errors: unknown program (list the programs), no default (list
+- [x] Usage errors: unknown program (list the programs), no default (list
   them), no programs.
-- [ ] CLI tests: default and named programs from a directory and from an
+- [x] CLI tests: default and named programs from a directory and from an
   archive; arguments reach `main`; conflict with an installed module;
   configuration precedence; an archive run from another working directory.
-- [ ] Add the new form to `slug --help`.
+- [x] Add the new form to `slug --help`.
+- [x] Known limit, documented: a program's own module cannot declare
+  `foreign` functions, since the entry program is compiled from source
+  and no activation is staged for it.
 
 ## 5. `slug pack`
 
