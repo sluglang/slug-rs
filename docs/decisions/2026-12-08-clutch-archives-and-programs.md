@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-08). Implementation: [clutch archives](../planning/clutch-archives.md).
+Accepted (2026-12-08). Implementation: [clutch archives](../planning/clutch-archives.md).
 
 ## Context
 
@@ -129,10 +129,11 @@ lists its programs. A clutch with no programs reports a usage error saying
 so.
 
 - **Layers.** The run indexes the home repository, then the clutch as a
-  layer of its own. The one-provider-per-identity rule applies, so a clutch
-  cannot replace an installed module. When the home repository already
-  indexes that same clutch, by canonical path, the clutch is not layered
-  over itself. No project clutch layer is read.
+  layer of its own. An installed clutch with the same `name` is set aside
+  for the run, whole: all its modules and test modules, so the two are
+  never mixed. Otherwise the one-provider-per-identity rule applies, so a
+  clutch cannot take over a module of an installed clutch of another name.
+  No project clutch layer is read.
 - **Configuration.** The configuration sources are, from lowest to highest
   precedence: library TOML, the clutch's root `slug.toml`, the `slug.toml`
   of the project found by the marker search from the working directory,
@@ -167,6 +168,12 @@ working directory when no output directory is given. Packing:
 - A runnable clutch is one file. `./slug.games.crawl-0.1.0.clutch --port=8080`
   runs Crawl on any machine with a recent enough Slug, and an installed
   repository can index archives beside directories.
+- Running a clutch is the whole-clutch override the
+  [layered repositories](2026-11-15-layered-clutch-repositories.md)
+  decision left open, and only for a run: a newer archive of an installed
+  clutch, such as Crawl, which every installation ships, runs in its place.
+  Added during implementation, when the strict rule turned out to stop a
+  packed Crawl running anywhere. Project layers keep the strict rule.
 - The archive's file name tells a user what it is and which version it is.
   A renamed archive fails to load instead of naming the wrong thing.
 - Relative imports inside an archive do not work. A clutch that depends on

@@ -47,6 +47,20 @@ impl ClutchRoot {
         }
     }
 
+    /// The clutch's name as its path spells it: a directory's name without
+    /// `.clutch`, or an archive's up to its version. Indexing checks that the
+    /// manifest agrees.
+    pub(crate) fn clutch_name(&self) -> Option<String> {
+        let stem = self.path().file_name()?.to_str()?.strip_suffix(".clutch")?;
+        Some(match self {
+            Self::Directory(_) => stem.to_owned(),
+            Self::Archive(_) => stem
+                .split_once('-')
+                .map_or(stem, |(name, _)| name)
+                .to_owned(),
+        })
+    }
+
     /// Where the clutch's manifest is, for diagnostics.
     pub(crate) fn manifest_location(&self) -> PathBuf {
         match self {

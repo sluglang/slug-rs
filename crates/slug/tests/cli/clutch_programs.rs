@@ -182,9 +182,68 @@ fn reports_clutches_without_the_program_asked_for() {
 }
 
 #[test]
-fn a_clutch_cannot_replace_an_installed_module_but_may_be_installed_itself() {
+fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
     let root = scratch("layers");
     let work = root.join("work");
+    let home = root.join("home");
+    let mut installed = demo_files(MANIFEST);
+    installed.insert(
+        "slug.toml".into(),
+        b"[demo.hello]\nname = \"installed\"\n".to_vec(),
+    );
+    installed.insert(
+        "tests/hello.slug".into(),
+        b"export val ok = true\n".to_vec(),
+    );
+    installed.insert(
+        "clutch.toml".into(),
+        format!("{MANIFEST}\n[tests]\nfiles = [\"tests/hello.slug\"]\n").into_bytes(),
+    );
+    write_directory(&home.join("clutch/demo.clutch"), &installed);
+    fs::write(
+        home.join("clutch/manifest.toml"),
+        "[modules]\n\"demo.hello\" = \"demo.clutch\"\n\"demo.greet\" = \"demo.clutch\"\n\"demo.fail\" = \"demo.clutch\"\n",
+    )
+    .expect("write home repository");
+    let run = |clutch: &Path| {
+        let output = slug()
+            .current_dir(&work)
+            .env("SLUG_HOME", &home)
+            .arg(clutch)
+            .output()
+            .expect("run a clutch");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    // The installed clutch runs from where it is installed.
+    let (status, stdout, stderr) = run(&home.join("clutch/demo.clutch"));
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hello, installed\n[]\n");
+
+    // An archive of the same name runs in its place, modules and all.
+    let mut newer = demo_files(MANIFEST);
+    newer.insert(
+        "modules/greet.slug".into(),
+        b"export val greet = fn(name:str) { \"hi again, \" + name }\n".to_vec(),
+    );
+    write_archive(&root.join("demo-0.1.0.clutch"), &newer);
+    let (status, stdout, stderr) = run(&root.join("demo-0.1.0.clutch"));
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hi again, clutch\n[]\n");
+
+    // A clutch of another name cannot take over a module the installed
+    // clutch provides.
+    let other = MANIFEST.replace("name = \"demo\"", "name = \"other\"");
+    write_archive(&root.join("other-0.1.0.clutch"), &demo_files(&other));
+    let (status, _, stderr) = run(&root.join("other-0.1.0.clutch"));
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("is provided by both"), "{stderr}");
+
+    // Nor can it take over a standard module.
     let replacing = MANIFEST.replace(
         "\"demo.greet\" =",
         "\"slug.std\" = { source = \"modules/greet.slug\" }\n\"demo.greet\" =",
@@ -195,31 +254,6 @@ fn a_clutch_cannot_replace_an_installed_module_but_may_be_installed_itself() {
     assert!(
         stderr.contains("module `slug.std` is provided by both"),
         "{stderr}"
-    );
-
-    // A clutch the installed repository indexes runs from there.
-    let home = root.join("home");
-    write_directory(&home.join("clutch/demo.clutch"), &demo_files(MANIFEST));
-    fs::write(
-        home.join("clutch/manifest.toml"),
-        "[modules]\n\"demo.hello\" = \"demo.clutch\"\n\"demo.greet\" = \"demo.clutch\"\n\"demo.fail\" = \"demo.clutch\"\n",
-    )
-    .expect("write home repository");
-    let output = slug()
-        .current_dir(&work)
-        .env("SLUG_HOME", &home)
-        .arg(home.join("clutch/demo.clutch"))
-        .output()
-        .expect("run an installed clutch");
-    assert_eq!(
-        output.status.code(),
-        Some(7),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        "hello, clutch\n[]\n"
     );
     fs::remove_dir_all(root).expect("remove scratch directory");
 }

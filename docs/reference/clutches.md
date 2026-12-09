@@ -228,9 +228,10 @@ error that lists the programs. The program's module is the entry program: it
 runs under the [entrypoint rule](../decisions/2026-08-30-main-argument-entrypoints.md),
 receives the arguments, and scopes undotted options.
 
-The clutch is layered over the installed repository, as a project's are,
-so it cannot replace an installed module; when the installed repository
-already indexes it, it is used from there. No project clutches are read, and
+The clutch is layered over the installed repository, in place of an
+installed clutch of the same `name`, which is set aside whole for the run.
+A module that an installed clutch of another name provides is still a
+startup error, as for a project. No project clutches are read, and
 imports find only the library root and clutches, not the working directory.
 Configuration comes from the library's `slug.toml`, the clutch's own, the
 working directory's project, the environment, and the arguments; see

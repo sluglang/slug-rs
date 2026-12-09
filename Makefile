@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-clutches bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check check ci
+.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check check ci
 
 fmt:
 	cargo fmt --all
@@ -98,6 +98,11 @@ test-clutches:
 	SLUG_HOME=$(CURDIR) target/debug/slug compile clutch/slug.text.markdown.clutch/tests/compiled.slug target/slug-text-markdown-tests.cslug
 	SLUG_HOME=$(CURDIR) target/debug/slug run target/slug-text-markdown-tests.cslug
 
+# Crawl packed as a clutch archive and served from it.
+test-crawl-archive:
+	cargo build -p slug
+	python3 -I scripts/crawl-archive-smoke.py target/debug/slug
+
 bench-native-scalar:
 	sh scripts/benchmark-native-scalar.sh
 
@@ -138,6 +143,6 @@ docs-generate:
 docs-check:
 	sh scripts/docs-check.sh
 
-check: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all docs-check test-clutches
+check: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all docs-check test-clutches test-crawl-archive
 
 ci: check

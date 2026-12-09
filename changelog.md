@@ -18,14 +18,20 @@
   archives yet.
 - `slug app.clutch[:program] [arguments...]` runs a program of a clutch
   directory or archive, the default one when none is named. The clutch
-  layers over the installed ones; imports find only the library and
-  clutches; configuration adds the clutch's own `slug.toml` under the
-  working directory's project.
+  layers over the installed ones, in place of an installed clutch of its
+  name; imports find only the library and clutches; configuration adds the
+  clutch's own `slug.toml` under the working directory's project.
 - `slug pack app.clutch [output-directory]` packs a clutch directory as
   `<name>-<version>.clutch`, the same bytes for the same files, with a
   `#!/usr/bin/env slug` line and the executable bit when it has programs.
   It compiles every module from the archive it wrote, so a relative import
   fails there, and leaves nothing behind when packing fails.
+- **Breaking:** Crawl's server is the clutch's program `play`, the module
+  `slug.games.crawl.play` (was `play.slug`): run it with
+  `slug clutch/slug.games.crawl.clutch`, or pack it and run
+  `./slug.games.crawl-0.6.0.clutch`. Its options' configuration keys are
+  now `slug.games.crawl.play.*` (were `play.*`). `make check` packs Crawl
+  and serves its first page from the archive.
 
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and

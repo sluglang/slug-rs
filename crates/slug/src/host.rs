@@ -671,7 +671,7 @@ fn home_repository(home: Option<&Path>) -> Result<ClutchRepository, ClutchReposi
 
 /// Builds the host VM for a program that the clutch at `clutch`, described
 /// by `info`, runs, whose module is `entry_module`. The clutch is layered
-/// over the installed clutches, unless they already include it, and imports
+/// over the installed clutches, in place of any of its name, and imports
 /// find only the library and clutches. Configuration comes from the
 /// library, the clutch's `slug.toml`, the project of the working directory,
 /// the environment, and `program_arguments`.
@@ -696,10 +696,10 @@ pub fn build_clutch_host_vm(
         program_arguments,
         entry_module,
     );
-    let mut clutches = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?;
-    if !clutches.indexes_clutch(clutch) {
-        clutches = clutches.layer(ClutchRepository::from_clutch(clutch)?)?;
-    }
+    // The clutch runs in place of an installed clutch of its name, if any.
+    let clutches = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?
+        .without_clutch(&info.name)
+        .layer(ClutchRepository::from_clutch(clutch)?)?;
     let resolver =
         DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
             .without_project_modules();

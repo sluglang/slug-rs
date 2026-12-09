@@ -101,12 +101,16 @@ This plan implements
 
 ## 6. Crawl as the first user
 
-- [ ] Move `play.slug` to `modules/play.slug` as `slug.games.crawl.play`.
+- [x] Move `play.slug` to `modules/play.slug` as `slug.games.crawl.play`.
   Add `name`, `version`, and `[programs]`, and index the new module in
   `clutch/manifest.toml`.
-- [ ] Update docs and scripts that run `play.slug`.
-- [ ] CI smoke test: pack Crawl, then run the archive from a temporary
+- [x] Update docs and scripts that run `play.slug`.
+- [x] CI smoke test: pack Crawl, then run the archive from a temporary
   directory against a fresh database, check that it serves the first page,
-  and stop it.
-- [ ] Changelog entry; `README.md` section on running and packing clutches;
+  and stop it (`scripts/crawl-archive-smoke.py`, `make test-crawl-archive`,
+  part of `make check`).
+- [x] A run sets aside an installed clutch of the same name, decided
+  during this step: every installation ships Crawl, so under the strict
+  rule its archive could run nowhere.
+- [x] Changelog entry; `README.md` section on running and packing clutches;
   mark the decision Accepted.

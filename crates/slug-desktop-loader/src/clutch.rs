@@ -336,15 +336,18 @@ impl ClutchRepository {
         })
     }
 
-    /// Whether this repository indexes the clutch at `path`.
+    /// This repository without the clutch named `name`: none of its
+    /// modules or test modules, as when a clutch of that name runs in its
+    /// place.
     #[must_use]
-    pub fn indexes_clutch(&self, path: &Path) -> bool {
-        let Ok(path) = fs::canonicalize(path) else {
-            return false;
-        };
-        self.providers
-            .values()
-            .any(|root| fs::canonicalize(root.path()).is_ok_and(|root| root == path))
+    pub fn without_clutch(mut self, name: &str) -> Self {
+        let named = |root: &ClutchRoot| root.clutch_name().as_deref() == Some(name);
+        self.providers.retain(|_, root| !named(root));
+        self.tests.retain(|_, (root, _)| !named(root));
+        let (providers, tests) = (&self.providers, &self.tests);
+        self.manifests
+            .retain(|module, _| providers.contains_key(module) || tests.contains_key(module));
+        self
     }
 
     /// Where the provider or test module indexed under `name` comes from.
