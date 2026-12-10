@@ -9,7 +9,7 @@
 # ships unchanged as assets/htmx.js (htmx 2.0.4, Zero-Clause BSD). Its
 # program, play, serves the game: `slug slug.games.crawl.clutch`.
 name = "slug.games.crawl"
-version = "0.6.0"
+version = "0.7.0"
 
 [modules]
 "slug.games.crawl" = { source = "modules/game.slug" }

@@ -155,8 +155,8 @@ on any machine with Slug installed:
 
 ```sh
 slug clutch/slug.games.crawl.clutch --port=8080      # Crawl, from its directory
-slug pack clutch/slug.games.crawl.clutch             # writes slug.games.crawl-0.6.0.clutch
-./slug.games.crawl-0.6.0.clutch --port=8080          # the same, from the archive
+slug pack clutch/slug.games.crawl.clutch             # writes slug.games.crawl-0.7.0.clutch
+./slug.games.crawl-0.7.0.clutch --port=8080          # the same, from the archive
 ```
 
 An archive uses the installed clutches for everything it imports, and runs

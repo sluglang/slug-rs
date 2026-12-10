@@ -3,7 +3,7 @@
 # verification over secp256k1, by bitcoin-core's libsecp256k1, vendored in
 # native/vendor (see VENDOR.md).
 name = "slug.crypto"
-version = "0.6.0"
+version = "0.7.0"
 
 [modules]
 "slug.crypto.hash" = { source = "modules/hash.slug" }

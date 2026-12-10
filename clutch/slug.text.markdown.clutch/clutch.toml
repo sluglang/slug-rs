@@ -2,7 +2,7 @@
 # strikethrough, and extended autolinks, raw HTML shown as text, and link
 # and image URLs held to an allowlist. Written in Slug, with no native code.
 name = "slug.text.markdown"
-version = "0.6.0"
+version = "0.7.0"
 
 [modules]
 "slug.text.markdown" = { source = "modules/markdown.slug" }

@@ -2,11 +2,99 @@
 
 ## Unreleased
 
+## 0.7.0 (2026-12-09)
+
 - **Breaking:** `project.toml` marks a project root in place of
   `slug.toml`, which is now configuration only. Add a `project.toml`, empty
   or with the project's `name`, `version`, `requires-slug`, and
   `[programs]`, to every project; its `requires-slug` is checked on every
   run.
+- **Breaking:** Crawl's server is the clutch's program `play`, the module
+  `slug.games.crawl.play` (was `play.slug`): run it with
+  `slug clutch/slug.games.crawl.clutch`, or pack it and run
+  `./slug.games.crawl-0.7.0.clutch`. Its options' configuration keys are
+  now `slug.games.crawl.play.*` (were `play.*`). `make check` packs Crawl
+  and serves its first page from the archive.
+- **Breaking:** a function whose result at a type parameter the checker
+  cannot prove, as one giving back what an untyped helper returns, is a
+  type mismatch; its callers used to check the result.
+- **Breaking:** a bare `fn` no longer serves where a function type is
+  expected: `val g:fn<num, num> = f` for an `f:fn`, or passing it to a
+  `fn<...>` parameter, is a type mismatch, since no check can establish what
+  it takes or returns. A call through a bare `fn` or with a spread argument
+  to a function with a parameter no entry check can establish, a `fn<...>`,
+  `sink<T>`, `source<T>`, or `task<T>`, or a generic struct or enum holding
+  one, is the run-time error `annotation_mismatch` naming the parameter.
+  `@testWith` examples of such functions, as `slug.std`'s `map` and
+  `filter`, move to `@test` functions; `slug.test`'s `runTest` takes a bare
+  `fn`.
+- **Breaking:** what host code gives is checked in full where it enters. A
+  `foreign` result is checked against its annotation deeply, as `as` checks:
+  a `list<str>` result holding a number is an `annotation_mismatch` naming
+  the part, where only its kind was checked. A value a native producer
+  sends into a `sink<T>` given to a `foreign` function is checked against
+  `T`: one that is not a `T` is `invalid` to C, `NativeProducerStatus::
+  Invalid` to Rust, and is not sent. A non-builtin `foreign` parameter that
+  is a sink of a type parameter, which fixes no type to check those sends
+  against, is the compile error `uncheckable_conversion`.
+- **Breaking:** `as` no longer converts to `fn<...>`, `task<T>`, `sink<T>`,
+  or `source<T>`, which it checked only to be a function, task, or channel
+  end: it is the compile error `uncheckable_conversion`. Convert to the bare
+  `fn`, `task`, `sink`, or `source`; a call through a bare `fn` gives
+  `any|nil`, and the function called checks its arguments on entry. A
+  `foreign` declaration outside the host's builtin contract cannot give such
+  a result, or one at a type parameter. A call of a conversion to the bare
+  `fn`, as `(v as fn)(1)`, compiles, and a bare `fn` is no longer reported
+  as a value with no type.
+- **Breaking:** a channel is a pair of ends. `chan<T>(capacity)` returns
+  `[sink<T>, source<T>]`: `val [jobs, queue] = chan<num>(8)`. `send`,
+  `trySend`, and `select`'s `send` case take a `sink<T>`; `recv`, `tryRecv`,
+  and `select`'s `recv` case take a `source<T>`. A sink is contravariant and
+  a source covariant, so a handler's `source<str>` is an `http.Answer`'s
+  `source<str|bytes>` body. Both ends can be shared and closed, and close
+  the same channel. The type `chan<T>` is removed, with the bare `chan`,
+  which accepted a send of any value into a typed channel: the bare `source`
+  gives `any|nil`, and the bare `sink` can only be closed. `match` tests
+  `sink` and `source`. `slug.io.stdin.readLines`, `slug.os.signal.notify`,
+  `slug.io.fs.ready`, and `slug.net.tcp.chunks` give sources; a `foreign`
+  function that publishes, and a native `producer` argument, take a
+  `sink<T>`. A `select` send case now checks its value against the sink's
+  type, which it did not. `.cslug` moves to format 3
+  ([trusted types are proven or checked](docs/decisions/2026-12-07-trusted-types-proven-or-checked.md)).
+- **Breaking:** `as` converts only to a type a run-time check can establish:
+  a conversion to a type that holds a type parameter, as `data as list<T>`,
+  is the compile error `uncheckable_conversion`, as no check can see an
+  erased type parameter; a function body giving back a value of type
+  `any|nil` as a `T` is a type mismatch. `slug.test.assertType<T>(value)` is
+  removed: write `value as T` with the concrete type. `slug.db.sqlite.query`
+  and `slug.db.sqlite.statement.query` return `list<sqlite.Row>`: convert the
+  rows where they are used, `sqlite.query(db, sql) as list<{id: num}>`,
+  which checks each.
+- **Breaking:** a call through a value of a function type gives exactly its
+  type's parameters, positionally. One with another number of arguments, or
+  a named argument, is a compile error saying so, as ``"`f` is a fn<num,
+  num>, which takes 1 argument, but this call gives 2"``. It was left to run
+  time: a call whose result was used reported the misleading "what `f`
+  returns has no type", and one whose result was discarded compiled and
+  failed with `arity` when it ran, or ran when the function held accepted
+  more.
+- **Breaking:** an `import` whose module names are not all string literals
+  names the exports it uses as a record type, `import<{map: fn<list<num>,
+  list<num>, fn<num, num>>}>(prefix + "std")`, and its value is of that
+  type, holding those exports only. When it runs, before any of its modules'
+  code does, the host checks the modules' exports' static types against it,
+  a declared function through its signatures; one that does not fit is an
+  `annotation_mismatch` at the import. Its functions are then proven, where
+  a member converted with `as` was checked only to be a function. A computed
+  import without one, which was a `map<str, any|nil>`, is the compile error
+  `untyped_import`. With its names written out, `import<I>(...)` is checked
+  when it compiles. A host running `.cslug` artifacts, which has no modules'
+  types, rejects a computed interface import with a module error
+  ([computed imports are checked against an interface](docs/decisions/2026-12-06-interface-checked-computed-imports.md)).
+  The agent evaluation's review fixture 05 is the one source changed.
+- **Breaking:** `.cslug` artifacts are format version 2: each function
+  records its annotated result's signature. Version-1 artifacts are
+  rejected; compile them again from source.
 - A clutch's `clutch.toml` can state its `name` (which must match its
   directory), its `version` (`MAJOR.MINOR.PATCH`), and `requires-slug`, the
   lowest Slug it runs on; an older Slug reports an error naming both
@@ -41,104 +129,12 @@
 - The module `main` is private to its clutch: no repository indexes it,
   and only its own clutch's modules and the entry program import it, so
   every app can have one.
-- **Breaking:** Crawl's server is the clutch's program `play`, the module
-  `slug.games.crawl.play` (was `play.slug`): run it with
-  `slug clutch/slug.games.crawl.clutch`, or pack it and run
-  `./slug.games.crawl-0.6.0.clutch`. Its options' configuration keys are
-  now `slug.games.crawl.play.*` (were `play.*`). `make check` packs Crawl
-  and serves its first page from the archive.
-
 - Calls through a value of a function type check no result and enter past
   the function's entry checks, as a direct call does; receives and
   `await`s check nothing; generic calls check no result. Every such value
   is proven, so the parametricity analysis, which let function literals
   given to `map` and its kin skip their entry checks, is gone, and with it
   `CallPositionalResult` and chunk result signatures.
-- **Breaking:** a function whose result at a type parameter the checker
-  cannot prove, as one giving back what an untyped helper returns, is a
-  type mismatch; its callers used to check the result.
-
-- **Breaking:** a bare `fn` no longer serves where a function type is
-  expected: `val g:fn<num, num> = f` for an `f:fn`, or passing it to a
-  `fn<...>` parameter, is a type mismatch, since no check can establish what
-  it takes or returns. A call through a bare `fn` or with a spread argument
-  to a function with a parameter no entry check can establish, a `fn<...>`,
-  `sink<T>`, `source<T>`, or `task<T>`, or a generic struct or enum holding
-  one, is the run-time error `annotation_mismatch` naming the parameter.
-  `@testWith` examples of such functions, as `slug.std`'s `map` and
-  `filter`, move to `@test` functions; `slug.test`'s `runTest` takes a bare
-  `fn`.
-
-- **Breaking:** what host code gives is checked in full where it enters. A
-  `foreign` result is checked against its annotation deeply, as `as` checks:
-  a `list<str>` result holding a number is an `annotation_mismatch` naming
-  the part, where only its kind was checked. A value a native producer
-  sends into a `sink<T>` given to a `foreign` function is checked against
-  `T`: one that is not a `T` is `invalid` to C, `NativeProducerStatus::
-  Invalid` to Rust, and is not sent. A non-builtin `foreign` parameter that
-  is a sink of a type parameter, which fixes no type to check those sends
-  against, is the compile error `uncheckable_conversion`.
-
-- **Breaking:** `as` no longer converts to `fn<...>`, `task<T>`, `sink<T>`,
-  or `source<T>`, which it checked only to be a function, task, or channel
-  end: it is the compile error `uncheckable_conversion`. Convert to the bare
-  `fn`, `task`, `sink`, or `source`; a call through a bare `fn` gives
-  `any|nil`, and the function called checks its arguments on entry. A
-  `foreign` declaration outside the host's builtin contract cannot give such
-  a result, or one at a type parameter. A call of a conversion to the bare
-  `fn`, as `(v as fn)(1)`, compiles, and a bare `fn` is no longer reported
-  as a value with no type.
-
-- **Breaking:** a channel is a pair of ends. `chan<T>(capacity)` returns
-  `[sink<T>, source<T>]`: `val [jobs, queue] = chan<num>(8)`. `send`,
-  `trySend`, and `select`'s `send` case take a `sink<T>`; `recv`, `tryRecv`,
-  and `select`'s `recv` case take a `source<T>`. A sink is contravariant and
-  a source covariant, so a handler's `source<str>` is an `http.Answer`'s
-  `source<str|bytes>` body. Both ends can be shared and closed, and close
-  the same channel. The type `chan<T>` is removed, with the bare `chan`,
-  which accepted a send of any value into a typed channel: the bare `source`
-  gives `any|nil`, and the bare `sink` can only be closed. `match` tests
-  `sink` and `source`. `slug.io.stdin.readLines`, `slug.os.signal.notify`,
-  `slug.io.fs.ready`, and `slug.net.tcp.chunks` give sources; a `foreign`
-  function that publishes, and a native `producer` argument, take a
-  `sink<T>`. A `select` send case now checks its value against the sink's
-  type, which it did not. `.cslug` moves to format 3
-  ([trusted types are proven or checked](docs/decisions/2026-12-07-trusted-types-proven-or-checked.md)).
-
-- **Breaking:** `as` converts only to a type a run-time check can establish:
-  a conversion to a type that holds a type parameter, as `data as list<T>`,
-  is the compile error `uncheckable_conversion`, as no check can see an
-  erased type parameter; a function body giving back a value of type
-  `any|nil` as a `T` is a type mismatch. `slug.test.assertType<T>(value)` is
-  removed: write `value as T` with the concrete type. `slug.db.sqlite.query`
-  and `slug.db.sqlite.statement.query` return `list<sqlite.Row>`: convert the
-  rows where they are used, `sqlite.query(db, sql) as list<{id: num}>`,
-  which checks each.
-
-- **Breaking:** a call through a value of a function type gives exactly its
-  type's parameters, positionally. One with another number of arguments, or
-  a named argument, is a compile error saying so, as ``"`f` is a fn<num,
-  num>, which takes 1 argument, but this call gives 2"``. It was left to run
-  time: a call whose result was used reported the misleading "what `f`
-  returns has no type", and one whose result was discarded compiled and
-  failed with `arity` when it ran, or ran when the function held accepted
-  more.
-
-- **Breaking:** an `import` whose module names are not all string literals
-  names the exports it uses as a record type, `import<{map: fn<list<num>,
-  list<num>, fn<num, num>>}>(prefix + "std")`, and its value is of that
-  type, holding those exports only. When it runs, before any of its modules'
-  code does, the host checks the modules' exports' static types against it,
-  a declared function through its signatures; one that does not fit is an
-  `annotation_mismatch` at the import. Its functions are then proven, where
-  a member converted with `as` was checked only to be a function. A computed
-  import without one, which was a `map<str, any|nil>`, is the compile error
-  `untyped_import`. With its names written out, `import<I>(...)` is checked
-  when it compiles. A host running `.cslug` artifacts, which has no modules'
-  types, rejects a computed interface import with a module error
-  ([computed imports are checked against an interface](docs/decisions/2026-12-06-interface-checked-computed-imports.md)).
-  The agent evaluation's review fixture 05 is the one source changed.
-
 - A declared function named where a function type is expected fits it
   through its signature: generic ones are instantiated, a trailing defaulted
   parameter may be left out, and a rest parameter takes what is left. `val
@@ -146,7 +142,6 @@
   for an `apply` taking a `fn<list<num>, list<num>, fn<num, num>>`, were
   rejected; a binding so declared is called as its annotation says
   ([declared functions fit function types](docs/decisions/2026-12-06-declared-functions-fit-function-types.md)).
-
 - A generic call whose argument holds a function value checks its result
   only when the callee could call such a function for a value of a type
   parameter: when its parameters give a function type, or a generic struct
@@ -158,10 +153,6 @@
   `tiny-interpreter` takes 0.85x as long (7 padded PGO rounds against
   `d1d73dfd`; tuned 0.98x, hold-outs 1.00x), 0.66x of `ac94de41` with
   function signatures deciding result checks.
-
-- **Breaking:** `.cslug` artifacts are format version 2: each function
-  records its annotated result's signature. Version-1 artifacts are
-  rejected; compile them again from source.
 - A call through a function value skips its result's check when the
   function called is a literal whose result annotation is the type the call
   checks: the function returns only such values. The interpreter and native
