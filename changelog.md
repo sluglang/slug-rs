@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `project.toml` and `clutch.toml` accept `[dependencies]`: each entry is a
+  `url` and a lowercase hex `sha256`, the hash being the dependency's
+  identity. The tables are validated and kept through `slug pack`;
+  fetching and resolving them follow in the
+  [hash-pinned dependencies](docs/decisions/2026-12-10-hash-pinned-dependencies.md)
+  decision.
+
 ## 0.7.0 (2026-12-09)
 
 - **Breaking:** `project.toml` marks a project root in place of

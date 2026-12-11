@@ -551,6 +551,51 @@ fn pack_refuses_projects_an_archive_cannot_hold() {
 }
 
 #[test]
+fn a_project_declares_dependencies_by_url_and_hash() {
+    let root = scratch("project-dependencies");
+    let project = root.join("demo");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let hash = "a".repeat(64);
+    for (dependencies, expected) in [
+        (
+            format!(
+                "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\nsha256 = \"{hash}\"\n"
+            ),
+            None,
+        ),
+        (
+            "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\n".to_string(),
+            Some("missing `sha256`"),
+        ),
+        (
+            "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\nsha256 = \"ABC\"\n"
+                .to_string(),
+            Some("`sha256` in dependency `md` must be 64 lowercase hexadecimal digits"),
+        ),
+        (
+            format!("[dependencies.md]\nurl = \"x\"\nsha256 = \"{hash}\"\nversion = \"1\"\n"),
+            Some("unknown key `version` in dependency `md`"),
+        ),
+    ] {
+        let _ = fs::remove_dir_all(&project);
+        write_project(
+            &project,
+            &format!("name = \"demo\"\nversion = \"1.0.0\"\n{dependencies}"),
+        );
+        let (status, _, stderr) = pack(&project, &out);
+        match expected {
+            None => assert_eq!(status, Some(0), "{stderr}"),
+            Some(message) => {
+                assert_eq!(status, Some(1), "{message}");
+                assert!(stderr.contains(message), "{message}: {stderr}");
+            }
+        }
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn runs_a_project_directory_as_its_archive_runs() {
     let root = scratch("run-project");
     let project = root.join("demo");
