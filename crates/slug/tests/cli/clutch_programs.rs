@@ -794,6 +794,28 @@ fn a_project_imports_only_from_its_direct_dependencies() {
         "{stderr}"
     );
 
+    // A module another importer already loaded is still checked for this
+    // importer, and so is a computed import.
+    for main in [
+        "val {greeting} = import(\"lib.mid\")\nval {word} = import(\"lib.base\")\n\
+         val main = fn(args:list) { println(greeting + word) }\n",
+        "val {greeting} = import(\"lib.mid\")\nval name = \"lib.\" + \"base\"\n\
+         val {word} = import<{word: str}>(name)\nval main = fn(args:list) { println(greeting + word) }\n",
+    ] {
+        fs::write(project.join("src/main.slug"), main).expect("write main");
+        let (status, stdout, stderr) = run();
+        assert_eq!(status, Some(1), "{main}: {stdout}");
+        assert!(
+            stderr.contains("which this project does not depend on directly"),
+            "{main}: {stderr}"
+        );
+    }
+    fs::write(
+        project.join("src/main.slug"),
+        "val {word} = import(\"lib.base\")\nval main = fn(args:list) { println(word) }\n",
+    )
+    .expect("write main");
+
     // Declaring it makes it importable.
     manifest(&format!(
         "[dependencies.base]\nurl = \"{}\"\nsha256 = \"{base_hash}\"\n",
