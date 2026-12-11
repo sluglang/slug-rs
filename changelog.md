@@ -8,6 +8,10 @@
   fetching and resolving them follow in the
   [hash-pinned dependencies](docs/decisions/2026-12-10-hash-pinned-dependencies.md)
   decision.
+- A shared, content-addressed store of clutch archives lives under
+  `SLUG_ROOT` (default `~/.slug`) at `repo/sha256/<hash>.clutch`. An archive
+  enters it only when its SHA-256 matches; `file:` URLs and paths can be
+  fetched so far. Nothing uses the store yet.
 
 ## 0.7.0 (2026-12-09)
 
