@@ -1,0 +1,308 @@
+//! The dependency commands: `add`, `remove`, `deps`, and `repo`.
+//!
+//! Each returns the text to print, or the message to report. Dependencies
+//! are edited in `project.toml` in place, keeping its comments and order.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use slug_desktop_loader::{
+    ClutchRepository, Dependency, PROJECT_FILE, read_clutch_info, read_project_dependencies,
+    resolve::{Resolved, resolve},
+    store::{Store, default_root, fetch, sha256_hex},
+};
+use toml_edit::{DocumentMut, Item, Table, value};
+
+use crate::ProgramLayout;
+
+fn store() -> Result<Store, String> {
+    default_root().map(Store::new)
+}
+
+fn offline() -> bool {
+    env::var_os("SLUG_OFFLINE").is_some_and(|value| !value.is_empty())
+}
+
+/// The root of the project the working directory is in.
+fn project_root() -> Result<PathBuf, String> {
+    ProgramLayout::discover(Path::new("."))
+        .project()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| format!("not in a project: no {PROJECT_FILE} here or above"))
+}
+
+fn read_document(root: &Path) -> Result<DocumentMut, String> {
+    let path = root.join(PROJECT_FILE);
+    fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?
+        .parse::<DocumentMut>()
+        .map_err(|error| format!("invalid TOML in {}: {error}", path.display()))
+}
+
+fn write_document(root: &Path, document: &DocumentMut) -> Result<(), String> {
+    let path = root.join(PROJECT_FILE);
+    fs::write(&path, document.to_string())
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
+
+/// Fetches `source`, a path or `file:` URL, into the store; its hash and
+/// the stored archive.
+fn install(source: &str) -> Result<(String, PathBuf), String> {
+    let bytes = fetch(source)?;
+    let sha256 = sha256_hex(&bytes);
+    let path = store()?.insert(&bytes, &sha256)?;
+    Ok((sha256, path))
+}
+
+/// The address to record for `source`: a local path made absolute, so it
+/// means the same from anywhere.
+fn recorded_address(source: &str) -> String {
+    if source.contains("://") {
+        return source.to_owned();
+    }
+    fs::canonicalize(source).map_or_else(|_| source.to_owned(), |path| path.display().to_string())
+}
+
+/// `slug add <archive> [label]`: pins the archive as a dependency of the
+/// project. The label defaults to the clutch's name.
+///
+/// # Errors
+///
+/// Returns a message when not in a project, the archive cannot be read or is
+/// not a clutch, the label or archive is already a dependency, or the closure
+/// would conflict; `project.toml` is left alone then.
+pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
+    let root = project_root()?;
+    let (sha256, path) = install(source)?;
+    let info = read_clutch_info(&path).map_err(|message| format!("{source}: {message}"))?;
+    let label = label.map_or_else(|| info.name.clone(), str::to_owned);
+    let mut dependencies = read_project_dependencies(&root)?;
+    if let Some((existing, _)) = dependencies.iter().find(|(_, d)| d.sha256 == sha256) {
+        return Err(format!(
+            "{} is already a dependency, as `{existing}`",
+            info.name
+        ));
+    }
+    if dependencies.contains_key(&label) {
+        return Err(format!(
+            "`{label}` is already a dependency; pass another label to add {} beside it",
+            info.name
+        ));
+    }
+    let dependency = Dependency {
+        url: recorded_address(source),
+        sha256: sha256.clone(),
+    };
+    dependencies.insert(label.clone(), dependency.clone());
+    resolve(&dependencies, &store()?, offline())?;
+
+    let mut document = read_document(&root)?;
+    let table = document
+        .entry("dependencies")
+        .or_insert_with(|| {
+            let mut table = Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        })
+        .as_table_mut()
+        .ok_or_else(|| format!("`dependencies` in {PROJECT_FILE} must be a table"))?;
+    let mut entry = Table::new();
+    entry["url"] = value(dependency.url);
+    entry["sha256"] = value(sha256.clone());
+    table.insert(&label, Item::Table(entry));
+    write_document(&root, &document)?;
+    let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
+    Ok(format!(
+        "added `{label}`: {}{version} sha256:{sha256}",
+        info.name
+    ))
+}
+
+/// `slug remove <label>`: drops a dependency from the project.
+///
+/// # Errors
+///
+/// Returns a message when not in a project or `label` is not a dependency.
+pub fn remove(label: &str) -> Result<String, String> {
+    let root = project_root()?;
+    let mut document = read_document(&root)?;
+    let removed = document
+        .get_mut("dependencies")
+        .and_then(Item::as_table_mut)
+        .and_then(|table| table.remove(label));
+    if removed.is_none() {
+        let known = read_project_dependencies(&root)?
+            .into_keys()
+            .map(|label| format!("`{label}`"))
+            .collect::<Vec<_>>();
+        return Err(if known.is_empty() {
+            format!("`{label}` is not a dependency: the project has none")
+        } else {
+            format!(
+                "`{label}` is not a dependency; this project's are {}",
+                known.join(", ")
+            )
+        });
+    }
+    if document
+        .get("dependencies")
+        .and_then(Item::as_table)
+        .is_some_and(Table::is_empty)
+    {
+        document.remove("dependencies");
+    }
+    write_document(&root, &document)?;
+    Ok(format!("removed `{label}`"))
+}
+
+fn resolve_project() -> Result<Resolved, String> {
+    let root = project_root()?;
+    resolve(&read_project_dependencies(&root)?, &store()?, offline())
+}
+
+/// `slug deps fetch`: brings the whole closure into the store, so a later
+/// run needs no network.
+///
+/// # Errors
+///
+/// Returns a message when resolution fails.
+pub fn deps_fetch() -> Result<String, String> {
+    let resolved = resolve_project()?;
+    Ok(format!("{} clutches in the store", resolved.clutches.len()))
+}
+
+/// `slug deps tree`: the closure, each clutch with the modules it provides.
+///
+/// # Errors
+///
+/// Returns a message when resolution fails.
+pub fn deps_tree() -> Result<String, String> {
+    let root = project_root()?;
+    let direct = read_project_dependencies(&root)?;
+    if direct.is_empty() {
+        return Ok("no dependencies".into());
+    }
+    let resolved = resolve(&direct, &store()?, offline())?;
+    let by_hash = resolved
+        .clutches
+        .iter()
+        .map(|clutch| (clutch.sha256.as_str(), clutch))
+        .collect::<BTreeMap<_, _>>();
+    let mut out = String::new();
+    let mut shown = BTreeSet::new();
+    for (label, dependency) in &direct {
+        tree_line(&mut out, 0, label, &dependency.sha256, &by_hash, &mut shown);
+    }
+    Ok(out.trim_end().to_owned())
+}
+
+fn tree_line(
+    out: &mut String,
+    depth: usize,
+    label: &str,
+    sha256: &str,
+    by_hash: &BTreeMap<&str, &slug_desktop_loader::resolve::ResolvedClutch>,
+    shown: &mut BTreeSet<String>,
+) {
+    let Some(clutch) = by_hash.get(sha256) else {
+        return;
+    };
+    let version = clutch.version.map_or_else(String::new, |v| format!(" {v}"));
+    let indent = "  ".repeat(depth);
+    let first = shown.insert(sha256.to_owned());
+    let repeat = if first { "" } else { " (shown above)" };
+    let _ = writeln!(
+        out,
+        "{indent}{label}: {}{version} sha256:{}{repeat}",
+        clutch.name,
+        &sha256[..12]
+    );
+    if !first {
+        return;
+    }
+    if let Ok(modules) = ClutchRepository::from_clutch(&clutch.path) {
+        let mut names = modules.module_names().collect::<Vec<_>>();
+        names.sort_unstable();
+        let _ = writeln!(out, "{indent}  provides {}", names.join(", "));
+    }
+    for (nested, hash) in &clutch.dependencies {
+        tree_line(out, depth + 1, nested, hash, by_hash, shown);
+    }
+}
+
+/// `slug repo install <archive>`: puts an archive in the store.
+///
+/// # Errors
+///
+/// Returns a message when the archive cannot be read or is not a clutch.
+pub fn repo_install(source: &str) -> Result<String, String> {
+    let (sha256, path) = install(source)?;
+    let info = read_clutch_info(&path).map_err(|message| {
+        let _ = fs::remove_file(&path);
+        format!("{source}: {message}")
+    })?;
+    let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
+    Ok(format!("{}{version} sha256:{sha256}", info.name))
+}
+
+/// `slug repo list`, or `slug repo find <name>` with `name`: the stored
+/// archives, each with its name and version.
+///
+/// # Errors
+///
+/// Returns a message when the store cannot be read.
+pub fn repo_list(name: Option<&str>) -> Result<String, String> {
+    let store = store()?;
+    let mut lines = Vec::new();
+    for sha256 in store.list()? {
+        let path = store.path_of(&sha256)?;
+        let (clutch, version) = read_clutch_info(&path).map_or_else(
+            |_| ("(unreadable)".to_owned(), String::new()),
+            |info| {
+                (
+                    info.name,
+                    info.version.map_or_else(String::new, |v| format!(" {v}")),
+                )
+            },
+        );
+        if name.is_none_or(|name| clutch.contains(name)) {
+            lines.push(format!("{clutch}{version} sha256:{sha256}"));
+        }
+    }
+    lines.sort();
+    Ok(if lines.is_empty() {
+        "no archives".into()
+    } else {
+        lines.join("\n")
+    })
+}
+
+/// `slug repo purge --all|<hash>...`: removes archives from the store. They
+/// are fetched again when a project needs them.
+///
+/// # Errors
+///
+/// Returns a message when asked for nothing, or an archive cannot be removed.
+pub fn repo_purge(arguments: &[String]) -> Result<String, String> {
+    let store = store()?;
+    let hashes = match arguments {
+        [] => return Err("purge needs `--all` or the hashes to remove".into()),
+        [all] if all == "--all" => store.list()?,
+        hashes => hashes
+            .iter()
+            .map(|hash| hash.strip_prefix("sha256:").unwrap_or(hash).to_owned())
+            .collect(),
+    };
+    let mut removed = 0;
+    for hash in &hashes {
+        if store.remove(hash)? {
+            removed += 1;
+        }
+    }
+    Ok(format!("removed {removed} archives"))
+}

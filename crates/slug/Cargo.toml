@@ -29,6 +29,7 @@ slug-loader = { path = "../slug-loader" }
 slug-native-tier = { path = "../slug-native-tier", optional = true }
 slug-vm = { path = "../slug-vm", default-features = false }
 toml = "0.8"
+toml_edit = "0.22"
 
 [dev-dependencies]
 slug-native-manifest = { path = "../slug-native-manifest" }

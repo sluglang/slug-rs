@@ -291,6 +291,42 @@ no programs and `src/main.slug` exists, its one program is `main`, named
 after the project, so `./ssg-0.1.0.clutch build` runs what `slug . build`
 does in the project.
 
+## Dependencies
+
+A project or clutch pins the clutches it uses in `[dependencies]`, by the
+hash of the archive. See the [decision](../decisions/2026-12-10-hash-pinned-dependencies.md)
+for the rules.
+
+```toml
+[dependencies.markdown]
+url = "/path/to/markdown-2.0.0.clutch"
+sha256 = "…64 lowercase hex digits…"
+```
+
+The `sha256` is the dependency's identity; the `url` says where to get it,
+and only paths and `file:` URLs can be fetched so far. A run fetches what the
+store lacks, checks the hash, and follows each archive's own
+`[dependencies]`. The store is `repo/sha256/` under `SLUG_ROOT`, by default
+`~/.slug`. With `SLUG_OFFLINE` set, a run fetches nothing and fails on an
+archive the store lacks. A project imports modules of its direct
+dependencies only, and a dependency those of the dependencies it declares;
+two archives providing one module are an error.
+
+```text
+slug add archive [label]      pin an archive in project.toml
+slug remove label             drop a dependency
+slug deps tree                the closure, with each clutch's modules
+slug deps fetch               fill the store for offline runs
+slug repo install archive     store an archive without pinning it
+slug repo list                the stored archives
+slug repo find name           those whose name contains `name`
+slug repo purge --all|hash... remove archives from the store
+```
+
+`add` stores the archive, writes the entry to `project.toml` with the
+comments around it kept, and checks that the closure resolves first. The
+label defaults to the clutch's name.
+
 ### The module `main`
 
 `main` is private to its clutch. A clutch may list a module named `main`,

@@ -193,7 +193,11 @@ pub(crate) fn is_sha256(text: &str) -> bool {
 
 /// The bytes at `url`: a `file:` URL or a filesystem path. Network schemes
 /// are not fetched yet.
-fn fetch(url: &str) -> Result<Vec<u8>, String> {
+///
+/// # Errors
+///
+/// Returns a message when the address is not supported or cannot be read.
+pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if let Some((scheme, _)) = url.split_once("://")
         && scheme != "file"
     {

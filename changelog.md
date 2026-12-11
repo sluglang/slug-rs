@@ -23,6 +23,9 @@
   module is an error naming the dependency to add to `[dependencies]`.
   Clutches outside `[dependencies]`, such as the installed ones, are
   unaffected.
+- `slug add`, `slug remove`, `slug deps tree|fetch`, and `slug repo
+  install|list|find|purge` manage a project's `[dependencies]` and the store.
+  `add` edits `project.toml` in place, keeping its comments.
 
 ## 0.7.0 (2026-12-09)
 

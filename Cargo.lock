@@ -661,6 +661,7 @@ dependencies = [
  "slug-nil-loader",
  "slug-vm",
  "toml",
+ "toml_edit",
 ]
 
 [[package]]
