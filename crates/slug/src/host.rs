@@ -11,7 +11,7 @@ use std::{
 use slug_desktop_loader::{
     ClutchInfo, ClutchRepository, ClutchRepositoryError, Dependency, DesktopResolver, PROJECT_FILE,
     read_project_dependencies,
-    resolve::resolve,
+    resolve::{DependencyScopes, resolve},
     store::{Store, default_root},
 };
 use slug_frontend::{
@@ -653,6 +653,7 @@ pub fn build_default_host_vm(
     {
         clutches = clutches.layer(ClutchRepository::from_manifest(&project)?)?;
     }
+    let mut scopes = None;
     if let Some(project) = layout.project() {
         let dependencies = read_project_dependencies(project).map_err(|message| {
             ClutchRepositoryError::Manifest {
@@ -660,13 +661,17 @@ pub fn build_default_host_vm(
                 message,
             }
         })?;
-        clutches = layer_dependencies(clutches, &dependencies, &project.join(PROJECT_FILE))?;
+        (clutches, scopes) =
+            layer_dependencies(clutches, &dependencies, &project.join(PROJECT_FILE))?;
     }
     let mut resolver = DesktopResolver::with_clutch_repository(
         layout.modules().to_path_buf(),
         default_library_root(slug_home),
         clutches,
     );
+    if let Some(scopes) = scopes {
+        resolver = resolver.with_dependency_scopes(scopes);
+    }
     if let Some(project) = layout.project() {
         resolver = resolver.with_project_root(project.to_path_buf());
     }
@@ -681,9 +686,9 @@ fn layer_dependencies(
     clutches: ClutchRepository,
     dependencies: &BTreeMap<String, Dependency>,
     source: &Path,
-) -> Result<ClutchRepository, ClutchRepositoryError> {
+) -> Result<(ClutchRepository, Option<DependencyScopes>), ClutchRepositoryError> {
     if dependencies.is_empty() {
-        return Ok(clutches);
+        return Ok((clutches, None));
     }
     let manifest = |message| ClutchRepositoryError::Manifest {
         path: source.to_path_buf(),
@@ -692,7 +697,7 @@ fn layer_dependencies(
     let store = Store::new(default_root().map_err(manifest)?);
     let offline = env::var_os("SLUG_OFFLINE").is_some_and(|value| !value.is_empty());
     let resolved = resolve(dependencies, &store, offline).map_err(manifest)?;
-    clutches.layer(resolved.repository)
+    Ok((clutches.layer(resolved.repository)?, Some(resolved.scopes)))
 }
 
 /// The installed clutch repository at `home`, `$SLUG_HOME/clutch`, or an
@@ -735,10 +740,13 @@ pub fn build_clutch_host_vm(
     let clutches = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?
         .without_clutch(&info.name)
         .layer(ClutchRepository::from_clutch(clutch)?)?;
-    let clutches = layer_dependencies(clutches, &info.dependencies, clutch)?;
-    let resolver =
+    let (clutches, scopes) = layer_dependencies(clutches, &info.dependencies, clutch)?;
+    let mut resolver =
         DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
             .without_project_modules();
+    if let Some(scopes) = scopes {
+        resolver = resolver.with_dependency_scopes(scopes);
+    }
     let loader = DesktopLoader::with_resolver(resolver, configuration);
     Ok((Vm::with_host(slug_vm::Shared::new(loader.clone())), loader))
 }

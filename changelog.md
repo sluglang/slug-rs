@@ -17,8 +17,12 @@
   checked against its hash, and its own `[dependencies]` are followed. The
   modules of every archive in the closure are importable; two archives
   providing one module, or one name and version pinned with two hashes, is
-  an error. `slug pack` resolves them too. Projects can import
-  transitive dependencies' modules for now; direct-only visibility follows.
+  an error. `slug pack` resolves them too.
+- A project imports only from its direct dependencies, and a dependency only
+  from the dependencies it declares: importing a transitive dependency's
+  module is an error naming the dependency to add to `[dependencies]`.
+  Clutches outside `[dependencies]`, such as the installed ones, are
+  unaffected.
 
 ## 0.7.0 (2026-12-09)
 

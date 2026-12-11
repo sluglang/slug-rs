@@ -33,6 +33,72 @@ pub struct ResolvedClutch {
     pub dependencies: BTreeMap<String, String>,
 }
 
+/// Which dependency archives each importer may import from: a project sees
+/// the modules of its direct dependencies only, and a dependency those of
+/// the dependencies it declares.
+#[derive(Clone, Debug, Default)]
+pub struct DependencyScopes {
+    /// What the project, or any importer outside the closure, may import.
+    project: Vec<PathBuf>,
+    /// Each archive of the closure, by path: how it was reached, its name,
+    /// and what it may import besides itself.
+    archives: BTreeMap<PathBuf, Scope>,
+}
+
+#[derive(Clone, Debug)]
+struct Scope {
+    via: String,
+    name: String,
+    imports: Vec<PathBuf>,
+}
+
+impl DependencyScopes {
+    /// Whether code in the archive at `importer`, or outside the closure
+    /// when `None` or not one of its archives, may import a module that
+    /// `provider` provides. A provider outside the closure is always
+    /// allowed: this governs dependencies only.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message naming the provider and who has not declared it.
+    pub fn check(
+        &self,
+        importer: Option<&std::path::Path>,
+        provider: &std::path::Path,
+        module: &str,
+    ) -> Result<(), String> {
+        let Some(target) = self.archives.get(provider) else {
+            return Ok(());
+        };
+        let scope = importer.and_then(|importer| self.archives.get(importer));
+        let (allowed, who, declared_in) = match (importer, scope) {
+            (Some(importer), Some(scope)) => {
+                if importer == provider {
+                    return Ok(());
+                }
+                (
+                    &scope.imports,
+                    format!("`{}` ({})", scope.via, scope.name),
+                    format!("the `[dependencies]` of `{}`", scope.name),
+                )
+            }
+            _ => (
+                &self.project,
+                "this project".to_owned(),
+                "`[dependencies]` in project.toml".to_owned(),
+            ),
+        };
+        if allowed.iter().any(|path| path == provider) {
+            return Ok(());
+        }
+        Err(format!(
+            "module `{module}` comes from `{}` ({}), which {who} does not depend on directly; \
+             add it to {declared_in}",
+            target.via, target.name
+        ))
+    }
+}
+
 /// A project's dependency closure, indexed.
 #[derive(Debug)]
 pub struct Resolved {
@@ -40,6 +106,8 @@ pub struct Resolved {
     pub repository: ClutchRepository,
     /// The archives, the project's own dependencies first, each once.
     pub clutches: Vec<ResolvedClutch>,
+    /// Who may import from which archive.
+    pub scopes: DependencyScopes,
 }
 
 /// Fetches into `store` what the closure of `direct` needs, unless
@@ -103,10 +171,55 @@ pub fn resolve(
                 .collect(),
         });
     }
+    let scopes = scopes_of(direct, &clutches);
     Ok(Resolved {
         repository,
         clutches,
+        scopes,
     })
+}
+
+fn scopes_of(
+    direct: &BTreeMap<String, Dependency>,
+    clutches: &[ResolvedClutch],
+) -> DependencyScopes {
+    let by_hash = clutches
+        .iter()
+        .map(|clutch| {
+            let path = std::fs::canonicalize(&clutch.path).unwrap_or_else(|_| clutch.path.clone());
+            (clutch.sha256.as_str(), path)
+        })
+        .collect::<BTreeMap<_, _>>();
+    let paths = |hashes: Vec<&str>| {
+        hashes
+            .into_iter()
+            .filter_map(|hash| by_hash.get(hash).cloned())
+            .collect::<Vec<_>>()
+    };
+    let archives = clutches
+        .iter()
+        .filter_map(|clutch| {
+            let path = by_hash.get(clutch.sha256.as_str())?.clone();
+            let imports = paths(clutch.dependencies.values().map(String::as_str).collect());
+            Some((
+                path,
+                Scope {
+                    via: clutch.via.clone(),
+                    name: clutch.name.clone(),
+                    imports,
+                },
+            ))
+        })
+        .collect();
+    DependencyScopes {
+        project: paths(
+            direct
+                .values()
+                .map(|dependency| dependency.sha256.as_str())
+                .collect(),
+        ),
+        archives,
+    }
 }
 
 /// A layering conflict in terms of the dependencies, not store paths.
