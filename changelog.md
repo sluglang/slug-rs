@@ -11,7 +11,14 @@
 - A shared, content-addressed store of clutch archives lives under
   `SLUG_ROOT` (default `~/.slug`) at `repo/sha256/<hash>.clutch`. An archive
   enters it only when its SHA-256 matches; `file:` URLs and paths can be
-  fetched so far. Nothing uses the store yet.
+  fetched so far.
+- A project's `[dependencies]` now resolve when it runs: each archive is
+  fetched into the store if missing (not when `SLUG_OFFLINE` is set),
+  checked against its hash, and its own `[dependencies]` are followed. The
+  modules of every archive in the closure are importable; two archives
+  providing one module, or one name and version pinned with two hashes, is
+  an error. `slug pack` resolves them too. Projects can import
+  transitive dependencies' modules for now; direct-only visibility follows.
 
 ## 0.7.0 (2026-12-09)
 

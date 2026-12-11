@@ -562,7 +562,7 @@ fn a_project_declares_dependencies_by_url_and_hash() {
             format!(
                 "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\nsha256 = \"{hash}\"\n"
             ),
-            None,
+            Some("`https` addresses are not supported yet"),
         ),
         (
             "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\n".to_string(),
@@ -592,6 +592,105 @@ fn a_project_declares_dependencies_by_url_and_hash() {
             }
         }
     }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_project_imports_modules_from_its_pinned_dependencies() {
+    let root = scratch("project-dependency-run");
+    let out = root.join("out");
+    let store = root.join("store");
+    fs::create_dir_all(&out).expect("create output directory");
+    let greeter = root.join("greeter.clutch");
+    write_directory(
+        &greeter,
+        &[
+            (
+                "clutch.toml",
+                "name = \"greeter\"\nversion = \"1.0.0\"\n[modules]\n\
+                 \"lib.greeter\" = { source = \"greet.slug\" }\n",
+            ),
+            (
+                "greet.slug",
+                "export val greet = fn(name:str) { \"hello, \" + name }\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    let (status, _, stderr) = pack(&greeter, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("greeter-1.0.0.clutch");
+    let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read archive"));
+
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {greet} = import(\"lib.greeter\")\nval main = fn(args:list) { println(greet(\"deps\")) }\n",
+    )
+    .expect("write main");
+    let write_manifest = |hash: &str| {
+        fs::write(
+            project.join("project.toml"),
+            format!(
+                "name = \"app\"\n[dependencies.greeter]\nurl = \"{}\"\nsha256 = \"{hash}\"\n",
+                archive.display()
+            ),
+        )
+        .expect("write project.toml");
+    };
+    let run = |offline: bool| {
+        let mut command = slug();
+        command
+            .current_dir(&project)
+            .env("SLUG_ROOT", &store)
+            .arg(".");
+        if offline {
+            command.env("SLUG_OFFLINE", "1");
+        }
+        let output = command.output().expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    write_manifest(&hash);
+    let (status, stdout, stderr) = run(true);
+    assert_eq!(status, Some(1), "offline before fetching");
+    assert!(stderr.contains("offline mode is on"), "{stderr}");
+    let (status, stdout_online, stderr) = run(false);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout_online, "hello, deps\n");
+    assert!(stdout.is_empty());
+    assert!(
+        store
+            .join("repo/sha256")
+            .join(format!("{hash}.clutch"))
+            .is_file()
+    );
+
+    // Stored, so neither the source file nor the network is needed again.
+    fs::remove_file(&archive).expect("remove source archive");
+    let (status, stdout, stderr) = run(true);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "hello, deps\n");
+
+    // A hash that is not the archive's is refused, and nothing is stored.
+    let wrong = "0".repeat(64);
+    write_manifest(&wrong);
+    let (status, _, stderr) = run(false);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("dependency `greeter`"), "{stderr}");
+    assert!(
+        !store
+            .join("repo/sha256")
+            .join(format!("{wrong}.clutch"))
+            .exists()
+    );
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 

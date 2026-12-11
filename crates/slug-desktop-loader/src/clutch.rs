@@ -869,6 +869,8 @@ pub struct ClutchInfo {
     pub default_program: Option<String>,
     /// The text of the `slug.toml` at the clutch's root, if it has one.
     pub configuration: Option<String>,
+    /// `[dependencies]`: each label and the clutch it pins.
+    pub dependencies: BTreeMap<String, Dependency>,
 }
 
 /// A clutch directory packed as an archive by [`pack_clutch`].
@@ -987,6 +989,21 @@ pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
         requires_slug,
         ..ProjectInfo::default()
     })
+}
+
+/// The `[dependencies]` of the project at project root `root`, which is all
+/// a run needs of it beyond its identity.
+///
+/// # Errors
+///
+/// Returns a message when `project.toml` cannot be read or is invalid, or a
+/// dependency is malformed.
+pub fn read_project_dependencies(root: &Path) -> Result<BTreeMap<String, Dependency>, String> {
+    let table = read_project_table(root)?;
+    table
+        .get("dependencies")
+        .map_or_else(|| Ok(BTreeMap::new()), parse_dependencies)
+        .map_err(|message| project_error(root, &message))
 }
 
 /// Reads the project at project root `root`, with its programs: those its
@@ -1302,6 +1319,7 @@ fn clutch_info(
         programs: manifest.programs,
         default_program,
         configuration,
+        dependencies: manifest.dependencies,
     }
 }
 
@@ -1315,6 +1333,9 @@ fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, S
         .and_then(|name| name.strip_suffix(".clutch"))
         .ok_or_else(|| format!("clutch root {} must end in `.clutch`", path.display()))?;
     let name = match root {
+        // An archive in the store is named by its hash, so only its manifest
+        // says what it is.
+        ClutchRoot::Archive(_) if crate::store::is_sha256(stem) => stored_archive_name(manifest)?,
         ClutchRoot::Directory(_) => {
             if let Some(name) = &manifest.name
                 && name != stem
@@ -1341,6 +1362,18 @@ fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, S
 /// The name of an archive whose file name, without `.clutch`, is `stem`:
 /// its manifest must have a `name` and `version`, which the file name must
 /// spell as `<name>-<version>`, and no native code.
+fn stored_archive_name(manifest: &ClutchManifest) -> Result<String, String> {
+    let (Some(name), Some(_)) = (&manifest.name, manifest.version) else {
+        return Err("a clutch archive's manifest must have a `name` and a `version`".into());
+    };
+    if manifest.native.is_some() {
+        return Err(
+            "native clutch archives are not supported yet; use an exploded clutch directory".into(),
+        );
+    }
+    Ok(name.clone())
+}
+
 fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String> {
     let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
