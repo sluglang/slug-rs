@@ -303,8 +303,11 @@ url = "/path/to/markdown-2.0.0.clutch"
 sha256 = "…64 lowercase hex digits…"
 ```
 
-The `sha256` is the dependency's identity; the `url` says where to get it,
-and only paths and `file:` URLs can be fetched so far. A run fetches what the
+The `sha256` is the dependency's identity; the `url` says where to get it:
+an `http:` or `https:` address, fetched by running `curl` (so the platform's
+certificates and proxy settings apply; `SLUG_CURL` names another), or a
+`file:` URL or path. A download that fails its hash is discarded, and one
+over 256 MiB is refused. A run fetches what the
 store lacks, checks the hash, and follows each archive's own
 `[dependencies]`. The store is `repo/sha256/` under `SLUG_ROOT`, by default
 `~/.slug`. With `SLUG_OFFLINE` set, a run fetches nothing and fails on an

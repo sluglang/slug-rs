@@ -8,7 +8,9 @@
 use std::{
     fmt::Write as _,
     fs,
+    io::Read as _,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 use sha2::{Digest, Sha256};
@@ -191,22 +193,94 @@ pub(crate) fn is_sha256(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The bytes at `url`: a `file:` URL or a filesystem path. Network schemes
-/// are not fetched yet.
+/// The most an archive fetched over HTTP may be: 256 MiB.
+const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
+
+/// The environment variable that names the `curl` to run, instead of the
+/// one on the path.
+pub const CURL_VARIABLE: &str = "SLUG_CURL";
+
+/// The bytes at `url`: an `http:` or `https:` address, fetched by running
+/// `curl`; or a `file:` URL or a filesystem path.
+///
+/// The bytes are untrusted until their hash is checked, so the transport
+/// needs no more care than getting them: `curl` brings the platform's
+/// certificate store and proxy settings with it.
 ///
 /// # Errors
 ///
-/// Returns a message when the address is not supported or cannot be read.
+/// Returns a message when the address is not supported, cannot be read, or
+/// `curl` is missing or fails.
 pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
-    if let Some((scheme, _)) = url.split_once("://")
-        && scheme != "file"
-    {
+    if let Some((scheme, _)) = url.split_once("://") {
+        return match scheme {
+            "http" | "https" => {
+                let curl = std::env::var(CURL_VARIABLE).unwrap_or_else(|_| "curl".to_owned());
+                fetch_with(&curl, url, MAX_DOWNLOAD)
+            }
+            "file" => read_local(url.strip_prefix("file://").unwrap_or(url)),
+            _ => Err(format!(
+                "cannot fetch {url}: `{scheme}` addresses are not supported"
+            )),
+        };
+    }
+    read_local(url)
+}
+
+fn read_local(path: &str) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|error| format!("cannot read {path}: {error}"))
+}
+
+/// Runs `curl` to fetch `url`, reading at most `limit` bytes.
+fn fetch_with(curl: &str, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let mut child = Command::new(curl)
+        .args(["--silent", "--show-error", "--fail", "--location"])
+        .args(["--max-redirs", "10", "--connect-timeout", "30"])
+        // A redirect must not leave HTTP, as to a local file.
+        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
+        .args(["--output", "-", "--url", url])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "cannot fetch {url}: `{curl}` was not found; install curl, or set {CURL_VARIABLE}"
+                )
+            } else {
+                format!("cannot fetch {url}: cannot run `{curl}`: {error}")
+            }
+        })?;
+    let mut bytes = Vec::new();
+    let read = child.stdout.take().map_or(Ok(0), |stdout| {
+        stdout.take(limit + 1).read_to_end(&mut bytes)
+    });
+    if bytes.len() as u64 > limit {
+        let _ = child.kill();
+        let _ = child.wait();
         return Err(format!(
-            "cannot fetch {url}: `{scheme}` addresses are not supported yet"
+            "cannot fetch {url}: larger than {} MiB",
+            limit / (1024 * 1024)
         ));
     }
-    let path = url.strip_prefix("file://").unwrap_or(url);
-    fs::read(path).map_err(|error| format!("cannot read {path}: {error}"))
+    let mut diagnostics = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut diagnostics);
+    }
+    let status = child
+        .wait()
+        .map_err(|error| format!("cannot fetch {url}: {error}"))?;
+    if !status.success() {
+        let reason = diagnostics.trim();
+        return Err(if reason.is_empty() {
+            format!("cannot fetch {url}: curl {status}")
+        } else {
+            format!("cannot fetch {url}: {reason}")
+        });
+    }
+    read.map_err(|error| format!("cannot fetch {url}: {error}"))?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -278,12 +352,63 @@ mod tests {
         };
         let error = store.ensure("bad", &bad, false).expect_err("missing");
         assert!(error.contains("dependency `bad`"), "{error}");
-        let web = Dependency {
-            url: "https://example.org/x.clutch".into(),
+        let ftp = Dependency {
+            url: "ftp://example.org/x.clutch".into(),
             sha256: sha256_hex(b"web"),
         };
-        let error = store.ensure("web", &web, false).expect_err("network");
-        assert!(error.contains("not supported yet"), "{error}");
+        let error = store.ensure("ftp", &ftp, false).expect_err("scheme");
+        assert!(error.contains("not supported"), "{error}");
         fs::remove_dir_all(root).expect("clean up");
+    }
+
+    /// A stand-in for `curl`: a script that prints `body`, or fails.
+    #[cfg(unix)]
+    fn fake_curl(root: &Path, script: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = root.join("curl");
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("write script");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
+        path.display().to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fetches_http_by_running_curl() {
+        let root = scratch("curl");
+        let curl = fake_curl(&root, "printf 'archive bytes'");
+        let bytes = fetch_with(&curl, "https://example.org/a.clutch", 1024).expect("fetch");
+        assert_eq!(bytes, b"archive bytes");
+        // Too large: stopped, not buffered.
+        let error = fetch_with(&curl, "https://example.org/a.clutch", 4).expect_err("limit");
+        assert!(error.contains("larger than"), "{error}");
+        // curl's own message is reported, with the address.
+        let failing = fake_curl(
+            &root,
+            "echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22",
+        );
+        let error = fetch_with(&failing, "https://example.org/a.clutch", 1024).expect_err("404");
+        assert!(
+            error.contains("https://example.org/a.clutch") && error.contains("404"),
+            "{error}"
+        );
+        // The address is passed as a value, never as an option.
+        let echo = fake_curl(
+            &root,
+            "for argument in \"$@\"; do printf '%s\\n' \"$argument\"; done",
+        );
+        let bytes = fetch_with(&echo, "-oevil", 4096).expect("fetch");
+        let text = String::from_utf8(bytes).expect("text");
+        assert!(text.contains("--url\n-oevil\n"), "{text}");
+        fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn a_missing_curl_is_reported() {
+        let error = fetch_with("slug-no-such-curl", "https://example.org/a", 1024)
+            .expect_err("not installed");
+        assert!(
+            error.contains("was not found") && error.contains(CURL_VARIABLE),
+            "{error}"
+        );
     }
 }
