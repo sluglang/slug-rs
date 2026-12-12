@@ -671,10 +671,17 @@ fn optional_table<'a>(
 
 /// Whether `url` can say where to get an archive: not empty, with no control
 /// characters or surrounding whitespace, and, when it has a scheme, no
-/// whitespace at all. A filesystem path may hold spaces.
+/// whitespace at all. A filesystem path may hold spaces. A `file:` URL takes
+/// an absolute path: `file://../x` would name a host, not a relative path.
 #[must_use]
 pub fn is_address(url: &str) -> bool {
     if url.contains("://") && url.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if let Some(path) = url.strip_prefix("file://")
+        && !path.starts_with('/')
+        && !std::path::Path::new(path).is_absolute()
+    {
         return false;
     }
     !url.is_empty() && url.trim() == url && !url.chars().any(char::is_control)
@@ -716,6 +723,8 @@ mod tests {
             "/a b/c.clutch",
             r"C:\Users\A B\c.clutch",
             "https://x/c.clutch",
+            "../c.clutch",
+            "file:///c.clutch",
         ] {
             assert!(is_address(good), "{good}");
         }
@@ -726,6 +735,7 @@ mod tests {
             "a\nb",
             "https://x/a b",
             "file:///a b",
+            "file://../c",
         ] {
             assert!(!is_address(bad), "{bad:?}");
         }

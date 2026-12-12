@@ -774,7 +774,8 @@ pub(crate) fn parse_dependencies(
         let url = string(entry, "url", &context)?;
         if !is_address(url) {
             return Err(format!(
-                "`url` in {context} must be a path, or a URL with no spaces"
+                "`url` in {context} must be a path, or a URL with no spaces; \
+                 a `file:` URL takes an absolute path"
             ));
         }
         let sha256 = string(entry, "sha256", &context)?;
@@ -832,15 +833,24 @@ pub fn check_project_dependencies(text: &str) -> Result<(), String> {
         .map_or(Ok(()), |value| parse_dependencies(value).map(drop))
 }
 
+/// Whether `url` is a filesystem path that means different files from
+/// different places.
+#[doc(hidden)]
+#[must_use]
+pub fn is_relative_path(url: &str) -> bool {
+    !url.contains("://") && Path::new(url).is_relative()
+}
+
 /// Makes each relative path of `dependencies` start from `base`, the
 /// directory of the manifest that pins them, rather than from wherever
 /// Slug was run.
-pub(crate) fn rebase_dependencies(dependencies: &mut BTreeMap<String, Dependency>, base: &Path) {
+#[doc(hidden)]
+pub fn rebase_dependencies(dependencies: &mut BTreeMap<String, Dependency>, base: &Path) {
     for dependency in dependencies.values_mut() {
-        let path = Path::new(&dependency.url);
-        if dependency.url.contains("://") || !path.is_relative() {
+        if !is_relative_path(&dependency.url) {
             continue;
         }
+        let path = Path::new(&dependency.url);
         // By component: a canonical Windows base takes no `/` or `..`.
         let mut rebased = base.to_path_buf();
         for part in path.components() {
@@ -1918,7 +1928,7 @@ fn embedded_library(clutch: &ClutchRoot, root: &Path, member: &str) -> Result<Pa
         .ok_or_else(|| format!("native library `{member}` has no file name"))?;
     // Keyed by what the archive holds, never by what its file is called:
     // the cache is shared, and a library found there is loaded as it is.
-    let directory = Store::new(default_root()?).library_cache(&archive.sha256())?;
+    let directory = Store::new(default_root()?).library_cache(archive.sha256())?;
     let library = directory.join(name);
     if library.is_file() {
         return Ok(library);

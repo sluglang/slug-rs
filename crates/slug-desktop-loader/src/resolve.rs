@@ -15,7 +15,7 @@ use std::{
 use crate::{
     clutch::{
         ClutchInfo, ClutchRepository, ClutchRepositoryError, ClutchVersion, Dependency, NativeInfo,
-        current_platform, pack_clutch,
+        current_platform, pack_clutch, rebase_dependencies,
     },
     read_clutch_info,
     store::{Store, sha256_hex},
@@ -76,13 +76,16 @@ fn pack_forks(forks: &[Fork], store: &Store) -> Result<BTreeMap<String, PackedFo
         }
         let sha256 = sha256_hex(&archive.bytes);
         let path = store.insert(&archive.bytes, &sha256)?;
+        // What the fork pins by a relative path is relative to the fork.
+        let mut info = archive.info;
+        rebase_dependencies(&mut info.dependencies, &fork.path);
         if packed
             .insert(
                 fork.name.clone(),
                 PackedFork {
                     sha256,
                     path,
-                    info: archive.info,
+                    info,
                     source: fork.path.clone(),
                 },
             )
@@ -247,7 +250,9 @@ pub fn resolve_with(
         if let Some(fork) = forks.get(&info.name) {
             used.insert(info.name.clone());
             aliases.insert(sha256.clone(), fork.sha256.clone());
-            if !seen.insert(fork.sha256.clone()) {
+            // A fork that packs to the pinned bytes is already in `seen`,
+            // as this dependency.
+            if fork.sha256 != sha256 && !seen.insert(fork.sha256.clone()) {
                 continue;
             }
             path.clone_from(&fork.path);

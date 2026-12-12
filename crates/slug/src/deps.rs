@@ -464,14 +464,28 @@ pub fn repo_purge(arguments: &[String]) -> Result<String, String> {
             .map(|hash| hash.strip_prefix("sha256:").unwrap_or(hash).to_owned())
             .collect(),
     };
-    if arguments == ["--all"] {
-        store.clear_library_cache()?;
-    }
-    let mut removed = 0;
     for hash in &hashes {
-        if store.remove(hash)? {
+        store.path_of(hash)?;
+    }
+    // A failure, such as a library in use, does not stop the rest.
+    let mut removed = 0;
+    let mut failure = None;
+    for hash in &hashes {
+        let held = store.contains(hash);
+        if let Err(message) = store.remove(hash) {
+            failure.get_or_insert(message);
+        }
+        if held && !store.contains(hash) {
             removed += 1;
         }
     }
-    Ok(format!("removed {removed} archives"))
+    if arguments == ["--all"]
+        && let Err(message) = store.clear_library_cache()
+    {
+        failure.get_or_insert(message);
+    }
+    match failure {
+        None => Ok(format!("removed {removed} archives")),
+        Some(message) => Err(format!("removed {removed} archives, but {message}")),
+    }
 }
