@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check check ci
+.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check deny check ci
 
 fmt:
 	cargo fmt --all
@@ -142,6 +142,12 @@ docs-generate:
 
 docs-check:
 	sh scripts/docs-check.sh
+
+# Advisories against, and the sources of, both lockfiles; needs `cargo-deny`.
+# Not part of `check`: an advisory published today would fail unrelated work.
+deny:
+	cargo deny check advisories sources
+	cargo deny --manifest-path firmware/slug-esp32-s3/Cargo.toml check advisories sources
 
 check: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all docs-check test-clutches test-crawl-archive
 
