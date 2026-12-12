@@ -14,14 +14,16 @@ use std::{
 
 use slug_desktop_loader::{
     ClutchRepository, ClutchVersion, Dependency, NativeInfo, PROJECT_FILE,
+    catalogue::Catalogue,
     clutch::current_platform,
     read_clutch_info, read_project_dependencies,
     resolve::{Fork, Resolved, fetch_linked, resolve, resolve_with},
     store::{Store, default_root, fetch, sha256_hex},
 };
+use slug_loader::suggest_module_names;
 use toml_edit::{DocumentMut, Item, Table, value};
 
-use crate::ProgramLayout;
+use crate::{ProgramLayout, host::slug_home};
 
 static FORKS: OnceLock<Vec<Fork>> = OnceLock::new();
 
@@ -73,7 +75,7 @@ fn store() -> Result<Store, String> {
     default_root().map(Store::new)
 }
 
-fn offline() -> bool {
+pub(crate) fn offline() -> bool {
     env::var_os("SLUG_OFFLINE").is_some_and(|value| !value.is_empty())
 }
 
@@ -117,17 +119,26 @@ fn recorded_address(source: &str) -> String {
     fs::canonicalize(source).map_or_else(|_| source.to_owned(), |path| path.display().to_string())
 }
 
-/// `slug add <archive> [label]`: pins the archive as a dependency of the
-/// project. The label defaults to the clutch's name.
+/// `slug add <name|archive> [label]`: pins a clutch of the catalogue, or an
+/// archive, as a dependency of the project. The label defaults to the
+/// clutch's name.
 ///
 /// # Errors
 ///
-/// Returns a message when not in a project, the archive cannot be read or is
-/// not a clutch, the label or archive is already a dependency, or the closure
-/// would conflict; `project.toml` is left alone then.
+/// Returns a message when not in a project, the name is not in the catalogue,
+/// the archive cannot be read or is not a clutch, the label or archive is
+/// already a dependency, or the closure would conflict; `project.toml` is left
+/// alone then.
 pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
     let root = project_root()?;
-    let (sha256, path) = install(source)?;
+    let (dependency, path) = if names_a_clutch(source) {
+        from_catalogue(source)?
+    } else {
+        let (sha256, path) = install(source)?;
+        let url = recorded_address(source);
+        (Dependency { url, sha256 }, path)
+    };
+    let sha256 = dependency.sha256.clone();
     let info = read_clutch_info(&path).map_err(|message| format!("{source}: {message}"))?;
     let label = label.map_or_else(|| info.name.clone(), str::to_owned);
     let mut dependencies = read_project_dependencies(&root)?;
@@ -143,10 +154,6 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
             info.name
         ));
     }
-    let dependency = Dependency {
-        url: recorded_address(source),
-        sha256: sha256.clone(),
-    };
     dependencies.insert(label.clone(), dependency.clone());
     resolve(&dependencies, &store()?, offline())?;
 
@@ -176,6 +183,38 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
         );
     }
     Ok(out)
+}
+
+/// Whether `source` is a catalogue name, rather than an address or a path.
+fn names_a_clutch(source: &str) -> bool {
+    !source.contains("://")
+        && !source.contains(['/', '\\'])
+        && !source.ends_with(".clutch")
+        && !Path::new(source).exists()
+}
+
+/// The catalogue's pin of `name`, and the archive fetched and checked.
+fn from_catalogue(name: &str) -> Result<(Dependency, PathBuf), String> {
+    let by_path = "pass an archive's path or URL instead";
+    let catalogue = match slug_home() {
+        Some(home) => Catalogue::read(&home)?,
+        None => None,
+    }
+    .ok_or_else(|| format!("there is no catalogue to find `{name}` in; {by_path}"))?;
+    let Some(entry) = catalogue.entry(name) else {
+        let close = suggest_module_names(name, catalogue.names())
+            .into_iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>();
+        let hint = if close.is_empty() {
+            by_path.to_owned()
+        } else {
+            format!("did you mean {}?", close.join(" or "))
+        };
+        return Err(format!("`{name}` is not in the catalogue; {hint}"));
+    };
+    let path = catalogue.fetch(name, &store()?, offline())?;
+    Ok((entry.dependency.clone(), path))
 }
 
 /// `slug remove <label>`: drops a dependency from the project.

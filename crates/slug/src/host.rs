@@ -10,7 +10,10 @@ use std::{
 
 use slug_desktop_loader::{
     ClutchInfo, ClutchRepository, ClutchRepositoryError, Dependency, DesktopResolver, PROJECT_FILE,
-    read_project_dependencies, resolve::DependencyScopes,
+    catalogue::{CATALOGUE_FILE, Catalogue, CatalogueUse},
+    read_project_dependencies,
+    resolve::DependencyScopes,
+    store::{Store, default_root},
 };
 use slug_frontend::{
     InteractiveCompilation, InteractiveCompilerState, ModuleGraph, ModuleGraphHost, ModuleInstance,
@@ -514,8 +517,8 @@ impl Drop for DesktopLoaderState {
 
 /// The Slug installation programs import from: `$SLUG_HOME` when it is set,
 /// otherwise the directory holding the running executable's `bin/`, when it
-/// is laid out as an installation, with `lib/` and `clutch/manifest.toml`, as
-/// a release archive is. A build in a checkout's `target/` has neither, so it
+/// is laid out as an installation, with `lib/` and `clutch/manifest.toml` or
+/// `catalogue.toml`, as a release archive is. A build in a checkout's `target/` has neither, so it
 /// keeps needing `$SLUG_HOME`.
 #[must_use]
 pub fn slug_home() -> Option<PathBuf> {
@@ -533,8 +536,9 @@ fn installed_home(executable: &Path) -> Option<PathBuf> {
         return None;
     }
     let home = bin.parent()?;
-    (home.join("lib").is_dir() && home.join("clutch/manifest.toml").is_file())
-        .then(|| home.to_path_buf())
+    let clutches =
+        home.join("clutch/manifest.toml").is_file() || home.join(CATALOGUE_FILE).is_file();
+    (home.join("lib").is_dir() && clutches).then(|| home.to_path_buf())
 }
 
 /// Resolves the bundled library root from the standard host environment.
@@ -673,6 +677,22 @@ pub fn build_default_host_vm(
     if let Some(project) = layout.project() {
         resolver = resolver.with_project_root(project.to_path_buf());
     }
+    if let Some(home) = slug_home
+        && let Some(catalogue) =
+            Catalogue::read(home).map_err(|message| ClutchRepositoryError::Manifest {
+                path: home.join(CATALOGUE_FILE),
+                message,
+            })?
+    {
+        // A project pins its own; only a script fetches.
+        let used = match default_root() {
+            Ok(root) if layout.project().is_none() => {
+                CatalogueUse::on_demand(catalogue, Store::new(root), crate::deps::offline())
+            }
+            _ => CatalogueUse::hints(catalogue),
+        };
+        resolver = resolver.with_catalogue(used);
+    }
     let loader = DesktopLoader::with_resolver(resolver, configuration);
     Ok((Vm::with_host(slug_vm::Shared::new(loader.clone())), loader))
 }
@@ -781,6 +801,16 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("bin")).unwrap();
         root
+    }
+
+    #[test]
+    fn a_catalogue_is_enough_to_mark_an_installation() {
+        let root = scratch("catalogue-only");
+        fs::create_dir_all(root.join("lib")).unwrap();
+        assert_eq!(installed_home(&root.join("bin/slug")), None);
+        fs::write(root.join("catalogue.toml"), "").unwrap();
+        assert_eq!(installed_home(&root.join("bin/slug")), Some(root.clone()));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

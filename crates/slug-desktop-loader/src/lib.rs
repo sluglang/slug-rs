@@ -6,6 +6,7 @@
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
+    fmt::Write as _,
     fs,
     path::{Path, PathBuf},
     rc::Rc,
@@ -17,6 +18,7 @@ use slug_loader::{
     suggest_module_names,
 };
 use slug_vm::{NativeDescriptorError, NativeFunction, Value};
+pub mod catalogue;
 #[doc(hidden)]
 pub mod clutch;
 #[allow(unsafe_code)]
@@ -48,6 +50,8 @@ pub struct DesktopResolver {
     /// `None` outside a project.
     project_root: Option<PathBuf>,
     clutch_repository: ClutchRepository,
+    /// What the installation's catalogue offers beyond the repository.
+    catalogue: Option<Rc<catalogue::CatalogueUse>>,
     dependency_scopes: Option<Rc<resolve::DependencyScopes>>,
     activation_sources: Rc<RefCell<HashMap<ModuleActivationLease, ClutchPluginSource>>>,
     activation_state: Rc<RefCell<DesktopActivationState>>,
@@ -176,6 +180,7 @@ impl DesktopResolver {
             library_root,
             project_root: None,
             clutch_repository,
+            catalogue: None,
             dependency_scopes: None,
             activation_sources: Rc::new(RefCell::new(HashMap::new())),
             activation_state: Rc::new(RefCell::new(DesktopActivationState::default())),
@@ -189,6 +194,36 @@ impl DesktopResolver {
     pub fn with_dependency_scopes(mut self, scopes: resolve::DependencyScopes) -> Self {
         self.dependency_scopes = Some(Rc::new(scopes));
         self
+    }
+
+    /// Consults a catalogue for modules nothing else provides.
+    #[must_use]
+    pub fn with_catalogue(mut self, catalogue: catalogue::CatalogueUse) -> Self {
+        self.catalogue = Some(Rc::new(catalogue));
+        self
+    }
+
+    /// The indexed clutch providing `name`, or else one the catalogue
+    /// fetches: what is installed always comes first.
+    fn clutch_provider(&self, name: &str) -> Result<Option<&clutch::ClutchRoot>, ModuleLoadError> {
+        if let Some(root) = self.clutch_repository.provider(name) {
+            return Ok(Some(root));
+        }
+        let Some(catalogue) = &self.catalogue else {
+            return Ok(None);
+        };
+        catalogue
+            .provider(name)
+            .map_err(|message| ModuleLoadError::Clutch {
+                location: name.into(),
+                message,
+            })
+    }
+
+    fn clutch_containing(&self, path: &Path) -> Option<&clutch::ClutchRoot> {
+        self.clutch_repository
+            .root_containing(path)
+            .or_else(|| self.catalogue.as_ref()?.root_containing(path))
     }
 
     /// Places this resolver in the project at `root`: its modules outside
@@ -537,7 +572,7 @@ impl ModuleResolver for DesktopResolver {
                 Ok(None) => {}
             }
         }
-        if let Some(root) = self.clutch_repository.provider(request.name) {
+        if let Some(root) = self.clutch_provider(request.name)? {
             self.check_private_main(request, root)?;
             self.check_dependency_scope(request, root)?;
             let module = clutch::load_module(root, request.name).map_err(|message| {
@@ -591,7 +626,7 @@ impl ModuleResolver for DesktopResolver {
     /// clutch its source file is in, or else of the project it is in.
     fn asset(&self, module: &ModuleKey, name: &str) -> Result<Vec<u8>, String> {
         let path = Path::new(module.as_str());
-        if let Some(root) = self.clutch_repository.root_containing(path) {
+        if let Some(root) = self.clutch_containing(path) {
             return root.read_asset(name);
         }
         let project = self.project_root.as_ref().filter(|root| {
@@ -626,21 +661,28 @@ impl DesktopResolver {
         let Some(scopes) = &self.dependency_scopes else {
             return Ok(());
         };
-        let importer_root = request.importer.and_then(|importer| {
-            self.clutch_repository
-                .root_containing(Path::new(importer.as_str()))
-        });
+        let importer_root = request
+            .importer
+            .and_then(|importer| self.clutch_containing(Path::new(importer.as_str())));
         scopes
             .check(
                 importer_root.map(clutch::ClutchRoot::path),
                 provider.path(),
                 request.name,
             )
-            .map_err(|message| ModuleLoadError::Clutch {
-                location: request
-                    .importer
-                    .map_or_else(|| "<entry>".into(), |importer| importer.as_str().into()),
-                message,
+            .map_err(|mut message| {
+                if let Some(name) = scopes.name_of(provider.path())
+                    && self.in_catalogue(name)
+                    && message.ends_with("project.toml")
+                {
+                    let _ = write!(message, " (`slug add {name}`)");
+                }
+                ModuleLoadError::Clutch {
+                    location: request
+                        .importer
+                        .map_or_else(|| "<entry>".into(), |importer| importer.as_str().into()),
+                    message,
+                }
             })
     }
 
@@ -652,10 +694,7 @@ impl DesktopResolver {
         match request.importer {
             Some(importer)
                 if request.name == clutch::PRIVATE_MAIN
-                    && self
-                        .clutch_repository
-                        .root_containing(Path::new(importer.as_str()))
-                        != Some(provider) =>
+                    && self.clutch_containing(Path::new(importer.as_str())) != Some(provider) =>
             {
                 Err(ModuleLoadError::Clutch {
                     location: importer.as_str().into(),
@@ -724,11 +763,36 @@ impl DesktopResolver {
                 local
                     .iter()
                     .map(String::as_str)
-                    .chain(self.clutch_repository.module_names()),
+                    .chain(self.clutch_repository.module_names())
+                    .chain(
+                        self.catalogue
+                            .iter()
+                            .filter(|used| used.fetches())
+                            .flat_map(|used| used.catalogue.modules()),
+                    ),
             ),
             elsewhere,
-            hints: self.missing_source_root().into_iter().collect(),
+            hints: self
+                .missing_source_root()
+                .into_iter()
+                .chain(self.catalogue_hint(name))
+                .collect(),
         }
+    }
+
+    fn in_catalogue(&self, clutch: &str) -> bool {
+        self.catalogue
+            .as_ref()
+            .is_some_and(|used| used.catalogue.entry(clutch).is_some())
+    }
+
+    /// The command that adds what provides `module`, for a project.
+    fn catalogue_hint(&self, module: &str) -> Option<String> {
+        let used = self.catalogue.as_ref().filter(|used| !used.fetches())?;
+        let clutch = used.catalogue.provider_of(module)?;
+        Some(format!(
+            "`{module}` is in the catalogue: `slug add {clutch}`"
+        ))
     }
 
     /// Why a project's own modules cannot be found: it has no `src/`.

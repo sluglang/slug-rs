@@ -2,13 +2,16 @@
 
 ## Unreleased
 
+- `slug add <name>` pins a clutch from the release's catalogue, and a script
+  outside any project fetches the catalogue clutch for a module that is not
+  installed.
+
 - A clutch a project pins now replaces other pins of that name further down
   its dependencies, so a library built against an older `slug.core` can be
   used with a newer one; `slug deps tree` lists what was replaced. A
   dependency also takes the place of an installed clutch of its name.
 - Releases publish the standard clutches as archives, with a
-  `catalogue.toml` pinning them that ships in the distribution. Nothing reads
-  the catalogue yet.
+  `catalogue.toml` pinning them that ships in the distribution.
 
 - Native clutches can be packed and depended on. `[native.libraries]` may
   embed a platform's library or link the clutch that holds it, pinned by
