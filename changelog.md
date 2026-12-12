@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `slug init [directory]` makes a new project that pins `slug.core` and holds
+  the agent documentation; `slug init --sync` updates that documentation.
+
 - `slug add <name>` pins a clutch from the release's catalogue, and a script
   outside any project fetches the catalogue clutch for a module that is not
   installed.

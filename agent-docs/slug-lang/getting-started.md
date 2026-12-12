@@ -65,6 +65,35 @@ The runner discovers the nearest `project.toml` at or above the entry file.
 `assets/` holds files embedded with `asset("name")`; `clutch/` is optional for
 project providers. These directory names are fixed. Create only what you need.
 
+## New projects and dependencies
+
+```text
+slug init app               # a new project in app/, or `slug init` in place
+slug init --sync            # replace slug-lang/ with the installed one
+slug add <name>             # pin a clutch from the release's catalogue
+slug add <archive> [label]  # pin an archive by path or URL
+slug deps tree              # what the project depends on
+slug deps fetch             # fetch it all, for offline runs
+slug remove <label>
+```
+
+`project.toml` pins each dependency by hash:
+
+```toml
+[dependencies."slug.core"]
+url = "..."
+sha256 = "..."
+```
+
+A project imports only from the clutches it pins itself, not from what they
+depend on, so one that imports `slug.std` pins `slug.core`; `slug init` writes
+that. An import that fails for this reason names the `slug add` to run. Adding
+a dependency or fetching one uses the network; ask before doing either, as for
+any change to the environment. Do not edit hashes by hand.
+
+A script outside any project needs no pins: it fetches the catalogue's clutch
+when it imports a module that is not installed.
+
 ## Run and test
 
 ```sh

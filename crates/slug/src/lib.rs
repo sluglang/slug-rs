@@ -9,6 +9,7 @@ pub mod deps;
 pub mod diagnostic;
 mod fixture;
 mod host;
+pub mod init;
 mod report;
 mod server;
 

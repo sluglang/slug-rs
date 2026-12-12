@@ -1,5 +1,5 @@
-package: 0.1.1-draft
+package: 0.1.2-draft
 implementation-repository: https://github.com/sluglang/slug-rs
-implementation-baseline: 3be23e7cb20638d2935977b3110d678175f84bf9
-prepared: 2026-11-28
+implementation-baseline: 155e1fb1333db591eb9fdc37bdbb27bb4649e22c
+prepared: 2026-12-12
 status: Draft; baseline identifies HEAD, not a released compatibility guarantee.
