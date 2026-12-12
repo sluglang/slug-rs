@@ -635,7 +635,7 @@ fn a_project_imports_modules_from_its_pinned_dependencies() {
         fs::write(
             project.join("project.toml"),
             format!(
-                "name = \"app\"\n[dependencies.greeter]\nurl = \"{}\"\nsha256 = \"{hash}\"\n",
+                "name = \"app\"\n[dependencies.greeter]\nurl = '{}'\nsha256 = \"{hash}\"\n",
                 archive.display()
             ),
         )
@@ -736,7 +736,7 @@ fn a_project_imports_only_from_its_direct_dependencies() {
         "mid",
         &format!(
             "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
-             [dependencies.base]\nurl = \"{}\"\nsha256 = \"{base_hash}\"\n",
+             [dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
             base.display()
         ),
         &[(
@@ -750,7 +750,7 @@ fn a_project_imports_only_from_its_direct_dependencies() {
         fs::write(
             project.join("project.toml"),
             format!(
-                "name = \"app\"\n[dependencies.mid]\nurl = \"{}\"\nsha256 = \"{mid_hash}\"\n{extra}",
+                "name = \"app\"\n[dependencies.mid]\nurl = '{}'\nsha256 = \"{mid_hash}\"\n{extra}",
                 mid.display()
             ),
         )
@@ -818,7 +818,7 @@ fn a_project_imports_only_from_its_direct_dependencies() {
 
     // Declaring it makes it importable.
     manifest(&format!(
-        "[dependencies.base]\nurl = \"{}\"\nsha256 = \"{base_hash}\"\n",
+        "[dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
         base.display()
     ));
     let (status, stdout, stderr) = run();
@@ -842,7 +842,7 @@ fn dependency_commands_edit_the_project_and_inspect_the_store() {
         "mid",
         &format!(
             "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
-             [dependencies.base]\nurl = \"{}\"\nsha256 = \"{base_hash}\"\n",
+             [dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
             base.display()
         ),
         &[(
