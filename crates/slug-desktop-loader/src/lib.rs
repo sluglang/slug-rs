@@ -21,15 +21,17 @@ use slug_vm::{NativeDescriptorError, NativeFunction, Value};
 pub mod clutch;
 #[allow(unsafe_code)]
 mod dynamic_library;
+pub mod resolve;
+pub mod store;
 #[allow(unsafe_code)]
 mod typed_native;
 
 use clutch::StagedClutchPlugin;
 pub use clutch::{
     ClutchInfo, ClutchPluginInitializer, ClutchPluginRegistrar, ClutchRepository,
-    ClutchRepositoryError, ClutchVersion, PACKED_PROGRAM_PREFIX, PROJECT_FILE, PackedClutch,
-    ProjectInfo, ProviderOrigin, pack_clutch, read_archive_location, read_clutch_info,
-    read_project_identity, read_project_info,
+    ClutchRepositoryError, ClutchVersion, Dependency, PACKED_PROGRAM_PREFIX, PROJECT_FILE,
+    PackedClutch, ProjectInfo, ProviderOrigin, pack_clutch, read_archive_location,
+    read_clutch_info, read_project_dependencies, read_project_identity, read_project_info,
 };
 pub use dynamic_library::NativeLibraryError;
 use slug_native_adapter::TextResults;
@@ -46,6 +48,7 @@ pub struct DesktopResolver {
     /// `None` outside a project.
     project_root: Option<PathBuf>,
     clutch_repository: ClutchRepository,
+    dependency_scopes: Option<Rc<resolve::DependencyScopes>>,
     activation_sources: Rc<RefCell<HashMap<ModuleActivationLease, ClutchPluginSource>>>,
     activation_state: Rc<RefCell<DesktopActivationState>>,
     /// Text-result switches of each staged typed activation.
@@ -173,11 +176,19 @@ impl DesktopResolver {
             library_root,
             project_root: None,
             clutch_repository,
+            dependency_scopes: None,
             activation_sources: Rc::new(RefCell::new(HashMap::new())),
             activation_state: Rc::new(RefCell::new(DesktopActivationState::default())),
             typed_text_results: Rc::new(RefCell::new(HashMap::new())),
             test_modules: Cell::new(false),
         }
+    }
+
+    /// Limits which dependency archives each importer may import from.
+    #[must_use]
+    pub fn with_dependency_scopes(mut self, scopes: resolve::DependencyScopes) -> Self {
+        self.dependency_scopes = Some(Rc::new(scopes));
+        self
     }
 
     /// Places this resolver in the project at `root`: its modules outside
@@ -522,6 +533,7 @@ impl ModuleResolver for DesktopResolver {
         }
         if let Some(root) = self.clutch_repository.provider(request.name) {
             self.check_private_main(request, root)?;
+            self.check_dependency_scope(request, root)?;
             let module = clutch::load_module(root, request.name).map_err(|message| {
                 ModuleLoadError::Clutch {
                     location: root.path().to_string_lossy().into_owned(),
@@ -600,6 +612,32 @@ impl ModuleResolver for DesktopResolver {
 impl DesktopResolver {
     /// A clutch's `main` is its own: the entry program, or a module of the
     /// same clutch, may import it, and nothing else.
+    fn check_dependency_scope(
+        &self,
+        request: ModuleRequest<'_>,
+        provider: &clutch::ClutchRoot,
+    ) -> Result<(), ModuleLoadError> {
+        let Some(scopes) = &self.dependency_scopes else {
+            return Ok(());
+        };
+        let importer_root = request.importer.and_then(|importer| {
+            self.clutch_repository
+                .root_containing(Path::new(importer.as_str()))
+        });
+        scopes
+            .check(
+                importer_root.map(clutch::ClutchRoot::path),
+                provider.path(),
+                request.name,
+            )
+            .map_err(|message| ModuleLoadError::Clutch {
+                location: request
+                    .importer
+                    .map_or_else(|| "<entry>".into(), |importer| importer.as_str().into()),
+                message,
+            })
+    }
+
     fn check_private_main(
         &self,
         request: ModuleRequest<'_>,

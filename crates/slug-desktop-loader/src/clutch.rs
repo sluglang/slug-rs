@@ -744,6 +744,61 @@ struct ClutchManifest {
     /// `[programs]`: each program name and the module it runs.
     programs: BTreeMap<String, String>,
     default_program: Option<String>,
+    /// `[dependencies]`: each label and the clutch it pins.
+    dependencies: BTreeMap<String, Dependency>,
+}
+
+/// One `[dependencies]` entry: where to fetch a clutch and the hash that
+/// is its identity. The table key is only a label for people.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Dependency {
+    /// Where the archive is retrieved from; never compared.
+    pub url: String,
+    /// The archive's SHA-256, 64 lowercase hex digits.
+    pub sha256: String,
+}
+
+fn parse_dependencies(value: &toml::Value) -> Result<BTreeMap<String, Dependency>, String> {
+    let table = value
+        .as_table()
+        .ok_or_else(|| "`dependencies` must be a table".to_string())?;
+    let mut dependencies = BTreeMap::new();
+    for (label, entry) in table {
+        let context = format!("dependency `{label}`");
+        if label.is_empty()
+            || !label
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+        {
+            return Err(format!("invalid dependency label `{label}`"));
+        }
+        let entry = entry
+            .as_table()
+            .ok_or_else(|| format!("{context} must be a table with `url` and `sha256`"))?;
+        require_keys(entry, &["url", "sha256"], &context)?;
+        let url = string(entry, "url", &context)?;
+        if url.trim().is_empty() || url.chars().any(char::is_whitespace) {
+            return Err(format!("`url` in {context} must be a non-empty address"));
+        }
+        let sha256 = string(entry, "sha256", &context)?;
+        if sha256.len() != 64
+            || !sha256
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(format!(
+                "`sha256` in {context} must be 64 lowercase hexadecimal digits"
+            ));
+        }
+        dependencies.insert(
+            label.clone(),
+            Dependency {
+                url: url.to_owned(),
+                sha256: sha256.to_owned(),
+            },
+        );
+    }
+    Ok(dependencies)
 }
 
 /// A clutch's `version`, or the Slug version its `requires-slug` names:
@@ -814,6 +869,8 @@ pub struct ClutchInfo {
     pub default_program: Option<String>,
     /// The text of the `slug.toml` at the clutch's root, if it has one.
     pub configuration: Option<String>,
+    /// `[dependencies]`: each label and the clutch it pins.
+    pub dependencies: BTreeMap<String, Dependency>,
 }
 
 /// A clutch directory packed as an archive by [`pack_clutch`].
@@ -899,6 +956,8 @@ pub struct ProjectInfo {
     /// The program run when none is named: `default-program`, or the only
     /// program.
     pub default_program: Option<String>,
+    /// `[dependencies]`: each label and the clutch it pins.
+    pub dependencies: BTreeMap<String, Dependency>,
 }
 
 /// Reads the `project.toml` at project root `root`: checks its keys and
@@ -932,6 +991,21 @@ pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
     })
 }
 
+/// The `[dependencies]` of the project at project root `root`, which is all
+/// a run needs of it beyond its identity.
+///
+/// # Errors
+///
+/// Returns a message when `project.toml` cannot be read or is invalid, or a
+/// dependency is malformed.
+pub fn read_project_dependencies(root: &Path) -> Result<BTreeMap<String, Dependency>, String> {
+    let table = read_project_table(root)?;
+    table
+        .get("dependencies")
+        .map_or_else(|| Ok(BTreeMap::new()), parse_dependencies)
+        .map_err(|message| project_error(root, &message))
+}
+
 /// Reads the project at project root `root`, with its programs: those its
 /// `project.toml` lists, each a module under `src/`, or, when it lists none
 /// and `src/main.slug` exists, the one program `main`, named after the
@@ -955,6 +1029,7 @@ pub fn read_project_info(root: &Path) -> Result<ProjectInfo, String> {
         requires_slug: manifest.requires_slug,
         programs: manifest.programs,
         default_program,
+        dependencies: manifest.dependencies,
     })
 }
 
@@ -1068,6 +1143,7 @@ fn read_project_table(root: &Path) -> Result<toml::Table, String> {
             "requires-slug",
             "programs",
             "default-program",
+            "dependencies",
         ],
         "project",
     )
@@ -1243,6 +1319,7 @@ fn clutch_info(
         programs: manifest.programs,
         default_program,
         configuration,
+        dependencies: manifest.dependencies,
     }
 }
 
@@ -1256,6 +1333,9 @@ fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, S
         .and_then(|name| name.strip_suffix(".clutch"))
         .ok_or_else(|| format!("clutch root {} must end in `.clutch`", path.display()))?;
     let name = match root {
+        // An archive in the store is named by its hash, so only its manifest
+        // says what it is.
+        ClutchRoot::Archive(_) if crate::store::is_sha256(stem) => stored_archive_name(manifest)?,
         ClutchRoot::Directory(_) => {
             if let Some(name) = &manifest.name
                 && name != stem
@@ -1282,6 +1362,18 @@ fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, S
 /// The name of an archive whose file name, without `.clutch`, is `stem`:
 /// its manifest must have a `name` and `version`, which the file name must
 /// spell as `<name>-<version>`, and no native code.
+fn stored_archive_name(manifest: &ClutchManifest) -> Result<String, String> {
+    let (Some(name), Some(_)) = (&manifest.name, manifest.version) else {
+        return Err("a clutch archive's manifest must have a `name` and a `version`".into());
+    };
+    if manifest.native.is_some() {
+        return Err(
+            "native clutch archives are not supported yet; use an exploded clutch directory".into(),
+        );
+    }
+    Ok(name.clone())
+}
+
 fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String> {
     let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
@@ -1316,47 +1408,9 @@ struct NativeClutch {
     libraries: HashMap<String, String>,
 }
 
-fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
-    let value = source
-        .parse::<toml::Value>()
-        .map_err(|error| format!("invalid TOML: {error}"))?;
-    let table = value
-        .as_table()
-        .ok_or_else(|| "manifest root must be a table".to_string())?;
-    require_keys(
-        table,
-        &[
-            "modules",
-            "native",
-            "tests",
-            "name",
-            "version",
-            "requires-slug",
-            "programs",
-            "default-program",
-        ],
-        "manifest",
-    )?;
-    let modules = table_value(table, "modules", "manifest")?;
-    let modules = modules
-        .as_table()
-        .ok_or_else(|| "`modules` must be a table".to_string())?;
-    if modules.is_empty() {
-        return Err("`modules` must provide at least one module".into());
-    }
-    let native = table.get("native").map(parse_native).transpose()?;
-    if let Some(NativeClutch { manifest, .. }) = &native
-        && let Some(module) = manifest
-            .functions
-            .iter()
-            .map(|binding| &binding.module)
-            .chain(manifest.resources.iter().map(|resource| &resource.module))
-            .find(|module| !modules.contains_key(module.as_str()))
-    {
-        return Err(format!(
-            "native bindings name module `{module}`, which the clutch does not provide"
-        ));
-    }
+fn parse_module_entries(
+    modules: &toml::map::Map<String, toml::Value>,
+) -> Result<HashMap<String, ClutchModuleEntry>, String> {
     let mut result = HashMap::new();
     for (name, entry) in modules {
         if !valid_module_name(name) {
@@ -1387,6 +1441,52 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
             },
         );
     }
+    Ok(result)
+}
+
+fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
+    let value = source
+        .parse::<toml::Value>()
+        .map_err(|error| format!("invalid TOML: {error}"))?;
+    let table = value
+        .as_table()
+        .ok_or_else(|| "manifest root must be a table".to_string())?;
+    require_keys(
+        table,
+        &[
+            "modules",
+            "native",
+            "tests",
+            "name",
+            "version",
+            "requires-slug",
+            "programs",
+            "default-program",
+            "dependencies",
+        ],
+        "manifest",
+    )?;
+    let modules = table_value(table, "modules", "manifest")?;
+    let modules = modules
+        .as_table()
+        .ok_or_else(|| "`modules` must be a table".to_string())?;
+    if modules.is_empty() {
+        return Err("`modules` must provide at least one module".into());
+    }
+    let native = table.get("native").map(parse_native).transpose()?;
+    if let Some(NativeClutch { manifest, .. }) = &native
+        && let Some(module) = manifest
+            .functions
+            .iter()
+            .map(|binding| &binding.module)
+            .chain(manifest.resources.iter().map(|resource| &resource.module))
+            .find(|module| !modules.contains_key(module.as_str()))
+    {
+        return Err(format!(
+            "native bindings name module `{module}`, which the clutch does not provide"
+        ));
+    }
+    let result = parse_module_entries(modules)?;
     let tests = table
         .get("tests")
         .map(parse_tests)
@@ -1406,6 +1506,9 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
             "`default-program` names `{program}`, which `programs` does not list"
         ));
     }
+    let dependencies = table
+        .get("dependencies")
+        .map_or_else(|| Ok(BTreeMap::new()), parse_dependencies)?;
     Ok(ClutchManifest {
         modules: result,
         native,
@@ -1415,6 +1518,7 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
         requires_slug,
         programs,
         default_program,
+        dependencies,
     })
 }
 

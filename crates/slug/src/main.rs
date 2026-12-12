@@ -307,36 +307,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("--help" | "-h") | None => print_usage(&executable),
-        Some("compile") => {
-            let Some(source_path) = remaining.next() else {
-                eprint_startup_error(
-                    "usage",
-                    "compile",
-                    "compile requires a source path and output path".into(),
-                    json,
-                );
-                return ExitCode::from(1);
-            };
-            let Some(output_path) = remaining.next() else {
-                eprint_startup_error(
-                    "usage",
-                    "compile",
-                    "compile requires a source path and output path".into(),
-                    json,
-                );
-                return ExitCode::from(1);
-            };
-            if remaining.next().is_some() {
-                eprint_startup_error(
-                    "usage",
-                    "compile",
-                    "compile accepts only a source path and output path".into(),
-                    json,
-                );
-                return ExitCode::from(1);
-            }
-            compile(&source_path, &output_path, json)
-        }
+        Some("compile") => compile_command(&mut remaining, json),
         Some("pack") => {
             let (Some(directory), output, None) =
                 (remaining.next(), remaining.next(), remaining.next())
@@ -350,6 +321,9 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             };
             pack(&directory, output.as_deref(), json)
+        }
+        Some(command @ ("add" | "remove" | "deps" | "repo")) => {
+            dependency_command(command, &remaining.collect::<Vec<_>>(), json)
         }
         Some("report") => {
             let (Some(path), None) = (remaining.next(), remaining.next()) else {
@@ -374,6 +348,83 @@ fn main() -> ExitCode {
     }
 }
 
+/// Runs `compile source output`, checking its arguments.
+fn compile_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> ExitCode {
+    let Some(source_path) = remaining.next() else {
+        eprint_startup_error(
+            "usage",
+            "compile",
+            "compile requires a source path and output path".into(),
+            json,
+        );
+        return ExitCode::from(1);
+    };
+    let Some(output_path) = remaining.next() else {
+        eprint_startup_error(
+            "usage",
+            "compile",
+            "compile requires a source path and output path".into(),
+            json,
+        );
+        return ExitCode::from(1);
+    };
+    if remaining.next().is_some() {
+        eprint_startup_error(
+            "usage",
+            "compile",
+            "compile accepts only a source path and output path".into(),
+            json,
+        );
+        return ExitCode::from(1);
+    }
+    compile(&source_path, &output_path, json)
+}
+
+/// Runs `add`, `remove`, `deps`, or `repo`, and prints what it returns.
+fn dependency_command(command: &str, arguments: &[String], json: bool) -> ExitCode {
+    let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
+    let result = match (command, arguments.as_slice()) {
+        ("add", [source]) => slug::deps::add(source, None),
+        ("add", [source, label]) => slug::deps::add(source, Some(label)),
+        ("remove", [label]) => slug::deps::remove(label),
+        ("deps", ["tree"]) => slug::deps::deps_tree(),
+        ("deps", ["fetch"]) => slug::deps::deps_fetch(),
+        ("repo", ["install", source]) => slug::deps::repo_install(source),
+        ("repo", ["list"]) => slug::deps::repo_list(None),
+        ("repo", ["find", name]) => slug::deps::repo_list(Some(name)),
+        ("repo", ["purge", rest @ ..]) => {
+            slug::deps::repo_purge(&rest.iter().map(|&a| a.to_owned()).collect::<Vec<_>>())
+        }
+        _ => {
+            eprint_startup_error(
+                "usage",
+                command,
+                format!(
+                    "usage: {}",
+                    match command {
+                        "add" => "add archive [label]",
+                        "remove" => "remove label",
+                        "deps" => "deps tree|fetch",
+                        _ => "repo install archive | list | find name | purge --all|hash...",
+                    }
+                ),
+                json,
+            );
+            return ExitCode::from(1);
+        }
+    };
+    match result {
+        Ok(text) => {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprint_startup_error("artifact", command, message, json);
+            ExitCode::from(1)
+        }
+    }
+}
+
 /// Prints the command-line usage.
 fn print_usage(executable: &str) -> ExitCode {
     let build = if cfg!(feature = "concurrency") {
@@ -382,7 +433,7 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} add archive [label]\n  {executable} remove label\n  {executable} deps tree|fetch\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS

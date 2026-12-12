@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 miniz_oxide = "0.9"
+sha2 = "0.10"
 slug-loader = { path = "../slug-loader" }
 slug-native-adapter = { path = "../slug-native-adapter" }
 slug-native-manifest = { path = "../slug-native-manifest" }

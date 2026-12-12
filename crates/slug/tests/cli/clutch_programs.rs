@@ -551,6 +551,424 @@ fn pack_refuses_projects_an_archive_cannot_hold() {
 }
 
 #[test]
+fn a_project_declares_dependencies_by_url_and_hash() {
+    let root = scratch("project-dependencies");
+    let project = root.join("demo");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let hash = "a".repeat(64);
+    for (dependencies, expected) in [
+        (
+            format!(
+                "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\nsha256 = \"{hash}\"\n"
+            ),
+            Some("`https` addresses are not supported yet"),
+        ),
+        (
+            "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\n".to_string(),
+            Some("missing `sha256`"),
+        ),
+        (
+            "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\nsha256 = \"ABC\"\n"
+                .to_string(),
+            Some("`sha256` in dependency `md` must be 64 lowercase hexadecimal digits"),
+        ),
+        (
+            format!("[dependencies.md]\nurl = \"x\"\nsha256 = \"{hash}\"\nversion = \"1\"\n"),
+            Some("unknown key `version` in dependency `md`"),
+        ),
+    ] {
+        let _ = fs::remove_dir_all(&project);
+        write_project(
+            &project,
+            &format!("name = \"demo\"\nversion = \"1.0.0\"\n{dependencies}"),
+        );
+        let (status, _, stderr) = pack(&project, &out);
+        match expected {
+            None => assert_eq!(status, Some(0), "{stderr}"),
+            Some(message) => {
+                assert_eq!(status, Some(1), "{message}");
+                assert!(stderr.contains(message), "{message}: {stderr}");
+            }
+        }
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_project_imports_modules_from_its_pinned_dependencies() {
+    let root = scratch("project-dependency-run");
+    let out = root.join("out");
+    let store = root.join("store");
+    fs::create_dir_all(&out).expect("create output directory");
+    let greeter = root.join("greeter.clutch");
+    write_directory(
+        &greeter,
+        &[
+            (
+                "clutch.toml",
+                "name = \"greeter\"\nversion = \"1.0.0\"\n[modules]\n\
+                 \"lib.greeter\" = { source = \"greet.slug\" }\n",
+            ),
+            (
+                "greet.slug",
+                "export val greet = fn(name:str) { \"hello, \" + name }\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    let (status, _, stderr) = pack(&greeter, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("greeter-1.0.0.clutch");
+    let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read archive"));
+
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {greet} = import(\"lib.greeter\")\nval main = fn(args:list) { println(greet(\"deps\")) }\n",
+    )
+    .expect("write main");
+    let write_manifest = |hash: &str| {
+        fs::write(
+            project.join("project.toml"),
+            format!(
+                "name = \"app\"\n[dependencies.greeter]\nurl = '{}'\nsha256 = \"{hash}\"\n",
+                archive.display()
+            ),
+        )
+        .expect("write project.toml");
+    };
+    let run = |offline: bool| {
+        let mut command = slug();
+        command
+            .current_dir(&project)
+            .env("SLUG_ROOT", &store)
+            .arg(".");
+        if offline {
+            command.env("SLUG_OFFLINE", "1");
+        }
+        let output = command.output().expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    write_manifest(&hash);
+    let (status, stdout, stderr) = run(true);
+    assert_eq!(status, Some(1), "offline before fetching");
+    assert!(stderr.contains("offline mode is on"), "{stderr}");
+    let (status, stdout_online, stderr) = run(false);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout_online, "hello, deps\n");
+    assert!(stdout.is_empty());
+    assert!(
+        store
+            .join("repo/sha256")
+            .join(format!("{hash}.clutch"))
+            .is_file()
+    );
+
+    // Stored, so neither the source file nor the network is needed again.
+    fs::remove_file(&archive).expect("remove source archive");
+    let (status, stdout, stderr) = run(true);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "hello, deps\n");
+
+    // A hash that is not the archive's is refused, and nothing is stored.
+    let wrong = "0".repeat(64);
+    write_manifest(&wrong);
+    let (status, _, stderr) = run(false);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("dependency `greeter`"), "{stderr}");
+    assert!(
+        !store
+            .join("repo/sha256")
+            .join(format!("{wrong}.clutch"))
+            .exists()
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+/// Packs a clutch `name` with `manifest_tail` after its identity and the
+/// given module files, and returns the archive and its SHA-256.
+fn pack_dependency(
+    root: &Path,
+    name: &str,
+    manifest_tail: &str,
+    modules: &[(&str, &str)],
+) -> (PathBuf, String) {
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let directory = root.join(format!("{name}.clutch"));
+    let mut files: BTreeMap<String, Vec<u8>> = modules
+        .iter()
+        .map(|(file, text)| ((*file).to_owned(), text.as_bytes().to_vec()))
+        .collect();
+    files.insert(
+        "clutch.toml".into(),
+        format!("name = \"{name}\"\nversion = \"1.0.0\"\n{manifest_tail}").into_bytes(),
+    );
+    write_directory(&directory, &files);
+    let (status, _, stderr) = pack(&directory, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join(format!("{name}-1.0.0.clutch"));
+    let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read archive"));
+    (archive, hash)
+}
+
+#[test]
+fn a_project_imports_only_from_its_direct_dependencies() {
+    let root = scratch("project-direct-only");
+    let store = root.join("store");
+    let (base, base_hash) = pack_dependency(
+        &root,
+        "base",
+        "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n",
+        &[("base.slug", "export val word = \"base\"\n")],
+    );
+    let (mid, mid_hash) = pack_dependency(
+        &root,
+        "mid",
+        &format!(
+            "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
+             [dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
+            base.display()
+        ),
+        &[(
+            "mid.slug",
+            "val {word} = import(\"lib.base\")\nexport val greeting = \"mid+\" + word\n",
+        )],
+    );
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    let manifest = |extra: &str| {
+        fs::write(
+            project.join("project.toml"),
+            format!(
+                "name = \"app\"\n[dependencies.mid]\nurl = '{}'\nsha256 = \"{mid_hash}\"\n{extra}",
+                mid.display()
+            ),
+        )
+        .expect("write project.toml");
+    };
+    let run = || {
+        let output = slug()
+            .current_dir(&project)
+            .env("SLUG_ROOT", &store)
+            .arg(".")
+            .output()
+            .expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    // The dependency may use what it declares; the project uses the dependency.
+    manifest("");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {greeting} = import(\"lib.mid\")\nval main = fn(args:list) { println(greeting) }\n",
+    )
+    .expect("write main");
+    let (status, stdout, stderr) = run();
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "mid+base\n");
+
+    // The project does not declare `base`, so it cannot import it.
+    fs::write(
+        project.join("src/main.slug"),
+        "val {word} = import(\"lib.base\")\nval main = fn(args:list) { println(word) }\n",
+    )
+    .expect("write main");
+    let (status, _, stderr) = run();
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("module `lib.base` comes from `mid > base` (base), which this project does not depend on directly"),
+        "{stderr}"
+    );
+
+    // A module another importer already loaded is still checked for this
+    // importer, and so is a computed import.
+    for main in [
+        "val {greeting} = import(\"lib.mid\")\nval {word} = import(\"lib.base\")\n\
+         val main = fn(args:list) { println(greeting + word) }\n",
+        "val {greeting} = import(\"lib.mid\")\nval name = \"lib.\" + \"base\"\n\
+         val {word} = import<{word: str}>(name)\nval main = fn(args:list) { println(greeting + word) }\n",
+    ] {
+        fs::write(project.join("src/main.slug"), main).expect("write main");
+        let (status, stdout, stderr) = run();
+        assert_eq!(status, Some(1), "{main}: {stdout}");
+        assert!(
+            stderr.contains("which this project does not depend on directly"),
+            "{main}: {stderr}"
+        );
+    }
+    fs::write(
+        project.join("src/main.slug"),
+        "val {word} = import(\"lib.base\")\nval main = fn(args:list) { println(word) }\n",
+    )
+    .expect("write main");
+
+    // Declaring it makes it importable.
+    manifest(&format!(
+        "[dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
+        base.display()
+    ));
+    let (status, stdout, stderr) = run();
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "base\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn dependency_commands_edit_the_project_and_inspect_the_store() {
+    let root = scratch("dependency-commands");
+    let store = root.join("store");
+    let (base, base_hash) = pack_dependency(
+        &root,
+        "base",
+        "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n",
+        &[("base.slug", "export val word = \"base\"\n")],
+    );
+    let (mid, _) = pack_dependency(
+        &root,
+        "mid",
+        &format!(
+            "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
+             [dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
+            base.display()
+        ),
+        &[(
+            "mid.slug",
+            "val {word} = import(\"lib.base\")\nexport val x = word\n",
+        )],
+    );
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(project.join("project.toml"), "# my app\nname = \"app\"\n").expect("project.toml");
+    let run = |arguments: &[&str]| {
+        let output = slug()
+            .current_dir(&project)
+            .env("SLUG_ROOT", &store)
+            .args(arguments)
+            .output()
+            .expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let mid_path = mid.to_string_lossy().into_owned();
+
+    let (status, stdout, stderr) = run(&["add", &mid_path]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stdout.starts_with("added `mid`: mid 1.0.0 sha256:"),
+        "{stdout}"
+    );
+    let manifest = fs::read_to_string(project.join("project.toml")).expect("read project.toml");
+    assert!(
+        manifest.starts_with("# my app\nname = \"app\"\n"),
+        "{manifest}"
+    );
+    assert!(manifest.contains("[dependencies.mid]"), "{manifest}");
+
+    let (status, _, stderr) = run(&["add", &mid_path]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("mid is already a dependency, as `mid`"),
+        "{stderr}"
+    );
+    let (status, _, stderr) = run(&["add", &mid_path, "mid"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("already a dependency"), "{stderr}");
+
+    let (status, stdout, stderr) = run(&["deps", "tree"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    let lines = stdout.lines().collect::<Vec<_>>();
+    assert!(lines[0].starts_with("mid: mid 1.0.0 sha256:"), "{stdout}");
+    assert_eq!(lines[1], "  provides lib.mid");
+    assert!(
+        lines[2].starts_with("  base: base 1.0.0 sha256:"),
+        "{stdout}"
+    );
+    assert_eq!(lines[3], "    provides lib.base");
+
+    let (status, stdout, _) = run(&["repo", "list"]);
+    assert_eq!(status, Some(0));
+    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    let (status, stdout, stderr) = run(&["deps", "fetch"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "2 clutches in the store\n");
+
+    let (status, stdout, stderr) = run(&["remove", "mid"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "removed `mid`\n");
+    assert_eq!(
+        fs::read_to_string(project.join("project.toml")).expect("read project.toml"),
+        "# my app\nname = \"app\"\n"
+    );
+    let (status, _, stderr) = run(&["remove", "mid"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("`mid` is not a dependency: the project has none"),
+        "{stderr}"
+    );
+
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn repo_commands_install_find_and_purge_archives() {
+    let root = scratch("repo-commands");
+    let store = root.join("store");
+    let (base, base_hash) = pack_dependency(
+        &root,
+        "base",
+        "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n",
+        &[("base.slug", "export val word = \"base\"\n")],
+    );
+    let run = |arguments: &[&str]| {
+        let output = slug()
+            .current_dir(root.join("work"))
+            .env("SLUG_ROOT", &store)
+            .args(arguments)
+            .output()
+            .expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (_, stdout, _) = run(&["repo", "list"]);
+    assert_eq!(stdout, "no archives\n");
+    let (status, stdout, stderr) = run(&["repo", "install", &base.to_string_lossy()]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, format!("base 1.0.0 sha256:{base_hash}\n"));
+    let (_, stdout, _) = run(&["repo", "find", "ba"]);
+    assert_eq!(stdout, format!("base 1.0.0 sha256:{base_hash}\n"));
+    let (_, stdout, _) = run(&["repo", "find", "zzz"]);
+    assert_eq!(stdout, "no archives\n");
+    let (status, _, stderr) = run(&["repo", "purge"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("needs `--all`"), "{stderr}");
+    let (_, stdout, _) = run(&["repo", "purge", &format!("sha256:{base_hash}")]);
+    assert_eq!(stdout, "removed 1 archives\n");
+    let (_, stdout, _) = run(&["repo", "list"]);
+    assert_eq!(stdout, "no archives\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn runs_a_project_directory_as_its_archive_runs() {
     let root = scratch("run-project");
     let project = root.join("demo");

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- `project.toml` and `clutch.toml` accept `[dependencies]`: each entry is a
+  `url` and a lowercase hex `sha256`, the hash being the dependency's
+  identity. The tables are validated and kept through `slug pack`;
+  fetching and resolving them follow in the
+  [hash-pinned dependencies](docs/decisions/2026-12-10-hash-pinned-dependencies.md)
+  decision.
+- A shared, content-addressed store of clutch archives lives under
+  `SLUG_ROOT` (default `~/.slug`) at `repo/sha256/<hash>.clutch`. An archive
+  enters it only when its SHA-256 matches; `file:` URLs and paths can be
+  fetched so far.
+- A project's `[dependencies]` now resolve when it runs: each archive is
+  fetched into the store if missing (not when `SLUG_OFFLINE` is set),
+  checked against its hash, and its own `[dependencies]` are followed. The
+  modules of every archive in the closure are importable; two archives
+  providing one module, or one name and version pinned with two hashes, is
+  an error. `slug pack` resolves them too.
+- A project imports only from its direct dependencies, and a dependency only
+  from the dependencies it declares: importing a transitive dependency's
+  module is an error naming the dependency to add to `[dependencies]`.
+  Clutches outside `[dependencies]`, such as the installed ones, are
+  unaffected.
+- `slug add`, `slug remove`, `slug deps tree|fetch`, and `slug repo
+  install|list|find|purge` manage a project's `[dependencies]` and the store.
+  `add` edits `project.toml` in place, keeping its comments.
+
 ## 0.7.0 (2026-12-09)
 
 - **Breaking:** `project.toml` marks a project root in place of
