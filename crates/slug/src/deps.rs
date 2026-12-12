@@ -80,7 +80,7 @@ pub(crate) fn offline() -> bool {
 }
 
 /// The root of the project the working directory is in.
-fn project_root() -> Result<PathBuf, String> {
+pub(crate) fn project_root() -> Result<PathBuf, String> {
     ProgramLayout::discover(Path::new("."))
         .project()
         .map(Path::to_path_buf)
@@ -157,21 +157,7 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
     dependencies.insert(label.clone(), dependency.clone());
     resolve(&dependencies, &store()?, offline())?;
 
-    let mut document = read_document(&root)?;
-    let table = document
-        .entry("dependencies")
-        .or_insert_with(|| {
-            let mut table = Table::new();
-            table.set_implicit(true);
-            Item::Table(table)
-        })
-        .as_table_mut()
-        .ok_or_else(|| format!("`dependencies` in {PROJECT_FILE} must be a table"))?;
-    let mut entry = Table::new();
-    entry["url"] = value(dependency.url);
-    entry["sha256"] = value(sha256.clone());
-    table.insert(&label, Item::Table(entry));
-    write_document(&root, &document)?;
+    write_pin(&root, &label, &dependency)?;
     let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
     let mut out = format!("added `{label}`: {}{version} sha256:{sha256}", info.name);
     if let Some(native) = &info.native {
@@ -183,6 +169,32 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
         );
     }
     Ok(out)
+}
+
+/// Writes `dependency` into the `[dependencies]` of the project at `root`.
+fn write_pin(root: &Path, label: &str, dependency: &Dependency) -> Result<(), String> {
+    let mut document = read_document(root)?;
+    let table = document
+        .entry("dependencies")
+        .or_insert_with(|| {
+            let mut table = Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        })
+        .as_table_mut()
+        .ok_or_else(|| format!("`dependencies` in {PROJECT_FILE} must be a table"))?;
+    let mut entry = Table::new();
+    entry["url"] = value(&dependency.url);
+    entry["sha256"] = value(&dependency.sha256);
+    table.insert(label, Item::Table(entry));
+    write_document(root, &document)
+}
+
+/// Pins the catalogue's `name`, fetched and checked, in the project at
+/// `root`, which has no dependencies yet.
+pub(crate) fn pin_from_catalogue(root: &Path, name: &str) -> Result<(), String> {
+    let (dependency, _) = from_catalogue(name)?;
+    write_pin(root, name, &dependency)
 }
 
 /// Whether `source` is a catalogue name, rather than an address or a path.

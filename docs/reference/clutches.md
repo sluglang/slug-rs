@@ -329,7 +329,15 @@ slug repo find name           those whose name contains `name`
 slug repo purge --all|hash... remove archives from the store
 ```
 
-### The catalogue
+### Starting a project
+
+`slug init [directory]` makes a project: `project.toml` pinning `slug.core`
+from the catalogue, `slug.toml`, a program and its test, a `README.md`,
+`.gitignore`, and the installation's `AGENTS.md` and `slug-lang/`. It keeps
+files already there, and adds no sources to a project that has `src/`.
+`slug init --sync` replaces `slug-lang/` and nothing else.
+
+## The catalogue
 
 A release ships `catalogue.toml`, which pins the clutches recommended for it
 and lists the modules of each.

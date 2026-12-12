@@ -6,6 +6,9 @@ start from [AGENTS.md.template](AGENTS.md.template).
 
 ## Copy into a project
 
+`slug init` does this for a new project, and `slug init --sync` replaces
+`slug-lang/` with the installed one. By hand:
+
 From this repository, or from the `agent-docs/` directory of an unpacked
 release archive, replacing the destination with your application's path:
 

@@ -44,6 +44,8 @@ mod diagnostics;
 mod enums;
 #[path = "cli/filesystem.rs"]
 mod filesystem;
+#[path = "cli/init.rs"]
+mod init;
 #[path = "cli/language_core.rs"]
 mod language_core;
 #[path = "cli/literals.rs"]

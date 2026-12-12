@@ -2075,7 +2075,9 @@ fn string<'a>(
         .ok_or_else(|| format!("`{key}` in {context} must be a string"))
 }
 
-fn valid_module_name(name: &str) -> bool {
+/// Whether `name` is a dotted module name, as a clutch's or project's is.
+#[must_use]
+pub fn valid_module_name(name: &str) -> bool {
     name.split('.').all(|part| {
         !part.is_empty()
             && part
