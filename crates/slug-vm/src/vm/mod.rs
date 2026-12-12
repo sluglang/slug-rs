@@ -1552,15 +1552,14 @@ impl Vm {
             }
             PackedOpcode::GetIndex => {
                 let (collection, index) = self.pop_pair()?;
-                self.stack.push(
-                    index_value(
-                        &collection,
-                        &index,
-                        #[cfg(feature = "metrics")]
-                        &self.metrics,
-                    )
-                    .map_err(|(kind, message)| self.error_at(kind, message))?,
-                );
+                let value = index_value(
+                    &collection,
+                    &index,
+                    #[cfg(feature = "metrics")]
+                    &self.metrics,
+                )
+                .map_err(|(kind, message)| self.error_at(kind, message))?;
+                self.stack.push(self.member_value(value));
             }
             PackedOpcode::GetSlice => {
                 self.get_slice(instruction.a != 0, instruction.b != 0, instruction.c != 0)?;
@@ -2818,7 +2817,7 @@ impl Vm {
             let value = hint
                 .map_or_else(|| map.get(key), |hint| map.get_hinted(key, hint))
                 .map_or(Value::Nil, Value::read_out);
-            self.stack.push(value);
+            self.stack.push(self.member_value(value));
             return Ok(());
         }
         let value = index_value(
@@ -2828,7 +2827,7 @@ impl Vm {
             &self.metrics,
         )
         .map_err(|(kind, message)| self.error_at(kind, message))?;
-        self.stack.push(value);
+        self.stack.push(self.member_value(value));
         Ok(())
     }
 

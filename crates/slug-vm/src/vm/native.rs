@@ -306,7 +306,13 @@ impl Vm {
             }
             _ => return None,
         };
-        let read = |collection: &Value| self.index_read(collection, key, hint).ok();
+        // A read that gives a binding, of a module's name that has not run
+        // yet, is left to the interpreter, which reports its use.
+        let read = |collection: &Value| {
+            self.index_read(collection, key, hint)
+                .ok()
+                .filter(|value| !matches!(value, Value::Binding { .. }))
+        };
         match source {
             NativeReadSource::Value(collection) => read(collection),
             NativeReadSource::Capture(index) => {

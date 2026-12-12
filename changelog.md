@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A module's `var` read through its import map now gives the value it has at
+  the read: in `[counter.count, counter.bump(), counter.count]` the first item
+  no longer shows what `bump` changed. Compiled native code also no longer
+  gives `<binding name>` in place of such a value.
+
 - `slug init [directory]` makes a new project that pins `slug.core` and holds
   the agent documentation; `slug init --sync` updates that documentation.
 

@@ -841,6 +841,8 @@ static error at the read, not `nil` when it runs.
 
 Imports are live bindings, rather than snapshots. Reading an imported
 non-function export observes its current binding in the defining module.
+The read takes the value the binding has then: what a later part of the same
+expression changes does not reach a value already read.
 Modules are cached before top-level execution, so cyclic imports are allowed.
 Statically knowable top-level bindings are declared before execution; using one
 before it has initialized is a runtime error. If initialization fails, the
