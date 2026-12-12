@@ -203,6 +203,12 @@ impl DesktopResolver {
         self
     }
 
+    /// Marks an import a running program makes, for as long as the result is
+    /// held: the catalogue fetches nothing meanwhile.
+    pub fn running_import(&self) -> Option<catalogue::RunningImport> {
+        self.catalogue.as_ref().map(catalogue::RunningImport::new)
+    }
+
     /// The indexed clutch providing `name`, or else one the catalogue
     /// fetches: what is installed always comes first.
     fn clutch_provider(&self, name: &str) -> Result<Option<&clutch::ClutchRoot>, ModuleLoadError> {

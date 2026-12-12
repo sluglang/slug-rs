@@ -340,6 +340,8 @@ slug add slug.net.http     # pin it in project.toml
 
 A script outside any project needs no pins: importing a module that is not
 installed fetches the catalogue's clutch for it into the store, and says so.
+The fetch happens as the script loads: an import of a computed name fetches
+nothing, and fails naming the clutch when the store does not hold it.
 `SLUG_OFFLINE` forbids the fetch. A project is never given what it did not
 pin; the error names the `slug add` to run.
 

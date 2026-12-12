@@ -85,8 +85,10 @@ inside a fetched archive. A release's two agree; a catalogue whose entries
 depend on something it does not list would work in a project and not in a
 script.
 
-A literal import is fetched while the program loads. An import of a computed
-name is fetched when it runs, and blocks until it has.
+Nothing is fetched while a program runs, since a download would stall every
+task. A literal import is fetched while the program loads. An import of a
+computed name finds only what the store holds, and otherwise fails naming the
+catalogue clutch.
 
 ## Consequences
 
