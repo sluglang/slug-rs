@@ -824,7 +824,7 @@ fn fork_fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, String) {
         "mid",
         &format!(
             "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
-             [dependencies.base]\nurl = \"{}\"\nsha256 = \"{base_hash}\"\n",
+             [dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
             base.display()
         ),
         &[(
@@ -854,7 +854,7 @@ fn fork_fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, String) {
     fs::write(
         project.join("project.toml"),
         format!(
-            "name = \"app\"\n[dependencies.mid]\nurl = \"{}\"\nsha256 = \"{mid_hash}\"\n",
+            "name = \"app\"\n[dependencies.mid]\nurl = '{}'\nsha256 = \"{mid_hash}\"\n",
             mid.display()
         ),
     )
@@ -993,7 +993,7 @@ fn a_project_directory_can_be_the_fork() {
     fs::write(
         project.join("project.toml"),
         format!(
-            "name = \"app\"\n[dependencies.greeter]\nurl = \"{}\"\nsha256 = \"{hash}\"\n",
+            "name = \"app\"\n[dependencies.greeter]\nurl = '{}'\nsha256 = \"{hash}\"\n",
             greeter.display()
         ),
     )
