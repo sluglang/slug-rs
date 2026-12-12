@@ -990,3 +990,220 @@ fn a_foreign_result_is_checked_against_its_annotation() {
         "{error}"
     );
 }
+
+/// Runs slug in `directory` with its store under `store`, and returns its
+/// output, failing unless it succeeds as `success` says.
+fn run_stored(directory: &Path, store: &Path, arguments: &[&str], success: bool) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_slug"))
+        .current_dir(directory)
+        .env("SLUG_ROOT", store)
+        .args(arguments)
+        .output()
+        .expect("run slug CLI");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(
+        output.status.success(),
+        success,
+        "{arguments:?}: {stdout}{stderr}"
+    );
+    if success { stdout } else { stderr }
+}
+
+/// Packs `clutch` into `out`; the archive and its hash.
+fn pack_native_clutch(clutch: &Path, out: &Path) -> (PathBuf, String) {
+    let printed = run_stored(
+        out,
+        out,
+        &["pack", &clutch.to_string_lossy(), &out.to_string_lossy()],
+        true,
+    );
+    let archive = PathBuf::from(printed.trim());
+    let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read archive"));
+    (archive, hash)
+}
+
+/// The manifest of the `answer` clutch with `libraries` as its native
+/// libraries table.
+fn answer_manifest(libraries: &str) -> String {
+    format!(
+        "name = \"answer\"\nversion = \"1.0.0\"\n\
+         [modules]\n\"lib.answer\" = {{ source = \"modules/answer.slug\" }}\n\
+         [native]\nprofile = \"core\"\nheaders = [\"native/answer.h\"]\n\
+         sources = [\"native/answer.c\"]\n{libraries}\n\
+         [native.functions.\"lib.answer\"]\n\
+         double = {{ symbol = \"answer_double\", signature = \"(i64 count) -> i32\" }}\n"
+    )
+}
+
+/// A built `answer` clutch embedding the host's library, a project that
+/// imports it, and the library's path in the clutch.
+struct Answer {
+    directory: TemporaryDirectory,
+    clutch: PathBuf,
+    project: PathBuf,
+    store: PathBuf,
+    out: PathBuf,
+    library: String,
+}
+
+impl Answer {
+    fn new() -> Self {
+        let directory = TemporaryDirectory::new();
+        let out = directory.path().join("out");
+        let store = directory.path().join("store");
+        fs::create_dir_all(&out).expect("create out");
+        let clutch = directory.path().join("answer.clutch");
+        fs::create_dir_all(clutch.join("modules")).expect("create modules");
+        fs::create_dir_all(clutch.join("native")).expect("create native");
+        for (file, text) in [
+            (
+                "modules/answer.slug",
+                "export foreign double = fn(count:num):num\n",
+            ),
+            (
+                "native/answer.h",
+                "#include <stdint.h>\nint32_t answer_double(int64_t count);\n",
+            ),
+            (
+                "native/answer.c",
+                "#include <stdint.h>\nint32_t answer_double(int64_t count) { return (int32_t)(count * 2); }\n",
+            ),
+        ] {
+            fs::write(clutch.join(file), text).expect("write clutch file");
+        }
+        let library = format!(
+            "native/{}/{}answer{}",
+            platform(),
+            env::consts::DLL_PREFIX,
+            env::consts::DLL_SUFFIX
+        );
+        let manifest = answer_manifest(&format!(
+            "[native.libraries]\n\"{}\" = \"{library}\"",
+            platform()
+        ));
+        fs::write(clutch.join("clutch.toml"), &manifest).expect("write manifest");
+        build_dynamic(
+            &clutch,
+            &NativeManifest::from_clutch_source(&manifest).expect("valid manifest"),
+            "answer",
+            platform(),
+        )
+        .unwrap_or_else(|error| panic!("build clutch: {error}"));
+        let project = directory.path().join("app");
+        fs::create_dir_all(project.join("src")).expect("create project");
+        fs::write(
+            project.join("src/main.slug"),
+            "val answer = import(\"lib.answer\")\nval main = fn(args:list) { println(answer.double(21)) }\n",
+        )
+        .expect("write main");
+        Self {
+            directory,
+            clutch,
+            project,
+            store,
+            out,
+            library,
+        }
+    }
+
+    /// Packs `clutch.toml` as it now is, and pins the archive in the
+    /// project; the archive and its hash.
+    fn depend(&self) -> (PathBuf, String) {
+        let (archive, hash) = pack_native_clutch(&self.clutch, &self.out);
+        fs::write(
+            self.project.join("project.toml"),
+            format!(
+                "name = \"app\"\n[dependencies.answer]\nurl = '{}'\nsha256 = \"{hash}\"\n",
+                archive.display()
+            ),
+        )
+        .expect("write project.toml");
+        (archive, hash)
+    }
+
+    fn run(&self, arguments: &[&str], success: bool) -> String {
+        run_stored(&self.project, &self.store, arguments, success)
+    }
+
+    /// Packs a clutch of the built library alone, and links `platform` to it.
+    fn link(&self, platform_name: &str) -> PathBuf {
+        let holder = self.directory.path().join("answerlib.clutch");
+        let held = holder.join(&self.library);
+        fs::create_dir_all(held.parent().unwrap()).expect("create library folder");
+        fs::copy(self.clutch.join(&self.library), &held).expect("copy library");
+        fs::write(
+            holder.join("clutch.toml"),
+            format!(
+                "name = \"answerlib\"\nversion = \"1.0.0\"\n\
+                 [native.libraries]\n\"{}\" = \"{}\"\n",
+                platform(),
+                self.library
+            ),
+        )
+        .expect("write library manifest");
+        let (archive, hash) = pack_native_clutch(&holder, &self.out);
+        fs::write(
+            self.clutch.join("clutch.toml"),
+            answer_manifest(&format!(
+                "[native.libraries.{platform_name}]\nurl = '{}'\nsha256 = \"{hash}\"",
+                archive.display()
+            )),
+        )
+        .expect("write linked manifest");
+        archive
+    }
+}
+
+#[test]
+fn a_dependency_loads_its_embedded_library_from_the_cache() {
+    let answer = Answer::new();
+    let (archive, hash) = answer.depend();
+    assert_eq!(answer.run(&["."], true), "42\n");
+    let cached = answer
+        .store
+        .join("cache/sha256")
+        .join(&hash)
+        .join(Path::new(&answer.library).file_name().unwrap());
+    assert!(cached.is_file(), "{}", cached.display());
+    fs::remove_file(&archive).expect("remove archive");
+    assert_eq!(answer.run(&["."], true), "42\n");
+}
+
+#[test]
+fn a_dependency_loads_a_linked_library_clutch() {
+    let answer = Answer::new();
+    let holder = answer.link(platform());
+    assert!(
+        holder.ends_with(format!("answerlib-1.0.0-{}.clutch", platform())),
+        "{}",
+        holder.display()
+    );
+    answer.depend();
+    assert_eq!(answer.run(&["."], true), "42\n");
+    let tree = answer.run(&["deps", "tree"], true);
+    assert!(
+        tree.contains("native: ") && tree.contains(", linked"),
+        "{tree}"
+    );
+    let fetched = answer.run(&["deps", "fetch", "--all-platforms"], true);
+    assert_eq!(fetched, "2 clutches in the store\n");
+
+    // A publisher packs for platforms it is not on; running there says which
+    // platforms there are.
+    let other = if platform() == "linux-x86_64" {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    answer.link(other);
+    answer.depend();
+    let error = answer.run(&["."], false);
+    assert!(
+        error.contains(&format!(
+            "no library for platform `{}`; it has {other}",
+            platform()
+        )),
+        "{error}"
+    );
+}

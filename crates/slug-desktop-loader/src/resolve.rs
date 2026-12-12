@@ -14,7 +14,8 @@ use std::{
 
 use crate::{
     clutch::{
-        ClutchInfo, ClutchRepository, ClutchRepositoryError, ClutchVersion, Dependency, pack_clutch,
+        ClutchInfo, ClutchRepository, ClutchRepositoryError, ClutchVersion, Dependency, NativeInfo,
+        current_platform, pack_clutch,
     },
     read_clutch_info,
     store::{Store, sha256_hex},
@@ -36,6 +37,8 @@ pub struct ResolvedClutch {
     /// The directory this archive was packed from, for a local fork, whose
     /// hash was not pinned or verified.
     pub forked_from: Option<PathBuf>,
+    /// The platforms it has libraries for, if it has native code.
+    pub native: Option<NativeInfo>,
 }
 
 /// A local checkout that replaces the dependency of its name for one run.
@@ -230,6 +233,10 @@ pub fn resolve_with(
             sha256.clone_from(&fork.sha256);
             forked_from = Some(fork.source.clone());
         }
+        if let Some(native) = &info.native {
+            fetch_library(native, &info.name, store, offline)
+                .map_err(|message| format!("dependency `{via}`: {message}"))?;
+        }
         if let Some(first) = named.insert((info.name.clone(), info.version), sha256.clone()) {
             return Err(format!(
                 "dependency `{via}` is {} {}, which is also pinned with a different hash: \
@@ -258,6 +265,7 @@ pub fn resolve_with(
                 .map(|(label, nested)| (label.clone(), nested.sha256.clone()))
                 .collect(),
             forked_from,
+            native: info.native,
         });
     }
     if let Some(unused) = forks.keys().find(|name| !used.contains(*name)) {
@@ -327,6 +335,54 @@ fn scopes_of(
                 .collect(),
         ),
         archives,
+    }
+}
+
+/// Brings the host's linked library into the store, so that a run finds it
+/// there, and checks that there is a library for the host at all.
+fn fetch_library(
+    native: &NativeInfo,
+    name: &str,
+    store: &Store,
+    offline: bool,
+) -> Result<(), String> {
+    let platform = current_platform()?;
+    if let Some(link) = native.linked.get(platform) {
+        fetch_linked(link, platform, name, store, offline)
+    } else if native.embedded.iter().any(|embedded| embedded == platform) {
+        Ok(())
+    } else {
+        Err(native.unsupported(platform))
+    }
+}
+
+/// Fetches the library clutch `link` names for `platform` and checks that it
+/// embeds that platform's library.
+///
+/// # Errors
+///
+/// Returns a message when it cannot be fetched, fails its hash, or has no
+/// library of its own for `platform`.
+pub fn fetch_linked(
+    link: &Dependency,
+    platform: &str,
+    name: &str,
+    store: &Store,
+    offline: bool,
+) -> Result<(), String> {
+    let label = format!("{name} library for {platform}");
+    let path = store.ensure(&label, link, offline)?;
+    let embeds = read_clutch_info(&path)
+        .map_err(|message| format!("{label}: {message}"))?
+        .native
+        .is_some_and(|native| native.embedded.iter().any(|e| e == platform));
+    if embeds {
+        Ok(())
+    } else {
+        Err(format!(
+            "{label}: the clutch it links, sha256:{}, does not embed a library for that platform",
+            link.sha256
+        ))
     }
 }
 

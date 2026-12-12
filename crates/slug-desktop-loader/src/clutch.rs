@@ -6,6 +6,8 @@ pub use archive::write_archive;
 pub(crate) use root::ClutchRoot;
 use slug_native_manifest::NativeManifest;
 use slug_vm::{NativeDescriptorError, NativeFunction};
+
+use crate::store::{Store, default_root, sha256_hex};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt, fs,
@@ -668,7 +670,10 @@ pub(crate) struct ClutchModule {
 #[derive(Clone, Debug)]
 #[doc(hidden)]
 pub struct NativeClutchPlugin {
-    pub library: PathBuf,
+    /// The host's library, or why there is none. It is reported only when
+    /// the library is activated, so a clutch can be read and compiled, as
+    /// `slug pack` does, on a platform it has no library for.
+    pub library: Result<PathBuf, String>,
     /// The clutch's typed bindings, called through a generated shim.
     pub manifest: Rc<NativeManifest>,
 }
@@ -703,16 +708,10 @@ pub(crate) fn load_module(clutch: &ClutchRoot, name: &str) -> Result<ClutchModul
         .get(name)
         .ok_or_else(|| format!("clutch does not provide indexed module `{name}`"))?;
     let location = clutch.locate_source(&module.source)?;
-    let native_plugin = manifest
-        .native
-        .as_ref()
-        .map(|native| {
-            Ok::<NativeClutchPlugin, String>(NativeClutchPlugin {
-                library: native_library_path(&root, &native.libraries)?,
-                manifest: native.manifest.clone(),
-            })
-        })
-        .transpose()?;
+    let native_plugin = manifest.native.as_ref().map(|native| NativeClutchPlugin {
+        library: native_library(clutch, &root, native),
+        manifest: native.manifest.clone(),
+    });
     let host_plugin_module_names = module.plugin_entry.as_ref().map_or_else(Vec::new, |entry| {
         manifest
             .modules
@@ -871,6 +870,8 @@ pub struct ClutchInfo {
     pub configuration: Option<String>,
     /// `[dependencies]`: each label and the clutch it pins.
     pub dependencies: BTreeMap<String, Dependency>,
+    /// The platforms it has libraries for, if it has native code.
+    pub native: Option<NativeInfo>,
 }
 
 /// A clutch directory packed as an archive by [`pack_clutch`].
@@ -896,7 +897,7 @@ pub const PACKED_PROGRAM_PREFIX: &[u8] = b"#!/usr/bin/env slug\n";
 /// # Errors
 ///
 /// Returns a message when the directory is not a valid clutch, has no
-/// `name` or `version`, has native code, or holds a file that breaks an
+/// `name` or `version`, embeds a library that is not built, or holds a file that breaks an
 /// archive rule.
 pub fn pack_clutch(directory: &Path) -> Result<PackedClutch, String> {
     if !directory.is_dir() {
@@ -936,7 +937,51 @@ fn pack_directory(root: &Path) -> Result<PackedClutch, String> {
             fs::read(&location).map_err(|error| format!("cannot read {location}: {error}"))?;
         files.insert(relative.replace('\\', "/"), contents);
     }
-    finish_pack(root, info, files)
+    if let Some(native) = &manifest.native {
+        pack_native(&clutch, root, native, &mut files)?;
+    }
+    finish_pack(root, info, manifest.modules.is_empty(), files)
+}
+
+/// Adds a native clutch's headers and sources, so it can be read where it is
+/// installed, and every library it embeds.
+fn pack_native(
+    clutch: &ClutchRoot,
+    root: &Path,
+    native: &NativeClutch,
+    files: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let manifest = &native.manifest;
+    let arguments = manifest
+        .link_args
+        .values()
+        .flatten()
+        .filter(|argument| !argument.starts_with('-'));
+    let sources = manifest
+        .headers
+        .iter()
+        .chain(&manifest.sources)
+        .chain(arguments);
+    let libraries = native.libraries.values();
+    for (what, relative) in sources
+        .map(|path| ("native source", path))
+        .chain(libraries.map(|path| ("native library", path)))
+    {
+        let location = file_path(root, relative, what).map_err(|message| {
+            if what == "native library" {
+                format!(
+                    "{message}; build the libraries `{}` embeds before packing",
+                    clutch.path().display()
+                )
+            } else {
+                message
+            }
+        })?;
+        let contents = fs::read(&location)
+            .map_err(|error| format!("cannot read {}: {error}", location.display()))?;
+        files.insert(relative.replace('\\', "/"), contents);
+    }
+    Ok(())
 }
 
 /// The file whose presence marks a project root, and which gives the
@@ -1179,7 +1224,7 @@ fn pack_project(root: &Path) -> Result<PackedClutch, String> {
     let configuration = fs::read_to_string(root.join("slug.toml")).ok();
     let info = clutch_info(name, manifest, configuration);
     sources.insert("clutch.toml".to_owned(), generated.into_bytes());
-    finish_pack(root, info, sources)
+    finish_pack(root, info, false, sources)
 }
 
 /// Requires the `name` and `version` an archive is named by, and no native
@@ -1191,12 +1236,6 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     if manifest.version.is_none() {
         return Err(format!("a packed clutch needs a `version` in {file}"));
     }
-    if manifest.native.is_some() {
-        return Err(
-            "native clutch archives are not supported yet; this clutch has a `[native]` table"
-                .into(),
-        );
-    }
     Ok(())
 }
 
@@ -1205,6 +1244,7 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
 fn finish_pack(
     root: &Path,
     info: ClutchInfo,
+    library_only: bool,
     mut files: BTreeMap<String, Vec<u8>>,
 ) -> Result<PackedClutch, String> {
     if root.join("slug.toml").is_file() {
@@ -1222,8 +1262,19 @@ fn finish_pack(
     } else {
         PACKED_PROGRAM_PREFIX
     };
+    // A library for one platform and nothing else is named for it, so the
+    // archives of a clutch's platforms do not collide.
+    let platform = info
+        .native
+        .as_ref()
+        .filter(|native| library_only && native.linked.is_empty())
+        .and_then(|native| match native.embedded.as_slice() {
+            [platform] => Some(format!("-{platform}")),
+            _ => None,
+        })
+        .unwrap_or_default();
     Ok(PackedClutch {
-        file_name: format!("{}-{version}.clutch", info.name),
+        file_name: format!("{}-{version}{platform}.clutch", info.name),
         bytes: archive::write_archive(prefix, &files),
         info,
     })
@@ -1320,6 +1371,7 @@ fn clutch_info(
         default_program,
         configuration,
         dependencies: manifest.dependencies,
+        native: manifest.native.as_ref().map(NativeClutch::info),
     }
 }
 
@@ -1366,11 +1418,6 @@ fn stored_archive_name(manifest: &ClutchManifest) -> Result<String, String> {
     let (Some(name), Some(_)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
     };
-    if manifest.native.is_some() {
-        return Err(
-            "native clutch archives are not supported yet; use an exploded clutch directory".into(),
-        );
-    }
     Ok(name.clone())
 }
 
@@ -1378,16 +1425,28 @@ fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String>
     let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
     };
-    let expected = format!("{name}-{version}");
     let platform = stem
         .split_once('-')
         .and_then(|(_, rest)| rest.split_once('-'))
-        .map(|(_, platform)| platform);
-    if manifest.native.is_some() || platform.is_some_and(supported_platform) {
-        return Err(
-            "native clutch archives are not supported yet; use an exploded clutch directory".into(),
-        );
-    }
+        .map(|(_, platform)| platform)
+        .filter(|platform| supported_platform(platform));
+    let expected = match platform {
+        // Such a name promises that platform's library and no other.
+        Some(platform) => {
+            let only_it = manifest.native.as_ref().is_some_and(|native| {
+                native.linked.is_empty()
+                    && native.libraries.len() == 1
+                    && native.libraries.contains_key(platform)
+            });
+            if !only_it {
+                return Err(format!(
+                    "the archive is named for `{platform}`, so it must embed that platform's library and no other"
+                ));
+            }
+            format!("{name}-{version}-{platform}")
+        }
+        None => format!("{name}-{version}"),
+    };
     if stem != expected {
         return Err(format!(
             "the archive is named `{stem}.clutch`, but its manifest makes it `{expected}.clutch`"
@@ -1405,7 +1464,43 @@ struct ClutchModuleEntry {
 #[derive(Debug)]
 struct NativeClutch {
     manifest: Rc<NativeManifest>,
+    /// The libraries the clutch embeds, by platform.
     libraries: HashMap<String, String>,
+    /// The clutches holding the others, by platform.
+    linked: BTreeMap<String, Dependency>,
+}
+
+/// The native side of a clutch: the platforms it has libraries for.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NativeInfo {
+    /// Platforms whose libraries are in the clutch.
+    pub embedded: Vec<String>,
+    /// Platforms whose libraries are in a linked clutch, and that clutch.
+    pub linked: BTreeMap<String, Dependency>,
+}
+
+impl NativeInfo {
+    /// Every platform with a library, sorted.
+    #[must_use]
+    pub fn platforms(&self) -> Vec<&str> {
+        let mut platforms = self
+            .embedded
+            .iter()
+            .chain(self.linked.keys())
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        platforms.sort_unstable();
+        platforms
+    }
+
+    /// The message for a host with no library.
+    #[must_use]
+    pub fn unsupported(&self, platform: &str) -> String {
+        format!(
+            "native clutch has no library for platform `{platform}`; it has {}",
+            self.platforms().join(", ")
+        )
+    }
 }
 
 fn parse_module_entries(
@@ -1466,14 +1561,25 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
         ],
         "manifest",
     )?;
-    let modules = table_value(table, "modules", "manifest")?;
-    let modules = modules
-        .as_table()
-        .ok_or_else(|| "`modules` must be a table".to_string())?;
-    if modules.is_empty() {
+    let native = table.get("native").map(parse_native).transpose()?;
+    let no_modules = toml::Table::new();
+    let modules = match table.get("modules") {
+        Some(modules) => modules
+            .as_table()
+            .ok_or_else(|| "`modules` must be a table".to_string())?,
+        None => &no_modules,
+    };
+    // A clutch of libraries alone is what another clutch links to.
+    if modules.is_empty() && native.is_none() {
         return Err("`modules` must provide at least one module".into());
     }
-    let native = table.get("native").map(parse_native).transpose()?;
+    if !modules.is_empty()
+        && table
+            .get("native")
+            .is_some_and(|native| native.get("profile").is_none())
+    {
+        return Err("missing `profile` in native".into());
+    }
     if let Some(NativeClutch { manifest, .. }) = &native
         && let Some(module) = manifest
             .functions
@@ -1674,37 +1780,121 @@ fn parse_native(value: &toml::Value) -> Result<NativeClutch, String> {
         .libraries
         .iter()
         .map(|(platform, library)| (platform.clone(), library.clone()))
-        .collect();
-    Ok(NativeClutch {
-        libraries: validate_libraries(libraries)?,
-        manifest: Rc::new(manifest),
-    })
-}
-
-fn validate_libraries(
-    libraries: HashMap<String, String>,
-) -> Result<HashMap<String, String>, String> {
-    if libraries.is_empty() {
+        .collect::<HashMap<_, _>>();
+    let linked = manifest
+        .linked
+        .iter()
+        .map(|(platform, link)| {
+            let link = Dependency {
+                url: link.url.clone(),
+                sha256: link.sha256.clone(),
+            };
+            (platform.clone(), link)
+        })
+        .collect::<BTreeMap<_, _>>();
+    if libraries.is_empty() && linked.is_empty() {
         return Err("`libraries` in native must provide at least one platform".into());
     }
     if let Some(platform) = libraries
         .keys()
+        .chain(linked.keys())
         .find(|platform| !supported_platform(platform))
     {
         return Err(format!("unsupported native platform `{platform}`"));
     }
-    Ok(libraries)
+    Ok(NativeClutch {
+        libraries,
+        linked,
+        manifest: Rc::new(manifest),
+    })
 }
 
-fn native_library_path(
+impl NativeClutch {
+    fn info(&self) -> NativeInfo {
+        let mut embedded = self.libraries.keys().cloned().collect::<Vec<_>>();
+        embedded.sort_unstable();
+        NativeInfo {
+            embedded,
+            linked: self.linked.clone(),
+        }
+    }
+}
+
+/// The host's library, as a file the dynamic linker can open: embedded in
+/// the clutch at `root`, or in the clutch it links to for this platform.
+fn native_library(
+    clutch: &ClutchRoot,
     root: &Path,
-    libraries: &HashMap<String, String>,
+    native: &NativeClutch,
 ) -> Result<PathBuf, String> {
     let platform = current_platform()?;
-    let library = libraries
-        .get(platform)
-        .ok_or_else(|| format!("native clutch has no library for platform `{platform}`"))?;
-    file_path(root, library, "native library")
+    if let Some(library) = native.libraries.get(platform) {
+        return embedded_library(clutch, root, library);
+    }
+    let Some(link) = native.linked.get(platform) else {
+        return Err(native.info().unsupported(platform));
+    };
+    let store = Store::new(default_root()?);
+    let offline = std::env::var_os("SLUG_OFFLINE").is_some_and(|value| !value.is_empty());
+    let path = store.ensure(&format!("native library for {platform}"), link, offline)?;
+    let holder = ClutchRoot::open(&path)?;
+    let manifest = holder.read_manifest().map_err(|error| error.to_string())?;
+    let manifest = parse_manifest(&manifest)?;
+    clutch_name(&holder, &manifest)?;
+    let library = manifest
+        .native
+        .as_ref()
+        .and_then(|native| native.libraries.get(platform))
+        .ok_or_else(|| {
+            format!(
+                "the clutch linked for `{platform}`, sha256:{}, does not embed its library",
+                link.sha256
+            )
+        })?;
+    embedded_library(&holder, holder.path(), library)
+}
+
+/// The library `member` of the clutch at `root`: its file in a directory, or
+/// a copy of the archive's member in the cache, keyed by the archive's hash.
+fn embedded_library(clutch: &ClutchRoot, root: &Path, member: &str) -> Result<PathBuf, String> {
+    let ClutchRoot::Archive(archive) = clutch else {
+        return file_path(root, member, "native library");
+    };
+    let path = archive.path();
+    let stem = path.file_stem().and_then(|stem| stem.to_str());
+    // An archive in the store is named by its hash already.
+    let sha256 = match stem {
+        Some(stem) if crate::store::is_sha256(stem) => stem.to_owned(),
+        _ => sha256_hex(
+            &fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?,
+        ),
+    };
+    let name = Path::new(member)
+        .file_name()
+        .ok_or_else(|| format!("native library `{member}` has no file name"))?;
+    let directory = default_root()?.join("cache").join("sha256").join(sha256);
+    let library = directory.join(name);
+    if library.is_file() {
+        return Ok(library);
+    }
+    let bytes = archive
+        .read(member)
+        .map_err(|message| format!("native library `{member}`: {message}"))?;
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
+    // Written beside its place and renamed into it, so another process never
+    // loads part of a library.
+    let partial = directory.join(format!("extract.{}.partial", std::process::id()));
+    fs::write(&partial, bytes)
+        .map_err(|error| format!("cannot write {}: {error}", partial.display()))?;
+    if let Err(error) = fs::rename(&partial, &library) {
+        let _ = fs::remove_file(&partial);
+        // Another process may have put it there, and hold it open.
+        if !library.is_file() {
+            return Err(format!("cannot write {}: {error}", library.display()));
+        }
+    }
+    Ok(library)
 }
 
 #[doc(hidden)]

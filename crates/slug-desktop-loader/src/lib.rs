@@ -29,8 +29,8 @@ mod typed_native;
 use clutch::StagedClutchPlugin;
 pub use clutch::{
     ClutchInfo, ClutchPluginInitializer, ClutchPluginRegistrar, ClutchRepository,
-    ClutchRepositoryError, ClutchVersion, Dependency, PACKED_PROGRAM_PREFIX, PROJECT_FILE,
-    PackedClutch, ProjectInfo, ProviderOrigin, pack_clutch, read_archive_location,
+    ClutchRepositoryError, ClutchVersion, Dependency, NativeInfo, PACKED_PROGRAM_PREFIX,
+    PROJECT_FILE, PackedClutch, ProjectInfo, ProviderOrigin, pack_clutch, read_archive_location,
     read_clutch_info, read_project_dependencies, read_project_identity, read_project_info,
 };
 pub use dynamic_library::NativeLibraryError;
@@ -262,7 +262,13 @@ impl DesktopResolver {
                 library,
                 manifest,
                 ..
-            } => self.stage_typed(lease, root, library, manifest, &mut registrar),
+            } => match library {
+                Ok(library) => self.stage_typed(lease, root, library, manifest, &mut registrar),
+                Err(message) => Err(ModuleLoadError::Clutch {
+                    location: root.to_string_lossy().into_owned(),
+                    message: message.clone(),
+                }),
+            },
         };
         if let Err(error) = result {
             let mut staged = registrar.finish();
@@ -846,7 +852,7 @@ enum ClutchPluginSource {
     },
     Native {
         root: PathBuf,
-        library: PathBuf,
+        library: Result<PathBuf, String>,
         manifest: Rc<slug_native_manifest::NativeManifest>,
         module_names: Vec<String>,
     },
@@ -1340,13 +1346,18 @@ mod tests {
     }
 
     #[test]
-    fn clutch_archives_are_named_for_their_manifest_and_hold_no_native_code() {
+    fn clutch_archives_are_named_for_their_manifest_and_platform() {
         let root = root();
         let native = format!(
             "{ARCHIVE_MANIFEST}\n[native]\nprofile = \"core\"\n\
              [native.libraries]\n\"macos-aarch64\" = \"native/lib.dylib\"\n"
         );
         let unversioned = ARCHIVE_MANIFEST.replace("version = \"1.2.3\"\n", "");
+        // Native code is archived, under its plain name or its platform's.
+        for file in ["demo-1.2.3.clutch", "demo-1.2.3-macos-aarch64.clutch"] {
+            archive_repository(&root, file, &native).expect(file);
+            fs::remove_dir_all(&root).expect("remove repository");
+        }
         for (file, manifest, expected) in [
             (
                 "demo-1.2.4.clutch",
@@ -1364,14 +1375,14 @@ mod tests {
                 "must have a `name` and a `version`",
             ),
             (
-                "demo-1.2.3.clutch",
-                &native,
-                "native clutch archives are not supported yet",
-            ),
-            (
                 "demo-1.2.3-macos-aarch64.clutch",
                 ARCHIVE_MANIFEST,
-                "native clutch archives are not supported yet",
+                "must embed that platform's library and no other",
+            ),
+            (
+                "demo-1.2.3-linux-x86_64.clutch",
+                &native,
+                "must embed that platform's library and no other",
             ),
         ] {
             let error = archive_repository(&root, file, manifest).expect_err(file);

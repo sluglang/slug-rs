@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Native clutches can be packed and depended on. `[native.libraries]` may
+  embed a platform's library or link the clutch that holds it, pinned by
+  `sha256`; only the running platform's library is fetched, and it is written
+  once to `cache/sha256/` under `SLUG_ROOT`. `slug add` and `deps tree` say
+  which clutches are native, and `deps fetch --all-platforms` fetches every
+  linked library. A clutch may now have libraries and no `[modules]`.
+
 - `--fork name=path` runs a project or clutch with its dependency `name`
   replaced by a local clutch directory or project, for working on a
   dependency alongside the program that uses it. It is not hash-verified,
