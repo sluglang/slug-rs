@@ -47,14 +47,19 @@ test-native-tier:
 test-native-on:
 	SLUG_NATIVE=on cargo test -p slug --features metrics --tests --bins
 
+# The binary that runs whole Slug programs as tests: optimised, with the
+# debug build's checks (see [profile.checked]).
+CHECKED_BUILD = cargo build --profile checked -p slug
+CHECKED_SLUG = target/checked/slug
+
 # Every chunk the tier can compile, compiled at its first entry: the slug
 # suite (with the conformance corpus), the clutch suites, and the
 # benchmarks must give exactly what the interpreter gives.
 test-native-all:
 	SLUG_NATIVE=all cargo test -p slug --features native,metrics --tests --bins
-	cargo build -p slug --features native
-	SLUG_HOME=$(CURDIR) SLUG_NATIVE=all target/debug/slug --allow-unexported test $(CLUTCH_SUITES)
-	python3 -I scripts/native-differential.py target/debug/slug
+	$(CHECKED_BUILD)
+	SLUG_HOME=$(CURDIR) SLUG_NATIVE=all $(CHECKED_SLUG) --allow-unexported test $(CLUTCH_SUITES)
+	python3 -I scripts/native-differential.py $(CHECKED_SLUG)
 
 # Focused subsystem aliases. Keep their integration-test target names stable.
 test-frontend:
@@ -93,15 +98,15 @@ test-native:
 CLUTCH_SUITES = clutch/slug.core.clutch clutch/slug.io.fs.clutch clutch/slug.random.secure.clutch clutch/slug.crypto.clutch clutch/slug.net.tcp.clutch clutch/slug.net.http.clutch clutch/slug.text.mustache.clutch clutch/slug.text.markdown.clutch clutch/slug.games.crawl.clutch
 
 test-clutches:
-	cargo build -p slug
-	SLUG_HOME=$(CURDIR) target/debug/slug --allow-unexported test $(CLUTCH_SUITES)
-	SLUG_HOME=$(CURDIR) target/debug/slug compile clutch/slug.text.markdown.clutch/tests/compiled.slug target/slug-text-markdown-tests.cslug
-	SLUG_HOME=$(CURDIR) target/debug/slug run target/slug-text-markdown-tests.cslug
+	$(CHECKED_BUILD)
+	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) --allow-unexported test $(CLUTCH_SUITES)
+	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) compile clutch/slug.text.markdown.clutch/tests/compiled.slug target/slug-text-markdown-tests.cslug
+	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) run target/slug-text-markdown-tests.cslug
 
 # Crawl packed as a clutch archive and served from it.
 test-crawl-archive:
-	cargo build -p slug
-	python3 -I scripts/crawl-archive-smoke.py target/debug/slug
+	$(CHECKED_BUILD)
+	python3 -I scripts/crawl-archive-smoke.py $(CHECKED_SLUG)
 
 bench-native-scalar:
 	sh scripts/benchmark-native-scalar.sh
