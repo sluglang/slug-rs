@@ -11,6 +11,7 @@ directory above it is the Slug home they find without `$SLUG_HOME`:
       lib/
       clutch/manifest.toml, clutch/<name>.clutch/...
       agent-docs/
+      catalogue.toml    (with `--catalogue`)
       LICENSE.md, README.md
 
 Each clutch ships its manifest, modules, and assets with the native library
@@ -87,6 +88,7 @@ def main():
     parser.add_argument("--version", required=True, help="release version, without the leading v")
     parser.add_argument("--slug", required=True, help="the release `slug` executable")
     parser.add_argument("--repl", required=True, help="the release `slug-repl` executable")
+    parser.add_argument("--catalogue", help="the release's `catalogue.toml`")
     parser.add_argument("--out", default=os.path.join(ROOT, "target/release-archive"))
     options = parser.parse_args()
 
@@ -112,6 +114,8 @@ def main():
         if entry.endswith(".clutch") and os.path.isfile(os.path.join(source, "clutch.toml")):
             copy_clutch(source, os.path.join(home, "clutch", entry), target)
     shutil.copytree(os.path.join(ROOT, "agent-docs"), os.path.join(home, "agent-docs"), ignore=ignore_junk)
+    if options.catalogue:
+        shutil.copy2(options.catalogue, os.path.join(home, "catalogue.toml"))
     for document in ("LICENSE.md", "README.md"):
         shutil.copy2(os.path.join(ROOT, document), home)
 

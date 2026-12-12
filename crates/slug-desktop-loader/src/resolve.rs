@@ -160,6 +160,17 @@ impl DependencyScopes {
     }
 }
 
+/// A transitive pin the project's own pin of the same clutch replaced.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Replaced {
+    /// The labels from the project to the pin.
+    pub via: String,
+    pub name: String,
+    /// The version pinned there, and the project's, used instead.
+    pub pinned: Option<ClutchVersion>,
+    pub used: Option<ClutchVersion>,
+}
+
 /// A project's dependency closure, indexed.
 #[derive(Debug)]
 pub struct Resolved {
@@ -169,7 +180,9 @@ pub struct Resolved {
     pub clutches: Vec<ResolvedClutch>,
     /// Who may import from which archive.
     pub scopes: DependencyScopes,
-    /// For each pinned hash a fork replaced, the hash of the fork's archive.
+    /// The transitive pins the project's own dependencies replaced.
+    pub replaced: Vec<Replaced>,
+    /// For each pinned hash that was replaced, the hash used in its place.
     pub aliases: BTreeMap<String, String>,
 }
 
@@ -204,6 +217,9 @@ pub fn resolve_with(
     let forks = pack_forks(forks, fork_store)?;
     let mut used = BTreeSet::new();
     let mut aliases = BTreeMap::new();
+    // What the project itself pins, by clutch name: it decides for all.
+    let mut project: BTreeMap<String, (String, Option<ClutchVersion>)> = BTreeMap::new();
+    let mut replaced = Vec::new();
     let mut clutches: Vec<ResolvedClutch> = Vec::new();
     let mut seen = HashSet::new();
     let mut named: BTreeMap<(String, Option<ClutchVersion>), String> = BTreeMap::new();
@@ -232,6 +248,20 @@ pub fn resolve_with(
             info = fork.info.clone();
             sha256.clone_from(&fork.sha256);
             forked_from = Some(fork.source.clone());
+        }
+        if !via.contains(" > ") {
+            project.insert(info.name.clone(), (sha256.clone(), info.version));
+        } else if let Some((chosen, used)) = project.get(&info.name)
+            && *chosen != sha256
+        {
+            aliases.insert(sha256, chosen.clone());
+            replaced.push(Replaced {
+                via,
+                name: info.name,
+                pinned: info.version,
+                used: *used,
+            });
+            continue;
         }
         if let Some(native) = &info.native {
             fetch_library(native, &info.name, store, offline)
@@ -273,21 +303,26 @@ pub fn resolve_with(
             "--fork {unused} matches no dependency of this project"
         ));
     }
-    // What pinned a replaced clutch now means its fork.
-    for clutch in &mut clutches {
-        for hash in clutch.dependencies.values_mut() {
-            if let Some(fork) = aliases.get(hash) {
-                hash.clone_from(fork);
-            }
-        }
-    }
+    apply_aliases(&mut clutches, &aliases);
     let scopes = scopes_of(direct, &aliases, &clutches);
     Ok(Resolved {
         repository,
         clutches,
         scopes,
+        replaced,
         aliases,
     })
+}
+
+/// What pinned a replaced clutch now means its replacement.
+fn apply_aliases(clutches: &mut [ResolvedClutch], aliases: &BTreeMap<String, String>) {
+    for clutch in clutches {
+        for hash in clutch.dependencies.values_mut() {
+            if let Some(used) = aliases.get(hash) {
+                hash.clone_from(used);
+            }
+        }
+    }
 }
 
 fn scopes_of(
@@ -515,6 +550,57 @@ mod tests {
         .expect_err("offline");
         assert!(error.contains("offline"), "{error}");
         resolve(&BTreeMap::from([("g".to_owned(), good)]), &store, false).expect("online");
+        fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn the_projects_own_pin_decides_for_every_dependency() {
+        let root = scratch("project-decides");
+        let old = pack(&root.join("old"), "base", &["lib.base"], "");
+        let new = pack(&root.join("new"), "base", &["lib.base", "lib.extra"], "");
+        let uses_old = pack(
+            &root,
+            "mid",
+            &["lib.mid"],
+            &format!("[dependencies]\nbase = {}\n", entry(&old)),
+        );
+        let uses_new = pack(
+            &root,
+            "other",
+            &["lib.other"],
+            &format!("[dependencies]\nbase = {}\n", entry(&new)),
+        );
+        let store = Store::new(root.join("store"));
+
+        // Two transitive pins disagree, and the project says nothing.
+        let mut direct = BTreeMap::from([
+            ("mid".to_owned(), uses_old.clone()),
+            ("other".to_owned(), uses_new),
+        ]);
+        let error = resolve(&direct, &store, false).expect_err("undecided");
+        assert!(
+            error.contains("different hash") || error.contains("provided by both"),
+            "{error}"
+        );
+
+        // The project pins one: every clutch uses it.
+        direct.insert("base".to_owned(), new.clone());
+        let resolved = resolve(&direct, &store, false).expect("decided");
+        let hashes = resolved
+            .clutches
+            .iter()
+            .filter(|clutch| clutch.name == "base")
+            .map(|clutch| clutch.sha256.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(hashes, std::slice::from_ref(&new.sha256));
+        assert_eq!(resolved.replaced.len(), 1, "{:?}", resolved.replaced);
+        assert_eq!(resolved.replaced[0].via, "mid > base");
+        let mid = resolved
+            .clutches
+            .iter()
+            .find(|clutch| clutch.name == "mid")
+            .expect("mid");
+        assert_eq!(mid.dependencies["base"], new.sha256);
         fs::remove_dir_all(root).expect("clean up");
     }
 }

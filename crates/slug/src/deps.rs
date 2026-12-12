@@ -13,7 +13,7 @@ use std::{
 };
 
 use slug_desktop_loader::{
-    ClutchRepository, Dependency, NativeInfo, PROJECT_FILE,
+    ClutchRepository, ClutchVersion, Dependency, NativeInfo, PROJECT_FILE,
     clutch::current_platform,
     read_clutch_info, read_project_dependencies,
     resolve::{Fork, Resolved, fetch_linked, resolve, resolve_with},
@@ -288,6 +288,17 @@ pub fn deps_tree() -> Result<String, String> {
             .get(&dependency.sha256)
             .unwrap_or(&dependency.sha256);
         tree_line(&mut out, 0, label, sha256, &by_hash, &mut shown);
+    }
+    for replaced in &resolved.replaced {
+        let version = |v: Option<_>| v.map_or_else(String::new, |v: ClutchVersion| format!(" {v}"));
+        let _ = writeln!(
+            out,
+            "`{}` pins {}{}; this project's{} is used",
+            replaced.via,
+            replaced.name,
+            version(replaced.pinned),
+            version(replaced.used)
+        );
     }
     Ok(out.trim_end().to_owned())
 }

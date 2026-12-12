@@ -312,8 +312,11 @@ store lacks, checks the hash, and follows each archive's own
 `[dependencies]`. The store is `repo/sha256/` under `SLUG_ROOT`, by default
 `~/.slug`. With `SLUG_OFFLINE` set, a run fetches nothing and fails on an
 archive the store lacks. A project imports modules of its direct
-dependencies only, and a dependency those of the dependencies it declares;
-two archives providing one module are an error.
+dependencies only, and a dependency those of the dependencies it declares.
+A clutch the project pins is used wherever the closure pins one of that name,
+whatever hash is pinned there (`deps tree` lists those); two archives
+otherwise providing one module are an error. A dependency also takes the
+place of an installed clutch of its name.
 
 ```text
 slug add archive [label]      pin an archive in project.toml

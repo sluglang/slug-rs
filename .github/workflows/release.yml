@@ -22,6 +22,7 @@ on:
       - scripts/release-smoke.py
       - scripts/pgo-build.py
       - scripts/stage-native-clutches.sh
+      - scripts/publish-clutches.py
 
 permissions:
   contents: read
@@ -59,8 +60,86 @@ jobs:
           name: release-notes
           path: release-notes.md
 
-  build:
+  # Each platform's native libraries, for the published clutch archives.
+  libraries:
     needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos-aarch64
+            clutches: ""
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+            clutches: ""
+          - os: windows-latest
+            platform: windows-x86_64
+            clutches: slug.core.clutch slug.crypto.clutch slug.random.secure.clutch slug.io.fs.clutch slug.net.tcp.clutch
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.1
+      - name: Install the Linux native clutch dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl-dev libsqlite3-dev
+      - name: Stage the native clutches
+        run: sh scripts/stage-native-clutches.sh ${{ matrix.clutches }}
+      # The index is listed so that the artifact's paths start at `clutch/`.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libraries-${{ matrix.platform }}
+          path: |
+            clutch/manifest.toml
+            clutch/*/native/${{ matrix.platform }}/**
+          if-no-files-found: error
+
+  # The clutch archives a release publishes, and the catalogue that pins them.
+  clutches:
+    needs: [prepare, libraries]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: libraries-*
+          merge-multiple: true
+          path: clutch
+      - name: Build slug
+        run: cargo build --release --locked -p slug
+      - name: Pack the clutches and write the catalogue
+        run: |
+          python -I scripts/publish-clutches.py --slug target/release/slug \
+            --url-prefix "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION" \
+            --platforms macos-aarch64,linux-x86_64,windows-x86_64 \
+            --out published
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clutches
+          path: |
+            published/*.clutch
+            published/catalogue.toml
+          if-no-files-found: error
+
+  build:
+    needs: [prepare, clutches]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -118,8 +197,12 @@ jobs:
         run: python -I scripts/pgo-build.py --out "target/pgo/slug${{ matrix.exe }}" ${{ matrix.pgo_skip && format('--skip {0}', matrix.pgo_skip) || '' }}
       - name: Build slug-repl
         run: cargo build --release --locked -p slug-repl
+      - uses: actions/download-artifact@v4
+        with:
+          name: clutches
+          path: published
       - name: Assemble the archive
-        run: python -I scripts/package-release.py --version "$VERSION" --slug "target/pgo/slug${{ matrix.exe }}" --repl "target/release/slug-repl${{ matrix.exe }}" --out dist
+        run: python -I scripts/package-release.py --catalogue published/catalogue.toml --version "$VERSION" --slug "target/pgo/slug${{ matrix.exe }}" --repl "target/release/slug-repl${{ matrix.exe }}" --out dist
       - name: Check the unpacked archive as an installation
         run: |
           name="slug-$VERSION-${{ matrix.platform }}"
@@ -159,7 +242,11 @@ jobs:
         run: |
           mkdir release
           find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' \) -exec cp {} release/ \;
-          cat artifacts/slug-*/*.sha256 | sort -k 2 > release/SHA256SUMS
+          cp artifacts/clutches/*.clutch artifacts/clutches/catalogue.toml release/
+          {
+            cat artifacts/slug-*/*.sha256
+            (cd release && sha256sum -- *.clutch catalogue.toml)
+          } | sort -k 2 > release/SHA256SUMS
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" release/* \
