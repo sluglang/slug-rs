@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-10). Builds on [clutch archives and
+Accepted (2026-12-10); network fetching amended 2026-12-11. Builds on [clutch archives and
 programs](2026-12-08-clutch-archives-and-programs.md) and the [project
 manifest](2026-12-08-project-manifest.md).
 
@@ -97,6 +97,17 @@ slug test --fork markdown=../markdown
 - `slug pack` refuses `--fork`. A manifest has no fork field; a permanent
   change is a new `url` and `sha256`.
 
+### Fetching over HTTP
+
+The hash is the identity, so the transport is untrusted: a download that
+fails its hash is discarded. `http:` and `https:` addresses are fetched by
+running the system `curl`, not by a client built into the runtime. That adds
+no code or dependency to the binary, and the platform's certificate store
+and proxy settings, including a corporate CA, apply as they do for any other
+tool. A missing `curl`, or one that fails, is an error that says so. The
+method can change later without changing the manifest, which records only
+the address and the hash.
+
 ### Shared store and the project's `.slug/`
 
 Verified archives live in a shared, content-addressed store under
@@ -146,8 +157,8 @@ Bundling dependencies into the archive (`--standalone`) is a later decision.
 ## Open
 
 - Name of the store-root variable and its default per platform.
-- Schemas for the catalogue, and for `url` forms other than `https:`, `file:`,
-  and paths.
+- Schemas for the catalogue, and for `url` forms other than `http:`,
+  `https:`, `file:`, and paths.
 - Signatures, publisher identity, and trust. One requirement is fixed now:
   clutch metadata flags native code, and `slug add` shows the flag.
 - Whether the fork build cache for native clutches is keyed by source hash.
