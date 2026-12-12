@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check deny check ci
+.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check deny check check-rust check-programs ci
 
 fmt:
 	cargo fmt --all
@@ -55,8 +55,12 @@ CHECKED_SLUG = target/checked/slug
 # Every chunk the tier can compile, compiled at its first entry: the slug
 # suite (with the conformance corpus), the clutch suites, and the
 # benchmarks must give exactly what the interpreter gives.
-test-native-all:
+test-native-all: test-native-all-suite test-native-all-programs
+
+test-native-all-suite:
 	SLUG_NATIVE=all cargo test -p slug --features native,metrics --tests --bins
+
+test-native-all-programs:
 	$(CHECKED_BUILD)
 	SLUG_HOME=$(CURDIR) SLUG_NATIVE=all $(CHECKED_SLUG) --allow-unexported test $(CLUTCH_SUITES)
 	python3 -I scripts/native-differential.py $(CHECKED_SLUG)
@@ -154,6 +158,12 @@ deny:
 	cargo deny check advisories sources
 	cargo deny --manifest-path firmware/slug-esp32-s3/Cargo.toml check advisories sources
 
-check: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all docs-check test-clutches test-crawl-archive
+# CI runs the two halves as parallel jobs: what Cargo builds and tests, and
+# the whole Slug programs run on the checked binary.
+check-rust: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all-suite docs-check
+
+check-programs: test-native-all-programs test-clutches test-crawl-archive
+
+check: check-rust check-programs
 
 ci: check

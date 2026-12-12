@@ -41,7 +41,8 @@ stable while reorganizing tests.
 scheduler runtime with metrics, invokes `make slim` for every supported
 no-default-features configuration and `make cooperative` for the
 concurrency-without-threads configuration, checks the documentation, and runs
-`make test-clutches`. `make slim`
+`make test-clutches`. CI runs it as two parallel jobs, `make check-rust` and
+`make check-programs`. `make slim`
 runs tests and strict Clippy both without extra features and with `metrics`.
 Use `cargo test -p slug-vm --no-default-features --test vm` for a focused slim VM loop.
 
