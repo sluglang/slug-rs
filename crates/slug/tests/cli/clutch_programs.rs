@@ -1013,6 +1013,71 @@ fn a_project_directory_can_be_the_fork() {
 }
 
 #[test]
+fn a_dependency_replaces_the_installed_clutch_of_its_name() {
+    let root = scratch("dependency-over-installed");
+    let installed = root.join("home/clutch/base.clutch");
+    let manifest = "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n";
+    write_directory(
+        &installed,
+        &[
+            (
+                "clutch.toml",
+                format!("name = \"base\"\nversion = \"0.9.0\"\n{manifest}"),
+            ),
+            ("base.slug", "export val word = \"installed\"\n".to_owned()),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.into_bytes()))
+        .collect(),
+    );
+    fs::write(
+        root.join("home/clutch/manifest.toml"),
+        "[modules]\n\"lib.base\" = \"base.clutch\"\n",
+    )
+    .expect("write installed index");
+    let (archive, hash) = pack_dependency(
+        &root,
+        "base",
+        manifest,
+        &[("base.slug", "export val word = \"pinned\"\n")],
+    );
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {word} = import(\"lib.base\")\nval main = fn(args:list) { println(word) }\n",
+    )
+    .expect("write main");
+    let run = |dependencies: &str| {
+        fs::write(
+            project.join("project.toml"),
+            format!("name = \"app\"\n{dependencies}"),
+        )
+        .expect("write project.toml");
+        let output = slug()
+            .current_dir(&project)
+            .env("SLUG_HOME", root.join("home"))
+            .env("SLUG_ROOT", root.join("store"))
+            .arg(".")
+            .output()
+            .expect("run slug");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(run(""), "installed\n");
+    let pinned = format!(
+        "[dependencies.base]\nurl = '{}'\nsha256 = \"{hash}\"\n",
+        archive.display()
+    );
+    assert_eq!(run(&pinned), "pinned\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn a_project_imports_only_from_its_direct_dependencies() {
     let root = scratch("project-direct-only");
     let store = root.join("store");

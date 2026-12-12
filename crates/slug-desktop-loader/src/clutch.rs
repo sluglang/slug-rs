@@ -952,16 +952,9 @@ fn pack_native(
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
     let manifest = &native.manifest;
-    let arguments = manifest
-        .link_args
-        .values()
-        .flatten()
-        .filter(|argument| !argument.starts_with('-'));
-    let sources = manifest
-        .headers
-        .iter()
-        .chain(&manifest.sources)
-        .chain(arguments);
+    // What `link_args` names is built when the library is staged, so it stays
+    // out: it is not a source.
+    let sources = manifest.headers.iter().chain(&manifest.sources);
     let libraries = native.libraries.values();
     for (what, relative) in sources
         .map(|path| ("native source", path))

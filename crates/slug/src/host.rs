@@ -708,6 +708,13 @@ fn layer_dependencies(
             );
         }
     }
+    // A dependency is used in place of an installed clutch of its name.
+    let clutches = resolved
+        .clutches
+        .iter()
+        .fold(clutches, |installed, dependency| {
+            installed.without_clutch(&dependency.name)
+        });
     Ok((clutches.layer(resolved.repository)?, Some(resolved.scopes)))
 }
 
