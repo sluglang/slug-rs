@@ -804,6 +804,16 @@ mod tests {
     }
 
     #[test]
+    fn a_catalogue_is_enough_to_mark_an_installation() {
+        let root = scratch("catalogue-only");
+        fs::create_dir_all(root.join("lib")).unwrap();
+        assert_eq!(installed_home(&root.join("bin/slug")), None);
+        fs::write(root.join("catalogue.toml"), "").unwrap();
+        assert_eq!(installed_home(&root.join("bin/slug")), Some(root.clone()));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn an_executable_in_an_installation_finds_its_home() {
         let root = scratch("laid-out");
         fs::create_dir_all(root.join("lib")).unwrap();

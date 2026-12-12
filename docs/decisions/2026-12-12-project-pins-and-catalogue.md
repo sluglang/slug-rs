@@ -80,6 +80,14 @@ did not pin: an import it cannot resolve names the `slug add` to run.
 Either way, a fetched archive must have the entry's name and exactly its
 modules.
 
+A script takes each module from the catalogue's own list, not from the pins
+inside a fetched archive. A release's two agree; a catalogue whose entries
+depend on something it does not list would work in a project and not in a
+script.
+
+A literal import is fetched while the program loads. An import of a computed
+name is fetched when it runs, and blocks until it has.
+
 ## Consequences
 
 - A library keeps working across releases in a project that pins the newer

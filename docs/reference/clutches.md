@@ -319,7 +319,7 @@ otherwise providing one module are an error. A dependency also takes the
 place of an installed clutch of its name.
 
 ```text
-slug add archive [label]      pin an archive in project.toml
+slug add name|archive [label] pin a clutch in project.toml
 slug remove label             drop a dependency
 slug deps tree                the closure, with each clutch's modules
 slug deps fetch               fill the store for offline runs
