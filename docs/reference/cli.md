@@ -17,6 +17,11 @@ slug tests/all.slug   # run its tests
 installation. From a build in a checkout's `target/`, set `SLUG_HOME`; a
 checkout has no catalogue, so `init` says `slug.core` is not pinned.
 
+| Command | Effect |
+|---|---|
+| `slug init [directory]` | Make `directory`, or the current one, a project. Files already there are kept. |
+| `slug init --sync` | Replace the project's `slug-lang/` with the installation's. |
+
 ## Running programs
 
 ```text
@@ -29,8 +34,8 @@ A directory must be a project: it holds `project.toml`, and its modules are
 under `src/`. `:program` picks one of the programs `project.toml` or
 `clutch.toml` lists. A `.clutch` may be a directory or an archive.
 
-Options for `slug` come before the path. Everything after the path belongs to
-the program.
+Options for `slug` come before the path, or before a command such as
+`deps tree` or `deps fetch`. Everything after the path belongs to the program.
 
 | Option | Effect |
 |---|---|
@@ -121,8 +126,8 @@ slug pack directory [output-directory]
 ```
 
 Packs a `.clutch` directory or a project into one archive, after checking that
-every module compiles from it. A packed project runs as a program:
-`./name-1.0.0.clutch`. `pack` needs a `name` and `version`, takes no
+every module compiles from it. An archive with programs runs as
+`slug name-1.0.0.clutch`, or on Unix as `./name-1.0.0.clutch`. `pack` needs a `name` and `version`, takes no
 `--fork`, and refuses a dependency pinned by a relative path. See
 [Packing a clutch](clutches.md#packing-a-clutch).
 
