@@ -789,6 +789,229 @@ fn a_dependency_is_fetched_over_http_by_curl() {
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
+/// Runs slug in `directory` with `SLUG_ROOT` set to `store`.
+fn run_with_store(
+    directory: &Path,
+    store: &Path,
+    arguments: &[&str],
+) -> (Option<i32>, String, String) {
+    let output = slug()
+        .current_dir(directory)
+        .env("SLUG_ROOT", store)
+        .args(arguments)
+        .output()
+        .expect("run slug");
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+/// A project depending on `mid`, which depends on `base`, and a checkout of
+/// `base` to fork: the scratch root, store, project, and the `--fork` value.
+fn fork_fixture(name: &str) -> (PathBuf, PathBuf, PathBuf, String) {
+    let root = scratch(name);
+    let store = root.join("store");
+    let (base, base_hash) = pack_dependency(
+        &root,
+        "base",
+        "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n",
+        &[("base.slug", "export val word = \"base\"\n")],
+    );
+    let (mid, mid_hash) = pack_dependency(
+        &root,
+        "mid",
+        &format!(
+            "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
+             [dependencies.base]\nurl = \"{}\"\nsha256 = \"{base_hash}\"\n",
+            base.display()
+        ),
+        &[(
+            "mid.slug",
+            "val {word} = import(\"lib.base\")\nexport val greeting = \"mid+\" + word\n",
+        )],
+    );
+    // A checkout of `base` being worked on, and `mid` too.
+    let dev = root.join("dev");
+    let base_fork = dev.join("base.clutch");
+    write_directory(
+        &base_fork,
+        &[
+            (
+                "clutch.toml",
+                "name = \"base\"\nversion = \"1.1.0\"\n[modules]\n\
+                 \"lib.base\" = { source = \"base.slug\" }\n",
+            ),
+            ("base.slug", "export val word = \"forked\"\n"),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(
+        project.join("project.toml"),
+        format!(
+            "name = \"app\"\n[dependencies.mid]\nurl = \"{}\"\nsha256 = \"{mid_hash}\"\n",
+            mid.display()
+        ),
+    )
+    .expect("write project.toml");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {greeting} = import(\"lib.mid\")\nval main = fn(args:list) { println(greeting) }\n",
+    )
+    .expect("write main");
+    let fork = format!("base={}", base_fork.display());
+    (root, store, project, fork)
+}
+
+#[test]
+fn a_fork_replaces_a_dependency_for_one_run() {
+    let (root, store, project, fork) = fork_fixture("fork");
+
+    // As pinned, then with the transitive dependency replaced.
+    let (status, stdout, stderr) = run_with_store(&project, &store, &["."]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!((stdout.as_str(), stderr.as_str()), ("mid+base\n", ""));
+    let (status, stdout, stderr) = run_with_store(&project, &store, &["--fork", &fork, "."]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "mid+forked\n");
+    assert!(
+        stderr.contains("using the local fork of `base`") && stderr.contains("not hash-verified"),
+        "{stderr}"
+    );
+    let (status, stdout, _) = run_with_store(&project, &store, &[&format!("--fork={fork}"), "."]);
+    assert_eq!((status, stdout.as_str()), (Some(0), "mid+forked\n"));
+
+    // The tree shows it. The pinned archive is untouched in the store.
+    let (status, stdout, stderr) =
+        run_with_store(&project, &store, &["--fork", &fork, "deps", "tree"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stdout.contains("base: base 1.1.0 sha256:") && stdout.contains("(fork of "),
+        "{stdout}"
+    );
+    let (_, stdout, _) = run_with_store(&project, &store, &["deps", "tree"]);
+    assert!(
+        stdout.contains("base: base 1.0.0") && !stdout.contains("fork"),
+        "{stdout}"
+    );
+
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn bad_forks_are_refused() {
+    let (root, store, project, fork) = fork_fixture("fork-refused");
+    // A fork that replaces nothing, a fork of another clutch, and bad forms.
+    let other = root.join("other.clutch");
+    fs::create_dir_all(&other).expect("create other");
+    fs::write(
+        other.join("clutch.toml"),
+        "name = \"other\"\nversion = \"1.0.0\"\n[modules]\n\"lib.other\" = { source = \"o.slug\" }\n",
+    )
+    .expect("write other");
+    fs::write(other.join("o.slug"), "export val x = 1\n").expect("write other module");
+    for (arguments, expected) in [
+        (
+            vec![format!("other={}", other.display())],
+            "--fork other matches no dependency of this project",
+        ),
+        (
+            vec![format!("base={}", other.display())],
+            "is the clutch `other`, not `base`",
+        ),
+        (vec!["base".to_owned()], "--fork takes name=path"),
+        (vec!["base=/no/such/dir".to_owned()], "is not a directory"),
+    ] {
+        let (status, _, stderr) = run_with_store(&project, &store, &["--fork", &arguments[0], "."]);
+        assert_eq!(status, Some(1), "{expected}");
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+
+    // Not for archives, and not for a lone program.
+    let (status, _, stderr) = run_with_store(&project, &store, &["--fork", &fork, "pack", "."]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("pack does not take --fork"), "{stderr}");
+    fs::write(root.join("work/solo.slug"), "println(1)\n").expect("write solo");
+    let (status, _, stderr) =
+        run_with_store(&root.join("work"), &store, &["--fork", &fork, "solo.slug"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("applies to a project or a clutch"),
+        "{stderr}"
+    );
+
+    // The importer's view is unchanged: the project still cannot import `base`.
+    fs::write(
+        project.join("src/main.slug"),
+        "val {word} = import(\"lib.base\")\nval main = fn(args:list) { println(word) }\n",
+    )
+    .expect("write main");
+    let (status, _, stderr) = run_with_store(&project, &store, &["--fork", &fork, "."]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("which this project does not depend on directly"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_project_directory_can_be_the_fork() {
+    let root = scratch("fork-project");
+    let store = root.join("store");
+    let (greeter, hash) = pack_dependency(
+        &root,
+        "greeter",
+        "[modules]\n\"lib.greeter\" = { source = \"greet.slug\" }\n",
+        &[(
+            "greet.slug",
+            "export val greet = fn(name:str) { \"hello, \" + name }\n",
+        )],
+    );
+    // The same clutch as a project, under development.
+    let dev = root.join("greeter-dev");
+    write_directory(
+        &dev,
+        &[
+            ("project.toml", "name = \"greeter\"\nversion = \"2.0.0\"\n"),
+            (
+                "src/lib/greeter.slug",
+                "export val greet = fn(name:str) { \"hi, \" + name }\n",
+            ),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(
+        project.join("project.toml"),
+        format!(
+            "name = \"app\"\n[dependencies.greeter]\nurl = \"{}\"\nsha256 = \"{hash}\"\n",
+            greeter.display()
+        ),
+    )
+    .expect("write project.toml");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {greet} = import(\"lib.greeter\")\nval main = fn(args:list) { println(greet(\"x\")) }\n",
+    )
+    .expect("write main");
+    let fork = format!("greeter={}", dev.display());
+    let (_, stdout, stderr) = run_with_store(&project, &store, &["."]);
+    assert_eq!(stdout, "hello, x\n", "{stderr}");
+    let (status, stdout, stderr) = run_with_store(&project, &store, &["--fork", &fork, "."]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "hi, x\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
 #[test]
 fn a_project_imports_only_from_its_direct_dependencies() {
     let root = scratch("project-direct-only");

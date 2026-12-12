@@ -326,6 +326,25 @@ slug repo find name           those whose name contains `name`
 slug repo purge --all|hash... remove archives from the store
 ```
 
+### Working on a dependency
+
+`--fork name=path`, before the command or program, replaces the dependency
+whose clutch is named `name`, wherever it appears in the closure, with the
+clutch directory or project at `path`, packed afresh for that run:
+
+```text
+slug --fork markdown=../markdown .
+slug --fork markdown=../markdown deps tree
+```
+
+The original is still fetched and checked, since the match is by the name
+inside it. A fork is not hash-verified, so a run prints one line saying it
+uses one. The importing rules are unchanged: a fork of a transitive
+dependency is used by the clutch that depends on it, and the project still
+cannot import it. A name that matches nothing in the closure, a path that
+holds a different clutch, a lone program, and `slug pack` are errors. Native
+clutches cannot be forked until archives can carry native code.
+
 `add` stores the archive, writes the entry to `project.toml` with the
 comments around it kept, and checks that the closure resolves first. The
 label defaults to the clutch's name.

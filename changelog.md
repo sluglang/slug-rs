@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `--fork name=path` runs a project or clutch with its dependency `name`
+  replaced by a local clutch directory or project, for working on a
+  dependency alongside the program that uses it. It is not hash-verified,
+  says so on stderr, and `slug pack` refuses it.
+
 - Dependencies can be fetched over `http:` and `https:`: Slug runs `curl`
   (or the program `SLUG_CURL` names), so the platform's certificate store,
   corporate CAs, and proxy settings apply. A download is checked against

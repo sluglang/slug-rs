@@ -94,6 +94,10 @@ slug test --fork markdown=../markdown
 - A name that matches nothing in the closure is an error.
 - A fork is not hash-verified. Starting a run with a fork prints one line
   saying so.
+- The original archive is still fetched and checked, since the match is by
+  the name inside it. The fork is packed as `slug pack` would pack it, into a
+  cache under the store root, so it is an archive like any other; a native
+  clutch cannot be forked until archives can carry native code.
 - `slug pack` refuses `--fork`. A manifest has no fork field; a permanent
   change is a new `url` and `sha256`.
 

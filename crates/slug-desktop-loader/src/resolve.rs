@@ -8,14 +8,16 @@
 //! with different hashes are an error.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::PathBuf,
 };
 
 use crate::{
-    clutch::{ClutchRepository, ClutchRepositoryError, ClutchVersion, Dependency},
+    clutch::{
+        ClutchInfo, ClutchRepository, ClutchRepositoryError, ClutchVersion, Dependency, pack_clutch,
+    },
     read_clutch_info,
-    store::Store,
+    store::{Store, sha256_hex},
 };
 
 /// One archive in a resolved closure.
@@ -31,6 +33,62 @@ pub struct ResolvedClutch {
     pub path: PathBuf,
     /// The labels and hashes of the dependencies it declares.
     pub dependencies: BTreeMap<String, String>,
+    /// The directory this archive was packed from, for a local fork, whose
+    /// hash was not pinned or verified.
+    pub forked_from: Option<PathBuf>,
+}
+
+/// A local checkout that replaces the dependency of its name for one run.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Fork {
+    /// The `name` of the clutch it replaces, wherever it is in the closure.
+    pub name: String,
+    /// A clutch directory, or a project.
+    pub path: PathBuf,
+}
+
+/// A fork packed into the fork store.
+struct PackedFork {
+    sha256: String,
+    path: PathBuf,
+    info: ClutchInfo,
+    source: PathBuf,
+}
+
+/// Packs each fork as `slug pack` would, into `store`, so a fork is an
+/// archive named by its hash like any dependency.
+fn pack_forks(forks: &[Fork], store: &Store) -> Result<BTreeMap<String, PackedFork>, String> {
+    let mut packed = BTreeMap::new();
+    for fork in forks {
+        let archive = pack_clutch(&fork.path)
+            .map_err(|message| format!("--fork {}: {message}", fork.name))?;
+        if archive.info.name != fork.name {
+            return Err(format!(
+                "--fork {}: {} is the clutch `{}`, not `{}`",
+                fork.name,
+                fork.path.display(),
+                archive.info.name,
+                fork.name
+            ));
+        }
+        let sha256 = sha256_hex(&archive.bytes);
+        let path = store.insert(&archive.bytes, &sha256)?;
+        if packed
+            .insert(
+                fork.name.clone(),
+                PackedFork {
+                    sha256,
+                    path,
+                    info: archive.info,
+                    source: fork.path.clone(),
+                },
+            )
+            .is_some()
+        {
+            return Err(format!("--fork {} is given twice", fork.name));
+        }
+    }
+    Ok(packed)
 }
 
 /// Which dependency archives each importer may import from: a project sees
@@ -108,6 +166,21 @@ pub struct Resolved {
     pub clutches: Vec<ResolvedClutch>,
     /// Who may import from which archive.
     pub scopes: DependencyScopes,
+    /// For each pinned hash a fork replaced, the hash of the fork's archive.
+    pub aliases: BTreeMap<String, String>,
+}
+
+/// As [`resolve_with`], without forks.
+///
+/// # Errors
+///
+/// As [`resolve_with`].
+pub fn resolve(
+    direct: &BTreeMap<String, Dependency>,
+    store: &Store,
+    offline: bool,
+) -> Result<Resolved, String> {
+    resolve_with(direct, store, offline, &[], store)
 }
 
 /// Fetches into `store` what the closure of `direct` needs, unless
@@ -118,11 +191,16 @@ pub struct Resolved {
 /// Returns a message when an archive is missing offline, cannot be fetched,
 /// fails its hash, or is not a usable clutch; when two archives of one name
 /// and version differ; or when two archives provide one module.
-pub fn resolve(
+pub fn resolve_with(
     direct: &BTreeMap<String, Dependency>,
     store: &Store,
     offline: bool,
+    forks: &[Fork],
+    fork_store: &Store,
 ) -> Result<Resolved, String> {
+    let forks = pack_forks(forks, fork_store)?;
+    let mut used = BTreeSet::new();
+    let mut aliases = BTreeMap::new();
     let mut clutches: Vec<ResolvedClutch> = Vec::new();
     let mut seen = HashSet::new();
     let mut named: BTreeMap<(String, Option<ClutchVersion>), String> = BTreeMap::new();
@@ -136,18 +214,28 @@ pub fn resolve(
             continue;
         }
         let label = via.rsplit(" > ").next().unwrap_or(&via);
-        let path = store.ensure(label, &dependency, offline)?;
-        let info =
+        let mut path = store.ensure(label, &dependency, offline)?;
+        let mut info =
             read_clutch_info(&path).map_err(|message| format!("dependency `{via}`: {message}"))?;
-        if let Some(first) =
-            named.insert((info.name.clone(), info.version), dependency.sha256.clone())
-        {
+        let mut sha256 = dependency.sha256.clone();
+        let mut forked_from = None;
+        if let Some(fork) = forks.get(&info.name) {
+            used.insert(info.name.clone());
+            aliases.insert(sha256.clone(), fork.sha256.clone());
+            if !seen.insert(fork.sha256.clone()) {
+                continue;
+            }
+            path.clone_from(&fork.path);
+            info = fork.info.clone();
+            sha256.clone_from(&fork.sha256);
+            forked_from = Some(fork.source.clone());
+        }
+        if let Some(first) = named.insert((info.name.clone(), info.version), sha256.clone()) {
             return Err(format!(
                 "dependency `{via}` is {} {}, which is also pinned with a different hash: \
-                 {first} and {}",
+                 {first} and {sha256}",
                 info.name,
                 info.version.map_or_else(String::new, |v| v.to_string()),
-                dependency.sha256,
             ));
         }
         let provided = ClutchRepository::from_clutch(&path)
@@ -162,25 +250,41 @@ pub fn resolve(
             via,
             name: info.name,
             version: info.version,
-            sha256: dependency.sha256,
+            sha256,
             path,
             dependencies: info
                 .dependencies
                 .iter()
                 .map(|(label, nested)| (label.clone(), nested.sha256.clone()))
                 .collect(),
+            forked_from,
         });
     }
-    let scopes = scopes_of(direct, &clutches);
+    if let Some(unused) = forks.keys().find(|name| !used.contains(*name)) {
+        return Err(format!(
+            "--fork {unused} matches no dependency of this project"
+        ));
+    }
+    // What pinned a replaced clutch now means its fork.
+    for clutch in &mut clutches {
+        for hash in clutch.dependencies.values_mut() {
+            if let Some(fork) = aliases.get(hash) {
+                hash.clone_from(fork);
+            }
+        }
+    }
+    let scopes = scopes_of(direct, &aliases, &clutches);
     Ok(Resolved {
         repository,
         clutches,
         scopes,
+        aliases,
     })
 }
 
 fn scopes_of(
     direct: &BTreeMap<String, Dependency>,
+    aliases: &BTreeMap<String, String>,
     clutches: &[ResolvedClutch],
 ) -> DependencyScopes {
     let by_hash = clutches
@@ -215,7 +319,11 @@ fn scopes_of(
         project: paths(
             direct
                 .values()
-                .map(|dependency| dependency.sha256.as_str())
+                .map(|dependency| {
+                    aliases
+                        .get(&dependency.sha256)
+                        .map_or(dependency.sha256.as_str(), String::as_str)
+                })
                 .collect(),
         ),
         archives,

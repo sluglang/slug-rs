@@ -10,9 +10,7 @@ use std::{
 
 use slug_desktop_loader::{
     ClutchInfo, ClutchRepository, ClutchRepositoryError, Dependency, DesktopResolver, PROJECT_FILE,
-    read_project_dependencies,
-    resolve::{DependencyScopes, resolve},
-    store::{Store, default_root},
+    read_project_dependencies, resolve::DependencyScopes,
 };
 use slug_frontend::{
     InteractiveCompilation, InteractiveCompilerState, ModuleGraph, ModuleGraphHost, ModuleInstance,
@@ -687,16 +685,29 @@ fn layer_dependencies(
     dependencies: &BTreeMap<String, Dependency>,
     source: &Path,
 ) -> Result<(ClutchRepository, Option<DependencyScopes>), ClutchRepositoryError> {
-    if dependencies.is_empty() {
-        return Ok((clutches, None));
-    }
     let manifest = |message| ClutchRepositoryError::Manifest {
         path: source.to_path_buf(),
         message,
     };
-    let store = Store::new(default_root().map_err(manifest)?);
-    let offline = env::var_os("SLUG_OFFLINE").is_some_and(|value| !value.is_empty());
-    let resolved = resolve(dependencies, &store, offline).map_err(manifest)?;
+    if dependencies.is_empty() {
+        return match crate::deps::forks().first() {
+            Some(fork) => Err(manifest(format!(
+                "--fork {} matches no dependency of this project",
+                fork.name
+            ))),
+            None => Ok((clutches, None)),
+        };
+    }
+    let resolved = crate::deps::resolve_closure(dependencies).map_err(manifest)?;
+    for forked in resolved.clutches.iter().filter(|c| c.forked_from.is_some()) {
+        if let Some(path) = &forked.forked_from {
+            eprintln!(
+                "slug: using the local fork of `{}` from {} (not hash-verified)",
+                forked.name,
+                path.display()
+            );
+        }
+    }
     Ok((clutches.layer(resolved.repository)?, Some(resolved.scopes)))
 }
 
