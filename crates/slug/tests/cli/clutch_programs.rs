@@ -34,7 +34,7 @@ fn demo_files(manifest: &str) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// A fresh directory for one test, holding `work/`, a working directory.
-fn scratch(name: &str) -> PathBuf {
+pub(crate) fn scratch(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("slug-cli-clutch-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("work")).expect("create scratch directory");
@@ -698,7 +698,7 @@ fn a_project_imports_modules_from_its_pinned_dependencies() {
 
 /// Packs a clutch `name` with `manifest_tail` after its identity and the
 /// given module files, and returns the archive and its SHA-256.
-fn pack_dependency(
+pub(crate) fn pack_dependency(
     root: &Path,
     name: &str,
     manifest_tail: &str,

@@ -757,7 +757,9 @@ pub struct Dependency {
     pub sha256: String,
 }
 
-fn parse_dependencies(value: &toml::Value) -> Result<BTreeMap<String, Dependency>, String> {
+pub(crate) fn parse_dependencies(
+    value: &toml::Value,
+) -> Result<BTreeMap<String, Dependency>, String> {
     let table = value
         .as_table()
         .ok_or_else(|| "`dependencies` must be a table".to_string())?;

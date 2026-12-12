@@ -329,7 +329,21 @@ slug repo find name           those whose name contains `name`
 slug repo purge --all|hash... remove archives from the store
 ```
 
-### Working on a dependency
+### The catalogue
+
+A release ships `catalogue.toml`, which pins the clutches recommended for it
+and lists the modules of each.
+
+```sh
+slug add slug.net.http     # pin it in project.toml
+```
+
+A script outside any project needs no pins: importing a module that is not
+installed fetches the catalogue's clutch for it into the store, and says so.
+`SLUG_OFFLINE` forbids the fetch. A project is never given what it did not
+pin; the error names the `slug add` to run.
+
+## Working on a dependency
 
 `--fork name=path`, before the command or program, replaces the dependency
 whose clutch is named `name`, wherever it appears in the closure, with the

@@ -114,6 +114,12 @@ struct Scope {
 }
 
 impl DependencyScopes {
+    /// The name of the dependency whose archive is at `provider`.
+    #[must_use]
+    pub fn name_of(&self, provider: &std::path::Path) -> Option<&str> {
+        self.archives.get(provider).map(|scope| scope.name.as_str())
+    }
+
     /// Whether code in the archive at `importer`, or outside the closure
     /// when `None` or not one of its archives, may import a module that
     /// `provider` provides. A provider outside the closure is always
@@ -375,7 +381,7 @@ fn scopes_of(
 
 /// Brings the host's linked library into the store, so that a run finds it
 /// there, and checks that there is a library for the host at all.
-fn fetch_library(
+pub(crate) fn fetch_library(
     native: &NativeInfo,
     name: &str,
     store: &Store,
