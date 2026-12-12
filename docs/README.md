@@ -36,6 +36,7 @@ a specified feature is implemented.
 
 | Document | Purpose |
 |---|---|
+| [cli.md](reference/cli.md) | The `slug` and `slug-repl` commands, environment variables, and where files are. |
 | [compatibility.md](reference/compatibility.md) | Promises and intentional non-promises. |
 | [compiled-artifacts.md](reference/compiled-artifacts.md) | VM-first `.cslug` whole-program artifact contract. |
 | [compiled-modules.md](reference/compiled-modules.md) | Version-2 contract for importable compiled modules and closed linking. |

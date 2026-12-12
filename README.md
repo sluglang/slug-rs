@@ -79,6 +79,8 @@ the library and clutches, so `$SLUG_HOME` needs no setting. See
 
 `slug init app` starts a project: it pins `slug.core`, and copies in the
 language documentation and instructions for coding agents.
+The [developer commands](docs/reference/cli.md) cover running, testing,
+dependencies, and packing.
 
 ### Compile and run a closed artifact
 

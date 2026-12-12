@@ -1,0 +1,184 @@
+# Developer Commands
+
+What the `slug` and `slug-repl` executables do, for someone writing Slug
+programs. The language is in [language/](../language/README.md), and the
+rules for clutches and dependencies are in [clutches.md](clutches.md).
+
+## A first project
+
+```sh
+slug init greeter     # a new project, pinning slug.core
+cd greeter
+slug .                # run it
+slug tests/all.slug   # run its tests
+```
+
+`init` takes the `slug.core` pin and the agent documentation from the
+installation. From a build in a checkout's `target/`, set `SLUG_HOME`; a
+checkout has no catalogue, so `init` says `slug.core` is not pinned.
+
+| Command | Effect |
+|---|---|
+| `slug init [directory]` | Make `directory`, or the current one, a project. Files already there are kept. |
+| `slug init --sync` | Replace the project's `slug-lang/` with the installation's. |
+
+## Running programs
+
+```text
+slug [options] program.slug [arguments...]
+slug [options] project-directory[:program] [arguments...]
+slug [options] app.clutch[:program] [arguments...]
+```
+
+A directory must be a project: it holds `project.toml`, and its modules are
+under `src/`. `:program` picks one of the programs `project.toml` or
+`clutch.toml` lists. A `.clutch` may be a directory or an archive.
+
+Options for `slug` come before the path, or before a command such as
+`deps tree` or `deps fetch`. Everything after the path belongs to the program.
+
+| Option | Effect |
+|---|---|
+| `--fork name=path` | Use the local clutch or project at `path` in place of the dependency `name`. Not hash-verified. Repeatable. |
+| `--diagnostic-format=json` | Report errors as [JSON](diagnostics.md). |
+| `--allow-unexported` | Let the program inspect unexported declarations, as `slug test` does. |
+
+A numeric result from `main` is the exit code, from 0 to 255. An error that
+ends the program exits 1.
+
+### Program arguments and configuration
+
+`cfg("app.greeting", "Hello")` reads a setting. Each source below replaces
+the ones before it:
+
+1. the installation's `lib/slug.toml`;
+2. the project's `slug.toml`, or outside a project the one beside the program;
+3. environment variables named `SLUG__`, with `__` for each dot, as
+   `SLUG__app__greeting=Hi`;
+4. arguments, as `--app.greeting=Hi` or `--app.greeting Hi`.
+
+A name without a dot belongs to the entry module: `slug serve.slug --port 80`
+sets `serve.port`. `--` ends the options. A clutch's own `slug.toml` takes the
+place of the second source, with the working directory's applied over it.
+
+## Testing
+
+A project tests itself with an ordinary program, which `slug init` writes as
+`tests/all.slug`:
+
+```sh
+slug tests/all.slug
+```
+
+[Testing a program](../language/testing.md) describes `@test`, `@testWith`,
+and the runner it uses.
+
+`slug test` is for the tests of installed clutches, and is not a way to run a
+project's:
+
+```sh
+slug --allow-unexported test ./name.clutch ...
+```
+
+It runs every tagged function in each clutch's modules and listed test files.
+It exits 1 when a test fails and 2 when it cannot run. `test` is a program in
+the installation's library, so a file or directory of that name where you are
+is run instead.
+
+## Dependencies
+
+These edit or read the project you are in, found from the working directory
+upwards.
+
+| Command | Effect |
+|---|---|
+| `slug add name [label]` | Pin a clutch from the release's catalogue. |
+| `slug add archive [label]` | Pin an archive by path or URL. |
+| `slug remove label` | Drop a dependency. |
+| `slug deps tree` | Show what the project depends on, with each clutch's modules. |
+| `slug deps fetch [--all-platforms]` | Fetch everything, so later runs need no network. |
+
+`add` writes the hash into `project.toml`; do not edit hashes by hand. A
+project imports only from the clutches it pins itself. An import that fails
+for that reason names the `slug add` to run. A script outside any project
+needs no pins: it fetches the catalogue's clutch for a module that is not
+installed, as it loads.
+
+Native clutches run native code with your full authority. `add` says when a
+clutch is one.
+
+## The store
+
+```text
+slug repo install archive      store an archive without pinning it
+slug repo list                 the stored archives
+slug repo find name            those whose name contains `name`
+slug repo purge --all|hash...  remove archives and their cached libraries
+```
+
+The store is shared by every project. Purged archives are fetched again when
+needed.
+
+## Packing
+
+```sh
+slug pack directory [output-directory]
+```
+
+Packs a `.clutch` directory or a project into one archive, after checking that
+every module compiles from it. An archive with programs runs as
+`slug name-1.0.0.clutch`, or on Unix as `./name-1.0.0.clutch`. `pack` needs a `name` and `version`, takes no
+`--fork`, and refuses a dependency pinned by a relative path. See
+[Packing a clutch](clutches.md#packing-a-clutch).
+
+## Compiling and inspecting
+
+| Command | Effect |
+|---|---|
+| `slug compile program.slug output.cslug` | Compile to one [artifact](compiled-artifacts.md). |
+| `slug run program.cslug [arguments...]` | Run an artifact, without the sources. |
+| `slug report program.slug` | Print what the program can touch outside its own code, without running it. See [the report](capability-report.md). |
+| `slug --version` | The version and build. |
+| `slug --help` | A usage summary. |
+
+## The REPL
+
+```sh
+slug-repl [session.slug]
+```
+
+Evaluates what you type in one session, after running `session.slug` if
+given. `:quit` or `:exit` leaves. It talks to `slug --server` over pipes,
+using the `slug` beside it, or the one `SLUG_SERVER` names.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `SLUG_HOME` | The installation: library, installed clutches, catalogue. Defaults to the directory above an installed `slug`'s `bin/`. |
+| `SLUG_ROOT` | Where the store and caches are. Defaults to `~/.slug`. |
+| `SLUG_OFFLINE` | Set to any non-empty value to fetch nothing. |
+| `SLUG_CURL` | The `curl` to fetch `http:` and `https:` addresses with. |
+| `SLUG__...` | Configuration, as above. |
+| `SLUG_MAX_FORKS` | How many forks may run at once. |
+| `SLUG_NATIVE` | The native tier: `on` (the default), `off`, or `all`. |
+| `SLUG_NATIVE_THRESHOLD` | Entries before code is compiled to native. |
+| `SLUG_NATIVE_TRACE`, `SLUG_NATIVE_DUMP` | Report what the native tier compiles. |
+| `SLUG_SERVER` | The `slug` that `slug-repl` starts. |
+
+## Where things are
+
+```text
+project/
+  project.toml     name, programs, and pinned dependencies
+  slug.toml        configuration
+  src/             modules; src/main.slug is the program
+  tests/           test programs
+  assets/          files embedded with `asset("name")`
+  clutch/          clutches of the project's own
+
+$SLUG_ROOT/
+  repo/sha256/     the store
+  cache/sha256/    native libraries taken from archives
+  cache/forks/     what `--fork` packed
+```
