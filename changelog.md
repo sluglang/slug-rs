@@ -37,8 +37,8 @@
 
 - `project.toml` and `clutch.toml` accept `[dependencies]`: each entry is a
   `url` and a lowercase hex `sha256`, the hash being the dependency's
-  identity. A `url` may be a path with spaces, and a relative one in a
-  project starts at its root. The tables are validated and kept through
+  identity. A `url` may be a path with spaces; a relative one starts at the
+  directory of the project or clutch that pins it, and `slug pack` refuses it. The tables are validated and kept through
   `slug pack`;
   fetching and resolving them follow in the
   [hash-pinned dependencies](docs/decisions/2026-12-10-hash-pinned-dependencies.md)

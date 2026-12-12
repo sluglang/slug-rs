@@ -11,6 +11,7 @@ use std::{
 use slug_desktop_loader::{
     ClutchInfo, ClutchRepository, ClutchRepositoryError, Dependency, DesktopResolver, PROJECT_FILE,
     catalogue::{CATALOGUE_FILE, Catalogue, CatalogueUse},
+    clutch::rebase_dependencies,
     read_project_dependencies,
     resolve::DependencyScopes,
     store::{Store, default_root},
@@ -783,7 +784,15 @@ pub fn build_clutch_host_vm(
     let clutches = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?
         .without_clutch(&info.name)
         .layer(ClutchRepository::from_clutch(clutch)?)?;
-    let (clutches, scopes) = layer_dependencies(clutches, &info.dependencies, clutch)?;
+    // A clutch directory's relative pins start at it; an archive has no
+    // directory to start from.
+    let mut dependencies = info.dependencies.clone();
+    if let Ok(root) = fs::canonicalize(clutch)
+        && root.is_dir()
+    {
+        rebase_dependencies(&mut dependencies, &root);
+    }
+    let (clutches, scopes) = layer_dependencies(clutches, &dependencies, clutch)?;
     let mut resolver =
         DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
             .without_project_modules();

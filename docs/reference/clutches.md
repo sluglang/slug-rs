@@ -306,8 +306,11 @@ sha256 = "…64 lowercase hex digits…"
 The `sha256` is the dependency's identity; the `url` says where to get it:
 an `http:` or `https:` address, fetched by running `curl` (so the platform's
 certificates and proxy settings apply; `SLUG_CURL` names another), or a
-`file:` URL or path. A path may hold spaces, and a relative one in a
-`project.toml` starts at the project root; it must name a regular file. A
+`file:` URL or path. A path may hold spaces, and it must name a regular file;
+a `file:` URL takes an absolute one. A relative path starts at the directory
+of the manifest that pins it: the project root, a clutch directory being run,
+or a `--fork`. `slug pack` refuses one, since an archive is used from
+anywhere. A
 download that fails its hash is discarded, one over 256 MiB is refused, and
 one that stalls, under 1 KiB a second for 30 seconds, is given up. A run
 fetches what the store lacks, checks the hash, and follows each archive's own
