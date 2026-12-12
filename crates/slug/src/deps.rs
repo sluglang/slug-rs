@@ -9,16 +9,63 @@ use std::{
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use slug_desktop_loader::{
     ClutchRepository, Dependency, PROJECT_FILE, read_clutch_info, read_project_dependencies,
-    resolve::{Resolved, resolve},
+    resolve::{Fork, Resolved, resolve, resolve_with},
     store::{Store, default_root, fetch, sha256_hex},
 };
 use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::ProgramLayout;
+
+static FORKS: OnceLock<Vec<Fork>> = OnceLock::new();
+
+/// Sets the forks for this run, from `--fork`. Set once, before anything
+/// resolves; later calls are ignored.
+pub fn set_forks(forks: Vec<Fork>) {
+    let _ = FORKS.set(forks);
+}
+
+/// The forks for this run: none unless `--fork` was given.
+#[must_use]
+pub fn forks() -> &'static [Fork] {
+    FORKS.get().map_or(&[], Vec::as_slice)
+}
+
+/// Parses `--fork name=path`: the clutch `name` is replaced by the clutch
+/// directory or project at `path`.
+///
+/// # Errors
+///
+/// Returns a message when it is not `name=path` or `path` is not a directory.
+pub fn parse_fork(text: &str) -> Result<Fork, String> {
+    let (name, path) = text
+        .split_once('=')
+        .filter(|(name, path)| !name.is_empty() && !path.is_empty())
+        .ok_or_else(|| format!("--fork takes name=path, not `{text}`"))?;
+    let path = fs::canonicalize(path)
+        .ok()
+        .filter(|path| path.is_dir())
+        .ok_or_else(|| format!("--fork {name}: `{path}` is not a directory"))?;
+    Ok(Fork {
+        name: name.to_owned(),
+        path,
+    })
+}
+
+/// Resolves `direct` against the store, with this run's forks packed into
+/// the fork cache under the store root.
+///
+/// # Errors
+///
+/// Returns a message as [`resolve_with`] does.
+pub fn resolve_closure(direct: &BTreeMap<String, Dependency>) -> Result<Resolved, String> {
+    let fork_store = Store::new(default_root()?.join("cache").join("forks"));
+    resolve_with(direct, &store()?, offline(), forks(), &fork_store)
+}
 
 fn store() -> Result<Store, String> {
     default_root().map(Store::new)
@@ -162,7 +209,7 @@ pub fn remove(label: &str) -> Result<String, String> {
 
 fn resolve_project() -> Result<Resolved, String> {
     let root = project_root()?;
-    resolve(&read_project_dependencies(&root)?, &store()?, offline())
+    resolve_closure(&read_project_dependencies(&root)?)
 }
 
 /// `slug deps fetch`: brings the whole closure into the store, so a later
@@ -187,7 +234,7 @@ pub fn deps_tree() -> Result<String, String> {
     if direct.is_empty() {
         return Ok("no dependencies".into());
     }
-    let resolved = resolve(&direct, &store()?, offline())?;
+    let resolved = resolve_closure(&direct)?;
     let by_hash = resolved
         .clutches
         .iter()
@@ -196,7 +243,11 @@ pub fn deps_tree() -> Result<String, String> {
     let mut out = String::new();
     let mut shown = BTreeSet::new();
     for (label, dependency) in &direct {
-        tree_line(&mut out, 0, label, &dependency.sha256, &by_hash, &mut shown);
+        let sha256 = resolved
+            .aliases
+            .get(&dependency.sha256)
+            .unwrap_or(&dependency.sha256);
+        tree_line(&mut out, 0, label, sha256, &by_hash, &mut shown);
     }
     Ok(out.trim_end().to_owned())
 }
@@ -216,9 +267,13 @@ fn tree_line(
     let indent = "  ".repeat(depth);
     let first = shown.insert(sha256.to_owned());
     let repeat = if first { "" } else { " (shown above)" };
+    let fork = clutch
+        .forked_from
+        .as_ref()
+        .map_or_else(String::new, |path| format!(" (fork of {})", path.display()));
     let _ = writeln!(
         out,
-        "{indent}{label}: {}{version} sha256:{}{repeat}",
+        "{indent}{label}: {}{version} sha256:{}{fork}{repeat}",
         clutch.name,
         &sha256[..12]
     );

@@ -270,6 +270,46 @@ impl Drop for NativeSummary {
     }
 }
 
+/// Reads the options before the command or program, in any order, and sets
+/// this run's forks: whether diagnostics are JSON and whether unexported
+/// names are allowed. An error carries whether to print it as JSON.
+fn leading_options(
+    remaining: &mut std::iter::Peekable<std::vec::IntoIter<String>>,
+) -> Result<(bool, bool), (String, bool)> {
+    let mut json = false;
+    let mut allow_unexported = false;
+    let mut forks = Vec::new();
+    while let Some(option) = remaining.peek() {
+        let fork = match option.as_str() {
+            "--diagnostic-format=json" => {
+                json = true;
+                None
+            }
+            "--allow-unexported" => {
+                allow_unexported = true;
+                None
+            }
+            text if text.starts_with("--fork=") => Some(text["--fork=".len()..].to_owned()),
+            "--fork" => {
+                remaining.next();
+                Some(
+                    remaining
+                        .peek()
+                        .cloned()
+                        .ok_or_else(|| ("--fork takes name=path".to_owned(), json))?,
+                )
+            }
+            _ => break,
+        };
+        if let Some(text) = fork {
+            forks.push(slug::deps::parse_fork(&text).map_err(|message| (message, json))?);
+        }
+        remaining.next();
+    }
+    slug::deps::set_forks(forks);
+    Ok((json, allow_unexported))
+}
+
 fn main() -> ExitCode {
     if env::args_os()
         .nth(1)
@@ -280,17 +320,13 @@ fn main() -> ExitCode {
     let mut args = env::args();
     let executable = args.next().unwrap_or_else(|| "slug".into());
     let mut remaining = args.collect::<Vec<_>>().into_iter().peekable();
-    // Leading options, in any order, before the command or program.
-    let mut json = false;
-    let mut allow_unexported = false;
-    while let Some(option) = remaining.peek() {
-        match option.as_str() {
-            "--diagnostic-format=json" => json = true,
-            "--allow-unexported" => allow_unexported = true,
-            _ => break,
+    let (json, allow_unexported) = match leading_options(&mut remaining) {
+        Ok(options) => options,
+        Err((message, json)) => {
+            eprint_startup_error("usage", "fork", message, json);
+            return ExitCode::from(1);
         }
-        remaining.next();
-    }
+    };
     if let Err(message) = configure_fork_limit() {
         eprint_startup_error("usage", "environment", message, json);
         return ExitCode::from(1);
@@ -308,6 +344,15 @@ fn main() -> ExitCode {
         }
         Some("--help" | "-h") | None => print_usage(&executable),
         Some("compile") => compile_command(&mut remaining, json),
+        Some("pack") if !slug::deps::forks().is_empty() => {
+            eprint_startup_error(
+                "usage",
+                "pack",
+                "pack does not take --fork: an archive must depend on pinned hashes".into(),
+                json,
+            );
+            ExitCode::from(1)
+        }
         Some("pack") => {
             let (Some(directory), output, None) =
                 (remaining.next(), remaining.next(), remaining.next())
@@ -452,6 +497,18 @@ fn run_entry(
     }
     if let Some((project, program)) = project_target(path) {
         return run_project(project, program, program_arguments, json, allow_unexported);
+    }
+    if let Some(fork) = slug::deps::forks().first() {
+        eprint_startup_error(
+            "usage",
+            "fork",
+            format!(
+                "--fork {} applies to a project or a clutch, and {path} is neither",
+                fork.name
+            ),
+            json,
+        );
+        return ExitCode::from(1);
     }
     run(path, None, program_arguments, json, allow_unexported)
 }
