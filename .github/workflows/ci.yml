@@ -4,8 +4,15 @@ name: CI
 # Actions tab or `gh workflow run CI --ref <branch> -f suite=windows`, which
 # runs only the jobs a suite names. Pushes run nothing by themselves, since a
 # branch's pull request is checked, and the merge was checked as that.
+# A pull request that changes only Markdown does not run it: docs.yml checks
+# that instead.
 on:
   pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      # A test holds this to the diagnostics the checker reports.
+      - docs/reference/diagnostic-codes.md
   workflow_dispatch:
     inputs:
       suite:

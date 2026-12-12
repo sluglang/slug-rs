@@ -1,0 +1,23 @@
+name: Docs
+
+# What a change to documentation alone needs: ci.yml does not run for it.
+
+on:
+  pull_request:
+    paths:
+      - "**/*.md"
+      - "docs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: make docs-check
