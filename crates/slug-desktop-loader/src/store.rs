@@ -207,12 +207,15 @@ impl Store {
     /// removed.
     pub fn remove(&self, sha256: &str) -> Result<bool, String> {
         let path = self.path_of(sha256)?;
+        let removed = match fs::remove_file(&path) {
+            Ok(()) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(format!("cannot remove {}: {error}", path.display())),
+        };
+        // Second, so a library another process holds does not keep the
+        // archive.
         remove_directory(&self.library_cache(sha256)?)?;
-        match fs::remove_file(&path) {
-            Ok(()) => Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(format!("cannot remove {}: {error}", path.display())),
-        }
+        Ok(removed)
     }
 }
 

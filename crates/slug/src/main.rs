@@ -1025,6 +1025,18 @@ fn pack(directory: &str, output: Option<&str>, json: bool) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    if let Some(url) = relative_pin(&packed.info) {
+        eprint_startup_error(
+            "artifact",
+            "pack",
+            format!(
+                "cannot pack {directory}: the dependency at `{url}` is pinned by a relative \
+                 path, and an archive is used from anywhere; pin it by a URL or an absolute path"
+            ),
+            json,
+        );
+        return ExitCode::from(1);
+    }
     let path = Path::new(output.unwrap_or(".")).join(&packed.file_name);
     if let Err(error) = fs::write(&path, &packed.bytes) {
         eprint_startup_error(
@@ -1060,6 +1072,16 @@ fn pack(directory: &str, output: Option<&str>, json: bool) -> ExitCode {
     }
     println!("{}", path.display());
     ExitCode::SUCCESS
+}
+
+/// An address in `info`'s pins that would mean another file elsewhere.
+fn relative_pin(info: &slug_desktop_loader::ClutchInfo) -> Option<&str> {
+    let linked = info.native.iter().flat_map(|native| native.linked.values());
+    info.dependencies
+        .values()
+        .chain(linked)
+        .map(|dependency| dependency.url.as_str())
+        .find(|url| slug_desktop_loader::clutch::is_relative_path(url))
 }
 
 /// Loads the packed archive at `path` as `slug path` would, and compiles

@@ -7,6 +7,7 @@
 //! before the first member.
 
 use std::{
+    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
@@ -52,6 +53,8 @@ pub(crate) struct ClutchArchive {
     /// The archive file, canonical.
     path: PathBuf,
     bytes: Vec<u8>,
+    /// The hash of `bytes`, computed when first asked for.
+    sha256: OnceCell<String>,
     files: BTreeMap<String, Member>,
     /// Every directory a member's name implies or an entry names.
     directories: BTreeSet<String>,
@@ -83,6 +86,7 @@ impl ClutchArchive {
         Ok(Self {
             path,
             bytes,
+            sha256: OnceCell::new(),
             files,
             directories,
         })
@@ -94,8 +98,8 @@ impl ClutchArchive {
     }
 
     /// The hash of the bytes that were read, which the store names it by.
-    pub(crate) fn sha256(&self) -> String {
-        sha256_hex(&self.bytes)
+    pub(crate) fn sha256(&self) -> &str {
+        self.sha256.get_or_init(|| sha256_hex(&self.bytes))
     }
 
     /// Whether `name` is a file in the archive.

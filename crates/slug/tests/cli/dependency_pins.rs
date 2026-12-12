@@ -205,3 +205,182 @@ fn an_address_that_is_not_a_file_is_refused_not_waited_on() {
     assert!(error.contains("not a regular file"), "{error}");
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+fn write(path: &Path, contents: &str) {
+    fs::create_dir_all(path.parent().expect("a folder")).expect("create folder");
+    fs::write(path, contents).expect("write file");
+}
+
+fn pin(label: &str, url: &str, hash: &str) -> String {
+    format!("[dependencies.{label}]\nurl = '{url}'\nsha256 = \"{hash}\"\n")
+}
+
+/// A checkout at the state that was pinned packs to the pinned bytes.
+#[test]
+fn an_unchanged_fork_is_still_a_dependency() {
+    let root = scratch("fork-unchanged");
+    let (base, base_hash) = dependency(&root);
+    let (mid, mid_hash) = pack_dependency(
+        &root,
+        "mid",
+        &format!(
+            "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n{}",
+            pin("base", &base.display().to_string(), &base_hash)
+        ),
+        &[(
+            "mid.slug",
+            "val {word} = import(\"lib.base\")\nexport val word = word\n",
+        )],
+    );
+    let direct = root.join("direct");
+    project(
+        &direct,
+        &pin("base", &base.display().to_string(), &base_hash),
+    );
+    let transitive = root.join("transitive");
+    project(
+        &transitive,
+        &pin("mid", &mid.display().to_string(), &mid_hash),
+    );
+    write(
+        &transitive.join("src/main.slug"),
+        &MAIN.replace("lib.base", "lib.mid"),
+    );
+    let fork = format!("base={}", root.join("base.clutch").display());
+
+    for app in [&direct, &transitive] {
+        let store = root.join("store");
+        let output = run(app, &store, &["--fork", &fork, "."]);
+        assert_eq!(succeeds(&output), "base\n");
+        let notice = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(notice.contains("using the local fork"), "{notice}");
+        let tree = succeeds(&run(app, &store, &["--fork", &fork, "deps", "tree"]));
+        assert!(tree.contains("(fork of "), "{tree}");
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_forks_relative_address_starts_at_the_fork() {
+    let root = scratch("fork-relative");
+    let (base, base_hash) = dependency(&root);
+    let (lib, lib_hash) = pack_dependency(
+        &root,
+        "lib",
+        &format!(
+            "[modules]\n\"lib.shout\" = {{ source = \"shout.slug\" }}\n{}",
+            pin("base", &base.display().to_string(), &base_hash)
+        ),
+        &[(
+            "shout.slug",
+            "val {word} = import(\"lib.base\")\nexport val word = word\n",
+        )],
+    );
+    // The checkout being worked on pins beside itself.
+    let checkout = root.join("lib.clutch/clutch.toml");
+    let manifest = fs::read_to_string(&checkout).expect("read manifest");
+    let relative = manifest.replace(&base.display().to_string(), "../out/base-1.0.0.clutch");
+    assert_ne!(relative, manifest);
+    fs::write(&checkout, relative).expect("write manifest");
+    let app = root.join("work/deep/app");
+    project(&app, &pin("lib", &lib.display().to_string(), &lib_hash));
+    write(
+        &app.join("src/main.slug"),
+        &MAIN.replace("lib.base", "lib.shout"),
+    );
+
+    let fork = format!("lib={}", root.join("lib.clutch").display());
+    let output = run(&app, &root.join("store"), &["--fork", &fork, "."]);
+    assert_eq!(succeeds(&output), "base\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+/// A clutch directory can pin beside itself; an archive cannot.
+#[test]
+fn a_relative_pin_runs_from_its_directory_and_is_not_packed() {
+    let root = scratch("pack-relative");
+    let (_, hash) = dependency(&root);
+    let app = root.join("app.clutch");
+    write(&app.join("main.slug"), MAIN);
+    write(
+        &app.join("clutch.toml"),
+        &format!(
+            "name = \"app\"\nversion = \"1.0.0\"\n[modules]\n\"main\" = {{ source = \"main.slug\" }}\n\
+             [programs]\nmain = \"main\"\n{}",
+            pin("base", "../out/base-1.0.0.clutch", &hash)
+        ),
+    );
+    let other = root.join("work");
+    let output = run(&other, &root.join("store"), &["../app.clutch"]);
+    assert_eq!(succeeds(&output), "base\n");
+
+    let pinned = root.join("pinned");
+    project(
+        &pinned,
+        &format!(
+            "name = \"pinned\"\nversion = \"1.0.0\"\n{}",
+            pin("base", "../out/base-1.0.0.clutch", &hash)
+        ),
+    );
+    for packed in ["app.clutch", "pinned"] {
+        // Even with the archive stored, where packing would succeed.
+        let error = fails(&run(&root, &root.join("store"), &["pack", packed, "work"]));
+        assert!(error.contains("pinned by a relative path"), "{error}");
+    }
+    assert_eq!(fs::read_dir(&other).expect("list").count(), 0);
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_file_url_takes_an_absolute_path() {
+    let root = scratch("pin-file-url");
+    let (_, hash) = dependency(&root);
+    let app = root.join("app");
+    let url = "file://../out/base-1.0.0.clutch";
+    project(&app, &pin("base", url, &hash));
+    let error = fails(&run(&app, &root.join("store"), &["."]));
+    assert!(error.contains("takes an absolute path"), "{error}");
+
+    let manifest = "name = \"app\"\n";
+    project(&app, manifest);
+    let error = fails(&run(&app, &root.join("store"), &["add", url]));
+    assert!(error.contains("takes an absolute path"), "{error}");
+    let written = fs::read_to_string(app.join("project.toml")).expect("read project.toml");
+    assert_eq!(written, manifest);
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+/// A cached library that cannot be removed, as one in use on Windows, does
+/// not keep the archives.
+#[cfg(unix)]
+#[test]
+fn purge_removes_the_archives_when_the_cache_will_not_go() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = scratch("purge-blocked");
+    let (archive, hash) = dependency(&root);
+    let store = root.join("store");
+    succeeds(&run(
+        &root,
+        &store,
+        &["repo", "install", &archive.display().to_string()],
+    ));
+    let cache = store.join("cache/sha256");
+    write(&cache.join(&hash).join("library"), "library");
+    let mode = |mode| {
+        fs::set_permissions(&cache, fs::Permissions::from_mode(mode)).expect("chmod");
+    };
+    mode(0o555);
+    let output = run(&root, &store, &["repo", "purge", "--all"]);
+    mode(0o755);
+
+    let error = fails(&output);
+    assert!(error.contains("removed 1 archives, but"), "{error}");
+    assert!(
+        !store
+            .join("repo/sha256")
+            .join(format!("{hash}.clutch"))
+            .exists()
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
