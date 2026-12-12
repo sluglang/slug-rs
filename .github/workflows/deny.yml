@@ -1,0 +1,52 @@
+name: Dependencies
+
+# Its own workflow, so that an advisory published today fails this check, not
+# unrelated work: it runs when dependencies change, and weekly, since
+# advisories appear without any change here.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - deny.toml
+      - .github/workflows/deny.yml
+  pull_request:
+    paths:
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - deny.toml
+      - .github/workflows/deny.yml
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deny-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        manifest: [Cargo.toml, firmware/slug-esp32-s3/Cargo.toml]
+    steps:
+      # Pinned by commit: a tag can be moved.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        # The action runs rustup in the manifest's directory, where the
+        # firmware's override names the `esp` toolchain it does not have.
+        # Reading a crate graph needs no particular toolchain.
+        env:
+          RUSTUP_TOOLCHAIN: "1.96.1"
+        with:
+          rust-version: "1.96.1"
+          manifest-path: ${{ matrix.manifest }}
+          command: check
+          command-arguments: advisories sources

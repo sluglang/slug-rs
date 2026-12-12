@@ -1,0 +1,18 @@
+# What `cargo deny` checks: `make deny` locally, `.github/workflows/deny.yml`
+# in CI. It reads both workspaces' lockfiles, this one and the firmware's.
+#
+# Licences and duplicate crates are not checked yet. Neither is the C code
+# the clutches vendor (raylib, miniaudio, secp256k1) nor the system SQLite:
+# no lockfile names them.
+
+[graph]
+all-features = true
+
+[advisories]
+# A yanked crate is worth knowing about, but is not a reason to fail.
+yanked = "warn"
+
+[sources]
+# Crates come from crates.io only.
+unknown-registry = "deny"
+unknown-git = "deny"
