@@ -38,6 +38,8 @@ mod collections;
 #[cfg(feature = "concurrency")]
 #[path = "cli/concurrency.rs"]
 mod concurrency;
+#[path = "cli/dependency_pins.rs"]
+mod dependency_pins;
 #[path = "cli/diagnostics.rs"]
 mod diagnostics;
 #[path = "cli/enums.rs"]

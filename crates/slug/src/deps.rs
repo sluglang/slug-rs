@@ -15,7 +15,7 @@ use std::{
 use slug_desktop_loader::{
     ClutchRepository, ClutchVersion, Dependency, NativeInfo, PROJECT_FILE,
     catalogue::Catalogue,
-    clutch::current_platform,
+    clutch::{check_label, check_project_dependencies, current_platform},
     read_clutch_info, read_project_dependencies,
     resolve::{Fork, Resolved, fetch_linked, resolve, resolve_with},
     store::{Store, default_root, fetch, sha256_hex},
@@ -131,6 +131,9 @@ fn recorded_address(source: &str) -> String {
 /// alone then.
 pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
     let root = project_root()?;
+    if let Some(label) = label {
+        check_label(label)?;
+    }
     let (dependency, path) = if names_a_clutch(source) {
         from_catalogue(source)?
     } else {
@@ -187,6 +190,9 @@ fn write_pin(root: &Path, label: &str, dependency: &Dependency) -> Result<(), St
     entry["url"] = value(&dependency.url);
     entry["sha256"] = value(&dependency.sha256);
     table.insert(label, Item::Table(entry));
+    // Never write what running the project would refuse.
+    check_project_dependencies(&document.to_string())
+        .map_err(|message| format!("cannot add `{label}`: {message}"))?;
     write_document(root, &document)
 }
 
@@ -458,6 +464,9 @@ pub fn repo_purge(arguments: &[String]) -> Result<String, String> {
             .map(|hash| hash.strip_prefix("sha256:").unwrap_or(hash).to_owned())
             .collect(),
     };
+    if arguments == ["--all"] {
+        store.clear_library_cache()?;
+    }
     let mut removed = 0;
     for hash in &hashes {
         if store.remove(hash)? {
