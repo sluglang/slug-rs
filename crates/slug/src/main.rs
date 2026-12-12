@@ -433,7 +433,8 @@ fn dependency_command(command: &str, arguments: &[String], json: bool) -> ExitCo
         ("add", [source, label]) => slug::deps::add(source, Some(label)),
         ("remove", [label]) => slug::deps::remove(label),
         ("deps", ["tree"]) => slug::deps::deps_tree(),
-        ("deps", ["fetch"]) => slug::deps::deps_fetch(),
+        ("deps", ["fetch"]) => slug::deps::deps_fetch(false),
+        ("deps", ["fetch", "--all-platforms"]) => slug::deps::deps_fetch(true),
         ("repo", ["install", source]) => slug::deps::repo_install(source),
         ("repo", ["list"]) => slug::deps::repo_list(None),
         ("repo", ["find", name]) => slug::deps::repo_list(Some(name)),
@@ -449,7 +450,7 @@ fn dependency_command(command: &str, arguments: &[String], json: bool) -> ExitCo
                     match command {
                         "add" => "add archive [label]",
                         "remove" => "remove label",
-                        "deps" => "deps tree|fetch",
+                        "deps" => "deps tree | fetch [--all-platforms]",
                         _ => "repo install archive | list | find name | purge --all|hash...",
                     }
                 ),
@@ -478,7 +479,7 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} add archive [label]\n  {executable} remove label\n  {executable} deps tree|fetch\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} add archive [label]\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS

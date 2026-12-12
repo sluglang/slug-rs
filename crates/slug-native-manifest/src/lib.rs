@@ -79,6 +79,14 @@ pub struct Resource {
     pub release: Binding,
 }
 
+/// A library held by another clutch, pinned by its archive's hash.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LinkedLibrary {
+    pub url: String,
+    /// The archive's SHA-256, 64 lowercase hex digits.
+    pub sha256: String,
+}
+
 /// The parsed typed form of a clutch manifest's `[native]` table.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeManifest {
@@ -89,8 +97,12 @@ pub struct NativeManifest {
     /// Platform name to extra linker arguments. An argument starting with `-`
     /// is passed as written; any other is a path relative to the clutch.
     pub link_args: BTreeMap<String, Vec<String>>,
-    /// Platform name to dynamic library path, relative to the clutch.
+    /// Platform name to dynamic library path, relative to the clutch: the
+    /// libraries the clutch embeds.
     pub libraries: BTreeMap<String, String>,
+    /// Platform name to the clutch that holds its library, for those the
+    /// clutch links to.
+    pub linked: BTreeMap<String, LinkedLibrary>,
     /// Ordered by module, then resource name.
     pub resources: Vec<Resource>,
     /// Ordered by module, then function name.
@@ -123,6 +135,57 @@ impl fmt::Display for ManifestError {
 impl std::error::Error for ManifestError {}
 
 type Table = toml::map::Map<String, toml::Value>;
+
+type Libraries = (BTreeMap<String, String>, BTreeMap<String, LinkedLibrary>);
+
+/// `[native.libraries]`: each platform's path, or `url` and `sha256`.
+fn parse_libraries(native: &Table) -> Result<Libraries, ManifestError> {
+    let mut libraries = BTreeMap::new();
+    let mut linked = BTreeMap::new();
+    for (platform, entry) in optional_table(native, "libraries", "native")?
+        .into_iter()
+        .flatten()
+    {
+        let location = format!("native.libraries.{platform}");
+        match entry {
+            toml::Value::String(path) => {
+                libraries.insert(platform.clone(), path.clone());
+            }
+            toml::Value::Table(table) => {
+                require_keys(table, &["url", "sha256"], &location)?;
+                let url = required_string(table, "url", &location)?;
+                let sha256 = required_string(table, "sha256", &location)?;
+                if url.is_empty() || url.chars().any(char::is_whitespace) {
+                    return Err(ManifestError::new(location, "`url` must be an address"));
+                }
+                if sha256.len() != 64
+                    || !sha256
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                {
+                    return Err(ManifestError::new(
+                        location,
+                        "`sha256` must be 64 lowercase hexadecimal digits",
+                    ));
+                }
+                linked.insert(
+                    platform.clone(),
+                    LinkedLibrary {
+                        url: url.to_owned(),
+                        sha256: sha256.to_owned(),
+                    },
+                );
+            }
+            _ => {
+                return Err(ManifestError::new(
+                    location,
+                    "must be a path, or a table with `url` and `sha256`",
+                ));
+            }
+        }
+    }
+    Ok((libraries, linked))
+}
 
 impl NativeManifest {
     /// Parses the `[native]` table of a `clutch.toml` source.
@@ -164,7 +227,13 @@ impl NativeManifest {
             ],
             "native",
         )?;
-        let profile = match required_string(native, "profile", "native")? {
+        // A table of libraries alone binds nothing: that of a library clutch.
+        let libraries_only = native.keys().all(|key| key == "libraries");
+        let profile = match if libraries_only {
+            "core"
+        } else {
+            required_string(native, "profile", "native")?
+        } {
             "core" => Profile::Core,
             "events" => Profile::Events,
             other => {
@@ -193,20 +262,7 @@ impl NativeManifest {
                 .collect::<Result<BTreeMap<_, _>, _>>()?,
             None => BTreeMap::new(),
         };
-        let libraries = optional_table(native, "libraries", "native")?
-            .into_iter()
-            .flatten()
-            .map(|(platform, path)| {
-                path.as_str()
-                    .map(|path| (platform.clone(), path.to_owned()))
-                    .ok_or_else(|| {
-                        ManifestError::new(
-                            format!("native.libraries.{platform}"),
-                            "must be a string",
-                        )
-                    })
-            })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        let (libraries, linked) = parse_libraries(native)?;
 
         let mut resources = Vec::new();
         for (module, entries) in modules(native, "resources")? {
@@ -241,6 +297,7 @@ impl NativeManifest {
             link,
             link_args,
             libraries,
+            linked,
             resources,
             functions,
         })

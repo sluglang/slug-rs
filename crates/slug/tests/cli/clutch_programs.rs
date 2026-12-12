@@ -375,7 +375,7 @@ fn pack_refuses_clutches_an_archive_cannot_hold() {
                  [native.libraries]\n\"macos-aarch64\" = \"native/lib.dylib\"\n",
                 packable()
             ),
-            "native clutch archives are not supported yet",
+            "build the libraries",
         ),
     ];
     for (manifest, expected) in cases {

@@ -13,8 +13,10 @@ use std::{
 };
 
 use slug_desktop_loader::{
-    ClutchRepository, Dependency, PROJECT_FILE, read_clutch_info, read_project_dependencies,
-    resolve::{Fork, Resolved, resolve, resolve_with},
+    ClutchRepository, Dependency, NativeInfo, PROJECT_FILE,
+    clutch::current_platform,
+    read_clutch_info, read_project_dependencies,
+    resolve::{Fork, Resolved, fetch_linked, resolve, resolve_with},
     store::{Store, default_root, fetch, sha256_hex},
 };
 use toml_edit::{DocumentMut, Item, Table, value};
@@ -164,10 +166,16 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
     table.insert(&label, Item::Table(entry));
     write_document(&root, &document)?;
     let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
-    Ok(format!(
-        "added `{label}`: {}{version} sha256:{sha256}",
-        info.name
-    ))
+    let mut out = format!("added `{label}`: {}{version} sha256:{sha256}", info.name);
+    if let Some(native) = &info.native {
+        let _ = write!(
+            out,
+            "\n{}\n`{}` runs native code with your full authority",
+            native_summary(native),
+            info.name
+        );
+    }
+    Ok(out)
 }
 
 /// `slug remove <label>`: drops a dependency from the project.
@@ -213,14 +221,46 @@ fn resolve_project() -> Result<Resolved, String> {
 }
 
 /// `slug deps fetch`: brings the whole closure into the store, so a later
-/// run needs no network.
+/// run needs no network; with `all_platforms`, the libraries other
+/// platforms link too.
 ///
 /// # Errors
 ///
-/// Returns a message when resolution fails.
-pub fn deps_fetch() -> Result<String, String> {
+/// Returns a message when resolution or a fetch fails.
+pub fn deps_fetch(all_platforms: bool) -> Result<String, String> {
     let resolved = resolve_project()?;
-    Ok(format!("{} clutches in the store", resolved.clutches.len()))
+    let store = store()?;
+    let host = current_platform().ok();
+    let mut libraries = BTreeSet::new();
+    for clutch in &resolved.clutches {
+        let Some(native) = &clutch.native else {
+            continue;
+        };
+        for (platform, link) in &native.linked {
+            if all_platforms {
+                fetch_linked(link, platform, &clutch.name, &store, offline())?;
+            }
+            if all_platforms || host == Some(platform.as_str()) {
+                libraries.insert(link.sha256.as_str());
+            }
+        }
+    }
+    let count = resolved.clutches.len() + libraries.len();
+    Ok(format!("{count} clutches in the store"))
+}
+
+/// What to say of a native clutch: its platforms, and the one used here.
+fn native_summary(native: &NativeInfo) -> String {
+    let host = current_platform().unwrap_or("unsupported");
+    let used = if native.linked.contains_key(host) {
+        "linked"
+    } else {
+        "embedded"
+    };
+    format!(
+        "native: {}; this platform is {host}, {used}",
+        native.platforms().join(", ")
+    )
 }
 
 /// `slug deps tree`: the closure, each clutch with the modules it provides.
@@ -279,6 +319,9 @@ fn tree_line(
     );
     if !first {
         return;
+    }
+    if let Some(native) = &clutch.native {
+        let _ = writeln!(out, "{indent}  {}", native_summary(native));
     }
     if let Ok(modules) = ClutchRepository::from_clutch(&clutch.path) {
         let mut names = modules.module_names().collect::<Vec<_>>();

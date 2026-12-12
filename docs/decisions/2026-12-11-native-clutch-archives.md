@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-11). Amends [hash-pinned
+Accepted (2026-12-11). Amends [hash-pinned
 dependencies](2026-12-10-hash-pinned-dependencies.md), and decides the native
 archives that [clutch archives and
 programs](2026-12-08-clutch-archives-and-programs.md) left open, replacing its
@@ -91,7 +91,12 @@ publishes the library clutches first, then writes their addresses and hashes
 into the parent and packs it.
 
 An archive named `<name>-<version>-<platform>.clutch` embeds a library for
-that platform only. One named `<name>-<version>.clutch` may embed any number.
+that platform only. One named `<name>-<version>.clutch` may embed any number. `pack` uses the platform name for a clutch with no modules and one embedded
+library, so the archives of a clutch's platforms do not collide.
+
+Reading, compiling, and so packing a native clutch needs no library for the
+packing platform. A missing one is reported when a program would load it, or,
+for a dependency, when it resolves.
 
 ### Showing what is native
 

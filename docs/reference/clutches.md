@@ -262,8 +262,8 @@ so the same files always pack to the same bytes. A clutch with programs gets
 a `#!/usr/bin/env slug` first line and, on Unix, is made executable, so
 `./app-1.0.0.clutch` runs its default program where `slug` is on the path.
 
-Packing refuses a clutch without `name` or `version`, or with a `[native]`
-table. It then loads the archive it wrote, as running it would, and compiles
+Packing refuses a clutch without `name` or `version`, or one embedding a
+library that is not built. It then loads the archive it wrote, as running it would, and compiles
 each module with its static imports from it, so a module that imports a
 file beside it by a relative name fails here rather than where the archive
 is used. On any failure no archive is left.
@@ -342,8 +342,31 @@ inside it. A fork is not hash-verified, so a run prints one line saying it
 uses one. The importing rules are unchanged: a fork of a transitive
 dependency is used by the clutch that depends on it, and the project still
 cannot import it. A name that matches nothing in the closure, a path that
-holds a different clutch, a lone program, and `slug pack` are errors. Native
-clutches cannot be forked until archives can carry native code.
+holds a different clutch, a lone program, and `slug pack` are errors. A
+native clutch can be forked once its library for this platform is built.
+
+### Native dependencies
+
+`[native.libraries]` gives each platform (`macos-aarch64`, `macos-x86_64`,
+`linux-x86_64`, `windows-x86_64`) either a path, for a library the archive
+embeds, or the clutch that holds it:
+
+```toml
+[native.libraries.linux-x86_64]
+url = "https://example.org/sqlite-native-1.3.0-linux-x86_64.clutch"
+sha256 = "…"
+```
+
+A linked clutch may hold nothing but `name`, `version`, and
+`[native.libraries]`; it must embed the library for the platform it is linked
+under. Only this platform's is fetched (`deps fetch --all-platforms` fetches
+all), and the library is written once to `cache/sha256/` under `SLUG_ROOT`.
+`slug pack` puts the manifest's headers, sources, and embedded libraries in
+the archive; a clutch of one platform's library alone is named
+`<name>-<version>-<platform>.clutch`. To publish linked libraries, pack and
+upload the library clutches first, then write their addresses and hashes into
+the parent. Native code runs with your full authority once loaded, and on
+macOS arm64 the publisher must sign it, ad hoc at least.
 
 `add` stores the archive, writes the entry to `project.toml` with the
 comments around it kept, and checks that the closure resolves first. The
