@@ -129,3 +129,28 @@ fn init_keeps_what_is_there_and_sync_replaces_only_the_language_docs() {
     assert_eq!(read(&project.join("AGENTS.md")), "mine\n");
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+/// The files `init` writes, against the repository's library and clutches: a
+/// checkout has no catalogue, so the bundled `slug.core` serves them.
+#[test]
+fn the_scaffold_runs_and_passes_its_test() {
+    let root = scratch("init-scaffold");
+    let work = root.join("work");
+    let checkout = |directory: &Path| {
+        let mut command = slug();
+        command
+            .current_dir(directory)
+            .env("SLUG_ROOT", root.join("store"));
+        command
+    };
+
+    let (ok, _, stderr) = run(checkout(&work).args(["init", "app"]));
+    assert!(ok, "{stderr}");
+    let (ok, stdout, stderr) = run(checkout(&work.join("app")).arg("."));
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "Hello, Slug!\n");
+    let (ok, stdout, stderr) = run(checkout(&work.join("app")).arg("tests/all.slug"));
+    assert!(ok, "{stdout}{stderr}");
+    assert!(stdout.contains("Passed: 1,"), "{stdout}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
