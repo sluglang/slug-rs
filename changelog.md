@@ -19,7 +19,8 @@
 - Native clutches can be packed and depended on. `[native.libraries]` may
   embed a platform's library or link the clutch that holds it, pinned by
   `sha256`; only the running platform's library is fetched, and it is written
-  once to `cache/sha256/` under `SLUG_ROOT`. `slug add` and `deps tree` say
+  once to `cache/sha256/` under `SLUG_ROOT`, keyed by the hash of the archive
+  it came from; `slug repo purge` removes it with the archive. `slug add` and `deps tree` say
   which clutches are native, and `deps fetch --all-platforms` fetches every
   linked library. A clutch may now have libraries and no `[modules]`.
 
@@ -31,11 +32,14 @@
 - Dependencies can be fetched over `http:` and `https:`: Slug runs `curl`
   (or the program `SLUG_CURL` names), so the platform's certificate store,
   corporate CAs, and proxy settings apply. A download is checked against
-  its pinned hash before it is stored, and one over 256 MiB is refused.
+  its pinned hash before it is stored; one over 256 MiB is refused, and one
+  that stalls for 30 seconds is given up.
 
 - `project.toml` and `clutch.toml` accept `[dependencies]`: each entry is a
   `url` and a lowercase hex `sha256`, the hash being the dependency's
-  identity. The tables are validated and kept through `slug pack`;
+  identity. A `url` may be a path with spaces, and a relative one in a
+  project starts at its root. The tables are validated and kept through
+  `slug pack`;
   fetching and resolving them follow in the
   [hash-pinned dependencies](docs/decisions/2026-12-10-hash-pinned-dependencies.md)
   decision.

@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::store::sha256_hex;
+
 /// The most bytes one member may hold once decompressed: the asset limit.
 pub(crate) const MAX_MEMBER_BYTES: u64 = 16 * 1024 * 1024;
 /// The most members an archive may hold.
@@ -89,6 +91,11 @@ impl ClutchArchive {
     /// The archive file, canonical.
     pub(crate) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The hash of the bytes that were read, which the store names it by.
+    pub(crate) fn sha256(&self) -> String {
+        sha256_hex(&self.bytes)
     }
 
     /// Whether `name` is a file in the archive.

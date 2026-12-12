@@ -306,9 +306,11 @@ sha256 = "…64 lowercase hex digits…"
 The `sha256` is the dependency's identity; the `url` says where to get it:
 an `http:` or `https:` address, fetched by running `curl` (so the platform's
 certificates and proxy settings apply; `SLUG_CURL` names another), or a
-`file:` URL or path. A download that fails its hash is discarded, and one
-over 256 MiB is refused. A run fetches what the
-store lacks, checks the hash, and follows each archive's own
+`file:` URL or path. A path may hold spaces, and a relative one in a
+`project.toml` starts at the project root; it must name a regular file. A
+download that fails its hash is discarded, one over 256 MiB is refused, and
+one that stalls, under 1 KiB a second for 30 seconds, is given up. A run
+fetches what the store lacks, checks the hash, and follows each archive's own
 `[dependencies]`. The store is `repo/sha256/` under `SLUG_ROOT`, by default
 `~/.slug`. With `SLUG_OFFLINE` set, a run fetches nothing and fails on an
 archive the store lacks. A project imports modules of its direct
@@ -326,7 +328,7 @@ slug deps fetch               fill the store for offline runs
 slug repo install archive     store an archive without pinning it
 slug repo list                the stored archives
 slug repo find name           those whose name contains `name`
-slug repo purge --all|hash... remove archives from the store
+slug repo purge --all|hash... remove archives and their cached libraries
 ```
 
 ### Starting a project

@@ -83,6 +83,31 @@ impl Store {
         Ok(self.archives().join(format!("{sha256}.clutch")))
     }
 
+    fn library_caches(&self) -> PathBuf {
+        self.root.join("cache").join("sha256")
+    }
+
+    /// Where the native libraries taken from the archive with `sha256` are
+    /// cached.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when `sha256` is malformed.
+    pub fn library_cache(&self, sha256: &str) -> Result<PathBuf, String> {
+        self.path_of(sha256)?;
+        Ok(self.library_caches().join(sha256))
+    }
+
+    /// Removes every cached native library, including those of archives
+    /// that were run without being stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the cache cannot be removed.
+    pub fn clear_library_cache(&self) -> Result<(), String> {
+        remove_directory(&self.library_caches())
+    }
+
     /// Whether the archive with `sha256` is stored.
     #[must_use]
     pub fn contains(&self, sha256: &str) -> bool {
@@ -173,7 +198,8 @@ impl Store {
         Ok(hashes)
     }
 
-    /// Removes the archive with `sha256`; whether one was there.
+    /// Removes the archive with `sha256`, and the libraries cached from it;
+    /// whether the archive was there.
     ///
     /// # Errors
     ///
@@ -181,6 +207,7 @@ impl Store {
     /// removed.
     pub fn remove(&self, sha256: &str) -> Result<bool, String> {
         let path = self.path_of(sha256)?;
+        remove_directory(&self.library_cache(sha256)?)?;
         match fs::remove_file(&path) {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -189,12 +216,26 @@ impl Store {
     }
 }
 
+fn remove_directory(path: &Path) -> Result<(), String> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("cannot remove {}: {error}", path.display())),
+    }
+}
+
 pub(crate) fn is_sha256(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The most an archive fetched over HTTP may be: 256 MiB.
+/// The most an archive fetched or read may be: 256 MiB.
 const MAX_DOWNLOAD: u64 = 256 * 1024 * 1024;
+
+/// A download slower than this many bytes a second, for [`STALL_SECONDS`],
+/// is taken to have stalled. A limit on the whole transfer would fail a large
+/// archive on a slow link.
+const STALL_BYTES: &str = "1024";
+const STALL_SECONDS: &str = "30";
 
 /// The environment variable that names the `curl` to run, instead of the
 /// one on the path.
@@ -218,17 +259,36 @@ pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
                 let curl = std::env::var(CURL_VARIABLE).unwrap_or_else(|_| "curl".to_owned());
                 fetch_with(&curl, url, MAX_DOWNLOAD)
             }
-            "file" => read_local(url.strip_prefix("file://").unwrap_or(url)),
+            "file" => read_local(url.strip_prefix("file://").unwrap_or(url), MAX_DOWNLOAD),
             _ => Err(format!(
                 "cannot fetch {url}: `{scheme}` addresses are not supported"
             )),
         };
     }
-    read_local(url)
+    read_local(url, MAX_DOWNLOAD)
 }
 
-fn read_local(path: &str) -> Result<Vec<u8>, String> {
-    fs::read(path).map_err(|error| format!("cannot read {path}: {error}"))
+/// Reads the regular file at `path`, of at most `limit` bytes. Anything
+/// else is refused before it is opened: opening a named pipe waits for a
+/// writer, and a device such as `/dev/zero` never ends.
+fn read_local(path: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let cannot = |error| format!("cannot read {path}: {error}");
+    if !fs::metadata(path).map_err(cannot)?.is_file() {
+        return Err(format!("cannot read {path}: it is not a regular file"));
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .map_err(cannot)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(cannot)?;
+    if bytes.len() as u64 > limit {
+        return Err(format!(
+            "cannot read {path}: larger than {} MiB",
+            limit / (1024 * 1024)
+        ));
+    }
+    Ok(bytes)
 }
 
 /// Runs `curl` to fetch `url`, reading at most `limit` bytes.
@@ -236,6 +296,7 @@ fn fetch_with(curl: &str, url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut child = Command::new(curl)
         .args(["--silent", "--show-error", "--fail", "--location"])
         .args(["--max-redirs", "10", "--connect-timeout", "30"])
+        .args(["--speed-limit", STALL_BYTES, "--speed-time", STALL_SECONDS])
         // A redirect must not leave HTTP, as to a local file.
         .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
         .args(["--output", "-", "--url", url])
@@ -399,6 +460,43 @@ mod tests {
         let bytes = fetch_with(&echo, "-oevil", 4096).expect("fetch");
         let text = String::from_utf8(bytes).expect("text");
         assert!(text.contains("--url\n-oevil\n"), "{text}");
+        // A stalled transfer is given up on.
+        assert!(
+            text.contains("--speed-limit\n1024\n--speed-time\n30\n"),
+            "{text}"
+        );
+        fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn reads_only_regular_files_within_the_limit() {
+        let root = scratch("local");
+        let file = root.join("a.clutch");
+        fs::write(&file, b"archive").expect("write");
+        let file = file.display().to_string();
+        assert_eq!(read_local(&file, 7).expect("read"), b"archive");
+        let error = read_local(&file, 6).expect_err("limit");
+        assert!(error.contains("larger than"), "{error}");
+        let error = read_local(&root.display().to_string(), 7).expect_err("a directory");
+        assert!(error.contains("not a regular file"), "{error}");
+        fs::remove_dir_all(root).expect("clean up");
+    }
+
+    #[test]
+    fn removing_an_archive_removes_its_cached_libraries() {
+        let root = scratch("library-cache");
+        let store = Store::new(&root);
+        let (kept, removed) = (sha256_hex(b"kept"), sha256_hex(b"removed"));
+        store.insert(b"removed", &removed).expect("insert");
+        for hash in [&kept, &removed] {
+            let cache = store.library_cache(hash).expect("path");
+            fs::create_dir_all(&cache).expect("create cache");
+        }
+        assert!(store.remove(&removed).expect("remove"));
+        assert!(!store.library_cache(&removed).expect("path").exists());
+        assert!(store.library_cache(&kept).expect("path").exists());
+        store.clear_library_cache().expect("clear");
+        assert!(!store.library_cache(&kept).expect("path").exists());
         fs::remove_dir_all(root).expect("clean up");
     }
 

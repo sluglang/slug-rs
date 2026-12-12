@@ -4,10 +4,10 @@ mod root;
 #[doc(hidden)]
 pub use archive::write_archive;
 pub(crate) use root::ClutchRoot;
-use slug_native_manifest::NativeManifest;
+use slug_native_manifest::{NativeManifest, is_address};
 use slug_vm::{NativeDescriptorError, NativeFunction};
 
-use crate::store::{Store, default_root, sha256_hex};
+use crate::store::{Store, default_root};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt, fs,
@@ -766,20 +766,16 @@ pub(crate) fn parse_dependencies(
     let mut dependencies = BTreeMap::new();
     for (label, entry) in table {
         let context = format!("dependency `{label}`");
-        if label.is_empty()
-            || !label
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
-        {
-            return Err(format!("invalid dependency label `{label}`"));
-        }
+        check_label(label)?;
         let entry = entry
             .as_table()
             .ok_or_else(|| format!("{context} must be a table with `url` and `sha256`"))?;
         require_keys(entry, &["url", "sha256"], &context)?;
         let url = string(entry, "url", &context)?;
-        if url.trim().is_empty() || url.chars().any(char::is_whitespace) {
-            return Err(format!("`url` in {context} must be a non-empty address"));
+        if !is_address(url) {
+            return Err(format!(
+                "`url` in {context} must be a path, or a URL with no spaces"
+            ));
         }
         let sha256 = string(entry, "sha256", &context)?;
         if sha256.len() != 64
@@ -800,6 +796,64 @@ pub(crate) fn parse_dependencies(
         );
     }
     Ok(dependencies)
+}
+
+/// Checks that `label` can name a dependency.
+///
+/// # Errors
+///
+/// Returns a message when it is empty or holds any other character than
+/// ASCII letters, digits, `_`, `-`, and `.`.
+pub fn check_label(label: &str) -> Result<(), String> {
+    if label.is_empty()
+        || !label
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+    {
+        return Err(format!(
+            "invalid dependency label `{label}`: use letters, digits, `_`, `-`, and `.`"
+        ));
+    }
+    Ok(())
+}
+
+/// Checks the `[dependencies]` of `text`, a `project.toml`, as running the
+/// project would read them.
+///
+/// # Errors
+///
+/// Returns a message when it is not TOML or a dependency is malformed.
+pub fn check_project_dependencies(text: &str) -> Result<(), String> {
+    let table = text
+        .parse::<toml::Table>()
+        .map_err(|error| format!("invalid TOML: {error}"))?;
+    table
+        .get("dependencies")
+        .map_or(Ok(()), |value| parse_dependencies(value).map(drop))
+}
+
+/// Makes each relative path of `dependencies` start from `base`, the
+/// directory of the manifest that pins them, rather than from wherever
+/// Slug was run.
+pub(crate) fn rebase_dependencies(dependencies: &mut BTreeMap<String, Dependency>, base: &Path) {
+    for dependency in dependencies.values_mut() {
+        let path = Path::new(&dependency.url);
+        if dependency.url.contains("://") || !path.is_relative() {
+            continue;
+        }
+        // By component: a canonical Windows base takes no `/` or `..`.
+        let mut rebased = base.to_path_buf();
+        for part in path.components() {
+            match part {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    rebased.pop();
+                }
+                other => rebased.push(other),
+            }
+        }
+        dependency.url = rebased.display().to_string();
+    }
 }
 
 /// A clutch's `version`, or the Slug version its `requires-slug` names:
@@ -1034,16 +1088,20 @@ pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
 /// The `[dependencies]` of the project at project root `root`, which is all
 /// a run needs of it beyond its identity.
 ///
+/// A relative path in a `url` is given from `root`.
+///
 /// # Errors
 ///
 /// Returns a message when `project.toml` cannot be read or is invalid, or a
 /// dependency is malformed.
 pub fn read_project_dependencies(root: &Path) -> Result<BTreeMap<String, Dependency>, String> {
     let table = read_project_table(root)?;
-    table
+    let mut dependencies = table
         .get("dependencies")
         .map_or_else(|| Ok(BTreeMap::new()), parse_dependencies)
-        .map_err(|message| project_error(root, &message))
+        .map_err(|message| project_error(root, &message))?;
+    rebase_dependencies(&mut dependencies, root);
+    Ok(dependencies)
 }
 
 /// Reads the project at project root `root`, with its programs: those its
@@ -1855,19 +1913,12 @@ fn embedded_library(clutch: &ClutchRoot, root: &Path, member: &str) -> Result<Pa
     let ClutchRoot::Archive(archive) = clutch else {
         return file_path(root, member, "native library");
     };
-    let path = archive.path();
-    let stem = path.file_stem().and_then(|stem| stem.to_str());
-    // An archive in the store is named by its hash already.
-    let sha256 = match stem {
-        Some(stem) if crate::store::is_sha256(stem) => stem.to_owned(),
-        _ => sha256_hex(
-            &fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?,
-        ),
-    };
     let name = Path::new(member)
         .file_name()
         .ok_or_else(|| format!("native library `{member}` has no file name"))?;
-    let directory = default_root()?.join("cache").join("sha256").join(sha256);
+    // Keyed by what the archive holds, never by what its file is called:
+    // the cache is shared, and a library found there is loaded as it is.
+    let directory = Store::new(default_root()?).library_cache(&archive.sha256())?;
     let library = directory.join(name);
     if library.is_file() {
         return Ok(library);

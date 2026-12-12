@@ -155,7 +155,7 @@ fn parse_libraries(native: &Table) -> Result<Libraries, ManifestError> {
                 require_keys(table, &["url", "sha256"], &location)?;
                 let url = required_string(table, "url", &location)?;
                 let sha256 = required_string(table, "sha256", &location)?;
-                if url.is_empty() || url.chars().any(char::is_whitespace) {
+                if !is_address(url) {
                     return Err(ManifestError::new(location, "`url` must be an address"));
                 }
                 if sha256.len() != 64
@@ -669,6 +669,17 @@ fn optional_table<'a>(
         .transpose()
 }
 
+/// Whether `url` can say where to get an archive: not empty, with no control
+/// characters or surrounding whitespace, and, when it has a scheme, no
+/// whitespace at all. A filesystem path may hold spaces.
+#[must_use]
+pub fn is_address(url: &str) -> bool {
+    if url.contains("://") && url.chars().any(char::is_whitespace) {
+        return false;
+    }
+    !url.is_empty() && url.trim() == url && !url.chars().any(char::is_control)
+}
+
 fn is_identifier(text: &str) -> bool {
     let mut characters = text.chars();
     characters
@@ -693,4 +704,30 @@ fn is_module_name(name: &str) -> bool {
                 .chars()
                 .all(|character| character == '_' || character.is_ascii_alphanumeric())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_address;
+
+    #[test]
+    fn a_path_may_hold_spaces_and_a_url_may_not() {
+        for good in [
+            "/a b/c.clutch",
+            r"C:\Users\A B\c.clutch",
+            "https://x/c.clutch",
+        ] {
+            assert!(is_address(good), "{good}");
+        }
+        for bad in [
+            "",
+            " /c.clutch",
+            "/c.clutch ",
+            "a\nb",
+            "https://x/a b",
+            "file:///a b",
+        ] {
+            assert!(!is_address(bad), "{bad:?}");
+        }
+    }
 }
