@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Dependencies can be fetched over `http:` and `https:`: Slug runs `curl`
+  (or the program `SLUG_CURL` names), so the platform's certificate store,
+  corporate CAs, and proxy settings apply. A download is checked against
+  its pinned hash before it is stored, and one over 256 MiB is refused.
+
 - `project.toml` and `clutch.toml` accept `[dependencies]`: each entry is a
   `url` and a lowercase hex `sha256`, the hash being the dependency's
   identity. The tables are validated and kept through `slug pack`;

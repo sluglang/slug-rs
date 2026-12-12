@@ -268,6 +268,8 @@ fn packable() -> String {
 /// Packs `directory` into `output`: (status, stdout, stderr).
 fn pack(directory: &Path, output: &Path) -> (Option<i32>, String, String) {
     let output = slug()
+        // Never the network: an `https` dependency finds no `curl`.
+        .env("SLUG_CURL", "slug-no-such-curl")
         .arg("pack")
         .arg(directory)
         .arg(output)
@@ -562,7 +564,7 @@ fn a_project_declares_dependencies_by_url_and_hash() {
             format!(
                 "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\nsha256 = \"{hash}\"\n"
             ),
-            Some("`https` addresses are not supported yet"),
+            Some("`slug-no-such-curl` was not found"),
         ),
         (
             "[dependencies.md]\nurl = \"https://example.org/md.clutch\"\n".to_string(),
@@ -719,6 +721,72 @@ fn pack_dependency(
     let archive = out.join(format!("{name}-1.0.0.clutch"));
     let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read archive"));
     (archive, hash)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dependency_is_fetched_over_http_by_curl() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("project-dependency-http");
+    let store = root.join("store");
+    let (archive, hash) = pack_dependency(
+        &root,
+        "greeter",
+        "[modules]\n\"lib.greeter\" = { source = \"greet.slug\" }\n",
+        &[(
+            "greet.slug",
+            "export val greet = fn(name:str) { \"hello, \" + name }\n",
+        )],
+    );
+    // A `curl` that serves the archive for one address and fails for others.
+    let curl = root.join("curl");
+    fs::write(
+        &curl,
+        format!(
+            "#!/bin/sh\nfor argument in \"$@\"; do last=$argument; done\n\
+             if [ \"$last\" = \"https://example.org/greeter.clutch\" ]; then cat '{}'; else \
+             echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22; fi\n",
+            archive.display()
+        ),
+    )
+    .expect("write curl");
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).expect("chmod curl");
+
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {greet} = import(\"lib.greeter\")\nval main = fn(args:list) { println(greet(\"web\")) }\n",
+    )
+    .expect("write main");
+    let run = |url: &str| {
+        fs::write(
+            project.join("project.toml"),
+            format!(
+                "name = \"app\"\n[dependencies.greeter]\nurl = \"{url}\"\nsha256 = \"{hash}\"\n"
+            ),
+        )
+        .expect("write project.toml");
+        let output = slug()
+            .current_dir(&project)
+            .env("SLUG_ROOT", &store)
+            .env("SLUG_CURL", &curl)
+            .arg(".")
+            .output()
+            .expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (status, _, stderr) = run("https://example.org/missing.clutch");
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("404"), "{stderr}");
+    let (status, stdout, stderr) = run("https://example.org/greeter.clutch");
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout, "hello, web\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
 #[test]
