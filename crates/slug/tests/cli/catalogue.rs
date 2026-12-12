@@ -215,3 +215,48 @@ fn an_archive_that_is_not_what_the_catalogue_says_is_refused() {
     );
     fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
 }
+
+/// A download stalls every task, so only loading a program fetches.
+#[test]
+fn a_running_program_fetches_nothing() {
+    let fixture = Fixture::new("catalogue-running");
+    let work = fixture.root.join("work");
+    let script = work.join("computed.slug");
+    fs::write(
+        &script,
+        "val load = fn(name:str) { import<{base: str}>(name) }\nprintln(\"running\")\n\
+         val module = load(\"lib.\" + \"base\")\nprintln(module.base)\n",
+    )
+    .expect("write script");
+
+    let (ok, stdout, stderr) = run(fixture.slug(&work).arg(&script));
+    assert!(!ok);
+    assert_eq!(stdout, "running\n");
+    assert!(
+        stderr.contains("catalogue clutch `lib.base`") && !stderr.contains("fetching"),
+        "{stderr}"
+    );
+    assert!(!fixture.root.join("store/repo").exists());
+
+    // A literal import fetches as the program loads, here one a local module
+    // makes; a computed one then finds it in the store.
+    fs::write(
+        work.join("local.slug"),
+        "val {base} = import(\"lib.base\")\nexport val local = base\n",
+    )
+    .expect("write module");
+    fs::write(
+        work.join("literal.slug"),
+        "val {local} = import(\"local\")\nprintln(local)\n",
+    )
+    .expect("write script");
+    let (ok, stdout, stderr) = run(fixture.slug(&work).arg("literal.slug"));
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "base\n");
+    assert!(stderr.contains("fetching `lib.base`"), "{stderr}");
+
+    let (ok, stdout, stderr) = run(fixture.slug(&work).arg(&script));
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "running\nbase\n");
+    fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
+}

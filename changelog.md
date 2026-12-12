@@ -6,8 +6,8 @@
   the agent documentation; `slug init --sync` updates that documentation.
 
 - `slug add <name>` pins a clutch from the release's catalogue, and a script
-  outside any project fetches the catalogue clutch for a module that is not
-  installed.
+  outside any project fetches, as it loads, the catalogue clutch for a module
+  that is not installed. Nothing is fetched while a program runs.
 
 - A clutch a project pins now replaces other pins of that name further down
   its dependencies, so a library built against an older `slug.core` can be

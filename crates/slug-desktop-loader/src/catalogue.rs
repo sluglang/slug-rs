@@ -6,10 +6,11 @@
 //! imports a module nothing installed provides.
 
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 use crate::{
@@ -172,6 +173,25 @@ pub struct CatalogueUse {
     store: Option<(Store, bool)>,
     /// Each clutch fetched so far, indexed, or why it could not be.
     fetched: BTreeMap<String, OnceCell<Result<ClutchRepository, String>>>,
+    /// How many imports of a running program are being served.
+    running: Cell<u32>,
+}
+
+/// An import made by a running program, during which nothing is fetched.
+#[must_use = "the program counts as running only while this is held"]
+pub struct RunningImport(Rc<CatalogueUse>);
+
+impl RunningImport {
+    pub(crate) fn new(used: &Rc<CatalogueUse>) -> Self {
+        used.running.set(used.running.get() + 1);
+        Self(Rc::clone(used))
+    }
+}
+
+impl Drop for RunningImport {
+    fn drop(&mut self) {
+        self.0.running.set(self.0.running.get() - 1);
+    }
 }
 
 impl CatalogueUse {
@@ -182,11 +202,12 @@ impl CatalogueUse {
             catalogue,
             store: None,
             fetched: BTreeMap::new(),
+            running: Cell::new(0),
         }
     }
 
-    /// Fetches the clutch providing a module into `store` when one is first
-    /// imported.
+    /// Fetches the clutch providing a module into `store` when a program
+    /// being loaded first imports it.
     #[must_use]
     pub fn on_demand(catalogue: Catalogue, store: Store, offline: bool) -> Self {
         let fetched = catalogue
@@ -197,6 +218,7 @@ impl CatalogueUse {
             catalogue,
             store: Some((store, offline)),
             fetched,
+            running: Cell::new(0),
         }
     }
 
@@ -205,7 +227,9 @@ impl CatalogueUse {
     }
 
     /// The clutch providing `module`, fetched if need be; `None` when this
-    /// does not fetch or the catalogue does not list the module.
+    /// does not fetch or the catalogue does not list the module. A running
+    /// program gets only what the store already holds, since a download
+    /// would stall every task.
     pub(crate) fn provider(&self, module: &str) -> Result<Option<&ClutchRoot>, String> {
         let Some((store, offline)) = &self.store else {
             return Ok(None);
@@ -216,15 +240,24 @@ impl CatalogueUse {
         let Some(cell) = self.fetched.get(name) else {
             return Ok(None);
         };
+        let held = self
+            .catalogue
+            .entry(name)
+            .is_some_and(|entry| store.contains(&entry.dependency.sha256));
+        let running = self.running.get() > 0;
+        // Not remembered: a later program being loaded may still fetch it.
+        if running && !held && cell.get().is_none() {
+            return Err(format!(
+                "`{module}` comes from the catalogue clutch `{name}`, which is not in the store, \
+                 and nothing is fetched while a program runs: import it by a literal name, which \
+                 fetches it as the program loads, or install it first with `slug repo install`"
+            ));
+        }
         let repository = cell.get_or_init(|| {
-            let held = self
-                .catalogue
-                .entry(name)
-                .is_some_and(|entry| store.contains(&entry.dependency.sha256));
             if !held && !offline {
                 eprintln!("slug: fetching `{name}` from the catalogue");
             }
-            let path = self.catalogue.fetch(name, store, *offline)?;
+            let path = self.catalogue.fetch(name, store, *offline || running)?;
             ClutchRepository::from_clutch(path).map_err(|error| error.to_string())
         });
         match repository {

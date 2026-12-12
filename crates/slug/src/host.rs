@@ -394,6 +394,7 @@ impl VmHost for DesktopLoader {
         importer: Option<&str>,
         name: &str,
     ) -> Option<Result<VmModuleExports, VmHostError>> {
+        let _running = self.state.resolver.running_import();
         let importer = importer.map(ModuleKey::new);
         let instance = self
             .state
@@ -409,6 +410,7 @@ impl VmHost for DesktopLoader {
         importer: Option<&str>,
         name: &str,
     ) -> Option<Result<VmModuleDescription, VmHostError>> {
+        let _running = self.state.resolver.running_import();
         let importer = importer.map(ModuleKey::new);
         let instance = self
             .state
@@ -422,6 +424,7 @@ impl VmHost for DesktopLoader {
         importer: Option<&str>,
         name: &str,
     ) -> Result<VmModuleExports, VmHostError> {
+        let _running = self.state.resolver.running_import();
         let importer = importer.map(ModuleKey::new);
         let instance = self
             .state
@@ -438,6 +441,7 @@ impl VmHost for DesktopLoader {
         importer: Option<&str>,
         name: &str,
     ) -> Result<VmModuleDescription, VmHostError> {
+        let _running = self.state.resolver.running_import();
         let importer = importer.map(ModuleKey::new);
         let instance = self
             .state
@@ -453,6 +457,7 @@ impl VmHost for DesktopLoader {
         names: &[String],
         interface: usize,
     ) -> Result<Option<String>, VmHostError> {
+        let _running = self.state.resolver.running_import();
         self.state
             .graph
             .check_import_interface(self, importer, names, interface)
