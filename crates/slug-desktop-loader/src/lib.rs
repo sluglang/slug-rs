@@ -32,8 +32,8 @@ use clutch::StagedClutchPlugin;
 pub use clutch::{
     ClutchInfo, ClutchPluginInitializer, ClutchPluginRegistrar, ClutchRepository,
     ClutchRepositoryError, ClutchVersion, Dependency, NativeInfo, PACKED_PROGRAM_PREFIX,
-    PROJECT_FILE, PackedClutch, ProjectInfo, ProviderOrigin, pack_clutch, read_archive_location,
-    read_clutch_info, read_project_dependencies, read_project_identity, read_project_info,
+    PROJECT_FILE, PackedClutch, ProjectInfo, pack_clutch, read_archive_location, read_clutch_info,
+    read_project_dependencies, read_project_identity, read_project_info,
 };
 pub use dynamic_library::NativeLibraryError;
 use slug_native_adapter::TextResults;
@@ -1090,7 +1090,6 @@ mod tests {
                 .join(", ");
             write!(manifest, "\n[tests]\nfiles = [{files}]\n").unwrap();
         }
-        fs::write(repository.join("manifest.toml"), index).expect("write repository manifest");
         fs::write(clutch.join("clutch.toml"), manifest).expect("write clutch manifest");
     }
 
@@ -1099,8 +1098,8 @@ mod tests {
         let root = root();
         write_repository(&root.join("home"), "base.clutch", &["base.lib"], &[]);
         write_repository(&root.join("project"), "app.clutch", &["app.lib"], &[]);
-        let home = ClutchRepository::from_manifest(root.join("home")).expect("load home");
-        let project = ClutchRepository::from_manifest(root.join("project")).expect("load project");
+        let home = ClutchRepository::from_folder(root.join("home")).expect("load home");
+        let project = ClutchRepository::from_folder(root.join("project")).expect("load project");
         let resolver = DesktopResolver::with_clutch_repository(
             &root,
             None,
@@ -1148,21 +1147,21 @@ mod tests {
             let _ = fs::remove_dir_all(&root);
             write_repository(&root.join("home"), home_clutch, home_modules, home_tests);
             write_repository(&root.join("project"), clutch, modules, tests);
-            let home = ClutchRepository::from_manifest(root.join("home")).expect("load home");
+            let home = ClutchRepository::from_folder(root.join("home")).expect("load home");
             let project =
-                ClutchRepository::from_manifest(root.join("project")).expect("load project");
+                ClutchRepository::from_folder(root.join("project")).expect("load project");
             let message = home
                 .layer(project)
                 .expect_err("conflicting layers")
                 .to_string();
-            let home_manifest = fs::canonicalize(root.join("home/manifest.toml")).unwrap();
-            let project_manifest = fs::canonicalize(root.join("project/manifest.toml")).unwrap();
+            let installed = fs::canonicalize(root.join("home").join(home_clutch)).unwrap();
+            let own = fs::canonicalize(root.join("project").join(clutch)).unwrap();
             assert_eq!(
                 message,
                 format!(
-                    "module `{name}` is provided by both `{home_clutch}` in {} and `{clutch}` in {}",
-                    home_manifest.display(),
-                    project_manifest.display()
+                    "module `{name}` is provided by both {} and {}",
+                    installed.display(),
+                    own.display()
                 )
             );
         }
@@ -1183,11 +1182,6 @@ mod tests {
             "export val checked = true\n",
         )
         .expect("write clutch test");
-        fs::write(
-            repository_root.join("manifest.toml"),
-            "[modules]\n\"demo.lib\" = \"demo.clutch\"\n",
-        )
-        .expect("write repository manifest");
         let manifest = |files: &str| {
             fs::write(
                 clutch.join("clutch.toml"),
@@ -1201,7 +1195,7 @@ mod tests {
         // A test file's name is the clutch's, then its path, without `.slug`.
         manifest("\"tests/unit/lib.slug\"");
         let repository =
-            ClutchRepository::from_manifest(&repository_root).expect("load clutch repository");
+            ClutchRepository::from_folder(&repository_root).expect("load clutch repository");
         let resolver = DesktopResolver::with_clutch_repository(&root, None, repository);
         let error = resolver
             .resolve(ModuleRequest::new(None, "demo.tests.unit.lib"))
@@ -1223,7 +1217,7 @@ mod tests {
         // the repository loads, so it does not break other programs.
         manifest("\"tests/missing.slug\"");
         let repository =
-            ClutchRepository::from_manifest(&repository_root).expect("load clutch repository");
+            ClutchRepository::from_folder(&repository_root).expect("load clutch repository");
         let resolver = DesktopResolver::with_clutch_repository(&root, None, repository);
         resolver.enable_test_modules();
         let error = resolver
@@ -1254,7 +1248,7 @@ mod tests {
             ),
         ] {
             manifest(files);
-            let error = ClutchRepository::from_manifest(&repository_root)
+            let error = ClutchRepository::from_folder(&repository_root)
                 .expect_err("invalid test declaration");
             assert!(error.to_string().contains(message), "{files}: {error}");
         }
@@ -1332,12 +1326,7 @@ mod tests {
             crate::clutch::write_archive(b"", &files),
         )
         .expect("write archive");
-        fs::write(
-            repository.join("manifest.toml"),
-            format!("[modules]\n\"demo.lib\" = \"{file}\"\n\"demo.other\" = \"{file}\"\n"),
-        )
-        .expect("write repository manifest");
-        ClutchRepository::from_manifest(&repository)
+        ClutchRepository::from_clutch(repository.join(file))
     }
 
     #[test]
@@ -1469,12 +1458,8 @@ mod tests {
         let repository = root.join("repository");
         fs::create_dir_all(&repository).expect("create repository");
         fs::write(repository.join("demo-1.2.3.clutch"), "not a zip").expect("write file");
-        fs::write(
-            repository.join("manifest.toml"),
-            "[modules]\n\"demo.lib\" = \"demo-1.2.3.clutch\"\n",
-        )
-        .expect("write repository manifest");
-        let error = ClutchRepository::from_manifest(&repository).expect_err("not a zip");
+        let error = ClutchRepository::from_clutch(repository.join("demo-1.2.3.clutch"))
+            .expect_err("not a zip");
         assert!(
             error.to_string().contains("invalid clutch archive"),
             "{error}"
@@ -1542,20 +1527,8 @@ mod tests {
         );
 
         // No repository indexes `main`.
-        fs::write(
-            root.join("manifest.toml"),
-            "[modules]\n\"main\" = \"app.clutch\"\n",
-        )
-        .expect("write repository manifest");
-        let error = ClutchRepository::from_manifest(&root).expect_err("`main` is not indexed");
-        assert!(
-            error
-                .to_string()
-                .contains("a repository cannot index `main`"),
-            "{error}"
-        );
         let error = ClutchRepository::new([("main".to_owned(), app.clone())])
-            .expect_err("`main` is not indexed explicitly either");
+            .expect_err("`main` is not indexed");
         assert!(
             error
                 .to_string()

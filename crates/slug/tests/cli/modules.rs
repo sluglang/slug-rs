@@ -868,11 +868,6 @@ fn write_clutch_repository(repository: &std::path::Path, directory: &str, module
         format!("[modules]\n\"{module}\" = {{ source = \"modules/main.slug\" }}\n"),
     )
     .expect("write clutch manifest");
-    fs::write(
-        repository.join("manifest.toml"),
-        format!("[modules]\n\"{module}\" = \"{directory}\"\n"),
-    )
-    .expect("write repository manifest");
 }
 
 #[test]
@@ -916,9 +911,9 @@ fn a_module_both_clutch_layers_index_is_a_startup_error() {
     let canonical = fs::canonicalize(&root).unwrap();
     assert!(
         stderr.contains(&format!(
-            "module `app.greeting` is provided by both `base.clutch` in {} and `app.clutch` in {}",
-            canonical.join("home/clutch/manifest.toml").display(),
-            canonical.join("project/clutch/manifest.toml").display()
+            "module `app.greeting` is provided by both {} and {}",
+            canonical.join("home/clutch/base.clutch").display(),
+            canonical.join("project/clutch/app.clutch").display()
         )),
         "{stderr}"
     );
@@ -1027,11 +1022,6 @@ fn clutch_assets_embed_at_compile_time() {
     let clutch = root.join("home/clutch/example.clutch");
     fs::create_dir_all(clutch.join("modules")).expect("create clutch modules");
     fs::create_dir_all(clutch.join("assets")).expect("create clutch assets");
-    fs::write(
-        root.join("home/clutch/manifest.toml"),
-        "[modules]\n\"example.assets\" = \"example.clutch\"\n",
-    )
-    .expect("write repository manifest");
     fs::write(
         clutch.join("clutch.toml"),
         "[modules]\n\"example.assets\" = { source = \"modules/assets.slug\" }\n",

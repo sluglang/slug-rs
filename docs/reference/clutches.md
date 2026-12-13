@@ -9,7 +9,7 @@ source-language syntax or a released package format, and it may still change
 without a compatibility promise. A released clutch format requires a new
 decision record, versioned schema, and regression coverage.
 
-The source resolver, `$SLUG_HOME/clutch/manifest.toml` CLI discovery,
+The source resolver, `clutch/` folder discovery,
 module-scoped Rust plugin initializer, and manifest-selected typed native
 loader are implemented. `Vm::shutdown` and final loader drop clean plugin
 state. Archive loading, package installation, and cross-platform binary
@@ -287,8 +287,8 @@ The archive's `clutch.toml` is the project's `project.toml` with
 `[modules]` added: every `.slug` file under `src/` is a module, named as an
 import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
 are left out. A project's tests are programs that may import by relative
-name, so `tests/` is not packed, and a project that indexes its own
-clutches in `clutch/manifest.toml` cannot be packed yet. The project's
+name, so `tests/` is not packed. Neither is `clutch/`: an archive holds the
+project alone, and takes its dependencies from their pins. The project's
 `slug.toml` and `assets/` go in as a clutch's do. When `project.toml` lists
 no programs and `src/main.slug` exists, its one program is `main`, named
 after the project, so `./ssg-0.1.0.clutch build` runs what `slug . build`
@@ -416,49 +416,42 @@ The entry program and the clutch's own modules can import it; a module of
 another clutch cannot. So a clutch's `main` never meets another, and every
 app can keep its entry in `src/main.slug`.
 
-## Repository index and resolution
+## `clutch/` folders and resolution
 
-`$SLUG_HOME/clutch/manifest.toml` is the explicit local repository index. Its
-`[modules]` table maps each exact import identity to a direct relative clutch
-directory or [archive](#archives):
+A project's `clutch/` folder, at its
+[project root](../language/configuration.md#project-root), and the
+installation's, `$SLUG_HOME/clutch/`, hold two kinds of clutch
+([decision](../decisions/2026-12-13-clutch-folders-need-no-index.md)):
 
-```toml
-[modules]
-"slug.io.fs" = "slug-io-fs.clutch"
-```
+- **Archives** are a cache of published clutches. One that is not in the store
+  is taken from here by its hash, whatever its file name, before anything is
+  fetched
+  ([decision](../decisions/2026-12-13-clutch-folders-hold-archives.md)). They
+  make nothing importable by themselves. A release ships `slug-core` this way.
+- **Directories** named `<name>.clutch`, holding a `clutch.toml`, are source.
+  A program can import every module and test module in them.
 
-An archive in a project's `clutch/`, or else the installation's, is taken
-there by its hash before anything is fetched, whatever its file name, and is
-then kept in the store
-([decision](../decisions/2026-12-13-clutch-folders-hold-archives.md)). A
-release ships `slug-core` that way.
+A pinned dependency is used in place of a directory of its name. A module or
+test-module name that two directories provide is a startup error naming both,
+so a project cannot replace an installed clutch or one of its modules. When
+the project's folder is the installation's, as for a program in `$SLUG_HOME`,
+it is read once. Running a program loads the native libraries of the clutches
+in the folders.
 
-This installed repository is a source checkout's; a release has none, and
-its programs [pin](../decisions/2026-12-12-project-pins-and-catalogue.md) what
-they import. Only clutches named by this file are importable. A target must remain inside
-the repository, end in `.clutch`, be a directory or an archive, and declare the same module identity in its
-own `clutch.toml`. Rust hosts and tests may instead configure an explicit
-repository index.
+A source checkout's `clutch/` is its development repository; a release has no
+directories there, and its programs
+[pin](../decisions/2026-12-12-project-pins-and-catalogue.md) what they import.
+Rust hosts may instead build a repository themselves and combine them with
+`ClutchRepository::layer`.
 
-A project may index its own clutches in `clutch/manifest.toml` at its
-[project root](../language/configuration.md#project-root), in the same
-format. The runner layers that repository over the installed one: a program
-imports from both. A module or clutch test-module name both repositories
-index is a startup error naming each repository manifest and the clutch it
-selects, so a project cannot replace an installed clutch or one of its
-modules. When the project repository is the installed one, as for a program
-in `$SLUG_HOME`, it is read once. Rust hosts combine repositories with
-`ClutchRepository::layer`. Running a program loads the native libraries of
-the clutches its project indexes, as it does those installed. This is local selection, not installation or dependency
-solving. The loader resolves imports in this order:
+The loader resolves imports in this order:
 
 1. the existing importer-relative, project-root, and library-root source
    providers, preserving current behavior;
 2. a clutch-repository provider for the requested identity.
 
-The index has one clutch entry per module identity. The clutch manifest must
-repeat that identity in `[modules]`; disagreement, an absent file, or an
-invalid manifest is a checked module-load error. The loader caches by module
+A clutch directory's manifest names the modules it provides; an invalid
+manifest, or an absent source file, is a checked module-load error. The loader caches by module
 identity and the selected provider, so a cyclic import still observes the
 existing shared module-instance rules.
 

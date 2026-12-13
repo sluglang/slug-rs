@@ -3,9 +3,7 @@
 //! in parallel without colliding.
 
 use std::{
-    env,
-    fmt::Write as _,
-    fs,
+    env, fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
     path::{Path, PathBuf},
@@ -65,7 +63,6 @@ impl Home {
             NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
         ));
         let repository = home.join("clutch");
-        let mut index = String::from("[modules]\n");
         for (clutch, provider) in [
             ("slug-net-tcp.clutch", "slug_net_tcp"),
             ("slug-core.clutch", "slug_core"),
@@ -77,17 +74,7 @@ impl Home {
                 NativeManifest::from_clutch_source(&text).expect("valid clutch manifest");
             build_dynamic(&root, &manifest, provider, platform())
                 .unwrap_or_else(|error| panic!("build {clutch}: {error}"));
-            // The modules the clutch provides, from its `[modules]` table.
-            for line in text.lines().skip_while(|line| *line != "[modules]").skip(1) {
-                if line.starts_with('[') {
-                    break;
-                }
-                if let Some((module, _)) = line.split_once(" = ") {
-                    let _ = writeln!(index, "{module} = \"{clutch}\"");
-                }
-            }
         }
-        fs::write(repository.join("manifest.toml"), index).expect("write repository manifest");
         let library = home.join("lib/slug");
         fs::create_dir_all(&library).expect("create SLUG_HOME library");
         for module in ["builtin.slug", "channel.slug"] {

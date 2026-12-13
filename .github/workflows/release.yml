@@ -93,12 +93,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl-dev libsqlite3-dev
       - name: Stage the native clutches
         run: sh scripts/stage-native-clutches.sh ${{ matrix.clutches }}
-      # The index is listed so that the artifact's paths start at `clutch/`.
+      # A manifest is listed so that the artifact's paths start at `clutch/`.
       - uses: actions/upload-artifact@v4
         with:
           name: libraries-${{ matrix.platform }}
           path: |
-            clutch/manifest.toml
+            clutch/slug-core.clutch/clutch.toml
             clutch/*/native/${{ matrix.platform }}/**
           if-no-files-found: error
 

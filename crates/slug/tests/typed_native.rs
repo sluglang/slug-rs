@@ -3,9 +3,7 @@
 //! through the shared adapter.
 
 use std::{
-    env,
-    fmt::Write as _,
-    fs,
+    env, fs,
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -103,12 +101,9 @@ fn typed_clutch_with_modules(
     let root = repository.join("fixture.clutch");
     fs::create_dir_all(root.join("modules")).expect("create clutch modules");
     fs::create_dir_all(root.join("native/source")).expect("create clutch native source");
-    let mut index = String::from("[modules]\n");
-    for (name, file, source) in modules {
-        let _ = writeln!(index, "\"{name}\" = \"fixture.clutch\"");
+    for (_, file, source) in modules {
         fs::write(root.join("modules").join(file), source).expect("write module source");
     }
-    fs::write(repository.join("manifest.toml"), index).expect("write repository manifest");
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/typed_native");
     for file in ["fixture.h", "fixture.c"] {
         fs::copy(fixture.join(file), root.join("native/source").join(file))
@@ -120,7 +115,7 @@ fn typed_clutch_with_modules(
         .unwrap_or_else(|error| panic!("stage typed clutch: {error}"));
     fs::write(root.join("clutch.toml"), manifest_for_platform(manifest))
         .expect("write clutch manifest");
-    ClutchRepository::from_manifest(&repository).expect("load clutch repository")
+    ClutchRepository::from_folder(&repository).expect("load clutch repository")
 }
 
 fn run(
@@ -810,11 +805,6 @@ fn a_typed_producer_streams_from_a_c_worker_thread() {
     let root = repository.join("stream.clutch");
     fs::create_dir_all(root.join("modules")).expect("create modules");
     fs::create_dir_all(root.join("native")).expect("create native");
-    fs::write(
-        repository.join("manifest.toml"),
-        "[modules]\n\"fixture.stream\" = \"stream.clutch\"\n",
-    )
-    .expect("write repository manifest");
     fs::write(
         root.join("modules/stream.slug"),
         "export foreign start = fn(numbers:sink<num>, count:num):num\n\

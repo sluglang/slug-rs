@@ -24,7 +24,7 @@ reports which subset.
 | Typed native bindings | `crates/slug-native-manifest/` | Parses a clutch manifest's `[native]` bindings into canonical signatures and generates C shims; the desktop loader and static builds share it. |
 | Typed native calls | `crates/slug-native-adapter/` | `no_std` code that verifies a shim table and is the only code that calls a shim entry. |
 | Static and embedded hosts | `crates/slug-static-host/`, `crates/slug-embedded-build/`, `firmware/` | Source contracts for statically selected modules, target-descriptor validation for firmware builds, and the ESP32-S3 firmware. `crates/slug-typed-static-test/` links two shims into one static image as a test. |
-| Clutches | `clutch/` | The standard library and other modules, as clutches indexed by `clutch/manifest.toml`; see [Clutches](../reference/clutches.md). |
+| Clutches | `clutch/` | The standard library and other modules, as clutch directories; see [Clutches](../reference/clutches.md). |
 | Runtime values and collections | `crates/slug-vm/src/{value,collections}.rs` | Dynamic values, channels, tasks, and persistent collection storage remain coupled by runtime lifecycle. |
 | Execution | `crates/slug-vm/src/vm/` | One VM owner for installation, dispatch, and polling; focused modules own frames/local storage, checked operand-stack access, errors, cleanup unwinding, operations, scheduler state, timers, and progress. |
 | CLI and server | `crates/slug/src/{main,server,interactive}/` | Owns desktop configuration assembly, entry lookup, VM/frontend composition, public error presentation, and `slug --server`. |

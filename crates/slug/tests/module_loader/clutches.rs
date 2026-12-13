@@ -55,7 +55,7 @@ fn imports_source_modules_from_an_explicit_clutch_repository() {
 }
 
 #[test]
-fn repository_manifest_selects_importable_clutches() {
+fn a_folder_indexes_its_clutch_directories() {
     let root = root("clutch-repository-manifest");
     let repository_root = root.join("clutch");
     fs::create_dir_all(&repository_root).expect("create clutch repository root");
@@ -67,7 +67,7 @@ fn repository_manifest_selects_importable_clutches() {
             "export val answer = 42\n",
         )],
     );
-    let hidden = repository_root.join("hidden.clutch");
+    let hidden = repository_root.join("hidden.draft");
     fs::create_dir_all(hidden.join("modules")).expect("create hidden clutch directory");
     fs::write(
         hidden.join("clutch.toml"),
@@ -79,14 +79,8 @@ fn repository_manifest_selects_importable_clutches() {
         "export val answer = 7\n",
     )
     .expect("write hidden clutch source");
-    fs::write(
-        repository_root.join("manifest.toml"),
-        "[modules]\n\"example.indexed\" = \"example.clutch\"\n",
-    )
-    .expect("write repository manifest");
 
-    let repository =
-        ClutchRepository::from_manifest(&repository_root).expect("load repository manifest");
+    let repository = ClutchRepository::from_folder(&repository_root).expect("index the folder");
     let loader = ModuleLoader::with_clutch_repository(&root, None, repository);
     let main_path = root.join("main.slug");
     let program = loader
@@ -106,37 +100,6 @@ fn repository_manifest_selects_importable_clutches() {
     drop(vm);
     fs::remove_dir_all(root).expect("remove clutch repository root");
     drop(clutch);
-}
-
-#[test]
-fn repository_manifest_rejects_escaping_and_mismatched_clutch_entries() {
-    let root = root("clutch-repository-manifest-invalid");
-    fs::create_dir_all(root.join("clutch")).expect("create clutch repository root");
-    fs::write(
-        root.join("clutch/manifest.toml"),
-        "[modules]\n\"example.invalid\" = \"../outside.clutch\"\n",
-    )
-    .expect("write escaping repository manifest");
-    assert!(matches!(
-        ClutchRepository::from_manifest(root.join("clutch")),
-        Err(ClutchRepositoryError::Manifest { .. })
-    ));
-
-    let clutch = write_source_clutch(
-        &root.join("clutch"),
-        &[("example.actual", "actual.slug", "export val answer = 42\n")],
-    );
-    fs::write(
-        root.join("clutch/manifest.toml"),
-        "[modules]\n\"example.expected\" = \"example.clutch\"\n",
-    )
-    .expect("write mismatched repository manifest");
-    assert!(matches!(
-        ClutchRepository::from_manifest(root.join("clutch")),
-        Err(ClutchRepositoryError::Manifest { .. })
-    ));
-    drop(clutch);
-    fs::remove_dir_all(root).expect("remove invalid clutch repository root");
 }
 
 #[test]
@@ -512,14 +475,14 @@ fn clutch_plugins_validate_declared_resource_type_ownership() {
 fn filesystem_clutch_provides_nominal_files_and_cleans_up_after_error_unwinding() {
     let root = root("clutch-filesystem");
     fs::create_dir_all(&root).expect("create filesystem clutch root");
-    let repository = ClutchRepository::from_manifest(
+    let repository = ClutchRepository::from_folder(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(2)
             .expect("workspace root")
             .join("clutch"),
     )
-    .expect("load filesystem clutch repository manifest");
+    .expect("index the standard clutches");
     let loader = ModuleLoader::with_clutch_repository(&root, None, repository);
     let file = root.join("written.txt");
     let path = file.to_string_lossy();
@@ -769,11 +732,6 @@ fn repository_checks_clutch_identity_when_indexing() {
     let root = root("clutch-identity-repository");
     let repository = root.join("clutch");
     fs::create_dir_all(&repository).expect("create clutch repository root");
-    fs::write(
-        repository.join("manifest.toml"),
-        "[modules]\n\"example.play\" = \"example.clutch\"\n",
-    )
-    .expect("write repository manifest");
     for (top, expected) in [
         (
             "name = \"other\"",
@@ -785,14 +743,14 @@ fn repository_checks_clutch_identity_when_indexing() {
         ),
     ] {
         write_identity_clutch(&repository, top, "");
-        let error = ClutchRepository::from_manifest(&repository).expect_err(top);
+        let error = ClutchRepository::from_folder(&repository).expect_err(top);
         assert!(
             matches!(&error, ClutchRepositoryError::Manifest { message, .. } if message.contains(expected)),
             "{top}: {error}"
         );
     }
     write_identity_clutch(&repository, "name = \"example\"\nversion = \"0.1.0\"", "");
-    ClutchRepository::from_manifest(&repository).expect("index a clutch with a matching name");
+    ClutchRepository::from_folder(&repository).expect("index a clutch with a matching name");
     fs::remove_dir_all(root).expect("remove identity repository root");
 }
 
@@ -847,16 +805,12 @@ fn programs_import_modules_from_clutch_archives() {
         )
         .expect("write clutch archive");
     };
-    fs::write(
-        repository.join("manifest.toml"),
-        "[modules]\n\"example.library\" = \"example-0.1.0.clutch\"\n",
-    )
-    .expect("write repository manifest");
     let compile = || {
         let loader = ModuleLoader::with_clutch_repository(
             &root,
             None,
-            ClutchRepository::from_manifest(&repository).expect("index the archive"),
+            ClutchRepository::from_clutch(repository.join("example-0.1.0.clutch"))
+                .expect("index the archive"),
         );
         let program = loader.compile_source(
             &root.join("main.slug").to_string_lossy(),

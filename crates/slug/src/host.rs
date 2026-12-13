@@ -523,8 +523,7 @@ impl Drop for DesktopLoaderState {
 
 /// The Slug installation programs import from: `$SLUG_HOME` when it is set,
 /// otherwise the directory holding the running executable's `bin/`, when it
-/// is laid out as an installation, with `lib/` and `clutch/manifest.toml` or
-/// `catalogue.toml`, as a release archive is. A build in a checkout's `target/` has neither, so it
+/// is laid out as an installation, with `lib/` and `catalogue.toml`, as a release archive is. A build in a checkout's `target/` has neither, so it
 /// keeps needing `$SLUG_HOME`.
 #[must_use]
 pub fn slug_home() -> Option<PathBuf> {
@@ -542,9 +541,7 @@ fn installed_home(executable: &Path) -> Option<PathBuf> {
         return None;
     }
     let home = bin.parent()?;
-    let clutches =
-        home.join("clutch/manifest.toml").is_file() || home.join(CATALOGUE_FILE).is_file();
-    (home.join("lib").is_dir() && clutches).then(|| home.to_path_buf())
+    (home.join("lib").is_dir() && home.join(CATALOGUE_FILE).is_file()).then(|| home.to_path_buf())
 }
 
 /// Resolves the bundled library root from the standard host environment.
@@ -655,11 +652,10 @@ pub fn build_default_host_vm(
     // A project's clutches layer over the installed ones, unless the project
     // repository is the installed one, as for a program at `$SLUG_HOME`.
     let project = layout.configuration_root().join("clutch");
-    if project.join("manifest.toml").exists()
-        && home.as_deref().and_then(|home| fs::canonicalize(home).ok())
-            != fs::canonicalize(&project).ok()
+    if home.as_deref().and_then(|home| fs::canonicalize(home).ok())
+        != fs::canonicalize(&project).ok()
     {
-        clutches = clutches.layer(ClutchRepository::from_manifest(&project)?)?;
+        clutches = clutches.layer(home_repository(Some(&project))?)?;
     }
     let mut scopes = None;
     if let Some(project) = layout.project() {
@@ -754,11 +750,11 @@ fn layer_dependencies(
     Ok((clutches.layer(resolved.repository)?, Some(resolved.scopes)))
 }
 
-/// The installed clutch repository at `home`, `$SLUG_HOME/clutch`, or an
-/// empty one when there is none.
-fn home_repository(home: Option<&Path>) -> Result<ClutchRepository, ClutchRepositoryError> {
-    match home {
-        Some(home) if home.join("manifest.toml").exists() => ClutchRepository::from_manifest(home),
+/// The clutch directories in the `clutch/` folder `folder`, or none when
+/// there is no folder.
+fn home_repository(folder: Option<&Path>) -> Result<ClutchRepository, ClutchRepositoryError> {
+    match folder {
+        Some(folder) if folder.is_dir() => ClutchRepository::from_folder(folder),
         _ => Ok(ClutchRepository::default()),
     }
 }
@@ -869,21 +865,12 @@ mod tests {
     }
 
     #[test]
-    fn a_catalogue_is_enough_to_mark_an_installation() {
-        let root = scratch("catalogue-only");
-        fs::create_dir_all(root.join("lib")).unwrap();
-        assert_eq!(installed_home(&root.join("bin/slug")), None);
-        fs::write(root.join("catalogue.toml"), "").unwrap();
-        assert_eq!(installed_home(&root.join("bin/slug")), Some(root.clone()));
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn an_executable_in_an_installation_finds_its_home() {
         let root = scratch("laid-out");
         fs::create_dir_all(root.join("lib")).unwrap();
         fs::create_dir_all(root.join("clutch")).unwrap();
-        fs::write(root.join("clutch/manifest.toml"), "[modules]\n").unwrap();
+        assert_eq!(installed_home(&root.join("bin/slug")), None);
+        fs::write(root.join("catalogue.toml"), "").unwrap();
         assert_eq!(installed_home(&root.join("bin/slug")), Some(root.clone()));
         fs::remove_dir_all(root).unwrap();
     }
@@ -896,7 +883,7 @@ mod tests {
         assert_eq!(
             installed_home(&root.join("bin/slug")),
             None,
-            "needs clutch/manifest.toml"
+            "needs catalogue.toml"
         );
         assert_eq!(installed_home(Path::new("target/debug/slug")), None);
         fs::remove_dir_all(root).unwrap();

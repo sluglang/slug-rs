@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** `clutch/manifest.toml` is gone: every clutch directory in a
+  `clutch/` folder is importable, and `slug pack` no longer refuses a project
+  that has one
+  ([decision](docs/decisions/2026-12-13-clutch-folders-need-no-index.md)).
+
 - A pinned archive found in the project's `clutch/` folder, or the
   installation's, is used before anything is fetched
   ([decision](docs/decisions/2026-12-13-clutch-folders-hold-archives.md)).

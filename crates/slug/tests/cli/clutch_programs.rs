@@ -202,11 +202,6 @@ fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
         format!("{manifest}\n[tests]\nfiles = [\"tests/hello.slug\"]\n").into_bytes(),
     );
     write_directory(&home.join("clutch/my-demo.clutch"), &installed);
-    fs::write(
-        home.join("clutch/manifest.toml"),
-        "[modules]\n\"demo.hello\" = \"my-demo.clutch\"\n\"demo.greet\" = \"my-demo.clutch\"\n\"demo.fail\" = \"my-demo.clutch\"\n",
-    )
-    .expect("write home repository");
     let run = |clutch: &Path| {
         let output = slug()
             .current_dir(&work)
@@ -541,11 +536,6 @@ fn pack_refuses_projects_an_archive_cannot_hold() {
     );
 
     write_project(&project, "name = \"demo\"\nversion = \"1.0.0\"\n");
-    fs::create_dir_all(project.join("clutch")).expect("create project repository");
-    fs::write(project.join("clutch/manifest.toml"), "[modules]\n").expect("write manifest");
-    let (status, _, stderr) = pack(&project, &out);
-    assert_eq!(status, Some(1));
-    assert!(stderr.contains("indexes its own clutches"), "{stderr}");
 
     let (status, _, stderr) = pack(&root.join("work"), &out);
     assert_eq!(status, Some(1));
@@ -738,11 +728,6 @@ fn pack_refuses_an_import_that_only_an_installed_clutch_provides() {
         ("word.slug".into(), b"export val word = \"w\"\n".to_vec()),
     ]);
     write_directory(&home.join("clutch/word.clutch"), &word);
-    fs::write(
-        home.join("clutch/manifest.toml"),
-        "[modules]\n\"lib.word\" = \"word.clutch\"\n",
-    )
-    .expect("write home repository");
     let app = root.join("app.clutch");
     write_directory(
         &app,
@@ -1084,11 +1069,6 @@ fn a_dependency_replaces_the_installed_clutch_of_its_name() {
         .map(|(name, text)| (name.to_owned(), text.into_bytes()))
         .collect(),
     );
-    fs::write(
-        root.join("home/clutch/manifest.toml"),
-        "[modules]\n\"lib.base\" = \"base.clutch\"\n",
-    )
-    .expect("write installed index");
     let (archive, hash) = pack_dependency(
         &root,
         "base",
