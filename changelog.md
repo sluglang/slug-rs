@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 (2026-12-12)
+
 - **Breaking:** the standard clutches are renamed with hyphens: `slug.core` is
   now `slug-core`, `slug.net.http` is `slug-net-http`, and so on, so that a
   dependency is a bare TOML key. Module names and imports are unchanged. Use
@@ -17,7 +19,7 @@
   no longer shows what `bump` changed. Compiled native code also no longer
   gives `<binding name>` in place of such a value.
 
-- `slug init [directory]` makes a new project that pins `slug.core` and holds
+- `slug init [directory]` makes a new project that pins `slug-core` and holds
   the agent documentation; `slug init --sync` updates that documentation.
 
 - `slug add <name>` pins a clutch from the release's catalogue, and a script
@@ -25,7 +27,7 @@
   that is not installed. Nothing is fetched while a program runs.
 
 - A clutch a project pins now replaces other pins of that name further down
-  its dependencies, so a library built against an older `slug.core` can be
+  its dependencies, so a library built against an older `slug-core` can be
   used with a newer one; `slug deps tree` lists what was replaced. A
   dependency also takes the place of an installed clutch of its name.
 - Releases publish the standard clutches as archives, with a
