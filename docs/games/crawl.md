@@ -24,9 +24,14 @@ target/release/slug clutch/slug-games-crawl.clutch --host=0.0.0.0
 ```
 
 That runs the clutch's one program, `play` (the module
-`slug.games.crawl.play`). Crawl declares no `[dependencies]` and runs on the
-checkout's clutches, so `slug pack` refuses it as it stands; an archive needs
-pins for what it imports.
+`slug.games.crawl.play`). It runs on the released clutches its `clutch.toml`
+pins, fetched the first time. To run Crawl elsewhere, pack it into one file,
+which runs on any machine with this version of Slug or later installed:
+
+```sh
+target/release/slug pack clutch/slug-games-crawl.clutch
+./slug-games-crawl-0.8.0.clutch --host=0.0.0.0
+```
 
 The server prints its address and the world's seed. Phones and other
 computers on the network connect to the host machine's address on port 8080.

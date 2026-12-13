@@ -23,8 +23,9 @@ clutches are still visible to it.
 ## Consequences
 
 - An archive that packs can be run on a release.
-- A clutch that declares nothing and runs in a checkout, such as Crawl, has to
-  declare its dependencies before it can be packed.
+- A clutch that declares nothing and runs in a checkout has to declare its
+  dependencies before it can be packed. Crawl now pins the released clutches
+  it imports.
 - Only static imports are checked. An import of a computed name is found, or
   not, when it runs.
 

@@ -6,14 +6,13 @@
 Packs `clutch/slug-games-crawl.clutch` with `SLUG pack` into a scratch
 directory, runs the archive's default program from another scratch
 directory with a fresh database and a free port, fetches its first page,
-and stops it. `--home` is the `$SLUG_HOME` to run with, by default this
+and stops it. The clutches Crawl pins are fetched from their release into a
+scratch store, so this needs the network. `--home` is the `$SLUG_HOME` to run with, by default this
 checkout, whose installed Crawl the archive runs in place of.
 """
 
 import argparse
 import os
-import pathlib
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,15 +21,6 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLUTCH = os.path.join(ROOT, "clutch", "slug-games-crawl.clutch")
-# The standard clutches Crawl imports, each after those it imports.
-IMPORTS = (
-    "slug-core",
-    "slug-db-sqlite",
-    "slug-net-tcp",
-    "slug-random-secure",
-    "slug-net-http",
-    "slug-text-mustache",
-)
 
 
 def main():
@@ -46,10 +36,9 @@ def main():
         work = os.path.join(scratch, "work")
         os.makedirs(packed)
         os.makedirs(work)
-        clutch = pin_dependencies(slug, scratch)
         environment["SLUG_ROOT"] = os.path.join(scratch, "store")
         result = subprocess.run(
-            [slug, "pack", clutch, packed],
+            [slug, "pack", CLUTCH, packed],
             env=environment,
             capture_output=True,
             text=True,
@@ -84,38 +73,6 @@ def main():
                 server.wait()
         if not os.path.exists(os.path.join(work, "crawl.db")):
             sys.exit("the server kept no crawl.db in its working directory")
-
-
-def pin_dependencies(slug, scratch):
-    """A copy of the Crawl clutch that pins what it imports, packed here from
-    this checkout: it declares nothing itself, and `slug pack` refuses that."""
-    published = os.path.join(scratch, "published")
-    subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            os.path.join(ROOT, "scripts", "publish-clutches.py"),
-            "--slug",
-            slug,
-            "--url-prefix",
-            pathlib.Path(published).as_uri(),
-            "--out",
-            published,
-            "--only",
-            ",".join(IMPORTS),
-        ],
-        check=True,
-        stdout=subprocess.DEVNULL,
-    )
-    with open(os.path.join(published, "catalogue.toml"), encoding="utf-8") as file:
-        entries = file.read().split("\n[dependencies.")[1:]
-    clutch = os.path.join(scratch, os.path.basename(CLUTCH))
-    shutil.copytree(CLUTCH, clutch)
-    with open(os.path.join(clutch, "clutch.toml"), "a", encoding="utf-8") as file:
-        for entry in entries:
-            lines = [line for line in entry.splitlines() if not line.startswith("modules = ")]
-            file.write("\n[dependencies." + "\n".join(lines).rstrip() + "\n")
-    return clutch
 
 
 def wait_for_address(server, timeout=120):
