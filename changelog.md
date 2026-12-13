@@ -7,6 +7,11 @@
   their website addresses changed. Module documentation comments are now
   summaries.
 
+- **Breaking:** the agent documentation replaces its API references and library
+  guide with `clutches.md`, an index of the standard clutches. `slug init --sync`
+  removes `api-reference.md`, `api-desktop.md`, and `library.md` from a
+  project, which its `AGENTS.md` may name.
+
 - `slug pack` includes a clutch's or project's `docs/usage/` folder, the
   documentation for its users, and nothing else under `docs/`
   ([decision](docs/decisions/2026-12-13-documentation-ships-with-its-code.md)).

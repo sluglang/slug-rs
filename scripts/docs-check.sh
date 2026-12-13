@@ -91,3 +91,6 @@ fi
 
 sh "$root/scripts/generate-language-support.sh" "$temporary"
 diff -u "$generated" "$temporary"
+
+python3 -I "$root/scripts/generate-clutch-index.py" "$temporary"
+diff -u "$root/agent-docs/slug-lang/clutches.md" "$temporary"

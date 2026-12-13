@@ -2,10 +2,9 @@
 
 This project is written in Slug. Before writing Slug, read
 `slug-lang/README.md`, `slug-lang/getting-started.md`, and
-`slug-lang/language.md`. Consult `slug-lang/library.md` for library discovery,
-`slug-lang/api-reference.md` for core signatures, and `slug-lang/api-desktop.md`
-for optional desktop APIs. Verify unfamiliar APIs against the installed module
-sources.
+`slug-lang/language.md`. Find the clutch for what you need in
+`slug-lang/clutches.md`, and read the documentation of each one the project
+pins under `.slug/docs/`. Look unfamiliar APIs up there rather than guessing.
 Use `slug-lang/troubleshooting.md` to diagnose setup, source, runtime, and test
 failures before changing the environment.
 
