@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Breaking:** a release no longer ships a `clutch/` folder. A project pins
+  what it imports with `slug add`, and a script outside any project fetches it
+  as it loads, which needs the network once. A clutch run or packed declares
+  what it imports in `[dependencies]`; a missing one is reported with the
+  clutch to pin. The example projects in `agent-docs/` carry their pins. A
+  source checkout still reads its own `clutch/`.
+
 ## 0.8.0 (2026-12-12)
 
 - **Breaking:** the standard clutches are renamed with hyphens: `slug.core` is

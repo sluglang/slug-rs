@@ -2,13 +2,17 @@
 
 Only host builtins are implicit. Import library modules explicitly. Libraries
 are supplied as clutches, often including platform-specific native code.
-Pointing at an installation does not build missing native libraries.
+A release ships none. A project pins each one it imports from with
+`slug add <clutch>`; the installation's `catalogue.toml` lists every clutch
+and the modules it provides. Pointing at an installation does not build missing native libraries.
 If a required library is missing, report it and obtain explicit user
 confirmation before staging native clutches or changing the installation.
 
 ## Where to look
 
-Use the installed sources or the matching revision of the
+A fetched clutch is a zip archive, `repo/sha256/<hash>.clutch` under
+`SLUG_ROOT` (default `~/.slug`), named by the hash its pin records; `unzip -p`
+prints a source from it. Or use the matching revision of the
 [public repository](https://github.com/sluglang/slug-rs). Its
 [`clutch/manifest.toml`](https://github.com/sluglang/slug-rs/blob/master/clutch/manifest.toml)
 maps module names to clutches; each clutch's `clutch.toml` maps modules to

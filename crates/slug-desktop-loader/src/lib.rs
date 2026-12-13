@@ -792,13 +792,18 @@ impl DesktopResolver {
             .is_some_and(|used| used.catalogue.entry(clutch).is_some())
     }
 
-    /// The command that adds what provides `module`, for a project.
+    /// How to pin what provides `module`: the command for a project, or the
+    /// manifest table for a clutch.
     fn catalogue_hint(&self, module: &str) -> Option<String> {
         let used = self.catalogue.as_ref().filter(|used| !used.fetches())?;
         let clutch = used.catalogue.provider_of(module)?;
-        Some(format!(
-            "`{module}` is in the catalogue: `slug add {clutch}`"
-        ))
+        Some(if self.project_root.is_some() {
+            format!("`{module}` is in the catalogue: `slug add {clutch}`")
+        } else {
+            format!(
+                "`{module}` is in the catalogue clutch `{clutch}`: pin it in `[dependencies]` of clutch.toml"
+            )
+        })
     }
 
     /// Why a project's own modules cannot be found: it has no `src/`.

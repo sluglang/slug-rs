@@ -684,11 +684,7 @@ pub fn build_default_host_vm(
         resolver = resolver.with_project_root(project.to_path_buf());
     }
     if let Some(home) = slug_home
-        && let Some(catalogue) =
-            Catalogue::read(home).map_err(|message| ClutchRepositoryError::Manifest {
-                path: home.join(CATALOGUE_FILE),
-                message,
-            })?
+        && let Some(catalogue) = read_catalogue(home)?
     {
         // A project pins its own; only a script fetches.
         let used = match default_root() {
@@ -701,6 +697,14 @@ pub fn build_default_host_vm(
     }
     let loader = DesktopLoader::with_resolver(resolver, configuration);
     Ok((Vm::with_host(slug_vm::Shared::new(loader.clone())), loader))
+}
+
+/// The catalogue of the installation at `home`, when it has one.
+fn read_catalogue(home: &Path) -> Result<Option<Catalogue>, ClutchRepositoryError> {
+    Catalogue::read(home).map_err(|message| ClutchRepositoryError::Manifest {
+        path: home.join(CATALOGUE_FILE),
+        message,
+    })
 }
 
 /// `clutches` with the closure of `dependencies` layered over it, fetched
@@ -798,6 +802,12 @@ pub fn build_clutch_host_vm(
             .without_project_modules();
     if let Some(scopes) = scopes {
         resolver = resolver.with_dependency_scopes(scopes);
+    }
+    // A clutch pins what it imports; the catalogue only says what it could.
+    if let Some(home) = slug_home
+        && let Some(catalogue) = read_catalogue(home)?
+    {
+        resolver = resolver.with_catalogue(CatalogueUse::hints(catalogue));
     }
     let loader = DesktopLoader::with_resolver(resolver, configuration);
     Ok((Vm::with_host(slug_vm::Shared::new(loader.clone())), loader))
