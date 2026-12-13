@@ -89,7 +89,9 @@ sha256 = "..."
 
 A project imports only from the clutches it declares itself, not from what
 they depend on, so one that imports `slug.std` declares `slug-core`;
-`slug init` writes that. An entry with no `url` or `sha256`, such as
+`slug init` writes that. `init`, `add`, and `remove` also write the
+documentation of Slug and of the project's direct dependencies to `.slug/docs/`;
+it is generated, so read it and do not edit or commit it. An entry with no `url` or `sha256`, such as
 `[dependencies.slug-core]`, is the source directory `clutch/slug-core.clutch`,
 the project's or the installation's: it is how a project in a source checkout
 declares the standard clutches, and its own unpublished ones. Such a project

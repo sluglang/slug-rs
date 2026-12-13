@@ -7,7 +7,11 @@ use std::{fs, io, path::Path};
 
 use slug_desktop_loader::{PROJECT_FILE, clutch::valid_clutch_name};
 
-use crate::{deps, host::slug_home};
+use crate::{
+    deps,
+    documentation::{self, DOCUMENTATION},
+    host::slug_home,
+};
 
 /// The clutch every project starts with: the standard modules.
 const CORE: &str = "slug-core";
@@ -44,7 +48,8 @@ fn readme(title: &str) -> String {
          slug tests/all.slug     # run the tests\n\
          slug add <name>         # depend on a clutch\n\
          ```\n\n\
-         `slug-lang/` documents the language; `slug init --sync` updates it.\n"
+         `slug-lang/` introduces the language; `slug init --sync` updates it.\n\
+         `.slug/docs/` documents Slug and the dependencies; it is generated.\n"
     )
 }
 
@@ -133,6 +138,10 @@ pub fn init(directory: Option<&str>) -> Result<String, String> {
             "{CORE} is not declared: {message}\n  once it can be, run `slug add {CORE}`"
         ));
     }
+    report.notes.extend(documentation::write(&root));
+    if root.join(DOCUMENTATION).is_dir() {
+        report.created.push(format!("{DOCUMENTATION}/"));
+    }
     Ok(report.text(&root))
 }
 
@@ -161,7 +170,7 @@ fn installed_documentation() -> Option<std::path::PathBuf> {
     source.join(LANGUAGE_DOCS).is_dir().then_some(source)
 }
 
-fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
+pub(crate) fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
     let failed = |path: &Path, error: io::Error| format!("cannot copy {}: {error}", path.display());
     fs::create_dir_all(destination).map_err(|error| failed(destination, error))?;
     for entry in fs::read_dir(source).map_err(|error| failed(source, error))? {

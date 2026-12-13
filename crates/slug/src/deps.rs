@@ -24,7 +24,7 @@ use slug_desktop_loader::{
 use slug_loader::suggest_module_names;
 use toml_edit::{DocumentMut, Item, Table, value};
 
-use crate::{ProgramLayout, host::slug_home};
+use crate::{ProgramLayout, documentation, host::slug_home};
 
 static FORKS: OnceLock<Vec<Fork>> = OnceLock::new();
 
@@ -87,7 +87,7 @@ fn store() -> Result<Store, String> {
     store_for(project_root().ok().as_deref())
 }
 
-fn store_for(project: Option<&Path>) -> Result<Store, String> {
+pub(crate) fn store_for(project: Option<&Path>) -> Result<Store, String> {
     let home = slug_home();
     default_root().map(|root| Store::new(root).with_vendored(vendored(project, home.as_deref())))
 }
@@ -211,7 +211,15 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
             info.name
         );
     }
+    note_documentation(&mut out, &root);
     Ok(out)
+}
+
+/// Rewrites the project's documentation, adding to `out` what it could not.
+fn note_documentation(out: &mut String, root: &Path) {
+    for note in documentation::write(root) {
+        let _ = write!(out, "\n{note}");
+    }
 }
 
 /// Writes `dependency` into the `[dependencies]` of the project at `root`.
@@ -328,7 +336,9 @@ pub fn remove(label: &str) -> Result<String, String> {
         document.remove("dependencies");
     }
     write_document(&root, &document)?;
-    Ok(format!("removed `{label}`"))
+    let mut out = format!("removed `{label}`");
+    note_documentation(&mut out, &root);
+    Ok(out)
 }
 
 fn resolve_project() -> Result<Resolved, String> {

@@ -1209,7 +1209,7 @@ fn finish_pack(
     let usage = root.join("docs").join("usage");
     if usage.is_dir() {
         let shown = |name: &str| !name.starts_with('.');
-        pack_folder(&usage, "docs/usage", &shown, &mut files)?;
+        pack_folder(&usage, USAGE, &shown, &mut files)?;
     }
     let version = info.version.expect("a packable clutch has a version");
     let prefix = if info.programs.is_empty() {
@@ -1274,6 +1274,51 @@ fn pack_folder(
     }
     Ok(())
 }
+
+/// The files of the `docs/usage/` folder of the clutch at `root`, a directory
+/// or an archive: each one's `/`-separated name within the folder, and its
+/// bytes. Files whose names start with `.` are left out.
+///
+/// # Errors
+///
+/// Returns a message when the clutch or a file in the folder cannot be read,
+/// or a link in a directory leads outside the folder.
+pub fn usage_documentation(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut files = BTreeMap::new();
+    match ClutchRoot::open(root)? {
+        ClutchRoot::Directory(directory) => {
+            let usage = directory.join("docs").join("usage");
+            if usage.is_dir() {
+                let shown = |name: &str| !name.starts_with('.');
+                pack_folder(&usage, USAGE, &shown, &mut files)?;
+            }
+        }
+        ClutchRoot::Archive(archive) => {
+            let mut pending = vec![USAGE.to_owned()];
+            while let Some(directory) = pending.pop() {
+                for name in archive.entries(&directory) {
+                    let member = format!("{directory}/{name}");
+                    if archive.is_directory(&member) {
+                        pending.push(member);
+                    } else if !name.starts_with('.') {
+                        let contents = archive.read(&member)?;
+                        files.insert(member, contents);
+                    }
+                }
+            }
+        }
+    }
+    Ok(files
+        .into_iter()
+        .filter_map(|(member, contents)| {
+            let name = member.strip_prefix(USAGE)?.strip_prefix('/')?;
+            Some((name.to_owned(), contents))
+        })
+        .collect())
+}
+
+/// Where a clutch or project keeps what its users read.
+const USAGE: &str = "docs/usage";
 
 /// The text of the archive member at `location`, `<archive>!/<member>`,
 /// as a module in a clutch archive is named, for showing its source in a

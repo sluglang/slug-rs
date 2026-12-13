@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `slug init`, `slug add`, and `slug remove` write a project's `.slug/docs/`:
+  Slug's documentation and each direct dependency's `docs/usage/`.
+
 - A release ships Slug's language and reference documentation, and the
   implementation support matrix, in `docs/`.
 
