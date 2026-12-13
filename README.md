@@ -141,9 +141,9 @@ so stage their native libraries before a program imports one:
 make stage-native-clutches
 ```
 
-Markdown supports [typed document trees](docs/reference/markdown-documents.md)
+Markdown supports [typed document trees](clutch/slug-text-markdown.clutch/docs/usage/markdown-documents.md)
 for source-aware inspection, transformation, safe rendering, and text extraction.
-The filesystem clutch supports [directory watching](docs/reference/filesystem-watch.md)
+The filesystem clutch supports [directory watching](clutch/slug-io-fs.clutch/docs/usage/filesystem-watch.md)
 on macOS, with recursive subscriptions, subtree exclusions, and explicit rescan
 and cancellation behavior.
 

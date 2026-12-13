@@ -2,7 +2,7 @@
 
 The `slug.net.tcp` module provides TCP servers and clients over IPv4 and IPv6.
 For HTTP, the `slug.net.http` module serves HTTP/1.1 over it, with a router;
-its source documents its API.
+see [slug-net-http](https://sluglang.org/clutches/slug-net-http/).
 A server accepts connections and serves each in its own task:
 
 ```slug
@@ -138,7 +138,7 @@ Failures throw `Error` values whose `type` is:
 
 ## Availability
 
-The module is a native clutch for macOS and Linux. It is not available on
-Windows or embedded hosts. In a build without Slug-managed concurrency, there
+The module is a native clutch for macOS, Linux, and Windows. It is not
+available on embedded hosts. In a build without Slug-managed concurrency, there
 is no `spawn`, and `accept` and `read` with a `timeout` fail because `select`
 has no timers; everything else works.

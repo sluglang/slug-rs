@@ -1,23 +1,7 @@
 /**
- * slug.os.signal — the operating system's requests to stop
+ * slug.os.signal — interrupt and terminate requests as channel messages.
  *
- * `notify` turns an interrupt (Ctrl-C) or a request to terminate into a
- * message on a channel instead of an immediate end, so a program can stop
- * the way it chooses: close what it is serving, save its work, and return
- * from `main`, running its `defer`s as usual.
- *
- * ```slug
- * val signal = import("slug.os.signal")
- *
- * val stop = signal.notify(["int", "term"])
- * spawn { select { recv stop }; tcp.close(listener) }
- * ```
- *
- * A program that never calls `notify` ends on these signals as it always
- * has, and so does one whose channels have all gone. After a signal is
- * delivered, the next one of its kind ends the program at once, however
- * busy it is, so a stuck shutdown can always be cut short; calling
- * `notify` again for that kind asks for the next one too.
+ * The clutch's docs/usage/ describes it in full.
  */
 
 // Typed native binding, declared in this clutch's manifest: sends the name

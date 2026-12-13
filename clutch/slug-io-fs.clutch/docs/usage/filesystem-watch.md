@@ -104,4 +104,4 @@ subscription before writing to a new output location.
 
 The backend follows Apple's
 [FSEvents lifecycle](https://developer.apple.com/library/archive/documentation/Darwin/Conceptual/FSEvents_ProgGuide/UsingtheFSEventsFramework/UsingtheFSEventsFramework.html)
-and uses the existing Slug [native producer boundary](native-abi.md).
+and uses the existing Slug [native producer boundary](https://sluglang.org/docs/reference/native-abi/).

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** documentation of the standard clutches moved from `docs/` to
+  each clutch's `docs/usage/`, so it ships with the version it describes, and
+  their website addresses changed. Module documentation comments are now
+  summaries.
+
 - `slug pack` includes a clutch's or project's `docs/usage/` folder, the
   documentation for its users, and nothing else under `docs/`
   ([decision](docs/decisions/2026-12-13-documentation-ships-with-its-code.md)).

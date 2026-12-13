@@ -17,7 +17,7 @@ to reproduce reference resolution.
 
 Expose a fully parsed, immutable, constructible `Node` payload enum and
 `Document`, `Position`, and `Span` structs through `slug.text.markdown`.
-[Markdown documents](../reference/markdown-documents.md) owns the public API,
+[Markdown documents](../../clutch/slug-text-markdown.clutch/docs/usage/markdown-documents.md) owns the public API,
 node fields, traversal, provenance, errors, and budgets. Parsing records
 original-source provenance and resolves reference destinations. Transformations
 replace one node post-order. Applications assign heading IDs and resolve routes.

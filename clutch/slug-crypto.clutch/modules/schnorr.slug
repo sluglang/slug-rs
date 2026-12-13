@@ -1,22 +1,7 @@
 /**
- * slug.crypto.schnorr — BIP-340 Schnorr signatures
+ * slug.crypto.schnorr — BIP-340 Schnorr signature verification.
  *
- * Checks that a message was signed by the holder of a secp256k1 key, as
- * Bitcoin's Taproot and Nostr sign, without the private key. Verification
- * is bitcoin-core's libsecp256k1, built into this clutch; it needs no files,
- * network, or other capability.
- *
- * ```slug
- * val {verify} = import("slug.crypto.schnorr")
- *
- * if (verify(publicKey, message, signature)) { accept(message) }
- * ```
- *
- * A public key is the 32-byte x coordinate of the signer's point, an
- * x-only key; a signature is 64 bytes. A message may be any length, though
- * signers usually sign a 32-byte digest, such as one from
- * `slug.crypto.hash`. Keys and signatures written as hexadecimal, as
- * browsers and Nostr send them, are read with `slug.bytes`'s `fromHex`.
+ * The clutch's docs/usage/ describes it in full.
  */
 
 // Typed native binding, declared in this clutch's manifest.

@@ -11,7 +11,8 @@ order = 2
   host interfaces.
 - [Language support](generated/language-support.md): what is implemented today.
 - [Design decisions](decisions/README.md): why Slug works the way it does.
-- [Crawl](games/crawl.md): a shared-world game written in Slug.
+- [Clutches](../clutches/index.md): the standard libraries, and Crawl, a
+  shared-world game written in Slug.
 
 The language documents describe the target Slug conforms to, and the
 implementation supports a subset of it. Check

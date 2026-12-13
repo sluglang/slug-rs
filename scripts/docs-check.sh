@@ -37,6 +37,34 @@ for file in "$root"/docs/language/*; do
     test "$name" = 'README.md' || grep -F "\`$name\`" "$language_index" >/dev/null
 done
 
+# A clutch's usage pages are copied out of the repository, so each starts at a
+# README.md, and a link that leaves the folder is a full URL.
+usage=$(find "$root"/clutch/*/docs/usage -maxdepth 0 -type d 2>/dev/null)
+for folder in $usage; do
+    test -f "$folder/README.md"
+done
+outside=$(for folder in $usage; do
+    find "$folder" -name '*.md' -type f | while IFS= read -r file; do
+        # Links in code are examples, not links.
+        awk '/^```/ { code = !code; next } !code' "$file" |
+            sed -e 's/`[^`]*`//g' |
+            grep -o -E '\]\([^)[:space:]]+\)' |
+            sed -e 's/^](//' -e 's/)$//' -e 's/#.*//' |
+            grep -v -E '^(https?:|mailto:|$)' |
+            while IFS= read -r target; do
+                case $target in
+                    (/*|../*|*/../*) printf '%s: %s\n' "${file#"$root"/}" "$target" ;;
+                    (*) test -e "$(dirname -- "$file")/$target" || printf '%s: %s\n' "${file#"$root"/}" "$target" ;;
+                esac
+            done
+    done
+done)
+if test -n "$outside"; then
+    printf '%s\n' "$outside" >&2
+    printf '%s\n' 'usage pages link outside their folder, or to nothing' >&2
+    exit 1
+fi
+
 # Every relative Markdown link to a file or directory must resolve. Links
 # outside `docs/` (in source files) are not checked.
 broken=$(find "$root/docs" -name '*.md' -type f | while IFS= read -r file; do
@@ -56,7 +84,7 @@ if test -n "$broken"; then
     exit 1
 fi
 
-if grep -R -I -n -E '[[:blank:]]+$' "$root/docs"; then
+if grep -R -I -n -E '[[:blank:]]+$' "$root/docs" $usage; then
     printf '%s\n' 'documentation contains trailing whitespace' >&2
     exit 1
 fi
