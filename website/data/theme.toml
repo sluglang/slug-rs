@@ -1,0 +1,8 @@
+split_brand = false
+brand_mark = ""
+footer_notes = ["A small language, built in the open. MIT licensed."]
+sidebar_notes = ["Slug is pre-release, and these docs track master, which may be ahead of the latest release."]
+colophons = []
+status_labels = ["Pre-release"]
+stylesheets = ["assets/home.css"]
+social_images = ["https://sluglang.org/assets/social.png"]

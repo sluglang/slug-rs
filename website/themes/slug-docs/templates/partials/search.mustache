@@ -1,0 +1,13 @@
+{{#search_enabled}}
+<form class="search-box" role="search" data-ssg-search data-index="{{search_url}}">
+    <label class="sr-only" for="site-query">Search the documentation</label>
+    <input id="site-query" name="q" type="search" maxlength="200" placeholder="Search the docs" autocomplete="off" aria-controls="search-results">
+    <button type="submit">Search</button>
+    <div class="search-panel">
+        <p data-search-status role="status" aria-live="polite">Enter a search term.</p>
+        <ol id="search-results" data-search-results></ol>
+        <noscript>Enable JavaScript to search. The documentation navigation works without it.</noscript>
+    </div>
+</form>
+<script defer src="{{search_script_url}}"></script>
+{{/search_enabled}}

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="{{site.language}}">
+{{> head}}
+<body class="home-page">
+{{> header}}
+<main id="main">
+    <section class="hero">
+        <div class="shell hero-inner">
+            <div>
+                <p class="eyebrow">The Slug programming language</p>
+                <h1>Small language.<br><em>Checked hard.</em></h1>
+                <p class="lede">Slug is a strictly typed language of values, functions, and pattern matching, with structured concurrency built in and apps that pack into a single file.</p>
+                <p class="actions"><a class="button primary" href="{{site.base_path}}/get-started/">Get started</a><a class="button" href="{{site.base_path}}/docs/language/">Read the language docs</a></p>
+                <p class="hero-note">Pre-release. macOS, Linux, and Windows, with an ESP32-S3 firmware target.</p>
+            </div>
+            <div class="terminal">
+                <div class="terminal-bar"><span>traffic.slug</span><span>a missing case is a compile error</span></div>
+<pre data-sample="traffic.slug"><code><span class="tok-keyword">enum</span> Command { Go, Stop }
+
+<span class="tok-keyword">val</span> run = <span class="tok-keyword">fn</span>(command:Command):str {
+    <span class="tok-keyword">match</span> command {
+        Command.Go =&gt; <span class="tok-string">"moving"</span>
+    }
+}</code></pre>
+<pre class="output" data-error-of="traffic.slug"><code>slug: <b>semantic error:</b> non-exhaustive match; missing Command.Stop
+    --&gt; traffic.slug:4:5
+  &gt; 4 |     match command {
+      |     ^ here</code></pre>
+            </div>
+        </div>
+    </section>
+
+    <section class="shell band" aria-labelledby="features">
+        <p class="eyebrow">Why Slug</p>
+        <h2 id="features">A few ideas, carried all the way through.</h2>
+        <div class="cards">
+            <article><h3>Strict types, little ceremony</h3><p>Every value has a static type, inferred where you leave it out. Matches must cover their cases, and unknown names fail before the program runs.</p><a href="{{site.base_path}}/docs/language/annotation-checks/">How annotations are checked</a></article>
+            <article><h3>Concurrency with an owner</h3><p>Every task belongs to a nursery that waits for it. Channels and <code>select</code> connect tasks, and <code>fork</code> can run work on another core from a snapshot.</p><a href="{{site.base_path}}/docs/language/language-specification/#concurrency-channels-and-select">Tasks, channels, and select</a></article>
+            <article><h3>Clutches</h3><p>Libraries and apps ship as clutches, with hash-pinned dependencies. Pack a project into one file that runs on any machine with Slug.</p><a href="{{site.base_path}}/docs/reference/clutches/">About clutches</a></article>
+            <article><h3>Desktop to microcontroller</h3><p>One checked bytecode VM runs from the command line and the REPL, embeds in a host program, and builds into ESP32-S3 firmware.</p><a href="{{site.base_path}}/docs/reference/compiled-artifacts/">Compiled artifacts</a></article>
+        </div>
+    </section>
+
+    <section class="shell band split">
+        <div>
+            <p class="eyebrow">Structured concurrency</p>
+            <h2>Start tasks without losing them.</h2>
+            <p>A nursery owns the tasks spawned inside it. It does not finish until they do, and when one fails unobserved, its siblings are cancelled and the failure surfaces.</p>
+        </div>
+        <div class="terminal">
+            <div class="terminal-bar"><span>squares.slug</span><span>prints 25</span></div>
+<pre data-sample="squares.slug" data-prints="25"><code><span class="tok-keyword">val</span> {await} = <span class="tok-keyword">import</span>(<span class="tok-string">"slug.channel"</span>)
+
+<span class="tok-keyword">val</span> square = <span class="tok-keyword">fn</span>(n:num):num { n * n }
+
+<span class="tok-keyword">val</span> main = <span class="tok-keyword">fn</span>() {
+    <span class="tok-keyword">val</span> total = nursery <span class="tok-keyword">fn</span>():num {
+        <span class="tok-keyword">val</span> a = spawn { square(<span class="tok-number">3</span>) }
+        <span class="tok-keyword">val</span> b = spawn { square(<span class="tok-number">4</span>) }
+        await(a) + await(b)
+    }
+    println(total)
+}</code></pre>
+        </div>
+    </section>
+
+    <section class="showcase">
+        <div class="shell split">
+            <div>
+                <p class="eyebrow">Built with Slug</p>
+                <h2>Crawl, a roguelike everyone shares.</h2>
+                <p>One world, played in the browser by everyone on the server, that goes on whether anyone is playing or not. The game is written in Slug and served by Slug's own HTTP clutch.</p>
+                <p class="actions"><a class="button primary" href="{{site.base_path}}/docs/games/crawl/">How Crawl works</a></p>
+            </div>
+<pre class="map" aria-hidden="true"><code>##########
+#........#      ######
+#..<b>@</b>.....+......#....#
+#........#      #..<i>g</i>.#
+####+#####      #....#
+   #.#          ##+###
+   #.#############.#
+   #...............#
+   #################</code></pre>
+        </div>
+    </section>
+
+    <section class="shell band split">
+        <div>
+            <p class="eyebrow">Ready for coding agents</p>
+            <h2>Readable by you, and by your tools.</h2>
+        </div>
+        <ul class="ticks">
+            <li><code>slug init</code> gives each project the language docs and instructions for agents.</li>
+            <li><a href="{{site.base_path}}/docs/reference/diagnostics/">JSON diagnostics</a> carry stable codes and source ranges.</li>
+            <li><a href="{{site.base_path}}/docs/reference/capability-report/"><code>slug report</code></a> lists what a program can touch, without running it.</li>
+        </ul>
+    </section>
+
+    <section class="shell cta">
+        <h2>Try it in a few minutes.</h2>
+        <p>Slug is young and still changing. The <a href="{{site.base_path}}/docs/generated/language-support/">support matrix</a> says exactly what works today.</p>
+        <p class="actions"><a class="button primary" href="{{site.base_path}}/get-started/">Get started</a><a class="button" href="https://github.com/sluglang/slug-rs">View on GitHub</a></p>
+    </section>
+</main>
+{{> footer}}
+</body>
+</html>

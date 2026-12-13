@@ -1,0 +1,42 @@
+[site]
+url = "https://sluglang.org/"
+title = "Slug"
+description = "A small, strictly typed language with structured concurrency, packaged apps, and a runtime for desktop and embedded hosts."
+language = "en"
+
+[defaults]
+template = "docs"
+
+[markdown]
+heading_ids = true
+highlight = true
+
+[features]
+search = true
+sitemap = true
+
+[build]
+collapse_navigation = true
+
+[theme]
+path = "themes/slug-docs"
+
+[menus]
+main = [
+    { label = "Get started", page = "get-started/index.md" },
+    { label = "Docs", page = "docs/index.md" },
+    { label = "Language", page = "docs/language/README.md" },
+    { label = "GitHub", url = "https://github.com/sluglang/slug-rs" },
+]
+footer = [
+    { label = "Get started", page = "get-started/index.md" },
+    { label = "Documentation", page = "docs/index.md" },
+    { label = "Releases", url = "https://github.com/sluglang/slug-rs/releases" },
+    { label = "GitHub", url = "https://github.com/sluglang/slug-rs" },
+]
+
+[content]
+readme_index = true
+mounts = [
+    { path = "../docs", prefix = "docs", exclude = ["README.md", "AGENTS.md", "planning", "engineering", "extras", "assets", "language-support.tsv"], source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
+]

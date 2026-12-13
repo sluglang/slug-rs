@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check deny check check-rust check-programs ci
+.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check website-check deny check check-rust check-programs ci
 
 fmt:
 	cargo fmt --all
@@ -160,7 +160,11 @@ deny:
 
 # CI runs the two halves as parallel jobs: what Cargo builds and tests, and
 # the whole Slug programs run on the checked binary.
-check-rust: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all-suite docs-check
+website-check:
+	cargo build -p slug --bin slug
+	python3 scripts/check-website-samples.py target/debug/slug
+
+check-rust: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all-suite docs-check website-check
 
 check-programs: test-native-all-programs test-clutches test-crawl-archive
 

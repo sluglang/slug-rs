@@ -1,0 +1,5 @@
+<footer class="site-footer shell">
+    <div><a class="footer-brand" href="{{site.base_path}}/">{{site.title}}</a>{{#data.theme.footer_notes}}<p>{{.}}</p>{{/data.theme.footer_notes}}</div>
+    <nav aria-label="Footer navigation">{{#menus.footer}}<a href="{{url}}">{{label}}</a>{{/menus.footer}}</nav>
+    {{#data.theme.status_labels}}<span class="stage-label">{{.}}</span>{{/data.theme.status_labels}}
+</footer>

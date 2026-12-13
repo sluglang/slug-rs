@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add the source of a public website in `website/`, built with the Slug Site
+  Generator: a homepage, a getting-started page, and the language, reference,
+  and decision documents.
+- Group the language support matrix by status, without its evidence column,
+  and check the website's code samples in `make check`.
+
 - **Breaking:** a project imports only what it declares. A directory in a
   `clutch/` folder is no longer importable because it is there: declare it with
   `slug add`, or an entry with no `url` or `sha256`, such as

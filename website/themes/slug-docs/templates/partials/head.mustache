@@ -1,0 +1,18 @@
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="{{page.description}}">
+    <title>{{> title}}</title>
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{site.title}}">
+    <meta property="og:title" content="{{> title}}">
+    <meta property="og:description" content="{{page.description}}">
+    {{#page.has_canonical_url}}<meta property="og:url" content="{{page.canonical_url}}">{{/page.has_canonical_url}}
+    {{#data.theme.social_images}}<meta property="og:image" content="{{.}}"><meta name="twitter:card" content="summary_large_image">{{/data.theme.social_images}}
+    <link rel="icon" type="image/svg+xml" href="{{site.base_path}}/assets/mark.svg">
+    <link rel="stylesheet" href="{{site.base_path}}/assets/site.css">
+    {{#data.theme.stylesheets}}<link rel="stylesheet" href="{{site.base_path}}/{{.}}">{{/data.theme.stylesheets}}
+    <script defer src="{{site.base_path}}/assets/code-copy.js"></script>
+    <script defer src="{{site.base_path}}/assets/nav.js"></script>
+    {{#page.has_canonical_url}}<link rel="canonical" href="{{page.canonical_url}}">{{/page.has_canonical_url}}
+</head>
