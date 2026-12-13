@@ -7,7 +7,7 @@ its path; do not download or build a replacement
 without explicit user confirmation.
 The module example uses the core clutch and the file example the filesystem
 clutch. A release's copy of each example pins what it imports, so its first
-run fetches that clutch. All successful commands below exit with status 0.
+run fetches that clutch; a checkout's declares it by name. All successful commands below exit with status 0.
 
 ## A first program
 

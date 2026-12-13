@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-13). Follows [`clutch/` folders hold
+Accepted (2026-12-13). Its rule that every directory is importable is
+replaced by [local clutches are declared](2026-12-13-local-clutches-are-declared.md). Follows [`clutch/` folders hold
 archives](2026-12-13-clutch-folders-hold-archives.md). Amends [hash-pinned
 dependencies](2026-12-10-hash-pinned-dependencies.md): replaces the
 `clutch/manifest.toml` index.

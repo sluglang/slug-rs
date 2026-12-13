@@ -1052,7 +1052,7 @@ fn a_project_directory_can_be_the_fork() {
 }
 
 #[test]
-fn a_dependency_replaces_the_installed_clutch_of_its_name() {
+fn a_project_takes_a_pin_over_an_installed_directory() {
     let root = scratch("dependency-over-installed");
     let installed = root.join("home/clutch/base.clutch");
     let manifest = "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n";
@@ -1095,19 +1095,210 @@ fn a_dependency_replaces_the_installed_clutch_of_its_name() {
             .arg(".")
             .output()
             .expect("run slug");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
     };
-    assert_eq!(run(""), "installed\n");
+    // Undeclared, the installed directory is not the project's to import.
+    let (stdout, stderr) = run("");
+    assert!(
+        stderr.contains("`lib.base` was not found"),
+        "{stdout}{stderr}"
+    );
+    assert!(stderr.contains("`slug add base`"), "{stderr}");
     let pinned = format!(
         "[dependencies.base]\nurl = '{}'\nsha256 = \"{hash}\"\n",
         archive.display()
     );
-    assert_eq!(run(&pinned), "pinned\n");
+    assert_eq!(run(&pinned).0, "pinned\n");
+    assert_eq!(run("[dependencies.base]\n").0, "installed\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_dependency_with_only_a_name_is_the_directory_in_clutch() {
+    let root = scratch("local-dependency");
+    let project = root.join("app");
+    let clutch = |name: &str, extra: &str, source: &str| {
+        let manifest = format!(
+            "name = \"{name}\"\nversion = \"1.0.0\"\n[modules]\n\"lib.{name}\" = {{ source = \"{name}.slug\" }}\n{extra}"
+        );
+        write_directory(
+            &project.join(format!("clutch/{name}.clutch")),
+            &[
+                ("clutch.toml".to_owned(), manifest),
+                (format!("{name}.slug"), source.to_owned()),
+            ]
+            .into_iter()
+            .map(|(name, text)| (name, text.into_bytes()))
+            .collect(),
+        );
+    };
+    // `top` depends on `base`, also by name.
+    clutch("base", "", "export val word = \"base\"\n");
+    clutch(
+        "top",
+        "[dependencies.base]\n",
+        "val {word} = import(\"lib.base\")\nexport val both = word\n",
+    );
+    fs::create_dir_all(project.join("src")).expect("create src");
+    write_project(
+        &project,
+        "name = \"app\"\nversion = \"1.0.0\"\n[dependencies.top]\n",
+    );
+    fs::write(
+        project.join("src/main.slug"),
+        "val {both} = import(\"lib.top\")\nval main = fn(args:list) { println(both) }\n",
+    )
+    .expect("write main");
+    let run = |args: &[&str]| {
+        let output = slug()
+            .current_dir(&project)
+            .env("SLUG_ROOT", root.join("store"))
+            .args(args)
+            .output()
+            .expect("run slug");
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (ok, stdout, stderr) = run(&["."]);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "base\n");
+
+    let (ok, stdout, stderr) = run(&["deps", "tree"]);
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("top: top 1.0.0 local\n"), "{stdout}");
+    let (ok, stdout, stderr) = run(&["deps", "fetch"]);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "0 clutches in the store\n");
+
+    let (ok, _, stderr) = run(&["pack", ".", "out"]);
+    assert!(!ok);
+    assert!(stderr.contains("dependency `top`"), "{stderr}");
+
+    // A fork takes its place, with or without the directory.
+    let fork = root.join("fork/top.clutch");
+    write_directory(
+        &fork,
+        &[
+            (
+                "clutch.toml",
+                "name = \"top\"\nversion = \"2.0.0\"\n[modules]\n\"lib.top\" = { source = \"top.slug\" }\n",
+            ),
+            ("top.slug", "export val both = \"forked\"\n"),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    fs::remove_dir_all(project.join("clutch/top.clutch")).expect("remove top");
+    let flag = format!("top={}", fork.display());
+    let (ok, stdout, stderr) = run(&["--fork", &flag, "."]);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "forked\n");
+
+    let (ok, _, stderr) = run(&["."]);
+    assert!(!ok);
+    assert!(
+        stderr.contains("there is no clutch/top.clutch directory"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_forked_project_brings_its_own_local_clutches() {
+    let root = scratch("fork-local");
+    let (lib, hash) = pack_dependency(
+        &root,
+        "lib",
+        "[modules]\n\"lib.word\" = { source = \"word.slug\" }\n",
+        &[("word.slug", "export val word = \"pinned\"\n")],
+    );
+    let checkout = root.join("elsewhere/checkout");
+    fs::create_dir_all(checkout.join("src/lib")).expect("create checkout");
+    write_project(
+        &checkout,
+        "name = \"lib\"\nversion = \"2.0.0\"\n[dependencies.helper]\n",
+    );
+    fs::write(
+        checkout.join("src/lib/word.slug"),
+        "val {help} = import(\"helper.help\")\nexport val word = help\n",
+    )
+    .expect("write module");
+    write_directory(
+        &checkout.join("clutch/helper.clutch"),
+        &[
+            (
+                "clutch.toml",
+                "name = \"helper\"\nversion = \"1.0.0\"\n[modules]\n\"helper.help\" = { source = \"help.slug\" }\n",
+            ),
+            ("help.slug", "export val help = \"helped\"\n"),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    write_project(
+        &project,
+        &format!(
+            "name = \"app\"\n[dependencies.lib]\nurl = '{}'\nsha256 = \"{hash}\"\n",
+            lib.display()
+        ),
+    );
+    fs::write(
+        project.join("src/main.slug"),
+        "val {word} = import(\"lib.word\")\nval main = fn(args:list) { println(word) }\n",
+    )
+    .expect("write main");
+    let output = slug()
+        .current_dir(&project)
+        .env("SLUG_ROOT", root.join("store"))
+        .args(["--fork", &format!("lib={}", checkout.display()), "."])
+        .output()
+        .expect("run slug");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(output.stdout, b"helped\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_checkout_project_declares_standard_clutches_by_name() {
+    let root = scratch("checkout-standard");
+    fs::create_dir_all(root.join("src")).expect("create project");
+    write_project(
+        &root,
+        "name = \"app\"\n[dependencies.slug-core]\n[dependencies.slug-text-mustache]\n",
+    );
+    fs::write(
+        root.join("src/main.slug"),
+        "val m = import(\"slug.text.mustache\")\nval main = fn(args:list) { println(\"ok\") }\n",
+    )
+    .expect("write main");
+    let fork = format!(
+        "slug-text-mustache={}",
+        crate::workspace_root()
+            .join("clutch/slug-text-mustache.clutch")
+            .display()
+    );
+    for args in [vec!["."], vec!["--fork", &fork, "."]] {
+        let output = slug()
+            .current_dir(&root)
+            .env("SLUG_ROOT", root.join("store"))
+            .args(&args)
+            .output()
+            .expect("run slug");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {stderr}");
+        assert_eq!(output.stdout, b"ok\n");
+    }
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 

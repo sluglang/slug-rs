@@ -26,3 +26,5 @@ sources = ["native/source/secure.c"]
 
 [native.functions."slug.random.secure"]
 bytesRaw = { symbol = "slug_random_secure_bytes", signature = "(i64 count, out bytes data) -> i32" }
+
+[dependencies.slug-core]

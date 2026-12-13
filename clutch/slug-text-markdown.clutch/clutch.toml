@@ -12,3 +12,5 @@ version = "0.8.0"
 
 [tests]
 files = ["tests/markdown.slug", "tests/spec.slug", "tests/document.slug"]
+
+[dependencies.slug-core]

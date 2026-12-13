@@ -2,9 +2,16 @@
 
 ## Unreleased
 
-- **Breaking:** `clutch/manifest.toml` is gone: every clutch directory in a
-  `clutch/` folder is importable, and `slug pack` no longer refuses a project
-  that has one
+- **Breaking:** a project imports only what it declares. A directory in a
+  `clutch/` folder is no longer importable because it is there: declare it with
+  `slug add`, or an entry with no `url` or `sha256`, such as
+  `[dependencies.slug-core]`, which cannot be packed. A script outside any
+  project imports through the catalogue, or in a source checkout from its
+  `clutch/`, and no longer from a `clutch/` folder beside it
+  ([decision](docs/decisions/2026-12-13-local-clutches-are-declared.md)).
+
+- **Breaking:** `clutch/manifest.toml` is gone: a clutch directory is found by
+  its name, and `slug pack` no longer refuses a project that has one
   ([decision](docs/decisions/2026-12-13-clutch-folders-need-no-index.md)).
 
 - A pinned archive found in the project's `clutch/` folder, or the

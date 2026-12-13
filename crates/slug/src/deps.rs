@@ -13,7 +13,8 @@ use std::{
 };
 
 use slug_desktop_loader::{
-    ClutchRepository, ClutchVersion, Dependency, NativeInfo, PROJECT_FILE,
+    ClutchRepository, ClutchVersion, Declared, Dependency, NativeInfo, PROJECT_FILE,
+    catalogue::CATALOGUE_FILE,
     catalogue::Catalogue,
     clutch::{check_label, check_project_dependencies, current_platform},
     read_clutch_info, read_project_dependencies,
@@ -67,7 +68,7 @@ pub fn parse_fork(text: &str) -> Result<Fork, String> {
 ///
 /// Returns a message as [`resolve_with`] does.
 pub fn resolve_closure(
-    direct: &BTreeMap<String, Dependency>,
+    direct: &BTreeMap<String, Declared>,
     project: Option<&Path>,
 ) -> Result<Resolved, String> {
     let fork_store = Store::new(default_root()?.join("cache").join("forks"));
@@ -160,20 +161,29 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
     if let Some(label) = label {
         check_label(label)?;
     }
-    let (dependency, path) = if names_a_clutch(source) {
-        from_catalogue(source)?
+    let (declared, path) = if names_a_clutch(source) {
+        declare_by_name(&root, source)?
     } else {
         let (sha256, path) = install(source)?;
         let url = recorded_address(source);
-        (Dependency { url, sha256 }, path)
+        (Declared::Pinned(Dependency { url, sha256 }), path)
     };
-    let sha256 = dependency.sha256.clone();
     let info = read_clutch_info(&path).map_err(|message| format!("{source}: {message}"))?;
     let label = label.map_or_else(|| info.name.clone(), str::to_owned);
     let mut dependencies = read_project_dependencies(&root)?;
-    if let Some((existing, _)) = dependencies.iter().find(|(_, d)| d.sha256 == sha256) {
+    if let Some((existing, _)) = dependencies.iter().find(|(existing, other)| {
+        declared
+            .pinned()
+            .is_some_and(|_| other.id(existing) == declared.id(&label))
+    }) {
         return Err(format!(
             "{} is already a dependency, as `{existing}`",
+            info.name
+        ));
+    }
+    if declared == Declared::Local && label != info.name {
+        return Err(format!(
+            "{} has no hash, so it is declared under its own name",
             info.name
         ));
     }
@@ -183,12 +193,16 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
             info.name
         ));
     }
-    dependencies.insert(label.clone(), dependency.clone());
+    dependencies.insert(label.clone(), declared.clone());
     resolve(&dependencies, &store()?, offline())?;
 
-    write_pin(&root, &label, &dependency)?;
+    write_pin(&root, &label, &declared)?;
     let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
-    let mut out = format!("added `{label}`: {}{version} sha256:{sha256}", info.name);
+    let source = match &declared {
+        Declared::Pinned(dependency) => format!("sha256:{}", dependency.sha256),
+        Declared::Local => format!("the source in {}", path.display()),
+    };
+    let mut out = format!("added `{label}`: {}{version} {source}", info.name);
     if let Some(native) = &info.native {
         let _ = write!(
             out,
@@ -201,7 +215,7 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
 }
 
 /// Writes `dependency` into the `[dependencies]` of the project at `root`.
-fn write_pin(root: &Path, label: &str, dependency: &Dependency) -> Result<(), String> {
+fn write_pin(root: &Path, label: &str, declared: &Declared) -> Result<(), String> {
     let mut document = read_document(root)?;
     let table = document
         .entry("dependencies")
@@ -213,8 +227,10 @@ fn write_pin(root: &Path, label: &str, dependency: &Dependency) -> Result<(), St
         .as_table_mut()
         .ok_or_else(|| format!("`dependencies` in {PROJECT_FILE} must be a table"))?;
     let mut entry = Table::new();
-    entry["url"] = value(&dependency.url);
-    entry["sha256"] = value(&dependency.sha256);
+    if let Some(dependency) = declared.pinned() {
+        entry["url"] = value(&dependency.url);
+        entry["sha256"] = value(&dependency.sha256);
+    }
     table.insert(label, Item::Table(entry));
     // Never write what running the project would refuse.
     check_project_dependencies(&document.to_string())
@@ -222,11 +238,28 @@ fn write_pin(root: &Path, label: &str, dependency: &Dependency) -> Result<(), St
     write_document(root, &document)
 }
 
-/// Pins the catalogue's `name`, fetched and checked, in the project at
-/// `root`, which has no dependencies yet.
-pub(crate) fn pin_from_catalogue(root: &Path, name: &str) -> Result<(), String> {
-    let (dependency, _) = from_catalogue(name)?;
-    write_pin(root, name, &dependency)
+/// Declares `name` in the project at `root`, which has no dependencies yet.
+pub(crate) fn declare_standard(root: &Path, name: &str) -> Result<(), String> {
+    let (declared, _) = declare_by_name(root, name)?;
+    write_pin(root, name, &declared)
+}
+
+/// How the project at `root` declares the clutch named `name`, and where it
+/// is: its own `clutch/` directory, else the catalogue's pin, else, in a
+/// checkout, which has no catalogue, the installation's directory.
+fn declare_by_name(root: &Path, name: &str) -> Result<(Declared, PathBuf), String> {
+    let own = store_for(Some(root))?.local_clutch(name);
+    let released = slug_home().is_some_and(|home| home.join(CATALOGUE_FILE).is_file());
+    let in_project = own
+        .as_deref()
+        .is_some_and(|path| path.starts_with(root.join("clutch")));
+    match own {
+        Some(path) if in_project || !released => Ok((Declared::Local, path)),
+        _ => {
+            let (dependency, path) = from_catalogue(name)?;
+            Ok((Declared::Pinned(dependency), path))
+        }
+    }
 }
 
 /// Whether `source` is a catalogue name, rather than an address or a path.
@@ -328,7 +361,12 @@ pub fn deps_fetch(all_platforms: bool) -> Result<String, String> {
             }
         }
     }
-    let count = resolved.clutches.len() + libraries.len();
+    // A local clutch is used in place, not stored.
+    let stored = resolved
+        .clutches
+        .iter()
+        .filter(|clutch| !clutch.id.starts_with("local:"));
+    let count = stored.count() + libraries.len();
     Ok(format!("{count} clutches in the store"))
 }
 
@@ -361,16 +399,14 @@ pub fn deps_tree() -> Result<String, String> {
     let by_hash = resolved
         .clutches
         .iter()
-        .map(|clutch| (clutch.sha256.as_str(), clutch))
+        .map(|clutch| (clutch.id.as_str(), clutch))
         .collect::<BTreeMap<_, _>>();
     let mut out = String::new();
     let mut shown = BTreeSet::new();
-    for (label, dependency) in &direct {
-        let sha256 = resolved
-            .aliases
-            .get(&dependency.sha256)
-            .unwrap_or(&dependency.sha256);
-        tree_line(&mut out, 0, label, sha256, &by_hash, &mut shown);
+    for (label, declared) in &direct {
+        let id = declared.id(label);
+        let id = resolved.aliases.get(&id).unwrap_or(&id);
+        tree_line(&mut out, 0, label, id, &by_hash, &mut shown);
     }
     for replaced in &resolved.replaced {
         let version = |v: Option<_>| v.map_or_else(String::new, |v: ClutchVersion| format!(" {v}"));
@@ -405,11 +441,15 @@ fn tree_line(
         .forked_from
         .as_ref()
         .map_or_else(String::new, |path| format!(" (fork of {})", path.display()));
+    let source = if sha256.starts_with("local:") {
+        "local".to_owned()
+    } else {
+        format!("sha256:{}", &sha256[..12])
+    };
     let _ = writeln!(
         out,
-        "{indent}{label}: {}{version} sha256:{}{fork}{repeat}",
-        clutch.name,
-        &sha256[..12]
+        "{indent}{label}: {}{version} {source}{fork}{repeat}",
+        clutch.name
     );
     if !first {
         return;

@@ -130,11 +130,11 @@ optional native code. `clutch/` holds them:
 `slug.io.fs`, `slug.net.tcp`, `slug.net.http`, `slug.db.sqlite`,
 `slug.crypto.hash`, `slug.crypto.schnorr`, `slug.text.mustache`, and
 `slug.text.markdown`. A release ships only `slug-core`: a project pins those it
-imports with `slug add`, and a script outside any project fetches them. The
-runner also uses the clutch directories in `$SLUG_HOME/clutch/` (an installed
-`slug` uses the directory above its `bin/` when `$SLUG_HOME` is unset) and in
-a project's `clutch/`. Native calls are generated from
-typed manifests. This checkout is also the clutches' development repository,
+imports with `slug add`, and a script outside any project fetches them. A
+project imports only what it declares; an entry with no `url` or `sha256` is a
+source directory in its own `clutch/`, or in this checkout's. Native calls are
+generated from typed manifests. This checkout is also the clutches'
+development repository, where a script outside any project imports them all,
 so stage their native libraries before a program imports one:
 
 ```sh

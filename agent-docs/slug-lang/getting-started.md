@@ -64,8 +64,8 @@ directory. Avoid names that accidentally shadow library modules.
 
 The runner discovers the nearest `project.toml` at or above the entry file.
 `slug .` runs the project's `src/main.slug`.
-`assets/` holds files embedded with `asset("name")`; `clutch/` is optional for
-project providers. These directory names are fixed. Create only what you need.
+`assets/` holds files embedded with `asset("name")`; `clutch/` is optional, for
+the project's own clutches and archives. These directory names are fixed. Create only what you need.
 
 ## New projects and dependencies
 
@@ -87,14 +87,18 @@ url = "..."
 sha256 = "..."
 ```
 
-A project imports only from the clutches it pins itself, not from what they
-depend on, so one that imports `slug.std` pins `slug-core`; `slug init` writes
-that. An import that fails for this reason names the `slug add` to run. Adding
+A project imports only from the clutches it declares itself, not from what
+they depend on, so one that imports `slug.std` declares `slug-core`;
+`slug init` writes that. An entry with no `url` or `sha256`, such as
+`[dependencies.slug-core]`, is the source directory `clutch/slug-core.clutch`,
+the project's or the installation's: it is how a project in a source checkout
+declares the standard clutches, and its own unpublished ones. Such a project
+cannot be packed. An import that fails for this reason names the `slug add` to run. Adding
 a dependency or fetching one uses the network; ask before doing either, as for
 any change to the environment. Do not edit hashes by hand.
 
 A script outside any project needs no pins: it fetches the catalogue's clutch
-when it imports a module that is not installed. A clutch you run or pack
+when it imports a module, or in a source checkout reads its `clutch/`. A clutch you run or pack
 declares its own `[dependencies]` in `clutch.toml`.
 
 ## Run and test

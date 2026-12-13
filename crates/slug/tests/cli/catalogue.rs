@@ -131,7 +131,7 @@ fn a_script_fetches_what_it_imports_from_the_catalogue() {
 }
 
 #[test]
-fn an_installed_clutch_comes_before_the_catalogues() {
+fn a_script_with_a_catalogue_ignores_the_clutch_directories() {
     let fixture = Fixture::new("catalogue-installed");
     let installed = fixture.root.join("home/clutch/lib.base.clutch");
     fs::create_dir_all(&installed).expect("create installed clutch");
@@ -149,8 +149,7 @@ fn an_installed_clutch_comes_before_the_catalogues() {
     let script = fixture.script();
     let (ok, stdout, stderr) = run(fixture.slug(&fixture.root.join("work")).arg(&script));
     assert!(ok, "{stderr}");
-    assert_eq!(stdout, "word on installed\n");
-    assert!(!stderr.contains("lib.base"), "{stderr}");
+    assert_eq!(stdout, "word on base\n");
     fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
 }
 

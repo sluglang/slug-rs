@@ -799,6 +799,7 @@ fn a_project_embeds_assets_from_its_assets_folder() {
 
     // A project clutch's module uses its clutch's assets, not the project's.
     fs::write(root.join("assets/name.txt"), "project").expect("write project asset");
+    fs::write(root.join("project.toml"), "[dependencies.app]\n").expect("declare the clutch");
     write_clutch_repository(&root.join("clutch"), "app.clutch", "app.greeting");
     fs::write(
         &program,
@@ -871,13 +872,17 @@ fn write_clutch_repository(repository: &std::path::Path, directory: &str, module
 }
 
 #[test]
-fn a_project_clutch_layers_over_the_installed_clutches() {
+fn a_project_imports_the_clutches_it_declares() {
     let root = project_fixture("clutch");
     fs::create_dir_all(root.join("tests")).expect("create tests directory");
-    fs::write(root.join("project.toml"), "").expect("write marker");
+    fs::write(
+        root.join("project.toml"),
+        "[dependencies.app]\n[dependencies.slug-core]\n",
+    )
+    .expect("write marker");
     write_clutch_repository(&root.join("clutch"), "app.clutch", "app.greeting");
-    // `slug.string` comes from the installed clutches, `app.greeting` from
-    // the project's.
+    // `slug.string` comes from the installation's directory, `app.greeting`
+    // from the project's.
     let source = "val {name} = import(\"app.greeting\")\nval {fromBytes, upper} = import(\"slug.string\")\nprintln(upper(fromBytes(name)))\n";
     fs::write(root.join("main.slug"), source).expect("write program");
     fs::write(root.join("tests/check.slug"), source).expect("write test program");
@@ -895,10 +900,11 @@ fn a_project_clutch_layers_over_the_installed_clutches() {
 }
 
 #[test]
-fn a_module_both_clutch_layers_index_is_a_startup_error() {
+fn a_module_two_directories_provide_is_a_startup_error() {
     let root = project_fixture("clutch-conflict");
     write_clutch_repository(&root.join("home/clutch"), "base.clutch", "app.greeting");
-    write_clutch_repository(&root.join("project/clutch"), "app.clutch", "app.greeting");
+    write_clutch_repository(&root.join("home/clutch"), "app.clutch", "app.greeting");
+    fs::create_dir_all(root.join("project")).expect("create script directory");
     fs::write(root.join("project/main.slug"), "println(1)\n").expect("write program");
     let output = slug()
         .env("SLUG_HOME", root.join("home"))
@@ -912,26 +918,28 @@ fn a_module_both_clutch_layers_index_is_a_startup_error() {
     assert!(
         stderr.contains(&format!(
             "module `app.greeting` is provided by both {} and {}",
-            canonical.join("home/clutch/base.clutch").display(),
-            canonical.join("project/clutch/app.clutch").display()
+            canonical.join("home/clutch/app.clutch").display(),
+            canonical.join("home/clutch/base.clutch").display()
         )),
         "{stderr}"
     );
 
-    // A program at `$SLUG_HOME` sees one repository, not two copies of it.
-    fs::write(
-        root.join("home/main.slug"),
-        "println(import(\"app.greeting\").name)\n",
-    )
-    .expect("write program at home");
-    let output = slug()
-        .env("SLUG_HOME", root.join("home"))
-        .arg(root.join("home/main.slug"))
-        .output()
-        .expect("run program at home");
-    let (code, stdout, stderr) = output_text(&output);
-    assert_eq!(code, Some(0), "{stderr}");
-    assert_eq!(stdout, "0x\"626173652e636c75746368\"\n");
+    fs::remove_dir_all(root).expect("remove project fixture");
+}
+
+#[test]
+fn a_script_ignores_a_clutch_folder_beside_it() {
+    let root = project_fixture("clutch-beside-script");
+    write_clutch_repository(&root.join("clutch"), "app.clutch", "app.greeting");
+    fs::write(root.join("main.slug"), "import(\"app.greeting\")\n").expect("write program");
+    let (code, _, stderr) = output_text(
+        &slug()
+            .arg(root.join("main.slug"))
+            .output()
+            .expect("run script"),
+    );
+    assert_eq!(code, Some(1));
+    assert!(stderr.contains("`app.greeting` was not found"), "{stderr}");
     fs::remove_dir_all(root).expect("remove project fixture");
 }
 
