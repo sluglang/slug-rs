@@ -75,7 +75,8 @@ without `.clutch`; without it, the directory name is the clutch's name.
 without pre-release or build suffixes. `requires-slug` is the lowest Slug
 version the clutch runs on, `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`; on an older
 Slug, indexing or loading the clutch is an error naming both versions. All
-three are optional. The standard clutches carry Slug's own version.
+three are optional. A standard clutch's version is that of
+the Slug release it last changed in.
 
 A clutch may name modules it can run as programs:
 

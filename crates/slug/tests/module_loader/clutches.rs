@@ -755,7 +755,7 @@ fn repository_checks_clutch_identity_when_indexing() {
 }
 
 #[test]
-fn standard_clutches_carry_the_workspace_version() {
+fn standard_clutches_are_no_newer_than_the_workspace() {
     use slug_desktop_loader::{ClutchVersion, read_clutch_info};
 
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clutch");
@@ -771,10 +771,10 @@ fn standard_clutches_carry_the_workspace_version() {
             continue;
         }
         let info = read_clutch_info(&path).expect("read a standard clutch");
-        assert_eq!(
-            info.version,
-            Some(ClutchVersion::slug()),
-            "{} should have the workspace version",
+        assert!(
+            info.version
+                .is_some_and(|version| version <= ClutchVersion::slug()),
+            "{} should be versioned by the release it last changed in",
             path.display()
         );
         checked += 1;

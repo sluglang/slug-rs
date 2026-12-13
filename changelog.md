@@ -35,6 +35,8 @@
   what it imports in `[dependencies]`; a missing one is reported with the
   clutch to pin. The example projects in `agent-docs/` carry their pins. A
   source checkout still reads its own `clutch/`.
+- A release raises the version of a standard clutch only when the clutch, or one it imports, changed; an unchanged one keeps its archive, address and hash
+  ([decision](docs/decisions/2026-12-13-clutches-are-versioned-by-change.md)).
 
 ## 0.8.0 (2026-12-12)
 
