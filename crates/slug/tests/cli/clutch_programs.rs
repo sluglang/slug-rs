@@ -725,6 +725,58 @@ pub(crate) fn pack_dependency(
     (archive, hash)
 }
 
+/// What a checkout has installed is not there where an archive is used.
+#[test]
+fn pack_refuses_an_import_that_only_an_installed_clutch_provides() {
+    let root = scratch("pack-undeclared");
+    let home = root.join("home");
+    let word = BTreeMap::from([
+        (
+            "clutch.toml".into(),
+            b"[modules]\n\"lib.word\" = { source = \"word.slug\" }\n".to_vec(),
+        ),
+        ("word.slug".into(), b"export val word = \"w\"\n".to_vec()),
+    ]);
+    write_directory(&home.join("clutch/word.clutch"), &word);
+    fs::write(
+        home.join("clutch/manifest.toml"),
+        "[modules]\n\"lib.word\" = \"word.clutch\"\n",
+    )
+    .expect("write home repository");
+    let app = root.join("app.clutch");
+    write_directory(
+        &app,
+        &BTreeMap::from([
+            (
+                "clutch.toml".into(),
+                b"name = \"app\"\nversion = \"1.0.0\"\n[modules]\n\
+                  \"app.main\" = { source = \"main.slug\" }\n"
+                    .to_vec(),
+            ),
+            (
+                "main.slug".into(),
+                b"val {word} = import(\"lib.word\")\nexport val shout = word\n".to_vec(),
+            ),
+        ]),
+    );
+    let output = slug()
+        .env("SLUG_HOME", &home)
+        .arg("pack")
+        .arg(&app)
+        .arg(&root)
+        .output()
+        .expect("run slug pack");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("`lib.word` was not found"), "{stderr}");
+    assert!(
+        stderr.contains("`[dependencies]` of clutch.toml"),
+        "{stderr}"
+    );
+    assert!(!root.join("app-1.0.0.clutch").exists());
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_dependency_is_fetched_over_http_by_curl() {

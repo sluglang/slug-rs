@@ -267,7 +267,9 @@ Packing refuses a clutch without `name` or `version`, or one embedding a
 library that is not built. It then loads the archive it wrote, as running it would, and compiles
 each module with its static imports from it, so a module that imports a
 file beside it by a relative name fails here rather than where the archive
-is used. On any failure no archive is left.
+is used. The installed clutches are left out of that check: an archive imports
+only what it holds, what its `[dependencies]` provide, and the library, so it
+means the same wherever it is used. On any failure no archive is left.
 
 ### Packing a project
 

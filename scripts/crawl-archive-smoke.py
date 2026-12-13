@@ -6,7 +6,8 @@
 Packs `clutch/slug-games-crawl.clutch` with `SLUG pack` into a scratch
 directory, runs the archive's default program from another scratch
 directory with a fresh database and a free port, fetches its first page,
-and stops it. `--home` is the `$SLUG_HOME` to run with, by default this
+and stops it. The clutches Crawl pins are fetched from their release into a
+scratch store, so this needs the network. `--home` is the `$SLUG_HOME` to run with, by default this
 checkout, whose installed Crawl the archive runs in place of.
 """
 
@@ -35,6 +36,7 @@ def main():
         work = os.path.join(scratch, "work")
         os.makedirs(packed)
         os.makedirs(work)
+        environment["SLUG_ROOT"] = os.path.join(scratch, "store")
         result = subprocess.run(
             [slug, "pack", CLUTCH, packed],
             env=environment,

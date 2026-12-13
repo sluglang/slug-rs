@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** `slug pack` refuses an import that neither the archive nor its
+  `[dependencies]` provide, even when an installed clutch does, since the
+  archive would not run without it
+  ([decision](docs/decisions/2026-12-13-pack-checks-declared-imports.md)).
+
 - `slug-embedded` moved from `clutch/` to `firmware/`, so the two providers of
   `slug.time` no longer sit side by side. A firmware target descriptor names
   its contracts under `firmware/slug-embedded.clutch/`.
