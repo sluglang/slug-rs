@@ -1,7 +1,7 @@
 /**
  * Reads the part of TOML 1.0 that slug.toml and clutch manifests use.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 val {toInt, chr, join} = import("slug.string")

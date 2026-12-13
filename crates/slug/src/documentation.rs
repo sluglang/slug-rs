@@ -1,11 +1,11 @@
 //! A project's `.slug/docs/`: Slug's own documentation as `slug/`, and each
-//! direct dependency's `docs/usage/` as a folder named by its label. It is
+//! direct dependency's documentation as a folder named by its label. It is
 //! generated, and replaced whole.
 
 use std::{fmt::Write as _, fs, io, path::Path};
 
 use slug_desktop_loader::{
-    Declared, read_project_dependencies, resolve::resolve, usage_documentation,
+    Declared, clutch_documentation, read_project_dependencies, resolve::resolve,
 };
 
 use crate::{deps, host::slug_home};
@@ -93,7 +93,7 @@ fn replace(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
     fs::rename(&staged, &destination).map_err(failed)
 }
 
-/// The usage documentation of the dependency `label`.
+/// The documentation of the dependency `label`.
 fn dependency(
     root: &Path,
     label: &str,
@@ -108,5 +108,5 @@ fn dependency(
         .iter()
         .find(|clutch| clutch.id == *id)
         .ok_or("it was not resolved")?;
-    usage_documentation(&clutch.path)
+    clutch_documentation(&clutch.path)
 }

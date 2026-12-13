@@ -3,13 +3,13 @@
 ## Unreleased
 
 - `slug init`, `slug add`, and `slug remove` write a project's `.slug/docs/`:
-  Slug's documentation and each direct dependency's `docs/usage/`.
+  Slug's documentation and each direct dependency's.
 
 - A release ships Slug's language and reference documentation, and the
   implementation support matrix, in `docs/`.
 
 - **Breaking:** documentation of the standard clutches moved from `docs/` to
-  each clutch's `docs/usage/`, so it ships with the version it describes, and
+  each clutch's `docs/`, so it ships with the version it describes, and
   their website addresses changed. Module documentation comments are now
   summaries.
 
@@ -18,8 +18,8 @@
   removes `api-reference.md`, `api-desktop.md`, and `library.md` from a
   project, which its `AGENTS.md` may name.
 
-- `slug pack` includes a clutch's or project's `docs/usage/` folder, the
-  documentation for its users, and nothing else under `docs/`
+- `slug pack` includes the documentation for a package's users: a clutch's
+  `docs/`, or a project's `docs/clutch/`, which the archive holds as `docs/`
   ([decision](docs/decisions/2026-12-13-documentation-ships-with-its-code.md)).
 
 - Add the source of a public website in `website/`, built with the Slug Site

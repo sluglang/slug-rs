@@ -22,8 +22,8 @@ a specified feature is implemented.
 
 ## Where a clutch is documented
 
-A clutch documents itself in its `docs/usage/` folder, such as
-[slug-core's](../clutch/slug-core.clutch/docs/usage/README.md), which is
+A clutch documents itself in its `docs/` folder, such as
+[slug-core's](../clutch/slug-core.clutch/docs/README.md), which is
 packed with it. This directory holds what belongs to Slug itself.
 
 ## Documentation areas

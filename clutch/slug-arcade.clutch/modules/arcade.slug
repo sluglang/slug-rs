@@ -2,7 +2,7 @@
  * slug.arcade — a 1-bit arcade display, keyboard input, sound, and a 60 Hz
  * frame clock. Failures throw `native.arcade`.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 /**

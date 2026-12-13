@@ -1,7 +1,7 @@
 /**
  * slug.crypto.schnorr — BIP-340 Schnorr signature verification.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 // Typed native binding, declared in this clutch's manifest.

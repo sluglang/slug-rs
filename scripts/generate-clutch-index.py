@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the agent package's index of the clutches a release publishes, from
 each clutch's `clutch.toml` and the first paragraph of its
-`docs/usage/README.md`.
+`docs/README.md`.
 
     python3 -I scripts/generate-clutch-index.py [OUTPUT]
 """
@@ -56,7 +56,7 @@ def summary(page):
     """The paragraph after the page's title, on one line."""
     paragraphs = [block for block in page.split("\n\n") if block.strip()]
     if len(paragraphs) < 2 or paragraphs[1].startswith(("#", "|", "```", "-")):
-        sys.exit("a usage README.md needs a paragraph after its title")
+        sys.exit("a docs/README.md needs a paragraph after its title")
     return " ".join(paragraphs[1].split())
 
 
@@ -67,7 +67,7 @@ def main():
         clutch = os.path.join(ROOT, "clutch", f"{name}.clutch")
         modules = sorted(publish.table(read(clutch, "clutch.toml"), "[modules]"))
         listed = ", ".join(f"`{module}`" for module in modules)
-        page = read(clutch, "docs", "usage", "README.md")
+        page = read(clutch, "docs", "README.md")
         rows.append(f"| `{name}` | {listed} | {summary(page)} |\n")
     output = sys.argv[1] if len(sys.argv) > 1 else OUTPUT
     with open(output, "w", encoding="utf-8", newline="\n") as file:

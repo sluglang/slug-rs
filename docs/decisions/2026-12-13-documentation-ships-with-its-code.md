@@ -9,17 +9,18 @@ and the copies had drifted from each other.
 
 ## Decision
 
-**What a package ships.** The documentation for the users of a clutch or a
-project is in its `docs/usage/` folder, with `README.md` as the entry page.
-The first paragraph of that page says what the package is for. `slug pack`
-includes the folder, as it does `assets/`, and nothing else under `docs/`.
-No manifest key names it.
+**What a package ships.** An archive keeps the documentation for its users in
+`docs/`, with `README.md` as the entry page. The first paragraph of that page
+says what the package is for. A clutch directory's `docs/` is that folder. A
+project's `docs/` also holds its own notes, so it keeps the pages to be packed
+in `docs/clutch/`, and `slug pack` puts them in the archive's `docs/`. No
+manifest key names either.
 
-**Links.** A link from one page under `docs/usage/` to another is relative. A
-link to anything outside the folder is a full URL, so it still works after the
-folder is copied elsewhere.
+**Links.** A link from one of these pages to another is relative. A link to
+anything outside the folder is a full URL, so it still works after the folder
+is copied elsewhere.
 
-**Ownership.** A clutch's `docs/usage/` states its behaviour. Its modules'
+**Ownership.** A clutch's `docs/` states its behaviour. Its modules'
 documentation comments summarise and do not repeat it. The repository's `docs/`
 keeps what belongs to Slug itself: the language, the runtime, the command line,
 the clutch format, the host interfaces, and the builtins and modules that are
@@ -35,7 +36,7 @@ to the clutch, which needs a new version under
 **The agent package** in `agent-docs/` holds the quick start and an index of the
 standard clutches, so an agent knows which clutch to pin for what. The index is
 generated from each clutch's manifest and the first paragraph of its
-`docs/usage/README.md`.
+`docs/README.md`.
 
 **A project's copy.** `.slug/docs/` holds Slug's documentation as `slug/`, and
 each direct dependency's as a folder named by its label. Only direct
@@ -50,7 +51,7 @@ dependencies', is left to a local website served by the Slug Site Generator.
 ## Consequences
 
 Documentation and code are pinned by one hash. A documentation fix reaches a
-project when it takes the new version. An archive with a `docs/usage/` folder
+project when it takes the new version. An archive with a `docs/` folder
 loads in Slug 0.8.0, which ignores it. A third-party clutch is not in the index.
 
 ## Migration

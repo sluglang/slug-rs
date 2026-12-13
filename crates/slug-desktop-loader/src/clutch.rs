@@ -1187,7 +1187,7 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds the root's `slug.toml`, `assets/` and `docs/usage/` to `files` and
+/// Adds the root's `slug.toml`, `assets/` and documentation to `files` and
 /// writes the archive.
 fn finish_pack(
     root: &Path,
@@ -1204,12 +1204,10 @@ fn finish_pack(
     if assets.is_dir() {
         pack_folder(&assets, "assets", &|_| true, &mut files)?;
     }
-    // Only what is written for users of the package: the rest of `docs/` is
-    // the project's own.
-    let usage = root.join("docs").join("usage");
-    if usage.is_dir() {
+    let documentation = documentation_folder(root);
+    if documentation.is_dir() {
         let shown = |name: &str| !name.starts_with('.');
-        pack_folder(&usage, USAGE, &shown, &mut files)?;
+        pack_folder(&documentation, DOCUMENTATION, &shown, &mut files)?;
     }
     let version = info.version.expect("a packable clutch has a version");
     let prefix = if info.programs.is_empty() {
@@ -1275,26 +1273,26 @@ fn pack_folder(
     Ok(())
 }
 
-/// The files of the `docs/usage/` folder of the clutch at `root`, a directory
-/// or an archive: each one's `/`-separated name within the folder, and its
-/// bytes. Files whose names start with `.` are left out.
+/// The documentation of the clutch at `root`, a directory or an archive:
+/// each file's `/`-separated name within its folder, and its bytes. Files
+/// whose names start with `.` are left out.
 ///
 /// # Errors
 ///
-/// Returns a message when the clutch or a file in the folder cannot be read,
-/// or a link in a directory leads outside the folder.
-pub fn usage_documentation(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+/// Returns a message when the clutch or a file of its documentation cannot be
+/// read, or a link in a directory leads outside the folder.
+pub fn clutch_documentation(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut files = BTreeMap::new();
     match ClutchRoot::open(root)? {
         ClutchRoot::Directory(directory) => {
-            let usage = directory.join("docs").join("usage");
-            if usage.is_dir() {
+            let documentation = documentation_folder(&directory);
+            if documentation.is_dir() {
                 let shown = |name: &str| !name.starts_with('.');
-                pack_folder(&usage, USAGE, &shown, &mut files)?;
+                pack_folder(&documentation, DOCUMENTATION, &shown, &mut files)?;
             }
         }
         ClutchRoot::Archive(archive) => {
-            let mut pending = vec![USAGE.to_owned()];
+            let mut pending = vec![DOCUMENTATION.to_owned()];
             while let Some(directory) = pending.pop() {
                 for name in archive.entries(&directory) {
                     let member = format!("{directory}/{name}");
@@ -1311,14 +1309,29 @@ pub fn usage_documentation(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, Str
     Ok(files
         .into_iter()
         .filter_map(|(member, contents)| {
-            let name = member.strip_prefix(USAGE)?.strip_prefix('/')?;
+            let name = member.strip_prefix(DOCUMENTATION)?.strip_prefix('/')?;
             Some((name.to_owned(), contents))
         })
         .collect())
 }
 
-/// Where a clutch or project keeps what its users read.
-const USAGE: &str = "docs/usage";
+/// Where an archive holds what its users read.
+const DOCUMENTATION: &str = "docs";
+
+/// Where the directory at `root` keeps what its users read: all of a clutch
+/// directory's `docs/`, and a project's `docs/clutch/`, the rest of whose
+/// `docs/` is its own.
+fn documentation_folder(root: &Path) -> PathBuf {
+    let documentation = root.join(DOCUMENTATION);
+    if root
+        .extension()
+        .is_some_and(|extension| extension == "clutch")
+    {
+        documentation
+    } else {
+        documentation.join("clutch")
+    }
+}
 
 /// The text of the archive member at `location`, `<archive>!/<member>`,
 /// as a module in a clutch archive is named, for showing its source in a

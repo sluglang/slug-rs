@@ -30,7 +30,7 @@ tests before accepting an update.
 ## Maintaining the draft
 
 Keep the core guide small. API descriptions belong to each clutch's
-`docs/usage/`, and `slug-lang/clutches.md` is generated from them with
+`docs/`, and `slug-lang/clutches.md` is generated from them with
 `make docs-generate`. Update `slug-lang/VERSION` when changing the package, and
 record the implementation revision used for verification. Links to upstream
 `main` are discovery links; the recorded revision identifies the baseline.

@@ -1,7 +1,7 @@
 /**
  * slug.io.fs — files and directories. Close what you open, with `defer`.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 export resource File
@@ -324,7 +324,7 @@ export val join = fn(parts:list<str>):str {
  *
  * `recursive` includes new directories. Notifications are invalidation hints,
  * not an ordered operation log. Removed/replaced roots terminate the watch.
- * See the clutch's docs/usage/filesystem-watch.md for the complete contract.
+ * See the clutch's docs/filesystem-watch.md for the complete contract.
  */
 export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> = []):Watcher {
     val validate = fn(i:num) {

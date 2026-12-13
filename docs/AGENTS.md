@@ -18,7 +18,7 @@ with `make docs-generate` and validate it with `make docs-check`.
 
 ## Clutch documents
 
-A clutch's behaviour is described in `clutch/<name>.clutch/docs/usage/`, not
+A clutch's behaviour is described in `clutch/<name>.clutch/docs/`, not
 here or in its module comments, and ships in its archive. A link that leaves
 that folder is a full URL.
 

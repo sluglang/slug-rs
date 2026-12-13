@@ -2,7 +2,7 @@
  * Reads and writes JSON (RFC 8259) documents: `parse`, `parseStrict`, which
  * rejects repeated keys, and `stringify`.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 val {ord, chr, sort, toBytes} = import("slug.string")

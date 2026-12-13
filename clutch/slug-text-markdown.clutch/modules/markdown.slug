@@ -1,7 +1,7 @@
 /**
  * slug.text.markdown — Markdown to safe HTML, and a typed document tree.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 val {join, split, toBytes, lower, chr} = import("slug.string")

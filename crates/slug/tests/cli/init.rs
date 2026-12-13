@@ -27,8 +27,8 @@ fn installation(name: &str, catalogue: bool) -> (PathBuf, String) {
         "[modules]\n\"slug.std\" = { source = \"std.slug\" }\n",
         &[
             ("std.slug", "export val word = \"core\"\n"),
-            ("docs/usage/README.md", "# slug-core\n"),
-            ("docs/usage/more/topic.md", "# Topic\n"),
+            ("docs/README.md", "# slug-core\n"),
+            ("docs/more/topic.md", "# Topic\n"),
         ],
     );
     fs::write(

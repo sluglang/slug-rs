@@ -37,13 +37,13 @@ for file in "$root"/docs/language/*; do
     test "$name" = 'README.md' || grep -F "\`$name\`" "$language_index" >/dev/null
 done
 
-# A clutch's usage pages are copied out of the repository, so each starts at a
+# A clutch's pages are copied out of the repository, so each folder starts at a
 # README.md, and a link that leaves the folder is a full URL.
-usage=$(find "$root"/clutch/*/docs/usage -maxdepth 0 -type d 2>/dev/null)
-for folder in $usage; do
+clutch_docs=$(find "$root"/clutch/*/docs -maxdepth 0 -type d 2>/dev/null)
+for folder in $clutch_docs; do
     test -f "$folder/README.md"
 done
-outside=$(for folder in $usage; do
+outside=$(for folder in $clutch_docs; do
     find "$folder" -name '*.md' -type f | while IFS= read -r file; do
         # Links in code are examples, not links.
         awk '/^```/ { code = !code; next } !code' "$file" |
@@ -61,7 +61,7 @@ outside=$(for folder in $usage; do
 done)
 if test -n "$outside"; then
     printf '%s\n' "$outside" >&2
-    printf '%s\n' 'usage pages link outside their folder, or to nothing' >&2
+    printf '%s\n' 'clutch pages link outside their folder, or to nothing' >&2
     exit 1
 fi
 
@@ -84,7 +84,7 @@ if test -n "$broken"; then
     exit 1
 fi
 
-if grep -R -I -n -E '[[:blank:]]+$' "$root/docs" $usage; then
+if grep -R -I -n -E '[[:blank:]]+$' "$root/docs" $clutch_docs; then
     printf '%s\n' 'documentation contains trailing whitespace' >&2
     exit 1
 fi

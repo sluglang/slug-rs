@@ -85,9 +85,9 @@ COMMON_DOCS = [
     "docs/language/variadic-functions-and-spread-syntax.md",
     "docs/language/value-pinning-in-match-patterns.md",
     "docs/language/automatic-semicolon-insertion.md",
-    "clutch/slug-core.clutch/docs/usage/standard-input.md",
-    "clutch/slug-io-fs.clutch/docs/usage/filesystem.md",
-    "clutch/slug-net-tcp.clutch/docs/usage/networking.md",
+    "clutch/slug-core.clutch/docs/standard-input.md",
+    "clutch/slug-io-fs.clutch/docs/filesystem.md",
+    "clutch/slug-net-tcp.clutch/docs/networking.md",
 ]
 JSON_DOCS = [
     "docs/reference/diagnostics.md",

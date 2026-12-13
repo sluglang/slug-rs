@@ -24,12 +24,13 @@ checkout has no catalogue, so `init` says `slug-core` is not pinned.
 
 ### A project's documentation
 
-`init`, `add`, and `remove` write `.slug/docs/`: Slug's own documentation as
-`slug/`, and the `docs/usage/` pages of each direct dependency in a folder
+`init`, `add`, and `remove` write `.slug/docs/`:
+Slug's own documentation as `slug/`, and the
+[documentation](clutches.md#documentation) of each direct dependency in a folder
 named by its label, with a `README.md` listing them. It is made from what is
 already on the machine, and replaced whole, so do not edit it; `.slug/` is not
-committed. Running a program does not touch it. A dependency that is not
-fetched, or has no usage documentation, is left out.
+committed. Running a program does not touch it. A dependency that is not fetched, or has no documentation, is
+left out.
 
 ## Running programs
 

@@ -1,7 +1,7 @@
 /**
  * slug.crypto.hash — SHA-256 content hashes. Not for passwords.
  *
- * The clutch's docs/usage/ describes it in full.
+ * The clutch's docs/ describes it in full.
  */
 
 /**
