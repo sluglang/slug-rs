@@ -1187,8 +1187,8 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds the root's `slug.toml` and `assets/` to `files` and writes the
-/// archive.
+/// Adds the root's `slug.toml`, `assets/` and `docs/usage/` to `files` and
+/// writes the archive.
 fn finish_pack(
     root: &Path,
     info: ClutchInfo,
@@ -1203,6 +1203,13 @@ fn finish_pack(
     let assets = root.join("assets");
     if assets.is_dir() {
         pack_folder(&assets, "assets", &|_| true, &mut files)?;
+    }
+    // Only what is written for users of the package: the rest of `docs/` is
+    // the project's own.
+    let usage = root.join("docs").join("usage");
+    if usage.is_dir() {
+        let shown = |name: &str| !name.starts_with('.');
+        pack_folder(&usage, "docs/usage", &shown, &mut files)?;
     }
     let version = info.version.expect("a packable clutch has a version");
     let prefix = if info.programs.is_empty() {
@@ -1239,7 +1246,7 @@ fn pack_folder(
 ) -> Result<(), String> {
     let read_error =
         |path: &Path, error: std::io::Error| format!("cannot read {}: {error}", path.display());
-    let assets = fs::canonicalize(folder).map_err(|error| read_error(folder, error))?;
+    let root = fs::canonicalize(folder).map_err(|error| read_error(folder, error))?;
     let mut pending = vec![(folder.to_path_buf(), prefix.to_owned())];
     while let Some((directory, name)) = pending.pop() {
         for entry in fs::read_dir(&directory).map_err(|error| read_error(&directory, error))? {
@@ -1254,7 +1261,7 @@ fn pack_folder(
             let member = format!("{name}/{file_name}");
             let path = entry.path();
             let canonical = fs::canonicalize(&path).map_err(|error| read_error(&path, error))?;
-            if !canonical.starts_with(&assets) {
+            if !canonical.starts_with(&root) {
                 return Err(format!("`{member}` links outside its folder"));
             }
             if canonical.is_dir() {

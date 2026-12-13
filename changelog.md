@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `slug pack` includes a clutch's or project's `docs/usage/` folder, the
+  documentation for its users, and nothing else under `docs/`
+  ([decision](docs/decisions/2026-12-13-documentation-ships-with-its-code.md)).
+
 - Add the source of a public website in `website/`, built with the Slug Site
   Generator: a homepage, a getting-started page, and the language, reference,
   and decision documents. Publishing a release publishes the site.
