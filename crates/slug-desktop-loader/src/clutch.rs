@@ -577,8 +577,8 @@ struct ClutchManifest {
     /// `[programs]`: each program name and the module it runs.
     programs: BTreeMap<String, String>,
     default_program: Option<String>,
-    /// `[dependencies]`: each label and the clutch it pins.
-    dependencies: BTreeMap<String, Dependency>,
+    /// `[dependencies]`: each label and the clutch it declares.
+    dependencies: BTreeMap<String, Declared>,
 }
 
 /// One `[dependencies]` entry: where to fetch a clutch and the hash that
@@ -591,9 +591,40 @@ pub struct Dependency {
     pub sha256: String,
 }
 
+/// What a `[dependencies]` entry declares.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Declared {
+    /// An archive, pinned by its hash.
+    Pinned(Dependency),
+    /// An entry with no keys: the clutch directory `<label>.clutch` in a
+    /// `clutch/` folder. It has no hash, so nothing that declares one packs.
+    Local,
+}
+
+impl Declared {
+    /// The pinned archive, unless this is a local directory.
+    #[must_use]
+    pub fn pinned(&self) -> Option<&Dependency> {
+        match self {
+            Self::Pinned(dependency) => Some(dependency),
+            Self::Local => None,
+        }
+    }
+
+    /// What identifies the clutch declared as `label`: its hash, or for a
+    /// local one, which has none, its name.
+    #[must_use]
+    pub fn id(&self, label: &str) -> String {
+        match self {
+            Self::Pinned(dependency) => dependency.sha256.clone(),
+            Self::Local => format!("local:{label}"),
+        }
+    }
+}
+
 pub(crate) fn parse_dependencies(
     value: &toml::Value,
-) -> Result<BTreeMap<String, Dependency>, String> {
+) -> Result<BTreeMap<String, Declared>, String> {
     let table = value
         .as_table()
         .ok_or_else(|| "`dependencies` must be a table".to_string())?;
@@ -604,6 +635,10 @@ pub(crate) fn parse_dependencies(
         let entry = entry
             .as_table()
             .ok_or_else(|| format!("{context} must be a table with `url` and `sha256`"))?;
+        if entry.is_empty() {
+            dependencies.insert(label.clone(), Declared::Local);
+            continue;
+        }
         require_keys(entry, &["url", "sha256"], &context)?;
         let url = string(entry, "url", &context)?;
         if !is_address(url) {
@@ -624,10 +659,10 @@ pub(crate) fn parse_dependencies(
         }
         dependencies.insert(
             label.clone(),
-            Dependency {
+            Declared::Pinned(Dependency {
                 url: url.to_owned(),
                 sha256: sha256.to_owned(),
-            },
+            }),
         );
     }
     Ok(dependencies)
@@ -679,8 +714,11 @@ pub fn is_relative_path(url: &str) -> bool {
 /// directory of the manifest that pins them, rather than from wherever
 /// Slug was run.
 #[doc(hidden)]
-pub fn rebase_dependencies(dependencies: &mut BTreeMap<String, Dependency>, base: &Path) {
-    for dependency in dependencies.values_mut() {
+pub fn rebase_dependencies(dependencies: &mut BTreeMap<String, Declared>, base: &Path) {
+    for declared in dependencies.values_mut() {
+        let Declared::Pinned(dependency) = declared else {
+            continue;
+        };
         if !is_relative_path(&dependency.url) {
             continue;
         }
@@ -769,7 +807,7 @@ pub struct ClutchInfo {
     /// The text of the `slug.toml` at the clutch's root, if it has one.
     pub configuration: Option<String>,
     /// `[dependencies]`: each label and the clutch it pins.
-    pub dependencies: BTreeMap<String, Dependency>,
+    pub dependencies: BTreeMap<String, Declared>,
     /// The platforms it has libraries for, if it has native code.
     pub native: Option<NativeInfo>,
 }
@@ -895,7 +933,7 @@ pub struct ProjectInfo {
     /// program.
     pub default_program: Option<String>,
     /// `[dependencies]`: each label and the clutch it pins.
-    pub dependencies: BTreeMap<String, Dependency>,
+    pub dependencies: BTreeMap<String, Declared>,
 }
 
 /// Reads the `project.toml` at project root `root`: checks its keys and
@@ -938,7 +976,7 @@ pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
 ///
 /// Returns a message when `project.toml` cannot be read or is invalid, or a
 /// dependency is malformed.
-pub fn read_project_dependencies(root: &Path) -> Result<BTreeMap<String, Dependency>, String> {
+pub fn read_project_dependencies(root: &Path) -> Result<BTreeMap<String, Declared>, String> {
     let table = read_project_table(root)?;
     let mut dependencies = table
         .get("dependencies")
@@ -1127,6 +1165,16 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     }
     if manifest.version.is_none() {
         return Err(format!("a packed clutch needs a `version` in {file}"));
+    }
+    if let Some((label, _)) = manifest
+        .dependencies
+        .iter()
+        .find(|(_, declared)| declared.pinned().is_none())
+    {
+        return Err(format!(
+            "cannot pack: dependency `{label}` in {file} has no `url` or `sha256`; \
+             an archive can only depend on published clutches"
+        ));
     }
     Ok(())
 }

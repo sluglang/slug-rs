@@ -1093,6 +1093,7 @@ fn relative_pin(info: &slug_desktop_loader::ClutchInfo) -> Option<&str> {
     let linked = info.native.iter().flat_map(|native| native.linked.values());
     info.dependencies
         .values()
+        .filter_map(slug_desktop_loader::clutch::Declared::pinned)
         .chain(linked)
         .map(|dependency| dependency.url.as_str())
         .find(|url| slug_desktop_loader::clutch::is_relative_path(url))

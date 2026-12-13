@@ -1112,6 +1112,93 @@ fn a_dependency_replaces_the_installed_clutch_of_its_name() {
 }
 
 #[test]
+fn a_dependency_with_only_a_name_is_the_directory_in_clutch() {
+    let root = scratch("local-dependency");
+    let project = root.join("app");
+    let clutch = |name: &str, extra: &str, source: &str| {
+        let manifest = format!(
+            "name = \"{name}\"\nversion = \"1.0.0\"\n[modules]\n\"lib.{name}\" = {{ source = \"{name}.slug\" }}\n{extra}"
+        );
+        write_directory(
+            &project.join(format!("clutch/{name}.clutch")),
+            &[
+                ("clutch.toml".to_owned(), manifest),
+                (format!("{name}.slug"), source.to_owned()),
+            ]
+            .into_iter()
+            .map(|(name, text)| (name, text.into_bytes()))
+            .collect(),
+        );
+    };
+    // `top` depends on `base`, also by name.
+    clutch("base", "", "export val word = \"base\"\n");
+    clutch(
+        "top",
+        "[dependencies.base]\n",
+        "val {word} = import(\"lib.base\")\nexport val both = word\n",
+    );
+    fs::create_dir_all(project.join("src")).expect("create src");
+    write_project(
+        &project,
+        "name = \"app\"\nversion = \"1.0.0\"\n[dependencies.top]\n",
+    );
+    fs::write(
+        project.join("src/main.slug"),
+        "val {both} = import(\"lib.top\")\nval main = fn(args:list) { println(both) }\n",
+    )
+    .expect("write main");
+    let run = |args: &[&str]| {
+        let output = slug()
+            .current_dir(&project)
+            .env("SLUG_ROOT", root.join("store"))
+            .args(args)
+            .output()
+            .expect("run slug");
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (ok, stdout, stderr) = run(&["."]);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "base\n");
+
+    let (ok, _, stderr) = run(&["pack", ".", "out"]);
+    assert!(!ok);
+    assert!(stderr.contains("dependency `top`"), "{stderr}");
+
+    // A fork takes its place, with or without the directory.
+    let fork = root.join("fork/top.clutch");
+    write_directory(
+        &fork,
+        &[
+            (
+                "clutch.toml",
+                "name = \"top\"\nversion = \"2.0.0\"\n[modules]\n\"lib.top\" = { source = \"top.slug\" }\n",
+            ),
+            ("top.slug", "export val both = \"forked\"\n"),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    fs::remove_dir_all(project.join("clutch/top.clutch")).expect("remove top");
+    let flag = format!("top={}", fork.display());
+    let (ok, stdout, stderr) = run(&["--fork", &flag, "."]);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, "forked\n");
+
+    let (ok, _, stderr) = run(&["."]);
+    assert!(!ok);
+    assert!(
+        stderr.contains("there is no clutch/top.clutch directory"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn a_project_imports_only_from_its_direct_dependencies() {
     let root = scratch("project-direct-only");
     let store = root.join("store");

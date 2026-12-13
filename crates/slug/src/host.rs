@@ -9,7 +9,7 @@ use std::{
 };
 
 use slug_desktop_loader::{
-    ClutchInfo, ClutchRepository, ClutchRepositoryError, Dependency, DesktopResolver, PROJECT_FILE,
+    ClutchInfo, ClutchRepository, ClutchRepositoryError, Declared, DesktopResolver, PROJECT_FILE,
     catalogue::{CATALOGUE_FILE, Catalogue, CatalogueUse},
     clutch::rebase_dependencies,
     read_project_dependencies,
@@ -713,7 +713,7 @@ fn read_catalogue(home: &Path) -> Result<Option<Catalogue>, ClutchRepositoryErro
 /// names the manifest that pins them, for errors.
 fn layer_dependencies(
     clutches: ClutchRepository,
-    dependencies: &BTreeMap<String, Dependency>,
+    dependencies: &BTreeMap<String, Declared>,
     source: &Path,
     project: Option<&Path>,
 ) -> Result<(ClutchRepository, Option<DependencyScopes>), ClutchRepositoryError> {

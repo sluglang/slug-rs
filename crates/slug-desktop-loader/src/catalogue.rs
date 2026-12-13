@@ -86,17 +86,21 @@ impl Catalogue {
         }
         let entries = clutch::parse_dependencies(&toml::Value::Table(pins))?
             .into_iter()
-            .map(|(name, dependency)| {
+            .map(|(name, declared)| {
                 let modules = modules.remove(&name).unwrap_or_default();
-                (
+                let dependency = declared
+                    .pinned()
+                    .ok_or_else(|| format!("`{name}` has no `url` or `sha256`"))?
+                    .clone();
+                Ok((
                     name,
                     CatalogueEntry {
                         dependency,
                         modules,
                     },
-                )
+                ))
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         Ok(Self { entries })
     }
 

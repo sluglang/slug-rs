@@ -128,9 +128,9 @@ pub fn init(directory: Option<&str>) -> Result<String, String> {
     report.file(&root, ".gitignore", IGNORE)?;
     agent_documentation(&root, &mut report)?;
 
-    if let Err(message) = deps::pin_from_catalogue(&root, CORE) {
+    if let Err(message) = deps::declare_standard(&root, CORE) {
         report.notes.push(format!(
-            "{CORE} is not pinned: {message}\n  once it can be, run `slug add {CORE}`"
+            "{CORE} is not declared: {message}\n  once it can be, run `slug add {CORE}`"
         ));
     }
     Ok(report.text(&root))

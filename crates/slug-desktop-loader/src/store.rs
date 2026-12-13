@@ -71,6 +71,16 @@ impl Store {
         self
     }
 
+    /// The clutch directory `<name>.clutch` in the first vendored folder
+    /// that has one.
+    #[must_use]
+    pub fn local_clutch(&self, name: &str) -> Option<PathBuf> {
+        self.vendored
+            .iter()
+            .map(|folder| folder.join(format!("{name}.clutch")))
+            .find(|path| path.join("clutch.toml").is_file())
+    }
+
     /// Whether the archive with `sha256` can be had without fetching it.
     #[must_use]
     pub fn holds(&self, sha256: &str) -> bool {
