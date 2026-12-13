@@ -1,7 +1,7 @@
 // An HTTP server, a real program: the eval project's reference module
 // (httpserver/http.slug, copied from eval/agent/projects/http) serving routes
 // from its grader's server.slug, with keep-alive clients in the same program.
-// Needs the staged slug.net.tcp clutch (make stage-native-clutches).
+// Needs the staged slug-net-tcp clutch (make stage-native-clutches).
 val tcp = import("slug.net.tcp")
 val http = import("httpserver.http")
 val {fromBytes, toBytes, sort, join, split, lower, trim, toInt} = import("slug.string")

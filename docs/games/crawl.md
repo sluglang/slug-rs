@@ -2,7 +2,7 @@
 
 Crawl is a roguelike played in a web browser by everyone on one server, in
 one shared world that goes on whether anyone is playing or not. It lives in
-the `slug.games.crawl` clutch (`clutch/slug-games-crawl.clutch`), written in
+the `slug-games-crawl` clutch (`clutch/slug-games-crawl.clutch`), written in
 Slug, and is served over `slug.net.http` with HTMX.
 
 This guide describes the game as it plays now. The numbers in it are the

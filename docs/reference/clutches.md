@@ -15,7 +15,7 @@ loader are implemented. `Vm::shutdown` and final loader drop clean plugin
 state. Archive loading, package installation, and cross-platform binary
 distribution remain unimplemented. The `slug.io.fs`, `slug.db.sqlite`,
 `slug-random-secure`, `slug-crypto`, and `slug-core` clutches bind plain C
-functions through typed native bindings; `slug.crypto` compiles a vendored
+functions through typed native bindings; `slug-crypto` compiles a vendored
 libsecp256k1 into its library for `slug.crypto.schnorr`. The
 SQLite clutch's Slug code over raw SQLite calls provides variadic SQL bindings,
 row maps, prepared statements, and transactions. The bundled `slug-core` clutch
@@ -337,7 +337,7 @@ slug repo purge --all|hash... remove archives and their cached libraries
 
 ### Starting a project
 
-`slug init [directory]` makes a project: `project.toml` pinning `slug.core`
+`slug init [directory]` makes a project: `project.toml` pinning `slug-core`
 from the catalogue, `slug.toml`, a program and its test, a `README.md`,
 `.gitignore`, and the installation's `AGENTS.md` and `slug-lang/`. It keeps
 files already there, and adds no sources to a project that has `src/`.

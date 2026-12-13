@@ -1,4 +1,4 @@
-// Crawl, the slug.games.crawl clutch as it ships, with a crowd: `players`
+// Crawl, the slug-games-crawl clutch as it ships, with a crowd: `players`
 // players (default 30) join a world from seed 6, each opens the page's event
 // stream through the web front end's handler, without sockets, and they play
 // `ticks` ticks (default 6), each pressing a key on every third tick as

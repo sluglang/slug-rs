@@ -160,7 +160,7 @@ jobs:
             skip: ""
             pgo_skip: ""
           # The clutches with a Windows build; slug.db.sqlite needs a system
-          # SQLite and slug.arcade has no Windows build yet.
+          # SQLite and slug-arcade has no Windows build yet.
           - os: windows-latest
             platform: windows-x86_64
             exe: ".exe"
@@ -186,8 +186,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      # slug.arcade builds its vendored raylib against X11 and OpenGL, and
-      # slug.db.sqlite links the system SQLite.
+      # slug-arcade builds its vendored raylib against X11 and OpenGL, and
+      # slug-db-sqlite links the system SQLite.
       - name: Install the Linux native clutch dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev libgl-dev libsqlite3-dev

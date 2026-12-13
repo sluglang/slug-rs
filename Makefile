@@ -119,7 +119,7 @@ stage-native-clutches:
 	sh scripts/stage-native-clutches.sh
 
 # Stages the typed filesystem clutch and runs its CLI tests, then its own
-# tests; `slug test` imports slug.core's native modules, so it stages that too.
+# tests; `slug test` imports slug-core's native modules, so it stages that too.
 test-filesystem-clutch:
 	sh scripts/stage-native-clutches.sh slug-core.clutch slug-io-fs.clutch
 	cargo test -p slug --features metrics --test cli filesystem

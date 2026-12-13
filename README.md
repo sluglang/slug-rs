@@ -77,7 +77,7 @@ macOS (Apple silicon), Linux (x86_64), and Windows (x86_64). Unpack it and run
 the library and clutches, so `$SLUG_HOME` needs no setting. See
 [releasing](docs/engineering/releasing.md) for what an archive holds.
 
-`slug init app` starts a project: it pins `slug.core`, and copies in the
+`slug init app` starts a project: it pins `slug-core`, and copies in the
 language documentation and instructions for coding agents.
 The [developer commands](docs/reference/cli.md) cover running, testing,
 dependencies, and packing.

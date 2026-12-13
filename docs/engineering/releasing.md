@@ -38,7 +38,7 @@ Beside those, the release holds one `<name>-<version>.clutch` for each clutch
 in `CLUTCHES` of `scripts/publish-clutches.py`, carrying the native library of
 every platform built for it, and the `catalogue.toml` that pins them by
 address and hash. A clutch that imports another pins the archive of the same
-release. `slug.embedded` and `slug.games.crawl` are not published
+release. `slug-embedded` and `slug-games-crawl` are not published
 ([the decision](../decisions/2026-12-12-project-pins-and-catalogue.md)).
 
 The workflow builds each platform's libraries first (`libraries`), packs the

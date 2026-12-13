@@ -108,7 +108,7 @@ WITHHELD_MODULES = {
 }
 
 
-# Clutches no run installs: `slug.games.crawl` is the Crawl project's
+# Clutches no run installs: `slug-games-crawl` is the Crawl project's
 # reference solution.
 HIDDEN_CLUTCHES = ["slug-games-crawl.clutch"]
 

@@ -29,8 +29,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 
-# The clutches published, each after those it imports. `slug.embedded` is for
-# firmware builds, and its `slug.time` would collide with `slug.core`'s;
+# The clutches published, each after those it imports. `slug-embedded` is for
+# firmware builds, and its `slug.time` would collide with `slug-core`'s;
 # `slug-games-crawl` is an application.
 CLUTCHES = {
     "slug-core": [],

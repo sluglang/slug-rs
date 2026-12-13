@@ -8,7 +8,7 @@ reference/bot.slug, which plays the reference game; the bot's `#` lines name
 what happened when, and are kept in the scripts for triage.
 
 Usage: make_cases.py [slug binary]   (run from anywhere; needs the staged
-slug.arcade clutch)
+slug-arcade clutch)
 """
 
 import json

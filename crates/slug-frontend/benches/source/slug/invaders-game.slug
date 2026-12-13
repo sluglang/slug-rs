@@ -1,7 +1,7 @@
 // Space Invaders, a real program: the eval project's reference game
 // (invaders/game.slug and data.slug, copied from eval/agent/projects/invaders)
 // played for 7300 frames by the bot's recorded inputs from the
-// `bot-long-1` case, without the slug.arcade clutch. Each frame runs the game
+// `bot-long-1` case, without the slug-arcade clutch. Each frame runs the game
 // and reads its sound ports, as reference/invaders.slug does.
 val game = import("invaders.game")
 
