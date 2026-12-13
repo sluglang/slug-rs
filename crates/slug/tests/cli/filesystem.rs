@@ -406,7 +406,7 @@ fn filesystem_watch_native_overflow_cancellation_and_scope() {
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"])
         .arg(&root)
         .arg("-I")
-        .arg(checkout.join("clutch/slug.io.fs.clutch/native/source"))
+        .arg(checkout.join("clutch/slug-io-fs.clutch/native/source"))
         .arg(checkout.join("crates/slug/tests/native/filesystem_watch.c"))
         .args([
             "-framework",

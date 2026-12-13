@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Breaking:** the standard clutches are renamed with hyphens: `slug.core` is
+  now `slug-core`, `slug.net.http` is `slug-net-http`, and so on, so that a
+  dependency is a bare TOML key. Module names and imports are unchanged. Use
+  the new name with `slug add`, `--fork`, and clutch directory paths. Clutch
+  and project names may now hold `-`
+  ([decision](docs/decisions/2026-12-12-hyphenated-clutch-names.md)).
+
 - A catalogue clutch whose name or modules differ from its catalogue entry is
   no longer left in the store.
 

@@ -125,7 +125,7 @@ local server executable.
 
 Slug's library ships as *clutches*: directories that provide modules, with
 optional native code. `clutch/` holds them, indexed by `clutch/manifest.toml`:
-`slug.core.clutch` provides `slug.std`, `slug.string`, `slug.fmt.json`,
+`slug-core.clutch` provides `slug.std`, `slug.string`, `slug.fmt.json`,
 `slug.test`, `slug.time`, `slug.io.stdin`, and more; others provide
 `slug.io.fs`, `slug.net.tcp`, `slug.net.http`, `slug.db.sqlite`,
 `slug.crypto.hash`, `slug.crypto.schnorr`, `slug.text.mustache`, and
@@ -159,9 +159,9 @@ directory into a single archive file, `<name>-<version>.clutch`, that runs
 on any machine with Slug installed:
 
 ```sh
-slug clutch/slug.games.crawl.clutch --port=8080      # Crawl, from its directory
-slug pack clutch/slug.games.crawl.clutch             # writes slug.games.crawl-0.7.0.clutch
-./slug.games.crawl-0.7.0.clutch --port=8080          # the same, from the archive
+slug clutch/slug-games-crawl.clutch --port=8080      # Crawl, from its directory
+slug pack clutch/slug-games-crawl.clutch             # writes slug-games-crawl-0.7.0.clutch
+./slug-games-crawl-0.7.0.clutch --port=8080          # the same, from the archive
 ```
 
 An archive uses the installed clutches for everything it imports, and runs

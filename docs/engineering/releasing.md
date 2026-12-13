@@ -71,7 +71,7 @@ clears it).
    a pre-release suffix, such as `v0.2.0-rc.1`, drafts a pre-release.
 4. Review the draft on GitHub and publish it. The catalogue's addresses work
    only once the release is published. Then check one from a new project:
-   `slug init` and `slug add slug.core` with the released `slug`, and an empty
+   `slug init` and `slug add slug-core` with the released `slug`, and an empty
    `SLUG_ROOT`.
 
 Each archive is checked unpacked, run from outside the checkout with

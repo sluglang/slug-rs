@@ -80,7 +80,7 @@ slug remove <label>
 `project.toml` pins each dependency by hash:
 
 ```toml
-[dependencies."slug.core"]
+[dependencies.slug-core]
 url = "..."
 sha256 = "..."
 ```

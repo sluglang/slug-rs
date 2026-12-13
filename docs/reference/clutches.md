@@ -14,11 +14,11 @@ module-scoped Rust plugin initializer, and manifest-selected typed native
 loader are implemented. `Vm::shutdown` and final loader drop clean plugin
 state. Archive loading, package installation, and cross-platform binary
 distribution remain unimplemented. The `slug.io.fs`, `slug.db.sqlite`,
-`slug.random.secure`, `slug.crypto`, and `slug.core` clutches bind plain C
+`slug-random-secure`, `slug-crypto`, and `slug-core` clutches bind plain C
 functions through typed native bindings; `slug.crypto` compiles a vendored
 libsecp256k1 into its library for `slug.crypto.schnorr`. The
 SQLite clutch's Slug code over raw SQLite calls provides variadic SQL bindings,
-row maps, prepared statements, and transactions. The bundled `slug.core` clutch
+row maps, prepared statements, and transactions. The bundled `slug-core` clutch
 provides standard collections, standard input, and stateless math. Its
 standard-input reader runs on a C thread and sends lines into a Slug channel
 through a producer, under the `events` profile. This checkout
@@ -63,12 +63,13 @@ repository's clutches use a `[native]` library instead.
 A clutch may state its identity in top-level keys:
 
 ```toml
-name = "slug.games.crawl"
+name = "slug-games-crawl"
 version = "0.1.0"
 requires-slug = "0.6"
 ```
 
-`name` has the syntax of a module name and must equal the directory name
+`name` is dot-separated parts of letters, digits, `_`, and `-`, none
+starting with `-`, and must equal the directory name
 without `.clutch`; without it, the directory name is the clutch's name.
 `version` is `MAJOR.MINOR.PATCH`, decimal numbers without leading zeros and
 without pre-release or build suffixes. `requires-slug` is the lowest Slug
@@ -144,10 +145,10 @@ files = ["tests/string.slug", "tests/math.slug"]
 ```
 
 Each path is relative to the clutch root, must stay within it, and must name a
-`.slug` file. A test file's module identity is the clutch's name followed by
+`.slug` file. A test file's module identity is the clutch's name, with `-` as `_`, followed by
 the file's path without `.slug`, with `/` written as `.`: `tests/string.slug`
-in `slug.core.clutch` is
-`slug.core.tests.string`. It must be a valid module name and must not match a
+in `slug-core.clutch` is
+`slug_core.tests.string`. It must be a valid module name and must not match a
 module the repository provides. Test modules see their clutch's unexported
 declarations through `describe`, so an indexed clutch's test modules resolve
 only when the user running slug grants `describe.unexported` with
@@ -189,7 +190,7 @@ A clutch archive is a zip file holding a clutch's files at its root:
 Wherever a clutch directory is accepted, an archive is too, and its modules,
 test files, and assets follow the same rules. Its manifest must have `name`
 and `version`, and its file name must be `<name>-<version>.clutch`, such as
-`slug.games.crawl-0.1.0.clutch`; any other name is an error that gives the
+`slug-games-crawl-0.1.0.clutch`; any other name is an error that gives the
 expected one. The name `<name>-<version>-<platform>.clutch` is reserved for
 native archives built for one platform. An archive with a `[native]` table,
 or such a name, is an error: native clutch archives are not supported yet.
@@ -348,7 +349,7 @@ A release ships `catalogue.toml`, which pins the clutches recommended for it
 and lists the modules of each.
 
 ```sh
-slug add slug.net.http     # pin it in project.toml
+slug add slug-net-http     # pin it in project.toml
 ```
 
 A script outside any project needs no pins: importing a module that is not
@@ -421,7 +422,7 @@ directory or [archive](#archives):
 
 ```toml
 [modules]
-"slug.io.fs" = "slug.io.fs.clutch"
+"slug.io.fs" = "slug-io-fs.clutch"
 ```
 
 Only clutches named by this file are importable. A target must remain inside

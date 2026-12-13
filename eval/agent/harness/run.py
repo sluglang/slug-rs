@@ -110,7 +110,7 @@ WITHHELD_MODULES = {
 
 # Clutches no run installs: `slug.games.crawl` is the Crawl project's
 # reference solution.
-HIDDEN_CLUTCHES = ["slug.games.crawl.clutch"]
+HIDDEN_CLUTCHES = ["slug-games-crawl.clutch"]
 
 
 def withheld(run):
@@ -119,14 +119,14 @@ def withheld(run):
 
 LIBRARY_SOURCES = [
     ("lib/slug", "library"),
-    ("clutch/slug.core.clutch/modules", "library/core"),
-    ("clutch/slug.io.fs.clutch/modules", "library/fs"),
-    ("clutch/slug.db.sqlite.clutch/modules", "library/sqlite"),
-    ("clutch/slug.net.tcp.clutch/modules", "library/net"),
-    ("clutch/slug.net.http.clutch/modules", "library/http"),
-    ("clutch/slug.text.mustache.clutch/modules", "library/mustache"),
-    ("clutch/slug.random.secure.clutch/modules", "library/random-secure"),
-    ("clutch/slug.arcade.clutch/modules", "library/arcade"),
+    ("clutch/slug-core.clutch/modules", "library/core"),
+    ("clutch/slug-io-fs.clutch/modules", "library/fs"),
+    ("clutch/slug-db-sqlite.clutch/modules", "library/sqlite"),
+    ("clutch/slug-net-tcp.clutch/modules", "library/net"),
+    ("clutch/slug-net-http.clutch/modules", "library/http"),
+    ("clutch/slug-text-mustache.clutch/modules", "library/mustache"),
+    ("clutch/slug-random-secure.clutch/modules", "library/random-secure"),
+    ("clutch/slug-arcade.clutch/modules", "library/arcade"),
 ]
 
 CODING_PROMPT = """\

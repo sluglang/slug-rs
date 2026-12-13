@@ -37,7 +37,7 @@ conformance target is:
 - `../../tests/conformance`: entry fixtures, each consisting of a `.slug`
   source file and an adjacent, versioned `<stem>.fixture.toml` sidecar.
 - `../../lib/slug`: the `slug.builtin` contract and the `slug.channel` module.
-- `../../clutch`: the standard library, as clutches. `slug.core.clutch`
+- `../../clutch`: the standard library, as clutches. `slug-core.clutch`
   provides `slug.std`, `slug.string`, `slug.math`, `slug.bytes`,
   `slug.fmt.json`, `slug.fmt.toml`, `slug.test`, `slug.time`, `slug.random`,
   `slug.io.stdin`, and `slug.os.signal`; other clutches provide filesystem,
@@ -291,7 +291,7 @@ order without adopting any reference-internal representation:
 4. Run the versioned fixtures in `../../tests/conformance`, treating every
    host crash as a conformance failure.
 5. Load clutches and run their declared tests, beginning with
-   `slug.core.clutch` and its `slug.test` assertion library.
+   `slug-core.clutch` and its `slug.test` assertion library.
 6. Implement channels, task handles, nurseries, spawn capture, `fork`,
    `task var`, await, timers, and `select`, then run the remaining fixtures.
 7. Verify standard output, standard error, exit status, and diagnostic source

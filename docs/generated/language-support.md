@@ -97,4 +97,4 @@ Generated from `docs/language-support.tsv`; do not edit directly.
 | Module declaration introspection with `describe` | implemented | `crates/slug/tests/cli.rs` and `crates/slug/tests/module_loader.rs` |
 | Checked source and runtime diagnostics with locations | implemented | `crates/slug/tests/cli.rs` and `crates/slug-vm/tests/vm.rs` |
 | Full language specification | specified only | `language/language-specification.md` |
-| Standard library and remaining concurrency APIs | partial | `lib/slug/channel.slug`, `clutch/slug.core.clutch`, and `crates/slug/tests/test_runner.rs` |
+| Standard library and remaining concurrency APIs | partial | `lib/slug/channel.slug`, `clutch/slug-core.clutch`, and `crates/slug/tests/test_runner.rs` |

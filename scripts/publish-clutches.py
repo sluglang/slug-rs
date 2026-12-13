@@ -31,22 +31,22 @@ DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 
 # The clutches published, each after those it imports. `slug.embedded` is for
 # firmware builds, and its `slug.time` would collide with `slug.core`'s;
-# `slug.games.crawl` is an application.
+# `slug-games-crawl` is an application.
 CLUTCHES = {
-    "slug.core": [],
-    "slug.arcade": [],
-    "slug.db.sqlite": [],
-    "slug.io.fs": [],
-    "slug.net.tcp": [],
-    "slug.crypto": ["slug.core"],
-    "slug.random.secure": ["slug.core"],
-    "slug.net.http": ["slug.core", "slug.net.tcp"],
-    "slug.text.markdown": ["slug.core"],
-    "slug.text.mustache": ["slug.core"],
+    "slug-core": [],
+    "slug-arcade": [],
+    "slug-db-sqlite": [],
+    "slug-io-fs": [],
+    "slug-net-tcp": [],
+    "slug-crypto": ["slug-core"],
+    "slug-random-secure": ["slug-core"],
+    "slug-net-http": ["slug-core", "slug-net-tcp"],
+    "slug-text-markdown": ["slug-core"],
+    "slug-text-mustache": ["slug-core"],
 }
 
 # Libraries a manifest lists that no release builds yet.
-NOT_BUILT = {("slug.db.sqlite", "windows-x86_64")}
+NOT_BUILT = {("slug-db-sqlite", "windows-x86_64")}
 
 
 def table(manifest, header):
@@ -164,7 +164,7 @@ def main():
         for dependency in dependencies:
             url, digest, _ = published[dependency]
             manifest += (
-                f"\n[dependencies.{toml_string(dependency)}]\n"
+                f"\n[dependencies.{dependency}]\n"
                 f"url = {toml_string(url)}\nsha256 = {toml_string(digest)}\n"
             )
         with open(path, "w", encoding="utf-8", newline="\n") as file:
@@ -187,7 +187,7 @@ def main():
         file.write("# The clutches recommended for this Slug release.\n")
         for name, (url, digest, modules) in sorted(published.items()):
             file.write(
-                f"\n[dependencies.{toml_string(name)}]\n"
+                f"\n[dependencies.{name}]\n"
                 f"url = {toml_string(url)}\nsha256 = {toml_string(digest)}\n"
                 f"modules = [{', '.join(toml_string(module) for module in modules)}]\n"
             )

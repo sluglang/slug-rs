@@ -2,7 +2,7 @@
 
 Crawl is a roguelike played in a web browser by everyone on one server, in
 one shared world that goes on whether anyone is playing or not. It lives in
-the `slug.games.crawl` clutch (`clutch/slug.games.crawl.clutch`), written in
+the `slug.games.crawl` clutch (`clutch/slug-games-crawl.clutch`), written in
 Slug, and is served over `slug.net.http` with HTMX.
 
 This guide describes the game as it plays now. The numbers in it are the
@@ -20,7 +20,7 @@ game that this one grew from; nothing here applies to it.
 From the repository root:
 
 ```sh
-target/release/slug clutch/slug.games.crawl.clutch --host=0.0.0.0
+target/release/slug clutch/slug-games-crawl.clutch --host=0.0.0.0
 ```
 
 That runs the clutch's one program, `play` (the module
@@ -28,8 +28,8 @@ That runs the clutch's one program, `play` (the module
 which runs on any machine with this version of Slug or later installed:
 
 ```sh
-target/release/slug pack clutch/slug.games.crawl.clutch
-./slug.games.crawl-0.7.0.clutch --host=0.0.0.0
+target/release/slug pack clutch/slug-games-crawl.clutch
+./slug-games-crawl-0.7.0.clutch --host=0.0.0.0
 ```
 
 The server prints its address and the world's seed. Phones and other

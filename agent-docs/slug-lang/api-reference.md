@@ -75,7 +75,7 @@ The runtime also supplies these operations, described in the
 
 ## Collections — `slug.std`
 
-[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/std.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/std.slug).
 
 ```text
 get = fn<K, V>(m:map<K, V>, k:K):V|nil
@@ -133,7 +133,7 @@ return `nil`; check each API rather than assuming it returns `Result`.
 
 ## Strings — `slug.string`
 
-[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/string.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/string.slug).
 
 ```text
 ord = fn(character:str):num
@@ -164,7 +164,7 @@ invalid or out-of-range input, including surrounding spaces or fractions.
 
 ## Bytes — `slug.bytes`
 
-[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/bytes.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/bytes.slug).
 
 ```text
 find = fn(data:bytes, needle:bytes, from:num = 0):num|nil
@@ -180,7 +180,7 @@ or a `0x` prefix, otherwise it throws `bytes.hex`.
 
 ## Numbers — `slug.math`
 
-[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/math.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/math.slug).
 
 ```text
 add = fn(left:num, right:num):num
@@ -198,7 +198,7 @@ errors. See the source for each operation's range checks.
 
 ## JSON and TOML
 
-[`slug.fmt.json` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/json.slug):
+[`slug.fmt.json` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/json.slug):
 
 ```text
 type Json = nil|bool|num|str|list<Json>|map<str, Json>
@@ -217,7 +217,7 @@ throws `json.options`. Invalid syntax throws `json.parse`; excessive depth throw
 throws `json.type` for unsupported values, including bytes, structs, enums,
 functions, or maps with non-string keys.
 
-[`slug.fmt.toml` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/toml.slug):
+[`slug.fmt.toml` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/toml.slug):
 
 ```text
 type Toml = bool|num|str|list<Toml>|map<str, Toml>
@@ -232,7 +232,7 @@ with one-based line and column in its data. There is no exported TOML writer.
 
 ## Tests — `slug.test`
 
-[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/test.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/test.slug).
 
 ```text
 type Failure = {msg: str, expected: any|nil, actual: any|nil, error: any|nil}
@@ -312,7 +312,7 @@ indefinitely. `await` returns the task result or propagates its error.
 
 ## Time and seeded randomness
 
-[`slug.time` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/time.slug):
+[`slug.time` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/time.slug):
 
 ```text
 nowMs = fn():num
@@ -324,7 +324,7 @@ sleepMs = fn(milliseconds:num):nil
 `monotonicMs` readings for durations. `sleepMs` accepts non-negative whole
 milliseconds and suspends only the calling task.
 
-[`slug.random` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/random.slug):
+[`slug.random` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/random.slug):
 
 ```text
 generator = fn(seed:num):Generator
@@ -344,7 +344,7 @@ stateful and unsuitable for secrets; see secure randomness in [desktop APIs](api
 
 ## Standard input and signals
 
-[`slug.io.stdin` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/stdin.slug):
+[`slug.io.stdin` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/stdin.slug):
 
 ```text
 readLines = fn():source<str>
@@ -358,7 +358,7 @@ newline; EOF closes the source and makes `readLine` return `nil`. `prompt`
 writes without a newline before reading. `confirm` uses its default for empty,
 unrecognized, or exhausted input. Native reader startup may throw `native.io`.
 
-[`slug.os.signal` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.core.clutch/modules/signal.slug):
+[`slug.os.signal` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-core.clutch/modules/signal.slug):
 
 ```text
 notify = fn(names:list<str>):source<str>

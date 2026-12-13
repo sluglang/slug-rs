@@ -19,17 +19,17 @@ details unless explicitly exported.
 
 | Operation | Import | Source location within upstream |
 |---|---|---|
-| Collections | `slug.std` | `clutch/slug.core.clutch/modules/std.slug` |
-| Strings and bytes | `slug.string`, `slug.bytes` | `clutch/slug.core.clutch/modules/string.slug`, `bytes.slug` |
-| JSON and TOML | `slug.fmt.json`, `slug.fmt.toml` | `clutch/slug.core.clutch/modules/json.slug`, `toml.slug` |
-| Assertions | `slug.test` | `clutch/slug.core.clutch/modules/test.slug` |
+| Collections | `slug.std` | `clutch/slug-core.clutch/modules/std.slug` |
+| Strings and bytes | `slug.string`, `slug.bytes` | `clutch/slug-core.clutch/modules/string.slug`, `bytes.slug` |
+| JSON and TOML | `slug.fmt.json`, `slug.fmt.toml` | `clutch/slug-core.clutch/modules/json.slug`, `toml.slug` |
+| Assertions | `slug.test` | `clutch/slug-core.clutch/modules/test.slug` |
 | Application test runner | `slug.test.runner` | `lib/slug/test/runner.slug` |
-| Time and random values | `slug.time`, `slug.random` | `clutch/slug.core.clutch/modules/time.slug`, `random.slug` |
-| Input and signals | `slug.io.stdin`, `slug.os.signal` | `clutch/slug.core.clutch/modules/stdin.slug`, `signal.slug` |
+| Time and random values | `slug.time`, `slug.random` | `clutch/slug-core.clutch/modules/time.slug`, `random.slug` |
+| Input and signals | `slug.io.stdin`, `slug.os.signal` | `clutch/slug-core.clutch/modules/stdin.slug`, `signal.slug` |
 | Channels and tasks | `slug.channel` | `lib/slug/channel.slug` |
-| Files | `slug.io.fs` | `clutch/slug.io.fs.clutch/modules/fs.slug` |
+| Files | `slug.io.fs` | `clutch/slug-io-fs.clutch/modules/fs.slug` |
 | TCP and HTTP | `slug.net.tcp`, `slug.net.http` | Corresponding clutch's `modules/tcp.slug` or `modules/http.slug` |
-| SQLite | `slug.db.sqlite` | `clutch/slug.db.sqlite.clutch/clutch.toml` and its module sources |
+| SQLite | `slug.db.sqlite` | `clutch/slug-db-sqlite.clutch/clutch.toml` and its module sources |
 
 The core clutch also supplies `slug.math`. Cryptography and secure randomness
 have separate providers. Availability depends on the installed host and clutches;

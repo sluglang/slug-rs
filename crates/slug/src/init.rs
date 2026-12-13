@@ -10,7 +10,7 @@ use slug_desktop_loader::{PROJECT_FILE, clutch::valid_clutch_name};
 use crate::{deps, host::slug_home};
 
 /// The clutch every project starts with: the standard modules.
-const CORE: &str = "slug.core";
+const CORE: &str = "slug-core";
 /// The documentation package a project copies from the installation.
 const LANGUAGE_DOCS: &str = "slug-lang";
 
@@ -87,7 +87,7 @@ impl Report {
 }
 
 /// `slug init [directory]`: makes `directory`, or the working directory, a
-/// project that pins `slug.core` and holds the agent documentation.
+/// project that pins `slug-core` and holds the agent documentation.
 ///
 /// # Errors
 ///

@@ -1,4 +1,4 @@
-name = "slug.core"
+name = "slug-core"
 version = "0.7.0"
 
 [modules]

@@ -71,7 +71,7 @@ slug/
 ├── lib/
 │   └── slug/                     # the `slug.builtin` contract and `slug.channel`
 ├── clutch/                       # the standard library, as clutches
-│   └── slug.core.clutch/         # `slug.std`, `slug.string`, `slug.test`, ...
+│   └── slug-core.clutch/         # `slug.std`, `slug.string`, `slug.test`, ...
 └── tests/
     └── conformance/              # source fixtures and `.fixture.toml` sidecars
 ```

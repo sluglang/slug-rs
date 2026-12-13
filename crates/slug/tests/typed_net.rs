@@ -67,8 +67,8 @@ impl Home {
         let repository = home.join("clutch");
         let mut index = String::from("[modules]\n");
         for (clutch, provider) in [
-            ("slug.net.tcp.clutch", "slug_net_tcp"),
-            ("slug.core.clutch", "slug_core"),
+            ("slug-net-tcp.clutch", "slug_net_tcp"),
+            ("slug-core.clutch", "slug_core"),
         ] {
             let root = repository.join(clutch);
             copy_clutch(&workspace_root().join("clutch").join(clutch), &root);

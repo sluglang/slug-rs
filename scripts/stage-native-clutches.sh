@@ -54,8 +54,8 @@ for root in "$repository"/*.clutch; do
   if [ -f "$root/native/stage-prerequisites.sh" ]; then
     (cd "$root" && sh native/stage-prerequisites.sh "$platform")
   fi
-  # The provider prefixes the shim's symbols: `slug.io.fs` is `slug_io_fs`.
-  provider=$(basename "$name" .clutch | tr . _)
+  # The provider prefixes the shim's symbols: `slug-io-fs` is `slug_io_fs`.
+  provider=$(basename "$name" .clutch | tr .- __)
   cargo run --quiet --manifest-path "$checkout/Cargo.toml" \
     -p slug-native-manifest --bin slug-native-shim -- \
     stage "$root/clutch.toml" "$provider" "$platform"

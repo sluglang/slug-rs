@@ -1,4 +1,4 @@
-name = "slug.embedded"
+name = "slug-embedded"
 version = "0.7.0"
 
 [modules]

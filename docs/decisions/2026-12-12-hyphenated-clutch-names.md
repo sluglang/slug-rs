@@ -31,7 +31,8 @@ before the version, a platform suffix aside; a version holds no `-`.
 ## Consequences
 
 - Standard dependencies are written as bare keys, `[dependencies.slug-core]`.
-- A test module is still named `<clutch>.<path>`, so it may hold a `-`.
+- A test module is named `<clutch>.<path>` with `-` written as `_`, such as
+  `slug_core.tests.string`, so no module name holds a `-`.
 
 ## Migration
 

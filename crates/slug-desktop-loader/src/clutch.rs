@@ -1794,7 +1794,7 @@ fn parse_tests(value: &toml::Value) -> Result<Vec<String>, String> {
 /// Each test file's import name, with the clutch root and the file's path:
 /// the clutch's name, `clutch`, followed by the
 /// file's path without `.slug`, with `/` written as `.`, so
-/// `tests/string.slug` in `slug.core.clutch` is `slug.core.tests.string`.
+/// `tests/string.slug` in `slug-core.clutch` is `slug_core.tests.string`.
 /// Only the path's form is checked here; the file is read when the module
 /// resolves, as a module's source is.
 fn test_modules(
@@ -1827,8 +1827,9 @@ fn test_modules(
                 .map(|component| component.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join(".");
-            let name = format!("{clutch}.{module}");
-            if !valid_clutch_name(clutch) || !valid_module_name(&module) {
+            // A module name holds no `-`, which a clutch's name may.
+            let name = format!("{}.{module}", clutch.replace('-', "_"));
+            if !valid_module_name(&name) {
                 return Err(format!(
                     "test file `{file}` would be module `{name}`, which is not a valid module name"
                 ));

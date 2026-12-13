@@ -15,7 +15,7 @@ slug tests/all.slug   # run its tests
 
 `init` takes the `slug.core` pin and the agent documentation from the
 installation. From a build in a checkout's `target/`, set `SLUG_HOME`; a
-checkout has no catalogue, so `init` says `slug.core` is not pinned.
+checkout has no catalogue, so `init` says `slug-core` is not pinned.
 
 | Command | Effect |
 |---|---|
