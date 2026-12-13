@@ -159,7 +159,7 @@ jobs:
             clutches: ""
             skip: ""
             pgo_skip: ""
-          # The clutches with a Windows build; slug.db.sqlite needs a system
+          # The clutches with a Windows build; slug-db-sqlite needs a system
           # SQLite and slug-arcade has no Windows build yet.
           - os: windows-latest
             platform: windows-x86_64

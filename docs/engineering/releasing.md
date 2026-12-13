@@ -47,8 +47,8 @@ archive with that catalogue (`build`).
 
 `SHA256SUMS` lists the hash of every archive and of the catalogue.
 
-Known gaps: the Windows archive has no native `slug.db.sqlite` or
-`slug.arcade`, and the binaries are not yet signed, so macOS quarantines a
+Known gaps: the Windows archive has no native `slug-db-sqlite` or
+`slug-arcade`, and the binaries are not yet signed, so macOS quarantines a
 downloaded archive (`xattr -dr com.apple.quarantine slug-<version>-<platform>`
 clears it).
 
