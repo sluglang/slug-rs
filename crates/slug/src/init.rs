@@ -5,7 +5,7 @@
 
 use std::{fs, io, path::Path};
 
-use slug_desktop_loader::{PROJECT_FILE, clutch::valid_module_name};
+use slug_desktop_loader::{PROJECT_FILE, clutch::valid_clutch_name};
 
 use crate::{deps, host::slug_home};
 
@@ -110,7 +110,7 @@ pub fn init(directory: Option<&str>) -> Result<String, String> {
 
     let mut report = Report::default();
     // A directory name that cannot be a project's is left out; it is optional.
-    let project = if valid_module_name(&title) {
+    let project = if valid_clutch_name(&title) {
         format!("name = \"{title}\"\n")
     } else {
         String::new()

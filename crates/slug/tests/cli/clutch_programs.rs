@@ -186,7 +186,9 @@ fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
     let root = scratch("layers");
     let work = root.join("work");
     let home = root.join("home");
-    let mut installed = demo_files(MANIFEST);
+    // A hyphenated name, which an archive's file name must not split.
+    let manifest = MANIFEST.replace("name = \"demo\"", "name = \"my-demo\"");
+    let mut installed = demo_files(&manifest);
     installed.insert(
         "slug.toml".into(),
         b"[demo.hello]\nname = \"installed\"\n".to_vec(),
@@ -197,12 +199,12 @@ fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
     );
     installed.insert(
         "clutch.toml".into(),
-        format!("{MANIFEST}\n[tests]\nfiles = [\"tests/hello.slug\"]\n").into_bytes(),
+        format!("{manifest}\n[tests]\nfiles = [\"tests/hello.slug\"]\n").into_bytes(),
     );
-    write_directory(&home.join("clutch/demo.clutch"), &installed);
+    write_directory(&home.join("clutch/my-demo.clutch"), &installed);
     fs::write(
         home.join("clutch/manifest.toml"),
-        "[modules]\n\"demo.hello\" = \"demo.clutch\"\n\"demo.greet\" = \"demo.clutch\"\n\"demo.fail\" = \"demo.clutch\"\n",
+        "[modules]\n\"demo.hello\" = \"my-demo.clutch\"\n\"demo.greet\" = \"my-demo.clutch\"\n\"demo.fail\" = \"my-demo.clutch\"\n",
     )
     .expect("write home repository");
     let run = |clutch: &Path| {
@@ -220,36 +222,36 @@ fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
     };
 
     // The installed clutch runs from where it is installed.
-    let (status, stdout, stderr) = run(&home.join("clutch/demo.clutch"));
+    let (status, stdout, stderr) = run(&home.join("clutch/my-demo.clutch"));
     assert_eq!(status, Some(7), "{stderr}");
     assert_eq!(stdout, "hello, installed\n[]\n");
 
     // An archive of the same name runs in its place, modules and all.
-    let mut newer = demo_files(MANIFEST);
+    let mut newer = demo_files(&manifest);
     newer.insert(
         "modules/greet.slug".into(),
         b"export val greet = fn(name:str) { \"hi again, \" + name }\n".to_vec(),
     );
-    write_archive(&root.join("demo-0.1.0.clutch"), &newer);
-    let (status, stdout, stderr) = run(&root.join("demo-0.1.0.clutch"));
+    write_archive(&root.join("my-demo-0.1.0.clutch"), &newer);
+    let (status, stdout, stderr) = run(&root.join("my-demo-0.1.0.clutch"));
     assert_eq!(status, Some(7), "{stderr}");
     assert_eq!(stdout, "hi again, clutch\n[]\n");
 
     // A clutch of another name cannot take over a module the installed
     // clutch provides.
-    let other = MANIFEST.replace("name = \"demo\"", "name = \"other\"");
+    let other = manifest.replace("name = \"my-demo\"", "name = \"other\"");
     write_archive(&root.join("other-0.1.0.clutch"), &demo_files(&other));
     let (status, _, stderr) = run(&root.join("other-0.1.0.clutch"));
     assert_eq!(status, Some(1));
     assert!(stderr.contains("is provided by both"), "{stderr}");
 
     // Nor can it take over a standard module.
-    let replacing = MANIFEST.replace(
+    let replacing = manifest.replace(
         "\"demo.greet\" =",
         "\"slug.std\" = { source = \"modules/greet.slug\" }\n\"demo.greet\" =",
     );
-    write_archive(&root.join("demo-0.1.0.clutch"), &demo_files(&replacing));
-    let (status, _, stderr) = run_in(&work, &["../demo-0.1.0.clutch"]);
+    write_archive(&root.join("my-demo-0.1.0.clutch"), &demo_files(&replacing));
+    let (status, _, stderr) = run_in(&work, &["../my-demo-0.1.0.clutch"]);
     assert_eq!(status, Some(1));
     assert!(
         stderr.contains("module `slug.std` is provided by both"),
