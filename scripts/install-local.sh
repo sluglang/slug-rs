@@ -5,7 +5,7 @@
 # The clutches are packed from this checkout into $SLUG_HOME/clutch/, and the
 # catalogue pins them there, so nothing is fetched from a release. A project
 # that pins one of these names a path on this machine.
-# It replaces bin/, lib/, agent-docs/, catalogue.toml, LICENSE.md, README.md
+# It replaces bin/, lib/, agent-docs/, docs/, catalogue.toml, LICENSE.md, README.md
 # and the slug-* entries of clutch/; anything else in $SLUG_HOME is kept.
 set -eu
 
@@ -39,7 +39,7 @@ python3 -I scripts/package-release.py --version "$version" \
 
 # Removed, then copied: macOS kills an executable overwritten in place.
 mkdir -p "$home/clutch"
-for entry in bin lib agent-docs catalogue.toml LICENSE.md README.md; do
+for entry in bin lib agent-docs docs catalogue.toml LICENSE.md README.md; do
   rm -rf "${home:?}/$entry"
 done
 rm -rf "$home"/clutch/slug-* "$home/clutch/manifest.toml"

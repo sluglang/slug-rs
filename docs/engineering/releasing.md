@@ -19,6 +19,7 @@ slug-<version>-<platform>/
   bin/slug, bin/slug-repl
   lib/
   agent-docs/
+  docs/language/, docs/reference/, docs/generated/
   catalogue.toml
   clutch/slug-core-<clutch version>.clutch
   LICENSE.md, README.md
@@ -28,7 +29,8 @@ slug-<version>-<platform>/
 unset, so an unpacked archive runs as it is, also through a symlink to
 `bin/slug`. `catalogue.toml` pins the published clutches; `slug-core` alone
 ships in `clutch/`, so a project that pins it needs no network.
-`agent-docs/` is the repository's agent documentation package, for copying
+`docs/` is Slug's own documentation, with links to pages that are not shipped
+rewritten to GitHub. `agent-docs/` is the repository's agent documentation package, for copying
 into a Slug application ([agent-docs/README.md](../../agent-docs/README.md)),
 with each example project pinned to what it imports.
 `scripts/package-release.py` assembles the archive.

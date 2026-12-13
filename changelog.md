@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A release ships Slug's language and reference documentation, and the
+  implementation support matrix, in `docs/`.
+
 - **Breaking:** documentation of the standard clutches moved from `docs/` to
   each clutch's `docs/usage/`, so it ships with the version it describes, and
   their website addresses changed. Module documentation comments are now
