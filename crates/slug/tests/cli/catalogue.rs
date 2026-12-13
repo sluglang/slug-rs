@@ -218,6 +218,33 @@ fn an_archive_that_is_not_what_the_catalogue_says_is_refused() {
     fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
 }
 
+#[test]
+fn a_clutch_is_told_what_to_pin() {
+    let fixture = Fixture::new("catalogue-clutch");
+    let clutch = fixture.root.join("work/app.clutch");
+    fs::create_dir_all(&clutch).expect("create clutch");
+    fs::write(
+        clutch.join("clutch.toml"),
+        "[modules]\n\"app.main\" = { source = \"main.slug\" }\n\
+         [programs]\nrun = \"app.main\"\n",
+    )
+    .expect("write manifest");
+    fs::write(
+        clutch.join("main.slug"),
+        "val {word} = import(\"lib.word\")\nexport val main = fn() { println(word) }\n",
+    )
+    .expect("write module");
+
+    let (ok, _, stderr) = run(fixture.slug(&fixture.root.join("work")).arg(&clutch));
+    assert!(!ok);
+    assert!(stderr.contains("`lib.word`"), "{stderr}");
+    assert!(
+        stderr.contains("`[dependencies]` of clutch.toml"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
+}
+
 /// A download stalls every task, so only loading a program fetches.
 #[test]
 fn a_running_program_fetches_nothing() {

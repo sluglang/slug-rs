@@ -74,7 +74,7 @@ the target language semantics.
 [Releases](https://github.com/sluglang/slug-rs/releases) carry an archive for
 macOS (Apple silicon), Linux (x86_64), and Windows (x86_64). Unpack it and run
 `bin/slug` or `bin/slug-repl`; the unpacked directory is the Slug home, holding
-the library and clutches, so `$SLUG_HOME` needs no setting. See
+the library and the catalogue of clutches, so `$SLUG_HOME` needs no setting. See
 [releasing](docs/engineering/releasing.md) for what an archive holds.
 
 `slug init app` starts a project: it pins `slug-core`, and copies in the
@@ -129,8 +129,9 @@ optional native code. `clutch/` holds them, indexed by `clutch/manifest.toml`:
 `slug.test`, `slug.time`, `slug.io.stdin`, and more; others provide
 `slug.io.fs`, `slug.net.tcp`, `slug.net.http`, `slug.db.sqlite`,
 `slug.crypto.hash`, `slug.crypto.schnorr`, `slug.text.mustache`, and
-`slug.text.markdown`. The runner finds installed
-clutches through `$SLUG_HOME/clutch/manifest.toml` (an installed `slug` uses
+`slug.text.markdown`. A release ships none of them: a project pins those it
+imports with `slug add`, and a script outside any project fetches them. The
+runner also finds installed clutches through `$SLUG_HOME/clutch/manifest.toml` (an installed `slug` uses
 the directory above its `bin/` when `$SLUG_HOME` is unset), and a project may index its
 own in `clutch/manifest.toml` at its root. Native calls are generated from
 typed manifests. This checkout is also the clutches' development repository,
@@ -164,8 +165,9 @@ slug pack clutch/slug-games-crawl.clutch             # writes slug-games-crawl-0
 ./slug-games-crawl-0.8.0.clutch --port=8080          # the same, from the archive
 ```
 
-An archive uses the installed clutches for everything it imports, and runs
-in place of an installed clutch of its own name. Clutches with native code
+A clutch imports from the `[dependencies]` it declares, or from installed
+clutches in a checkout, and runs in place of an installed clutch of its own
+name. Declare them for an archive that should run on a release. Clutches with native code
 cannot be packed yet. See [running](docs/reference/clutches.md#running-a-clutch)
 and [packing](docs/reference/clutches.md#packing-a-clutch) a clutch.
 

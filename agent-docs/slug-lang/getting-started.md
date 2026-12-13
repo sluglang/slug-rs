@@ -8,7 +8,8 @@ in its `AGENTS.md` unless `slug` on `PATH` is that runner. It is one of:
 
 - A release installation: `<home>/bin/slug`, where `<home>` is the unpacked
   `slug-<version>-<platform>/` directory holding `bin/`, `lib/`, and
-  `clutch/`. The runner finds its library beside `bin/`, so `SLUG_HOME` should
+  `catalogue.toml`. It ships no clutches: a project pins the ones it imports
+  (see [new projects](#new-projects-and-dependencies)). The runner finds its library beside `bin/`, so `SLUG_HOME` should
   be unset or name `<home>`; a `SLUG_HOME` set elsewhere takes precedence.
 - A source checkout: `$SLUG_HOME/target/release/slug`, where `SLUG_HOME` is
   the checkout holding `lib/` and `clutch/`. This runner needs `SLUG_HOME`.
@@ -92,7 +93,8 @@ a dependency or fetching one uses the network; ask before doing either, as for
 any change to the environment. Do not edit hashes by hand.
 
 A script outside any project needs no pins: it fetches the catalogue's clutch
-when it imports a module that is not installed.
+when it imports a module that is not installed. A clutch you run or pack
+declares its own `[dependencies]` in `clutch.toml`.
 
 ## Run and test
 

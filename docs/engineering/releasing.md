@@ -18,7 +18,6 @@ Each archive is an installation laid out as a Slug home:
 slug-<version>-<platform>/
   bin/slug, bin/slug-repl
   lib/
-  clutch/manifest.toml, clutch/<name>.clutch/
   agent-docs/
   catalogue.toml
   LICENSE.md, README.md
@@ -26,10 +25,10 @@ slug-<version>-<platform>/
 
 `slug` uses the directory above its `bin/` as its home when `$SLUG_HOME` is
 unset, so an unpacked archive runs as it is, also through a symlink to
-`bin/slug`. Each clutch ships its modules and assets with the native library
-staged for that platform, not its tests or vendored sources. `agent-docs/`
-is the repository's agent documentation package, for copying into a Slug
-application ([agent-docs/README.md](../../agent-docs/README.md)).
+`bin/slug`. No clutch ships in it; `catalogue.toml` pins the published ones.
+`agent-docs/` is the repository's agent documentation package, for copying
+into a Slug application ([agent-docs/README.md](../../agent-docs/README.md)),
+with each example project pinned to what it imports.
 `scripts/package-release.py` assembles the archive.
 
 `slug` is the profile-guided build (`scripts/pgo-build.py`), and `slug
@@ -75,8 +74,9 @@ clears it).
    `SLUG_ROOT`.
 
 Each archive is checked unpacked, run from outside the checkout with
-`$SLUG_HOME` unset: `scripts/release-smoke.py` imports each installed module
-and calls into each native library.
+`$SLUG_HOME` unset: `scripts/release-smoke.py` installs the packed clutches
+into a scratch store, then, offline, imports each catalogue module, calls into
+each native library, and runs the commands the example projects document.
 
 Running the workflow by hand (Actions → Release → Run workflow), or on a pull
 request that changes the release tooling, is a dry run: it builds and checks

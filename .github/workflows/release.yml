@@ -215,7 +215,7 @@ jobs:
           # The executables report the workspace version, which a dry run's
           # archive name extends with `-dev.<run>`.
           workspace=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          python -I scripts/release-smoke.py "unpacked/$name" --version "$workspace" ${{ matrix.skip && format('--skip {0}', matrix.skip) || '' }}
+          python -I scripts/release-smoke.py "unpacked/$name" --clutches published --version "$workspace" ${{ matrix.skip && format('--skip {0}', matrix.skip) || '' }}
       - uses: actions/upload-artifact@v4
         with:
           name: slug-${{ matrix.platform }}

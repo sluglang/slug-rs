@@ -40,7 +40,7 @@ source declarations, and run their explicitly runnable Slug examples. Signature
 blocks marked `text` omit bodies and are not programs.
 Run the commands in `slug-lang/examples/README.md` with an existing runner,
 `$SLUG_HOME/target/release/slug` from this checkout or a release
-installation's `bin/slug`, and matching installed clutches. Downloading,
+installation's `bin/slug`, and the clutches the project pins. Downloading,
 building, or substituting a runtime, or staging native clutches, requires
 explicit user confirmation. Check expected output and exit status,
 including the missing-file case. Review links and run `git diff --check`.

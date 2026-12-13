@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """Check an unpacked release archive works as an installation.
 
-    python3 -I scripts/release-smoke.py HOME [--version V] [--skip MODULE...]
+    python3 -I scripts/release-smoke.py HOME --clutches DIR [--version V]
+        [--skip MODULE...]
 
 Runs `HOME/bin/slug` from a scratch directory outside any checkout, with
-`$SLUG_HOME` unset, so it must find its library and clutches beside itself.
-Each check is a small program importing one installed module; those with
-native libraries call into them, so each staged library is loaded. `--skip`
-leaves out modules the platform does not ship a native build of.
+`$SLUG_HOME` unset, so it must find its library and catalogue beside itself.
+The release's addresses do not work until it is published, so the archives in
+`--clutches` are installed into a scratch store and nothing is fetched: each
+is found by the hash the catalogue pins. Each check is a small program
+importing one catalogue module; those with native libraries call into them, so
+each published library is loaded. `--skip` leaves out modules the platform
+does not ship a native build of. The commands the example projects document run
+on a copy of them.
 """
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -60,8 +66,18 @@ CHECKS = {
         "opened",
     ),
     "slug.arcade": ('val arcade = import("slug.arcade")\nprintln("loaded")\n', "loaded"),
-    "slug.games.crawl": ('val game = import("slug.games.crawl")\nprintln("loaded")\n', "loaded"),
 }
+
+# The commands of `agent-docs/slug-lang/examples/README.md`: the directory each
+# runs from, its arguments, its exit status, and what its output holds.
+EXAMPLES = (
+    (".", ["hello/src/main.slug"], 0, "Hello, Slug!"),
+    (".", ["modules/src/main.slug"], 0, "Hello, Slug!"),
+    (".", ["modules/tests/all.slug"], 0, "Tests run: 3, Passed: 3, Failures: 0, Errors: 0"),
+    ("files", ["src/main.slug"], 0, "2"),
+    ("files", ["src/main.slug", "--example.lines.path=assets/lines.txt"], 0, "2"),
+    ("files", ["src/main.slug", "--example.lines.path=assets/missing.txt"], 1, ""),
+)
 
 
 def run(command, cwd, environment):
@@ -71,6 +87,7 @@ def run(command, cwd, environment):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("home", help="the unpacked archive's top directory")
+    parser.add_argument("--clutches", required=True, help="the release's clutch archives")
     parser.add_argument("--version", help="the version `slug --version` must report")
     parser.add_argument("--skip", nargs="*", default=[], help="modules not shipped natively here")
     options = parser.parse_args()
@@ -83,6 +100,11 @@ def main():
     slug = os.path.join(home, "bin", "slug" + suffix)
     environment = {name: value for name, value in os.environ.items() if not name.startswith("SLUG")}
 
+    clutches = os.path.abspath(options.clutches)
+    archives = sorted(name for name in os.listdir(clutches) if name.endswith(".clutch"))
+    if not archives:
+        sys.exit(f"no clutch archives in {clutches}")
+
     failures = []
     with tempfile.TemporaryDirectory(prefix="slug-release-smoke-") as scratch:
         version = run([slug, "--version"], scratch, environment)
@@ -90,6 +112,12 @@ def main():
         reported = version.stdout.split()[1:2] == [options.version] if options.version else True
         if version.returncode != 0 or not reported:
             failures.append(f"--version gave {version.stdout!r} (exit {version.returncode})")
+        environment["SLUG_ROOT"] = os.path.join(scratch, "store")
+        environment["SLUG_OFFLINE"] = "1"
+        for archive in archives:
+            installed = run([slug, "repo", "install", os.path.join(clutches, archive)], scratch, environment)
+            if installed.returncode != 0:
+                sys.exit(f"cannot install {archive}:\n{installed.stderr}")
         for module, (program, expected) in CHECKS.items():
             if module in options.skip:
                 print(f"skip {module}")
@@ -105,6 +133,19 @@ def main():
                 failures.append(
                     f"{module}: exit {result.returncode}\n  stdout: {result.stdout.strip()}\n"
                     f"  stderr: {result.stderr.strip()}"
+                )
+        examples = os.path.join(scratch, "examples")
+        shutil.copytree(os.path.join(home, "agent-docs", "slug-lang", "examples"), examples)
+        for directory, arguments, status, expected in EXAMPLES:
+            command = " ".join(arguments)
+            result = run([slug, *arguments], os.path.join(examples, directory), environment)
+            if result.returncode == status and expected in result.stdout:
+                print(f"ok   example {command}")
+            else:
+                print(f"FAIL example {command} (exit {result.returncode})")
+                failures.append(
+                    f"example {command}: exit {result.returncode}\n"
+                    f"  stdout: {result.stdout.strip()}\n  stderr: {result.stderr.strip()}"
                 )
     if failures:
         sys.exit("release smoke test failed:\n" + "\n".join(failures))

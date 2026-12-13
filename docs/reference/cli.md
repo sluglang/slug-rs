@@ -155,7 +155,7 @@ using the `slug` beside it, or the one `SLUG_SERVER` names.
 
 | Variable | Effect |
 |---|---|
-| `SLUG_HOME` | The installation: library, installed clutches, catalogue. Defaults to the directory above an installed `slug`'s `bin/`. |
+| `SLUG_HOME` | The installation: library, catalogue, and a checkout's clutches. Defaults to the directory above an installed `slug`'s `bin/`. |
 | `SLUG_ROOT` | Where the store and caches are. Defaults to `~/.slug`. |
 | `SLUG_OFFLINE` | Set to any non-empty value to fetch nothing. |
 | `SLUG_CURL` | The `curl` to fetch `http:` and `https:` addresses with. |

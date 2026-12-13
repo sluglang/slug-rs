@@ -5,8 +5,9 @@ commands from this `examples/` directory with the existing runner, written
 `slug` here. See [setup](../getting-started.md#runner-and-library) first for
 its path; do not download or build a replacement
 without explicit user confirmation.
-The module example uses the core clutch; the file example also uses the
-filesystem clutch. All successful commands below exit with status 0.
+The module example uses the core clutch and the file example the filesystem
+clutch. A release's copy of each example pins what it imports, so its first
+run fetches that clutch. All successful commands below exit with status 0.
 
 ## A first program
 

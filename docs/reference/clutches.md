@@ -18,7 +18,7 @@ distribution remain unimplemented. The `slug.io.fs`, `slug.db.sqlite`,
 functions through typed native bindings; `slug-crypto` compiles a vendored
 libsecp256k1 into its library for `slug.crypto.schnorr`. The
 SQLite clutch's Slug code over raw SQLite calls provides variadic SQL bindings,
-row maps, prepared statements, and transactions. The bundled `slug-core` clutch
+row maps, prepared statements, and transactions. The `slug-core` clutch
 provides standard collections, standard input, and stateless math. Its
 standard-input reader runs on a C thread and sends lines into a Slug channel
 through a producer, under the `events` profile. This checkout
@@ -425,7 +425,9 @@ directory or [archive](#archives):
 "slug.io.fs" = "slug-io-fs.clutch"
 ```
 
-Only clutches named by this file are importable. A target must remain inside
+This installed repository is a source checkout's; a release ships none, and
+its programs [pin](../decisions/2026-12-12-project-pins-and-catalogue.md) what
+they import. Only clutches named by this file are importable. A target must remain inside
 the repository, end in `.clutch`, be a directory or an archive, and declare the same module identity in its
 own `clutch.toml`. Rust hosts and tests may instead configure an explicit
 repository index.
