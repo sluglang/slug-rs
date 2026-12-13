@@ -4,7 +4,8 @@ This project is written in Slug. Before writing Slug, read
 `slug-lang/README.md`, `slug-lang/getting-started.md`, and
 `slug-lang/language.md`. Find the clutch for what you need in
 `slug-lang/clutches.md`, and read the documentation of each one the project
-pins under `.slug/docs/`. Look unfamiliar APIs up there rather than guessing.
+pins under `.slug/docs/`; if that folder is missing, run `slug deps fetch`.
+Look unfamiliar APIs up there rather than guessing.
 Use `slug-lang/troubleshooting.md` to diagnose setup, source, runtime, and test
 failures before changing the environment.
 

@@ -189,8 +189,8 @@ pub(crate) fn copy_directory(source: &Path, destination: &Path) -> Result<(), St
 }
 
 /// `slug init --sync`: replaces the project's `slug-lang/` with the
-/// installed one, and nothing else. It is replaced whole, so files the new
-/// one dropped do not linger.
+/// installed one, and rewrites its `.slug/docs/`. Each is replaced whole, so
+/// files the new one dropped do not linger.
 ///
 /// # Errors
 ///
@@ -212,5 +212,7 @@ pub fn sync() -> Result<String, String> {
         fs::remove_dir_all(&destination).map_err(failed)?;
     }
     fs::rename(&staged, &destination).map_err(failed)?;
-    Ok(format!("updated {}", destination.display()))
+    let mut out = format!("updated {}", destination.display());
+    deps::note_documentation(&mut out, &root);
+    Ok(out)
 }

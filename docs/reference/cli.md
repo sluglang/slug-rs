@@ -20,16 +20,17 @@ checkout has no catalogue, so `init` says `slug-core` is not pinned.
 | Command | Effect |
 |---|---|
 | `slug init [directory]` | Make `directory`, or the current one, a project. Files already there are kept. |
-| `slug init --sync` | Replace the project's `slug-lang/` with the installation's. |
+| `slug init --sync` | Replace the project's `slug-lang/` with the installation's, and rewrite its `.slug/docs/`. |
 
 ### A project's documentation
 
-`init`, `add`, and `remove` write `.slug/docs/`:
+`init`, `init --sync`, `add`, `remove`, and `deps fetch` write `.slug/docs/`:
 Slug's own documentation as `slug/`, and the
 [documentation](clutches.md#documentation) of each direct dependency in a folder
 named by its label, with a `README.md` listing them. It is made from what is
 already on the machine, and replaced whole, so do not edit it; `.slug/` is not
-committed. Running a program does not touch it. A dependency that is not fetched, or has no documentation, is
+committed, so run `slug deps fetch` in a fresh clone. Running a program does
+not touch it. A dependency that is not fetched, or has no documentation, is
 left out.
 
 ## Running programs

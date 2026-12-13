@@ -133,6 +133,28 @@ fn init_keeps_what_is_there_and_sync_replaces_only_the_language_docs() {
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
+/// The documentation is not committed, so the commands a clone or a new Slug
+/// calls for write it.
+#[test]
+fn fetch_and_sync_write_the_documentation_again() {
+    let (root, _) = installation("init-docs-again", true);
+    let work = root.join("work");
+    let (ok, _, stderr) = run(command(&root, &work).args(["init", "app"]));
+    assert!(ok, "{stderr}");
+    let project = work.join("app");
+    let page = project.join(".slug/docs/slug-core/README.md");
+
+    for arguments in [["deps", "fetch"], ["init", "--sync"]] {
+        fs::remove_dir_all(project.join(".slug")).expect("leave the folder out, as a clone does");
+        let (ok, stdout, stderr) = run(command(&root, &project).args(arguments));
+        assert!(ok, "{stderr}");
+        assert!(!stdout.contains("not written"), "{stdout}");
+        assert_eq!(read(&page), "# slug-core\n", "{arguments:?}");
+        assert_eq!(read(&project.join(".slug/.gitignore")), "*\n");
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
 /// The files `init` writes, against the repository's library and clutches: a
 /// checkout has no catalogue, so the bundled `slug-core` serves them.
 #[test]

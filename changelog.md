@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- `slug init`, `slug add`, and `slug remove` write a project's `.slug/docs/`:
-  Slug's documentation and each direct dependency's.
+- `slug init`, `slug add`, `slug remove`, and `slug deps fetch` write a
+  project's `.slug/docs/`: Slug's documentation and each direct dependency's.
+  `slug init --sync` rewrites it too.
 
 - A release ships Slug's language and reference documentation, and the
   implementation support matrix, in `docs/`.

@@ -216,7 +216,7 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
 }
 
 /// Rewrites the project's documentation, adding to `out` what it could not.
-fn note_documentation(out: &mut String, root: &Path) {
+pub(crate) fn note_documentation(out: &mut String, root: &Path) {
     for note in documentation::write(root) {
         let _ = write!(out, "\n{note}");
     }
@@ -354,6 +354,7 @@ fn resolve_project() -> Result<Resolved, String> {
 ///
 /// Returns a message when resolution or a fetch fails.
 pub fn deps_fetch(all_platforms: bool) -> Result<String, String> {
+    let root = project_root()?;
     let resolved = resolve_project()?;
     let store = store()?;
     let host = current_platform().ok();
@@ -377,7 +378,10 @@ pub fn deps_fetch(all_platforms: bool) -> Result<String, String> {
         .iter()
         .filter(|clutch| !clutch.id.starts_with("local:"));
     let count = stored.count() + libraries.len();
-    Ok(format!("{count} clutches in the store"))
+    let mut out = format!("{count} clutches in the store");
+    // After the fetch: the documentation is made from what is here.
+    note_documentation(&mut out, &root);
+    Ok(out)
 }
 
 /// What to say of a native clutch: its platforms, and the one used here.

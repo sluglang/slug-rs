@@ -42,8 +42,9 @@ generated from each clutch's manifest and the first paragraph of its
 each direct dependency's as a folder named by its label. Only direct
 dependencies are there, because a project
 [imports only what it declares](2026-12-13-local-clutches-are-declared.md).
-`slug init`, `slug add` and `slug remove` write it, replacing it whole. Running
-a program does not touch it.
+`slug init`, `slug init --sync`, `slug add`, `slug remove` and
+`slug deps fetch` write it, replacing it whole; the last is what a fresh clone
+runs. Running a program does not touch it.
 
 **No documentation command.** Browsing a project's documentation, and its
 dependencies', is left to a local website served by the Slug Site Generator.
