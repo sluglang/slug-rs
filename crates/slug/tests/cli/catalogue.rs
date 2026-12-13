@@ -202,6 +202,8 @@ fn an_archive_that_is_not_what_the_catalogue_says_is_refused() {
     let (ok, _, stderr) = run(fixture.slug(&project).args(["add", "lib.word"]));
     assert!(!ok);
     assert!(stderr.contains("lists the modules lib.other"), "{stderr}");
+    let refused = format!("store/repo/sha256/{}.clutch", fixture.word.1);
+    assert!(!fixture.root.join(refused).exists(), "kept what it refused");
 
     let wrong = (fixture.word.0.clone(), fixture.base.1.clone());
     fixture.catalogue(&[("lib.word", &wrong, "lib.word")]);

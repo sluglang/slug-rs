@@ -28,12 +28,12 @@ does not answer a question:
 
 | Need | Source |
 |---|---|
-| Implemented features | [Implementation support matrix](https://github.com/sluglang/slug-rs/blob/main/docs/generated/language-support.md) |
-| Language rules | [Language specification](https://github.com/sluglang/slug-rs/blob/main/docs/language/language-specification.md) and [grammar](https://github.com/sluglang/slug-rs/blob/main/docs/language/slug.ebnf) |
-| Observable runtime rules | [Runtime requirements](https://github.com/sluglang/slug-rs/blob/main/docs/language/runtime-requirements.md) |
-| Focused explanations | [Language documentation index](https://github.com/sluglang/slug-rs/blob/main/docs/language/README.md) |
-| Library contracts | [Clutch sources](https://github.com/sluglang/slug-rs/tree/main/clutch) and [host builtins](https://github.com/sluglang/slug-rs/blob/main/lib/slug/builtin.slug) |
-| Packaging and resolution | [Clutches](https://github.com/sluglang/slug-rs/blob/main/docs/reference/clutches.md) |
+| Implemented features | [Implementation support matrix](https://github.com/sluglang/slug-rs/blob/master/docs/generated/language-support.md) |
+| Language rules | [Language specification](https://github.com/sluglang/slug-rs/blob/master/docs/language/language-specification.md) and [grammar](https://github.com/sluglang/slug-rs/blob/master/docs/language/slug.ebnf) |
+| Observable runtime rules | [Runtime requirements](https://github.com/sluglang/slug-rs/blob/master/docs/language/runtime-requirements.md) |
+| Focused explanations | [Language documentation index](https://github.com/sluglang/slug-rs/blob/master/docs/language/README.md) |
+| Library contracts | [Clutch sources](https://github.com/sluglang/slug-rs/tree/main/clutch) and [host builtins](https://github.com/sluglang/slug-rs/blob/master/lib/slug/builtin.slug) |
+| Packaging and resolution | [Clutches](https://github.com/sluglang/slug-rs/blob/master/docs/reference/clutches.md) |
 
 The specification describes the target language; the support matrix records
 what this implementation supports. Neither a roadmap nor a specification
