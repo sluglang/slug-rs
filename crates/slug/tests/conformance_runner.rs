@@ -178,3 +178,34 @@ fn stderr_contains_rejects_a_fragment_the_source_contains() {
             .contains("also appears in the fixture's source or path")
     );
 }
+
+// An invalid mode is reported by any program that reads it, which shows that
+// the runner's setting reaches the fixture.
+#[cfg(feature = "native")]
+#[test]
+fn fixtures_run_under_the_runner_native_mode() {
+    let root = root("native-mode");
+    fs::create_dir_all(&root).expect("create fixture directory");
+    fs::write(root.join("case.slug"), "println(42)\n").expect("write fixture source");
+    fs::write(
+        root.join("case.fixture.toml"),
+        "schema = 1\noutcome = \"success\"\nstdout = \"42\\n\"\n",
+    )
+    .expect("write fixture metadata");
+
+    let output = runner()
+        .arg(&root)
+        .arg("--slug")
+        .arg(slug())
+        .env("SLUG_NATIVE", "sometimes")
+        .output()
+        .expect("run fixture runner");
+    fs::remove_dir_all(root).expect("remove fixture directory");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("SLUG_NATIVE must be on, all, or off"),
+        "{stderr}"
+    );
+}

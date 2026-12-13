@@ -86,7 +86,7 @@ impl Vm {
             }
             return Ok(map
                 .get_hinted(key, hint)
-                .map_or(Value::Nil, Value::read_out));
+                .map_or(Value::Nil, |value| self.member_value(value.read_out())));
         }
         index_value(
             collection,
@@ -94,6 +94,20 @@ impl Vm {
             #[cfg(feature = "metrics")]
             &self.metrics,
         )
+        .map(|value| self.member_value(value))
+    }
+
+    /// What a read of a map entry gives: a module's name in its import map
+    /// is a binding, and reading it takes the value it has now, not the one
+    /// it has when the value is later used. A name that has not run yet, as
+    /// in an import cycle, stays a binding, to be reported where it is used.
+    pub(super) fn member_value(&self, value: Value) -> Value {
+        if matches!(value, Value::Binding { .. })
+            && let Ok(current) = value.resolve_in(self)
+        {
+            return current;
+        }
+        value
     }
 
     /// Calls `read` with the value of local, capture, or module binding `a`

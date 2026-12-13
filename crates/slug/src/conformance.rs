@@ -1,4 +1,6 @@
 use std::{
+    env,
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -7,6 +9,11 @@ use std::{
 };
 
 use crate::{FixtureMetadata, FixtureOutcome};
+
+/// Settings that choose how Slug runs a program without changing what it
+/// prints, so a fixture's cleared environment keeps them: a test run that
+/// sets one covers the fixtures too.
+const INHERITED_SETTINGS: &[&str] = &["SLUG_NATIVE", "SLUG_NATIVE_THRESHOLD"];
 
 /// Executes portable Slug conformance fixtures through a Slug executable.
 pub struct FixtureRunner {
@@ -94,6 +101,7 @@ impl FixtureRunner {
             .env("SLUG_FIXTURE_MODULE_ROOT", module_root)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        command.envs(inherited_settings());
         command.envs(library_root.map(|root| ("SLUG_FIXTURE_LIBRARY_ROOT", root)));
         let mut child = command
             .spawn()
@@ -164,6 +172,12 @@ impl FixtureRunner {
         }
         Ok(())
     }
+}
+
+fn inherited_settings() -> impl Iterator<Item = (&'static str, OsString)> {
+    INHERITED_SETTINGS
+        .iter()
+        .filter_map(|&name| Some((name, env::var_os(name)?)))
 }
 
 fn fixture_sources(directory: &Path) -> Result<Vec<PathBuf>, String> {

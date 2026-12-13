@@ -1154,3 +1154,44 @@ fn an_error_below_many_native_and_interpreted_frames_reports_as_the_interpreter_
          val main = fn() { println(down(5000, 7)) }\n",
     );
 }
+
+#[test]
+fn an_imported_var_read_through_the_import_map_gives_its_value() {
+    let root = std::env::temp_dir().join(format!("slug-native-import-var-{}", std::process::id()));
+    fs::create_dir_all(&root).expect("create fixture directory");
+    fs::write(
+        root.join("counting.slug"),
+        "export var count = 0\nexport val bump = fn() { count = count + 1 }\n",
+    )
+    .expect("write module");
+    fs::write(
+        root.join("main.slug"),
+        "val counter = import(\"counting\")\n\
+         val member = fn():list { [counter.count] }\n\
+         val indexed = fn(key:str):list { [counter[key]] }\n\
+         println(member(), indexed(\"count\"))\n\
+         counter.bump()\n\
+         println(member(), indexed(\"count\"))\n",
+    )
+    .expect("write entry");
+
+    for mode in ["off", "all"] {
+        let output = slug()
+            .env("SLUG_NATIVE", mode)
+            .env_remove("SLUG_NATIVE_THRESHOLD")
+            .arg(root.join("main.slug"))
+            .output()
+            .expect("run slug");
+        assert!(
+            output.status.success(),
+            "{mode}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "[0] [0]\n[1] [1]\n",
+            "{mode}"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove fixture directory");
+}

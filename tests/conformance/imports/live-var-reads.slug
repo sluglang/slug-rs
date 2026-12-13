@@ -1,0 +1,10 @@
+// A read of an imported `var` takes the value it has then, even when a later
+// part of the same expression changes it.
+val counter = import("counting")
+val sum = fn():num { counter.count + counter.bump() }
+val keyed = fn(key:str):list { [counter[key], counter.bump(), counter[key]] }
+println([counter.count, counter.bump(), counter.count])
+println(sum())
+println(keyed("count"))
+println({a: counter.count, b: counter.bump()})
+println(counter.count == counter.bump())
