@@ -37,6 +37,9 @@ p{margin:.9rem 0 1.25rem}
 .search-panel ol{margin:0;padding-left:1.3rem}
 .search-panel li{padding:.6rem 0}
 .search-panel li a{font-weight:650}
+.search-section{display:block;margin-top:.15rem;font-size:.7rem;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.search-panel li.search-more{list-style:none;margin-left:-1.3rem;border-top:1px solid var(--line)}
+.search-more summary{cursor:pointer;font-weight:650;color:var(--ink)}
 .search-panel li p{margin:.25rem 0 0;color:var(--muted);font-size:.875rem;line-height:1.5}
 .docs-layout{display:grid;grid-template-columns:220px minmax(0,1fr) 180px;column-gap:3.3rem;align-items:start}
 .docs-sidebar{position:sticky;top:7.5rem;max-height:calc(100vh - 9rem);overflow:auto;padding:2.5rem .8rem 3rem 0;font-size:.83rem}

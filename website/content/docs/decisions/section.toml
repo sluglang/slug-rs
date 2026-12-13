@@ -1,3 +1,5 @@
 title = "Design decisions"
 order = 5
 sort = "source-desc"
+search = "secondary"
+search_last = "-superseded"
