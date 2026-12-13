@@ -7,15 +7,15 @@ rules for clutches and dependencies are in [clutches.md](clutches.md).
 ## A first project
 
 ```sh
-slug init greeter     # a new project, pinning slug.core
+slug init greeter     # a new project, pinning slug-core
 cd greeter
 slug .                # run it
 slug tests/all.slug   # run its tests
 ```
 
-`init` takes the `slug.core` pin and the agent documentation from the
+`init` takes the `slug-core` pin and the agent documentation from the
 installation. From a build in a checkout's `target/`, set `SLUG_HOME`; a
-checkout has no catalogue, so `init` says `slug.core` is not pinned.
+checkout has no catalogue, so `init` says `slug-core` is not pinned.
 
 | Command | Effect |
 |---|---|

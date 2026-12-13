@@ -94,15 +94,15 @@ fn firmware_host() -> ModuleHost {
     let host = host([
         (
             "slug.builtin",
-            include_str!("../../../clutch/slug.embedded.clutch/modules/builtin.slug"),
+            include_str!("../../../clutch/slug-embedded.clutch/modules/builtin.slug"),
         ),
         (
             "slug.gpio",
-            include_str!("../../../clutch/slug.embedded.clutch/modules/gpio.slug"),
+            include_str!("../../../clutch/slug-embedded.clutch/modules/gpio.slug"),
         ),
         (
             "slug.time",
-            include_str!("../../../clutch/slug.embedded.clutch/modules/time.slug"),
+            include_str!("../../../clutch/slug-embedded.clutch/modules/time.slug"),
         ),
     ]);
     let builtins = NativeModule::new("slug.builtin", ()).expect("valid native module");

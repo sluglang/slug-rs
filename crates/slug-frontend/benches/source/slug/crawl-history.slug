@@ -1,4 +1,4 @@
-// Crawl, the slug.games.crawl clutch as it ships: the empires of seed 6 run
+// Crawl, the slug-games-crawl clutch as it ships: the empires of seed 6 run
 // for 100 years before anyone comes, then one player joins and their first
 // screen is drawn.
 val game = import("slug.games.crawl")

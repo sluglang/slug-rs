@@ -1,5 +1,5 @@
 //! `slug.io.stdin`, `slug.os.signal`, `slug.math`, and `slug.string` on typed native bindings, built from the
-//! `slug.core` clutch as clutch staging builds it. Each native binding is exercised here against
+//! `slug-core` clutch as clutch staging builds it. Each native binding is exercised here against
 //! a freshly built library; the modules' behaviour is tested in Slug, by the clutch's own tests,
 //! which `make test-clutches` runs.
 
@@ -59,9 +59,9 @@ fn workspace_root() -> PathBuf {
 /// it, and the repository's `slug.builtin`, which the clutch's wrappers rely
 /// on.
 fn slug_home(directory: &TemporaryDirectory) {
-    let source = workspace_root().join("clutch/slug.core.clutch");
+    let source = workspace_root().join("clutch/slug-core.clutch");
     let repository = directory.path().join("clutch");
-    let root = repository.join("slug.core.clutch");
+    let root = repository.join("slug-core.clutch");
     for file in [
         "clutch.toml",
         "modules/std.slug",
@@ -83,14 +83,14 @@ fn slug_home(directory: &TemporaryDirectory) {
     fs::write(
         repository.join("manifest.toml"),
         "[modules]\n\
-         \"slug.std\" = \"slug.core.clutch\"\n\
-         \"slug.io.stdin\" = \"slug.core.clutch\"\n\
-         \"slug.os.signal\" = \"slug.core.clutch\"\n\
-         \"slug.math\" = \"slug.core.clutch\"\n\
-         \"slug.string\" = \"slug.core.clutch\"\n\
-         \"slug.bytes\" = \"slug.core.clutch\"\n\
-         \"slug.fmt.toml\" = \"slug.core.clutch\"\n\
-         \"slug.test\" = \"slug.core.clutch\"\n",
+         \"slug.std\" = \"slug-core.clutch\"\n\
+         \"slug.io.stdin\" = \"slug-core.clutch\"\n\
+         \"slug.os.signal\" = \"slug-core.clutch\"\n\
+         \"slug.math\" = \"slug-core.clutch\"\n\
+         \"slug.string\" = \"slug-core.clutch\"\n\
+         \"slug.bytes\" = \"slug-core.clutch\"\n\
+         \"slug.fmt.toml\" = \"slug-core.clutch\"\n\
+         \"slug.test\" = \"slug-core.clutch\"\n",
     )
     .expect("write repository manifest");
     let manifest = NativeManifest::from_clutch_source(

@@ -1,4 +1,4 @@
-name = "slug.net.tcp"
+name = "slug-net-tcp"
 version = "0.7.0"
 
 [modules]

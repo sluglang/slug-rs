@@ -464,7 +464,7 @@ released together.
 Typed native bindings bind `foreign` declarations to ordinary C functions
 through the clutch manifest, without a Slug-aware C adapter. They are the only
 native clutch form: they replaced the 0.13 C FFI prototype, which has been
-removed, and `slug.io.fs`, `slug.db.sqlite`, and `slug.core` use them. The
+removed, and `slug-io-fs`, `slug-db-sqlite`, and `slug-core` use them. The
 contract is set by these decision records:
 
 - [Typed native calls](../decisions/2026-10-10-typed-native-calls.md);

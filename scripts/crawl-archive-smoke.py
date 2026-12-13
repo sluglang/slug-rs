@@ -3,7 +3,7 @@
 
     python3 -I scripts/crawl-archive-smoke.py SLUG [--home DIR]
 
-Packs `clutch/slug.games.crawl.clutch` with `SLUG pack` into a scratch
+Packs `clutch/slug-games-crawl.clutch` with `SLUG pack` into a scratch
 directory, runs the archive's default program from another scratch
 directory with a fresh database and a free port, fetches its first page,
 and stops it. `--home` is the `$SLUG_HOME` to run with, by default this
@@ -19,7 +19,7 @@ import time
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLUTCH = os.path.join(ROOT, "clutch", "slug.games.crawl.clutch")
+CLUTCH = os.path.join(ROOT, "clutch", "slug-games-crawl.clutch")
 
 
 def main():

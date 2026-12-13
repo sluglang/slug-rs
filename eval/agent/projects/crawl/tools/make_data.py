@@ -18,7 +18,7 @@ import re
 
 PROJECT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(PROJECT))))
-RTEXT = os.path.join(REPO, "clutch/slug.arcade.clutch/native/vendor/raylib/src/rtext.c")
+RTEXT = os.path.join(REPO, "clutch/slug-arcade.clutch/native/vendor/raylib/src/rtext.c")
 
 HEIGHT = 10
 DIVISOR = 1

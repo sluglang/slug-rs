@@ -53,9 +53,9 @@ fn platform() -> &'static str {
 
 /// Builds the current `SQLite` clutch into a repository in `directory`.
 fn sqlite_clutch(directory: &TemporaryDirectory) -> ClutchRepository {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clutch/slug.db.sqlite.clutch");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clutch/slug-db-sqlite.clutch");
     let repository = directory.path().join("clutch");
-    let root = repository.join("slug.db.sqlite.clutch");
+    let root = repository.join("slug-db-sqlite.clutch");
     for file in [
         "clutch.toml",
         "modules/sqlite.slug",
@@ -72,9 +72,9 @@ fn sqlite_clutch(directory: &TemporaryDirectory) -> ClutchRepository {
     fs::write(
         repository.join("manifest.toml"),
         "[modules]\n\
-         \"slug.db.sqlite\" = \"slug.db.sqlite.clutch\"\n\
-         \"slug.db.sqlite.statement\" = \"slug.db.sqlite.clutch\"\n\
-         \"slug.db.sqlite.transaction\" = \"slug.db.sqlite.clutch\"\n",
+         \"slug.db.sqlite\" = \"slug-db-sqlite.clutch\"\n\
+         \"slug.db.sqlite.statement\" = \"slug-db-sqlite.clutch\"\n\
+         \"slug.db.sqlite.transaction\" = \"slug-db-sqlite.clutch\"\n",
     )
     .expect("write repository manifest");
     let manifest = NativeManifest::from_clutch_source(

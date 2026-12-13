@@ -1,7 +1,7 @@
 //! Gives the executables' main thread the 8 MiB stack macOS and Linux already give it. Windows
 //! reserves 1 MiB, which the type checker's recursion outgrows in debug builds. The CLI stays on
 //! the main thread, rather than moving to a spawned thread with a larger stack, because native
-//! clutches such as `slug.arcade` open windows, which macOS allows only on the main thread.
+//! clutches such as `slug-arcade` open windows, which macOS allows only on the main thread.
 
 const STACK_BYTES: u32 = 8 * 1024 * 1024;
 

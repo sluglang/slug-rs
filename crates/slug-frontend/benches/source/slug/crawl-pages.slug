@@ -1,4 +1,4 @@
-// Crawl, the slug.games.crawl clutch as it ships: its web front end starts a
+// Crawl, the slug-games-crawl clutch as it ships: its web front end starts a
 // world from seed 9, a player joins and walks for 60 ticks, and the page
 // HTMX would be sent is rendered through slug.text.mustache after each.
 val web = import("slug.games.crawl.web")

@@ -1,4 +1,4 @@
-// Crawl, the slug.games.crawl clutch as it ships: two players join a fresh
+// Crawl, the slug-games-crawl clutch as it ships: two players join a fresh
 // world from seed 6 and walk it for 300 ticks, the monsters and regions
 // acting as they do when the web front end ticks, and the first player's
 // view of the surface around them is drawn.

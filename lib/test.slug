@@ -47,12 +47,12 @@ val clutchName = fn(path:str):str {
     directory[0:len(directory) - len(suffix)]
 }
 
-// A test file's module name: the clutch's name, then the file's path without
-// `.slug`, with `/` as `.`.
+// A test file's module name: the clutch's name, with `-` as `_`, then the
+// file's path without `.slug`, with `/` as `.`.
 val testModuleName = fn(clutch:str, file:str):str {
     val stem = if (len(file) > 5 && file[len(file) - 5:] == ".slug") { file[0:len(file) - 5] } else { file }
     val dotted = join(chars(stem) /> map(fn(c) { if (c == "/") { "." } else { c } }))
-    clutch + "." + dotted
+    join(chars(clutch) /> map(fn(c) { if (c == "-") { "_" } else { c } })) + "." + dotted
 }
 
 val map = fn<T, U>(items:list<T>, f:fn<U, T>):list<U> {

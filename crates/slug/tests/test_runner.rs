@@ -42,7 +42,7 @@ impl Home {
             NEXT_HOME.fetch_add(1, Ordering::Relaxed)
         ));
         let repository = home.join("clutch");
-        for clutch in ["slug.core.clutch", "slug.io.fs.clutch"] {
+        for clutch in ["slug-core.clutch", "slug-io-fs.clutch"] {
             copy_directory(
                 &workspace_root().join("clutch").join(clutch),
                 &repository.join(clutch),
@@ -54,8 +54,8 @@ impl Home {
             .lines()
             .filter(|line| {
                 line.starts_with('[')
-                    || line.ends_with("\"slug.core.clutch\"")
-                    || line.ends_with("\"slug.io.fs.clutch\"")
+                    || line.ends_with("\"slug-core.clutch\"")
+                    || line.ends_with("\"slug-io-fs.clutch\"")
             })
             .fold(String::new(), |mut manifest, line| {
                 let _ = writeln!(manifest, "{line}");
@@ -156,11 +156,11 @@ fn runs_test_and_test_with_declarations_and_reports_failures() {
 #[test]
 fn passes_the_core_clutch_and_needs_the_permission() {
     let home = Home::new("export val one = 1\n", "@test\nval ok = fn() { true }\n");
-    let output = home.run(true, &["demo.clutch", "slug.core.clutch"]);
+    let output = home.run(true, &["demo.clutch", "slug-core.clutch"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
     assert!(
-        stdout.starts_with("demo: 1 passed, 0 failed\nslug.core: "),
+        stdout.starts_with("demo: 1 passed, 0 failed\nslug-core: "),
         "{stdout}"
     );
     assert!(stdout.ends_with(" passed, 0 failed\n"), "{stdout}");

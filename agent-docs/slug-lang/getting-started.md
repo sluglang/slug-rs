@@ -80,13 +80,13 @@ slug remove <label>
 `project.toml` pins each dependency by hash:
 
 ```toml
-[dependencies."slug.core"]
+[dependencies.slug-core]
 url = "..."
 sha256 = "..."
 ```
 
 A project imports only from the clutches it pins itself, not from what they
-depend on, so one that imports `slug.std` pins `slug.core`; `slug init` writes
+depend on, so one that imports `slug.std` pins `slug-core`; `slug init` writes
 that. An import that fails for this reason names the `slug add` to run. Adding
 a dependency or fetching one uses the network; ask before doing either, as for
 any change to the environment. Do not edit hashes by hand.

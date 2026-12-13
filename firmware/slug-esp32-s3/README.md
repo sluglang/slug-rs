@@ -2,7 +2,7 @@
 
 This standalone package cross-compiles
 [`programs/blink.slug`](programs/blink.slug) and the selected
-`slug.embedded` source contracts through a desktop build dependency into a
+`slug-embedded` source contracts through a desktop build dependency into a
 closed version-1 `.cslug` artifact in `OUT_DIR`. Firmware embeds, bounds-checks,
 and executes that artifact through the shared `no_std + alloc` VM on an
 ESP32-S3. It exposes a bounded set of safe, push-pull GPIO outputs and the

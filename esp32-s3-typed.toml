@@ -15,17 +15,17 @@ entries_per_table = 512
 
 [[providers]]
 module = "slug.builtin"
-contract = "clutch/slug.embedded.clutch/modules/builtin.slug"
+contract = "clutch/slug-embedded.clutch/modules/builtin.slug"
 library = "slug-esp32-s3::builtin"
 
 [[providers]]
 module = "slug.gpio"
-contract = "clutch/slug.embedded.clutch/modules/gpio.slug"
+contract = "clutch/slug-embedded.clutch/modules/gpio.slug"
 library = "slug-esp32-s3::gpio"
 
 [[providers]]
 module = "slug.time"
-contract = "clutch/slug.embedded.clutch/modules/time.slug"
+contract = "clutch/slug-embedded.clutch/modules/time.slug"
 library = "slug-esp32-s3::time"
 
 [[providers]]

@@ -38,7 +38,7 @@ Beside those, the release holds one `<name>-<version>.clutch` for each clutch
 in `CLUTCHES` of `scripts/publish-clutches.py`, carrying the native library of
 every platform built for it, and the `catalogue.toml` that pins them by
 address and hash. A clutch that imports another pins the archive of the same
-release. `slug.embedded` and `slug.games.crawl` are not published
+release. `slug-embedded` and `slug-games-crawl` are not published
 ([the decision](../decisions/2026-12-12-project-pins-and-catalogue.md)).
 
 The workflow builds each platform's libraries first (`libraries`), packs the
@@ -47,8 +47,8 @@ archive with that catalogue (`build`).
 
 `SHA256SUMS` lists the hash of every archive and of the catalogue.
 
-Known gaps: the Windows archive has no native `slug.db.sqlite` or
-`slug.arcade`, and the binaries are not yet signed, so macOS quarantines a
+Known gaps: the Windows archive has no native `slug-db-sqlite` or
+`slug-arcade`, and the binaries are not yet signed, so macOS quarantines a
 downloaded archive (`xattr -dr com.apple.quarantine slug-<version>-<platform>`
 clears it).
 
@@ -71,7 +71,7 @@ clears it).
    a pre-release suffix, such as `v0.2.0-rc.1`, drafts a pre-release.
 4. Review the draft on GitHub and publish it. The catalogue's addresses work
    only once the release is published. Then check one from a new project:
-   `slug init` and `slug add slug.core` with the released `slug`, and an empty
+   `slug init` and `slug add slug-core` with the released `slug`, and an empty
    `SLUG_ROOT`.
 
 Each archive is checked unpacked, run from outside the checkout with

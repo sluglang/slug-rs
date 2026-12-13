@@ -13,7 +13,7 @@ Targeted cases build their snapshots from seed 1's first level (and a few
 others) with helpers below; bot cases come from tools/bot.py.
 
 Usage: make_cases.py   (needs the release slug build and the staged
-slug.arcade clutch; $SLUG overrides the binary)
+slug-arcade clutch; $SLUG overrides the binary)
 """
 
 import json

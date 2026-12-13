@@ -87,7 +87,7 @@ export val commands = fn(game:map, keys:list):map {
 
 ## Write the tests as a program
 
-`slug.test` (see [its source](../../clutch/slug.core.clutch/modules/test.slug)) has `assertEqual`,
+`slug.test` (see [its source](../../clutch/slug-core.clutch/modules/test.slug)) has `assertEqual`,
 `assertTrue`, `assertThrows`, and the rest; a failed assertion throws an
 error holding the expected and actual values. A test program imports the
 module, builds the states it needs (a new game, or a snapshot parsed from
@@ -218,4 +218,4 @@ only an exit status.
 
 Installed clutches can also tag functions with `@test` and `@testWith` and
 run them with `slug test`; see `slug.test`'s source,
-`clutch/slug.core.clutch/modules/test.slug`.
+`clutch/slug-core.clutch/modules/test.slug`.

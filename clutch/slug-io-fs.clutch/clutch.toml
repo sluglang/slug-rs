@@ -1,4 +1,4 @@
-name = "slug.io.fs"
+name = "slug-io-fs"
 version = "0.7.0"
 
 [modules]

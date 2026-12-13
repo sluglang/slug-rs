@@ -37,7 +37,7 @@ descriptor.
 
 The embedded profile provides the ordinary builtins: `Error`, `print`,
 `println`, `len`, `keys`, `chan`, and `close`, declared by the target's
-contract, `clutch/slug.embedded.clutch/modules/builtin.slug`. The VM defines
+contract, `clutch/slug-embedded.clutch/modules/builtin.slug`. The VM defines
 `Error`; the board package registers the functions, and the firmware build
 fails when they differ from the contract. As on the desktop, the contract is
 never run or carried in the artifact, and programs do not import it.

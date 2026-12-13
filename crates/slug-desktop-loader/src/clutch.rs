@@ -1488,10 +1488,12 @@ fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String>
     let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
     };
+    // A name may hold `-`, so the file name is matched against the manifest
+    // rather than split.
+    let base = format!("{name}-{version}");
     let platform = stem
-        .split_once('-')
-        .and_then(|(_, rest)| rest.split_once('-'))
-        .map(|(_, platform)| platform)
+        .strip_prefix(&base)
+        .and_then(|rest| rest.strip_prefix('-'))
         .filter(|platform| supported_platform(platform));
     let expected = match platform {
         // Such a name promises that platform's library and no other.
@@ -1506,9 +1508,9 @@ fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String>
                     "the archive is named for `{platform}`, so it must embed that platform's library and no other"
                 ));
             }
-            format!("{name}-{version}-{platform}")
+            format!("{base}-{platform}")
         }
-        None => format!("{name}-{version}"),
+        None => base,
     };
     if stem != expected {
         return Err(format!(
@@ -1697,9 +1699,11 @@ type Identity = (Option<String>, Option<ClutchVersion>, Option<ClutchVersion>);
 fn parse_identity(table: &toml::map::Map<String, toml::Value>) -> Result<Identity, String> {
     let name = optional_string(table, "name")?;
     if let Some(name) = &name
-        && !valid_module_name(name)
+        && !valid_clutch_name(name)
     {
-        return Err(format!("`name` `{name}` is not a valid module name"));
+        return Err(format!(
+            "`name` `{name}` is not a valid clutch name: use dotted parts of letters, digits, `_`, and `-`, none starting with `-`"
+        ));
     }
     let version = optional_string(table, "version")?
         .map(|text| {
@@ -1790,7 +1794,7 @@ fn parse_tests(value: &toml::Value) -> Result<Vec<String>, String> {
 /// Each test file's import name, with the clutch root and the file's path:
 /// the clutch's name, `clutch`, followed by the
 /// file's path without `.slug`, with `/` written as `.`, so
-/// `tests/string.slug` in `slug.core.clutch` is `slug.core.tests.string`.
+/// `tests/string.slug` in `slug-core.clutch` is `slug_core.tests.string`.
 /// Only the path's form is checked here; the file is read when the module
 /// resolves, as a module's source is.
 fn test_modules(
@@ -1823,7 +1827,8 @@ fn test_modules(
                 .map(|component| component.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join(".");
-            let name = format!("{clutch}.{module}");
+            // A module name holds no `-`, which a clutch's name may.
+            let name = format!("{}.{module}", clutch.replace('-', "_"));
             if !valid_module_name(&name) {
                 return Err(format!(
                     "test file `{file}` would be module `{name}`, which is not a valid module name"
@@ -1966,7 +1971,7 @@ pub fn current_platform() -> Result<&'static str, String> {
     }
 }
 
-fn supported_platform(platform: &str) -> bool {
+pub(crate) fn supported_platform(platform: &str) -> bool {
     matches!(
         platform,
         "macos-aarch64" | "macos-x86_64" | "linux-x86_64" | "windows-x86_64"
@@ -2136,7 +2141,15 @@ fn string<'a>(
         .ok_or_else(|| format!("`{key}` in {context} must be a string"))
 }
 
-/// Whether `name` is a dotted module name, as a clutch's or project's is.
+/// Whether `name` can name a clutch or project: a module name whose parts
+/// may also hold `-` after their first character.
+#[must_use]
+pub fn valid_clutch_name(name: &str) -> bool {
+    name.split('.')
+        .all(|part| !part.starts_with('-') && valid_module_name(&part.replace('-', "_")))
+}
+
+/// Whether `name` is a dotted module name.
 #[must_use]
 pub fn valid_module_name(name: &str) -> bool {
     name.split('.').all(|part| {

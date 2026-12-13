@@ -1,4 +1,4 @@
-name = "slug.text.mustache"
+name = "slug-text-mustache"
 version = "0.7.0"
 
 [modules]

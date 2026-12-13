@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 cases = json.loads((HERE / "cases.json").read_text())["cases"]
-out = HERE.parents[3] / "clutch/slug.core.clutch/tests/json_suite.slug"
+out = HERE.parents[3] / "clutch/slug-core.clutch/tests/json_suite.slug"
 
 def lit(s):
     r = []
