@@ -5,7 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
@@ -38,13 +38,6 @@ pub use clutch::{
 pub use dynamic_library::NativeLibraryError;
 use slug_native_adapter::TextResults;
 
-/// The clutches a project declares, and the others already warned of.
-#[derive(Debug)]
-struct Declared {
-    names: BTreeSet<String>,
-    warned: RefCell<BTreeSet<String>>,
-}
-
 /// Filesystem resolver for an explicitly configured desktop module search path.
 #[derive(Clone, Debug)]
 pub struct DesktopResolver {
@@ -60,8 +53,6 @@ pub struct DesktopResolver {
     /// What the installation's catalogue offers beyond the repository.
     catalogue: Option<Rc<catalogue::CatalogueUse>>,
     dependency_scopes: Option<Rc<resolve::DependencyScopes>>,
-    /// In a project, the clutches it declares, and those already warned of.
-    declared: Option<Rc<Declared>>,
     activation_sources: Rc<RefCell<HashMap<ModuleActivationLease, ClutchPluginSource>>>,
     activation_state: Rc<RefCell<DesktopActivationState>>,
     /// Text-result switches of each staged typed activation.
@@ -191,7 +182,6 @@ impl DesktopResolver {
             clutch_repository,
             catalogue: None,
             dependency_scopes: None,
-            declared: None,
             activation_sources: Rc::new(RefCell::new(HashMap::new())),
             activation_state: Rc::new(RefCell::new(DesktopActivationState::default())),
             typed_text_results: Rc::new(RefCell::new(HashMap::new())),
@@ -204,43 +194,6 @@ impl DesktopResolver {
     pub fn with_dependency_scopes(mut self, scopes: resolve::DependencyScopes) -> Self {
         self.dependency_scopes = Some(Rc::new(scopes));
         self
-    }
-
-    /// Warns when the project's own code imports from a clutch directory
-    /// whose clutch is not among `declared`, since `slug pack` will refuse it.
-    /// Takes effect with a project root.
-    #[must_use]
-    pub fn warning_of_undeclared(mut self, declared: BTreeSet<String>) -> Self {
-        self.declared = Some(Rc::new(Declared {
-            names: declared,
-            warned: RefCell::default(),
-        }));
-        self
-    }
-
-    fn warn_undeclared(&self, request: ModuleRequest<'_>, provider: &clutch::ClutchRoot) {
-        let (Some(state), Some(project), Some(importer)) =
-            (&self.declared, &self.project_root, request.importer)
-        else {
-            return;
-        };
-        let importer = Path::new(importer.as_str());
-        let own = fs::canonicalize(importer).ok().is_some_and(|importer| {
-            fs::canonicalize(project).is_ok_and(|project| importer.starts_with(project))
-        });
-        if !own || self.clutch_containing(importer).is_some() || !provider.path().is_dir() {
-            return;
-        }
-        let Declared { names, warned } = &**state;
-        if let Some(name) = provider.clutch_name()
-            && !names.contains(&name)
-            && warned.borrow_mut().insert(name.clone())
-        {
-            eprintln!(
-                "slug: warning: `{name}` is imported from clutch/ but not declared in project.toml; \
-                 `slug pack` will refuse it"
-            );
-        }
     }
 
     /// Consults a catalogue for modules nothing else provides.
@@ -711,7 +664,6 @@ impl DesktopResolver {
         request: ModuleRequest<'_>,
         provider: &clutch::ClutchRoot,
     ) -> Result<(), ModuleLoadError> {
-        self.warn_undeclared(request, provider);
         let Some(scopes) = &self.dependency_scopes else {
             return Ok(());
         };

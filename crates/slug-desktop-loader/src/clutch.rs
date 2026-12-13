@@ -9,7 +9,7 @@ use slug_vm::{NativeDescriptorError, NativeFunction};
 
 use crate::store::{Store, default_root};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt, fs,
     path::{Component, Path, PathBuf},
     rc::Rc,
@@ -170,34 +170,6 @@ impl ClutchRepository {
                 clutch.providers.remove(PRIVATE_MAIN);
                 repository.layer(clutch)
             })
-    }
-
-    /// The names of the clutches indexed here.
-    #[must_use]
-    pub fn clutch_names(&self) -> BTreeSet<String> {
-        self.providers
-            .values()
-            .filter_map(ClutchRoot::clutch_name)
-            .collect()
-    }
-
-    /// Where the clutch named `name` is, when it is indexed here.
-    #[must_use]
-    pub fn path_of_clutch(&self, name: &str) -> Option<&Path> {
-        self.providers
-            .values()
-            .find(|root| root.clutch_name().as_deref() == Some(name))
-            .map(ClutchRoot::path)
-    }
-
-    /// This repository without the modules and test modules of the clutch at
-    /// `path`.
-    #[must_use]
-    pub fn without_path(mut self, path: &Path) -> Self {
-        let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        self.providers.retain(|_, root| root.path() != path);
-        self.tests.retain(|_, (root, _)| root.path() != path);
-        self
     }
 
     /// Combines this repository with `other`, such as a project's over the

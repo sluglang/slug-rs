@@ -2,7 +2,7 @@
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env, fs, io,
     path::{Path, PathBuf},
     rc::Rc,
@@ -649,19 +649,13 @@ pub fn build_default_host_vm(
     );
     let home = slug_home.map(|home| home.join("clutch"));
     let mut clutches = home_repository(home.as_deref())?;
-    // A project's clutches come before the installed ones of the same name,
-    // unless its folder is the installed one, as for a program at
-    // `$SLUG_HOME`.
+    // A project's clutches layer over the installed ones, unless the project
+    // repository is the installed one, as for a program at `$SLUG_HOME`.
     let project = layout.configuration_root().join("clutch");
     if home.as_deref().and_then(|home| fs::canonicalize(home).ok())
         != fs::canonicalize(&project).ok()
     {
-        let own = home_repository(Some(&project))?;
-        clutches = own
-            .clutch_names()
-            .iter()
-            .fold(clutches, |installed, name| installed.without_clutch(name))
-            .layer(own)?;
+        clutches = clutches.layer(home_repository(Some(&project))?)?;
     }
     let mut scopes = None;
     if let Some(project) = layout.project() {
@@ -676,7 +670,6 @@ pub fn build_default_host_vm(
             &dependencies,
             &project.join(PROJECT_FILE),
             Some(project),
-            &BTreeSet::new(),
         )?;
     }
     let mut resolver = DesktopResolver::with_clutch_repository(
@@ -684,14 +677,11 @@ pub fn build_default_host_vm(
         default_library_root(slug_home),
         clutches,
     );
-    if let Some(project) = layout.project() {
-        let declared = scopes.as_ref().map(DependencyScopes::declared);
-        resolver = resolver
-            .with_project_root(project.to_path_buf())
-            .warning_of_undeclared(declared.unwrap_or_default());
-    }
     if let Some(scopes) = scopes {
         resolver = resolver.with_dependency_scopes(scopes);
+    }
+    if let Some(project) = layout.project() {
+        resolver = resolver.with_project_root(project.to_path_buf());
     }
     if let Some(home) = slug_home
         && let Some(catalogue) = read_catalogue(home)?
@@ -726,7 +716,6 @@ fn layer_dependencies(
     dependencies: &BTreeMap<String, Dependency>,
     source: &Path,
     project: Option<&Path>,
-    ignored: &BTreeSet<String>,
 ) -> Result<(ClutchRepository, Option<DependencyScopes>), ClutchRepositoryError> {
     let manifest = |message| ClutchRepositoryError::Manifest {
         path: source.to_path_buf(),
@@ -751,40 +740,14 @@ fn layer_dependencies(
             );
         }
     }
-    let passed_over = resolved
+    // A dependency is used in place of an installed clutch of its name.
+    let clutches = resolved
         .clutches
         .iter()
-        .filter(|clutch| ignored.contains(&clutch.name))
-        .map(|clutch| format!("`{}`", clutch.name))
-        .collect::<Vec<_>>();
-    if !passed_over.is_empty() {
-        eprintln!(
-            "slug: note: packed against the pinned {}, not the source in clutch/",
-            passed_over.join(", ")
-        );
-    }
-    // A clutch directory in a `clutch/` folder stands in for a pinned clutch
-    // of its name, unless a fork was asked for.
-    let mut scopes = resolved.scopes;
-    let mut installed = clutches;
-    let mut pinned = resolved.repository;
-    let mut stood_in = Vec::new();
-    for dependency in &resolved.clutches {
-        if dependency.forked_from.is_some() {
-            installed = installed.without_clutch(&dependency.name);
-        } else if let Some(folder) = installed.path_of_clutch(&dependency.name) {
-            scopes.stand_in(&dependency.path, folder);
-            pinned = pinned.without_path(&dependency.path);
-            stood_in.push(format!("`{}`", dependency.name));
-        }
-    }
-    if !stood_in.is_empty() {
-        eprintln!(
-            "slug: using clutch/ source in place of the pinned {} (not hash-verified)",
-            stood_in.join(", ")
-        );
-    }
-    Ok((installed.layer(pinned)?, Some(scopes)))
+        .fold(clutches, |installed, dependency| {
+            installed.without_clutch(&dependency.name)
+        });
+    Ok((clutches.layer(resolved.repository)?, Some(resolved.scopes)))
 }
 
 /// The clutch directories in the `clutch/` folder `folder`, or none when
@@ -817,7 +780,6 @@ pub fn build_clutch_host_vm(
     let installed = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?;
     clutch_host_vm(
         installed,
-        &BTreeSet::new(),
         clutch,
         info,
         slug_home,
@@ -837,20 +799,13 @@ pub fn build_archive_host_vm(
     clutch: &Path,
     info: &ClutchInfo,
     slug_home: Option<&Path>,
-    source: &Path,
 ) -> Result<(Vm, DesktopLoader), ClutchRepositoryError> {
-    // Named only to say they were passed over.
-    let mut folders = BTreeSet::new();
-    for root in [Some(source), slug_home].into_iter().flatten() {
-        folders.extend(home_repository(Some(&root.join("clutch")))?.clutch_names());
-    }
     let none = ClutchRepository::default();
-    clutch_host_vm(none, &folders, clutch, info, slug_home, &[], "")
+    clutch_host_vm(none, clutch, info, slug_home, &[], "")
 }
 
 fn clutch_host_vm(
     installed: ClutchRepository,
-    ignored: &BTreeSet<String>,
     clutch: &Path,
     info: &ClutchInfo,
     slug_home: Option<&Path>,
@@ -878,7 +833,7 @@ fn clutch_host_vm(
     {
         rebase_dependencies(&mut dependencies, &root);
     }
-    let (clutches, scopes) = layer_dependencies(clutches, &dependencies, clutch, None, ignored)?;
+    let (clutches, scopes) = layer_dependencies(clutches, &dependencies, clutch, None)?;
     let mut resolver =
         DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
             .without_project_modules();

@@ -421,22 +421,22 @@ app can keep its entry in `src/main.slug`.
 A project's `clutch/` folder, at its
 [project root](../language/configuration.md#project-root), and the
 installation's, `$SLUG_HOME/clutch/`, hold two kinds of clutch
-([decision](../decisions/2026-12-13-clutch-directories-stand-in.md)):
+([decision](../decisions/2026-12-13-clutch-folders-need-no-index.md)):
 
-- **Directories** named `<name>.clutch`, holding a `clutch.toml`, are source.
-  A program can import every module and test module in them.
-- **Archives** are a cache. One that is not in the store is taken from here by
-  its hash, whatever its file name, before anything is fetched
+- **Archives** are a cache of published clutches. One that is not in the store
+  is taken from here by its hash, whatever its file name, before anything is
+  fetched
   ([decision](../decisions/2026-12-13-clutch-folders-hold-archives.md)). They
   make nothing importable by themselves. A release ships `slug-core` this way.
+- **Directories** named `<name>.clutch`, holding a `clutch.toml`, are source.
+  A program can import every module and test module in them.
 
-A project's directory comes before the installation's of the same clutch
-name. Either stands in for a pinned clutch of that name, without a hash
-check, and the run says so; `--fork` beats both. When the project's code
-imports from a directory whose clutch it does not declare in
-`[dependencies]`, the run warns that `slug pack` will refuse it. `slug pack`
-ignores the directories and builds against the pins, saying which it passed
-over. Two clutches that provide one module are a startup error naming both.
+A pinned dependency is used in place of a directory of its name. A module or
+test-module name that two directories provide is a startup error naming both,
+so a project cannot replace an installed clutch or one of its modules. When
+the project's folder is the installation's, as for a program in `$SLUG_HOME`,
+it is read once. Running a program loads the native libraries of the clutches
+in the folders.
 
 A source checkout's `clutch/` is its development repository; a release has no
 directories there, and its programs
