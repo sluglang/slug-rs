@@ -52,6 +52,9 @@ pub struct DesktopResolver {
     clutch_repository: ClutchRepository,
     /// What the installation's catalogue offers beyond the repository.
     catalogue: Option<Rc<catalogue::CatalogueUse>>,
+    /// Clutch directories that a project could declare, to say so when one
+    /// provides a module it cannot find.
+    declarable: Option<Rc<ClutchRepository>>,
     dependency_scopes: Option<Rc<resolve::DependencyScopes>>,
     activation_sources: Rc<RefCell<HashMap<ModuleActivationLease, ClutchPluginSource>>>,
     activation_state: Rc<RefCell<DesktopActivationState>>,
@@ -181,6 +184,7 @@ impl DesktopResolver {
             project_root: None,
             clutch_repository,
             catalogue: None,
+            declarable: None,
             dependency_scopes: None,
             activation_sources: Rc::new(RefCell::new(HashMap::new())),
             activation_state: Rc::new(RefCell::new(DesktopActivationState::default())),
@@ -193,6 +197,14 @@ impl DesktopResolver {
     #[must_use]
     pub fn with_dependency_scopes(mut self, scopes: resolve::DependencyScopes) -> Self {
         self.dependency_scopes = Some(Rc::new(scopes));
+        self
+    }
+
+    /// Names, when a module is not found, the directory of `clutches` that
+    /// provides it.
+    #[must_use]
+    pub fn with_declarable(mut self, clutches: ClutchRepository) -> Self {
+        self.declarable = Some(Rc::new(clutches));
         self
     }
 
@@ -781,7 +793,10 @@ impl DesktopResolver {
             hints: self
                 .missing_source_root()
                 .into_iter()
-                .chain(self.catalogue_hint(name))
+                .chain(
+                    self.directory_hint(name)
+                        .or_else(|| self.catalogue_hint(name)),
+                )
                 .collect(),
         }
     }
@@ -790,6 +805,14 @@ impl DesktopResolver {
         self.catalogue
             .as_ref()
             .is_some_and(|used| used.catalogue.entry(clutch).is_some())
+    }
+
+    /// How a project declares the clutch directory that provides `module`.
+    fn directory_hint(&self, module: &str) -> Option<String> {
+        let clutch = self.declarable.as_ref()?.provider(module)?.clutch_name()?;
+        Some(format!(
+            "`{module}` is in clutch/{clutch}.clutch: `slug add {clutch}`"
+        ))
     }
 
     /// How to pin what provides `module`: the command for a project, or the

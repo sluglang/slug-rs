@@ -647,16 +647,15 @@ pub fn build_default_host_vm(
         program_arguments,
         entry_module,
     );
-    let home = slug_home.map(|home| home.join("clutch"));
-    let mut clutches = home_repository(home.as_deref())?;
-    // A project's clutches layer over the installed ones, unless the project
-    // repository is the installed one, as for a program at `$SLUG_HOME`.
-    let project = layout.configuration_root().join("clutch");
-    if home.as_deref().and_then(|home| fs::canonicalize(home).ok())
-        != fs::canonicalize(&project).ok()
-    {
-        clutches = clutches.layer(home_repository(Some(&project))?)?;
-    }
+    // A project imports only what it declares. A script has nowhere to
+    // declare anything, so it imports through the catalogue, and a checkout,
+    // which has none, offers its clutch/ directories instead.
+    let mut clutches = match slug_home {
+        Some(home) if layout.project().is_none() && !home.join(CATALOGUE_FILE).is_file() => {
+            home_repository(Some(&home.join("clutch")))?
+        }
+        _ => ClutchRepository::default(),
+    };
     let mut scopes = None;
     if let Some(project) = layout.project() {
         let dependencies = read_project_dependencies(project).map_err(|message| {
@@ -682,6 +681,11 @@ pub fn build_default_host_vm(
     }
     if let Some(project) = layout.project() {
         resolver = resolver.with_project_root(project.to_path_buf());
+        // Only a hint: a broken directory there is not this run's concern.
+        let folder = slug_home.map(|home| home.join("clutch"));
+        if let Ok(folders) = home_repository(folder.as_deref()) {
+            resolver = resolver.with_declarable(folders);
+        }
     }
     if let Some(home) = slug_home
         && let Some(catalogue) = read_catalogue(home)?

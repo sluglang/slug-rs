@@ -1052,7 +1052,7 @@ fn a_project_directory_can_be_the_fork() {
 }
 
 #[test]
-fn a_dependency_replaces_the_installed_clutch_of_its_name() {
+fn a_project_takes_a_pin_over_an_installed_directory() {
     let root = scratch("dependency-over-installed");
     let installed = root.join("home/clutch/base.clutch");
     let manifest = "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n";
@@ -1095,19 +1095,24 @@ fn a_dependency_replaces_the_installed_clutch_of_its_name() {
             .arg(".")
             .output()
             .expect("run slug");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
     };
-    assert_eq!(run(""), "installed\n");
+    // Undeclared, the installed directory is not the project's to import.
+    let (stdout, stderr) = run("");
+    assert!(
+        stderr.contains("`lib.base` was not found"),
+        "{stdout}{stderr}"
+    );
+    assert!(stderr.contains("`slug add base`"), "{stderr}");
     let pinned = format!(
         "[dependencies.base]\nurl = '{}'\nsha256 = \"{hash}\"\n",
         archive.display()
     );
-    assert_eq!(run(&pinned), "pinned\n");
+    assert_eq!(run(&pinned).0, "pinned\n");
+    assert_eq!(run("[dependencies.base]\n").0, "installed\n");
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
