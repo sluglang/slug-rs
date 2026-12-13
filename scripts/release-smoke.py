@@ -11,11 +11,13 @@ The release's addresses do not work until it is published, so the archives in
 is found by the hash the catalogue pins. Each check is a small program
 importing one catalogue module; those with native libraries call into them, so
 each published library is loaded. `--skip` leaves out modules the platform
-does not ship a native build of. The example projects run as shipped.
+does not ship a native build of. The commands the example projects document run
+on a copy of them.
 """
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +67,17 @@ CHECKS = {
     ),
     "slug.arcade": ('val arcade = import("slug.arcade")\nprintln("loaded")\n', "loaded"),
 }
+
+# The commands of `agent-docs/slug-lang/examples/README.md`: the directory each
+# runs from, its arguments, its exit status, and what its output holds.
+EXAMPLES = (
+    (".", ["hello/src/main.slug"], 0, "Hello, Slug!"),
+    (".", ["modules/src/main.slug"], 0, "Hello, Slug!"),
+    (".", ["modules/tests/all.slug"], 0, "Tests run: 3, Passed: 3, Failures: 0, Errors: 0"),
+    ("files", ["src/main.slug"], 0, "2"),
+    ("files", ["src/main.slug", "--example.lines.path=assets/lines.txt"], 0, "2"),
+    ("files", ["src/main.slug", "--example.lines.path=assets/missing.txt"], 1, ""),
+)
 
 
 def run(command, cwd, environment):
@@ -121,17 +134,19 @@ def main():
                     f"{module}: exit {result.returncode}\n  stdout: {result.stdout.strip()}\n"
                     f"  stderr: {result.stderr.strip()}"
                 )
-        examples = os.path.join(home, "agent-docs", "slug-lang", "examples")
-        for name in sorted(os.listdir(examples)):
-            project = os.path.join(examples, name)
-            if not os.path.isfile(os.path.join(project, "project.toml")):
-                continue
-            result = run([slug, "."], project, environment)
-            if result.returncode == 0:
-                print(f"ok   example {name}")
+        examples = os.path.join(scratch, "examples")
+        shutil.copytree(os.path.join(home, "agent-docs", "slug-lang", "examples"), examples)
+        for directory, arguments, status, expected in EXAMPLES:
+            command = " ".join(arguments)
+            result = run([slug, *arguments], os.path.join(examples, directory), environment)
+            if result.returncode == status and expected in result.stdout:
+                print(f"ok   example {command}")
             else:
-                print(f"FAIL example {name} (exit {result.returncode})")
-                failures.append(f"example {name}: {result.stderr.strip()}")
+                print(f"FAIL example {command} (exit {result.returncode})")
+                failures.append(
+                    f"example {command}: exit {result.returncode}\n"
+                    f"  stdout: {result.stdout.strip()}\n  stderr: {result.stderr.strip()}"
+                )
     if failures:
         sys.exit("release smoke test failed:\n" + "\n".join(failures))
 

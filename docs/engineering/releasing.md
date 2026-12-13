@@ -76,7 +76,7 @@ clears it).
 Each archive is checked unpacked, run from outside the checkout with
 `$SLUG_HOME` unset: `scripts/release-smoke.py` installs the packed clutches
 into a scratch store, then, offline, imports each catalogue module, calls into
-each native library, and runs the example projects.
+each native library, and runs the commands the example projects document.
 
 Running the workflow by hand (Actions → Release → Run workflow), or on a pull
 request that changes the release tooling, is a dry run: it builds and checks
