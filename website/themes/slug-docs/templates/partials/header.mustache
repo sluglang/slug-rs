@@ -1,0 +1,13 @@
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+    <div class="header-inner shell">
+        <a class="brand" href="{{site.base_path}}/" aria-label="{{site.title}} home">
+            <span class="brand-mark" aria-hidden="true">{{data.theme.brand_mark}}</span>
+            {{#data.theme.split_brand}}<span>{{data.theme.brand_primary}} <span class="brand-sub">{{data.theme.brand_secondary}}</span></span>{{/data.theme.split_brand}}{{^data.theme.split_brand}}<span>{{site.title}}</span>{{/data.theme.split_brand}}
+        </a>
+        <nav class="top-nav" aria-label="Main navigation">
+            {{#menus.main}}<a href="{{url}}"{{#active}} aria-current="page"{{/active}}>{{label}}</a>{{/menus.main}}
+        </nav>
+        {{> search}}
+    </div>
+</header>

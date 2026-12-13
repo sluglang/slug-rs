@@ -1,7 +1,6 @@
----
-title: ADR-000 Commit the local native filesystem clutch
-date: 2026-09-07
----
+# Commit the local native filesystem clutch
+
+Date: 2026-09-07
 
 ## Status
 

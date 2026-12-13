@@ -161,7 +161,7 @@ val main = fn() {
 
 Every failure is listed in one run, so you can fix several at once:
 
-```
+```text
 FAIL moves change the position and count: values differ
   expected: [2, 1, 4]
   actual:   [2, 1, 3]
@@ -175,7 +175,7 @@ A test that crashes, here with an index past the end of a list, is listed
 too, then run again, so slug reports the line that failed and the calls that
 led to it, from the test down:
 
-```
+```text
 FAIL moves change the position and count: threw out_of_bounds: list index is out of bounds
 FAIL walls stop the robot: threw out_of_bounds: list index is out of bounds
 running `moves change the position and count` again for its full error:

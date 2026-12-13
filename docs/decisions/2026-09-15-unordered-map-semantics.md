@@ -1,7 +1,6 @@
----
-title: Unordered map semantics
-date: 2026-09-15
----
+# Unordered map semantics
+
+Date: 2026-09-15
 
 ## Status
 

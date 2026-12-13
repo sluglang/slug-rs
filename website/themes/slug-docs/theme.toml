@@ -1,0 +1,15 @@
+format = 1
+context = 1
+name = "slug-docs"
+version = "1.0.0"
+description = "Documentation layouts with search and code-copy controls."
+
+[defaults]
+template = "docs"
+
+[markdown]
+heading_ids = true
+highlight = true
+
+[features]
+search = true

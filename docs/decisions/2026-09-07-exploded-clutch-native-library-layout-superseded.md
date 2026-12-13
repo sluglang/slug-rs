@@ -1,7 +1,6 @@
----
-title: ADR-000 Define the exploded clutch native-library layout
-date: 2026-09-07
----
+# Define the exploded clutch native-library layout
+
+Date: 2026-09-07
 
 ## Status
 

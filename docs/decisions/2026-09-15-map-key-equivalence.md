@@ -1,7 +1,6 @@
----
-title: Map-key equivalence
-date: 2026-09-15
----
+# Map-key equivalence
+
+Date: 2026-09-15
 
 ## Status
 

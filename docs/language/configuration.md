@@ -113,7 +113,7 @@ project root itself is not searched: `src/orble/app.slug` is the module `orble.a
 `project.toml` is not a module. Any program in the project, such as `slug src/main.slug` or `slug tests/all.slug`, reads
 the project's `slug.toml` and imports from its `src/`, wherever it runs from. Every directory but the root is optional
 to have, and none can be renamed. Native code lives in a project clutch under `clutch/` (see
-[Clutches](../reference/clutches.md#repository-index-and-resolution)). With a `name` and `version`, `slug pack` packs
+[Clutches](../reference/clutches.md)). With a `name` and `version`, `slug pack` packs
 the project into one runnable archive (see [packing a project](../reference/clutches.md#packing-a-project)).
 
 With no `project.toml` at or above the entry, the program is in no project: its directory is the module root, holds any

@@ -1,0 +1,25 @@
+title = "Language"
+order = 1
+first = [
+    "language-specification.md",
+    "match-and-destructuring.md",
+    "value-pinning-in-match-patterns.md",
+    "maps.md",
+    "strings.md",
+    "record-types.md",
+    "structs.md",
+    "nominal-types.md",
+    "annotation-checks.md",
+    "variadic-functions-and-spread-syntax.md",
+    "errors.md",
+    "automatic-semicolon-insertion.md",
+    "testing.md",
+    "configuration.md",
+    "standard-input.md",
+    "filesystem.md",
+    "networking.md",
+    "signals.md",
+    "embedded-host-modules.md",
+    "runtime-requirements.md",
+    "deferred-work.md",
+]

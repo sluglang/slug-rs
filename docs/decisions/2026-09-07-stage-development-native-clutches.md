@@ -1,7 +1,6 @@
----
-title: ADR-000 Stage native clutches in development repositories
-date: 2026-09-07
----
+# Stage native clutches in development repositories
+
+Date: 2026-09-07
 
 ## Status
 

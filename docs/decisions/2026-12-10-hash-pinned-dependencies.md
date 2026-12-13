@@ -83,7 +83,7 @@ fallback from one to the other.
 
 A flag replaces a dependency with a local checkout for one invocation:
 
-```
+```sh
 slug run --fork markdown=../markdown .
 slug test --fork markdown=../markdown
 ```
@@ -141,7 +141,7 @@ file under a different name when one is needed.
 
 | Command | Does |
 | ------- | ---- |
-| `slug add <url|name>` | Adds one `[dependencies]` entry, fetching to read the name and hash |
+| `slug add <url\|name>` | Adds one `[dependencies]` entry, fetching to read the name and hash |
 | `slug remove <label>` | Removes that entry |
 | `slug deps tree` | Prints the closure and which module each provides |
 | `slug deps fetch` | Fetches and verifies the closure |

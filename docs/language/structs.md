@@ -16,10 +16,12 @@ separator between them, such as `x: num y: num`, are a parse error: `expected
 comma or newline between struct fields`. Semicolons and consecutive commas do
 not separate fields.
 
-    val User = struct {
-      name,
-      active = true,
-    }
+```slug
+val User = struct {
+  name,
+  active = true,
+}
+```
 
 Default expressions evaluate once, in source order, when the schema expression
 is evaluated. They use the schema expression's lexical environment. Constructed
@@ -46,22 +48,26 @@ A schema declared by name in a module or block is known throughout it, so a
 field annotation may name its own schema or one declared after it, directly or
 through a type alias: a list or a tree of structs is typed.
 
-    val Node = struct { value:num, next:struct<Node>|nil }
+```slug
+val Node = struct { value:num, next:struct<Node>|nil }
 
-    val Leaf = struct { value:num }
-    val Pair = struct { left:Tree, right:Tree }
-    type Tree = struct<Leaf>|struct<Pair>
+val Leaf = struct { value:num }
+val Pair = struct { left:Tree, right:Tree }
+type Tree = struct<Leaf>|struct<Pair>
+```
 
 ## Generic schemas
 
 A schema may take type parameters, written after `struct` as a generic
 function's are after `fn`. Its field annotations name them:
 
-    val Pair = struct<T, U> { first: T, second: U }
-    val Box = struct<T> {
-      value: T
-      tags: list<str> = []
-    }
+```slug
+val Pair = struct<T, U> { first: T, second: U }
+val Box = struct<T> {
+  value: T
+  tags: list<str> = []
+}
+```
 
 A struct of a generic schema `S` has type `struct<S<A, ...>>`, with one type
 argument per parameter; `struct<S>` leaves them unknown, as `list` leaves its
@@ -93,7 +99,9 @@ So a match type constraint may name a generic schema only as `struct<S>`;
 
 Applying a schema to a brace-delimited field list constructs a value:
 
-    val user = User {name: "Slug"}
+```slug
+val user = User {name: "Slug"}
+```
 
 Construction and field-update fields require commas, with an optional trailing comma;
 newlines may follow a comma or precede the closing brace. A missing comma is a
@@ -113,7 +121,9 @@ the ordinary runtime behavior.
 An empty construction used directly as a match subject is parenthesized to
 distinguish its empty field list from the match case block:
 
-    match (Marker {}) { _ => true }
+```slug
+match (Marker {}) { _ => true }
+```
 
 ## Access and equality
 

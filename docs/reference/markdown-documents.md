@@ -39,8 +39,8 @@ Every payload variant of the `Node` enum has `span:Span|nil = nil`:
 | `Text`, `CodeSpan`, `RawHtml` | `text:str` |
 | `SoftBreak`, `HardBreak`, `ThematicBreak` | None |
 | `Emphasis`, `Strong`, `Strikethrough`, `Paragraph`, `BlockQuote`, `Item` | `children:list<Node>` |
-| `Link`, `Image` | `url:str`, `title:str = ""`, `children:list<Node>`, `definition:Span|nil = nil` |
-| `Heading` | `level:num`, `children:list<Node>`, `id:str|nil = nil` |
+| `Link`, `Image` | `url:str`, `title:str = ""`, `children:list<Node>`, `definition:Span\|nil = nil` |
+| `Heading` | `level:num`, `children:list<Node>`, `id:str\|nil = nil` |
 | `CodeBlock` | `text:str`, `info:str = ""` |
 | `List` | `children:list<Node>`, `ordered:bool = false`, `start:num = 1`, `tight:bool = false` |
 | `Table` | `aligns:list<str>`, `head:list<list<Node>>`, `rows:list<list<list<Node>>>` |
