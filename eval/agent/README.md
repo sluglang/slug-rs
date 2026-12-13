@@ -150,6 +150,13 @@ Since 2026-10-18 the Slug prompts also say that single-quoted strings are
 raw, after agents in nearly every Tiny run wrote escapes inside them in their
 own tests. Runs from before then are not comparable on that count.
 
+Since 2026-12-13 agents get each clutch's documentation in
+`slug-docs/clutches/<clutch>/`, and the module sources in `slug-docs/library`
+carry only summaries. A project that asks for a module gets neither its source
+nor its pages (`WITHHELD_MODULES` and `WITHHELD_DOCS`). Runs from before then
+are not comparable with later ones: they read the library's documentation from
+the sources, and had three clutch pages.
+
 ## Running
 
 ```sh
