@@ -427,7 +427,13 @@ directory or [archive](#archives):
 "slug.io.fs" = "slug-io-fs.clutch"
 ```
 
-This installed repository is a source checkout's; a release ships none, and
+An archive in a project's `clutch/`, or else the installation's, is taken
+there by its hash before anything is fetched, whatever its file name, and is
+then kept in the store
+([decision](../decisions/2026-12-13-clutch-folders-hold-archives.md)). A
+release ships `slug-core` that way.
+
+This installed repository is a source checkout's; a release has none, and
 its programs [pin](../decisions/2026-12-12-project-pins-and-catalogue.md) what
 they import. Only clutches named by this file are importable. A target must remain inside
 the repository, end in `.clutch`, be a directory or an archive, and declare the same module identity in its

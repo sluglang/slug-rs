@@ -49,13 +49,48 @@ pub fn default_root() -> Result<PathBuf, String> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Store {
     root: PathBuf,
+    /// `clutch/` folders whose archives are taken before anything is fetched.
+    vendored: Vec<PathBuf>,
 }
 
 impl Store {
     /// A store under `root`, which need not exist yet.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            vendored: Vec::new(),
+        }
+    }
+
+    /// Takes a missing archive from one of `folders`, in order, before
+    /// fetching it. An archive there is known by its hash, whatever its name.
+    #[must_use]
+    pub fn with_vendored(mut self, folders: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.vendored.extend(folders);
+        self
+    }
+
+    /// Whether the archive with `sha256` can be had without fetching it.
+    #[must_use]
+    pub fn holds(&self, sha256: &str) -> bool {
+        self.contains(sha256) || self.vendored_bytes(sha256).is_some()
+    }
+
+    /// The archive with `sha256` among the vendored folders. A file that
+    /// cannot be read, or holds something else, is not it.
+    fn vendored_bytes(&self, sha256: &str) -> Option<Vec<u8>> {
+        self.vendored.iter().find_map(|folder| {
+            let entries = fs::read_dir(folder).ok()?;
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| {
+                    path.extension().is_some_and(|ext| ext == "clutch") && path.is_file()
+                })
+                .filter_map(|path| read_local(path.to_str()?, MAX_DOWNLOAD).ok())
+                .find(|bytes| sha256_hex(bytes) == sha256)
+        })
     }
 
     /// The root this store lives under.
@@ -146,8 +181,9 @@ impl Store {
         Ok(path)
     }
 
-    /// The stored path of `dependency`, fetching and verifying it first when
-    /// it is not stored, unless `offline`.
+    /// The stored path of `dependency`. When it is not stored, it is taken
+    /// from a vendored folder, or else fetched and verified, unless
+    /// `offline`.
     ///
     /// # Errors
     ///
@@ -161,6 +197,9 @@ impl Store {
     ) -> Result<PathBuf, String> {
         if self.contains(&dependency.sha256) {
             return self.path_of(&dependency.sha256);
+        }
+        if let Some(bytes) = self.vendored_bytes(&dependency.sha256) {
+            return self.insert(&bytes, &dependency.sha256);
         }
         if offline {
             return Err(format!(
@@ -389,6 +428,27 @@ mod tests {
         for name in ["../x", "ABC", &"A".repeat(64), ""] {
             assert!(store.path_of(name).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_vendored_archive_is_taken_by_hash_before_fetching() {
+        let root = scratch("vendored");
+        let folder = root.join("clutch");
+        fs::create_dir_all(folder.join("source.clutch")).expect("create folder");
+        fs::write(folder.join("renamed.clutch"), b"wanted").expect("write archive");
+        fs::write(folder.join("other.clutch"), b"other").expect("write archive");
+        let store = Store::new(root.join("root")).with_vendored([root.join("absent"), folder]);
+        let hash = sha256_hex(b"wanted");
+        assert!(!store.contains(&hash) && store.holds(&hash));
+        // Offline, and with an address that could not be fetched.
+        let dependency = Dependency {
+            url: "slug-no-such-file".to_owned(),
+            sha256: hash.clone(),
+        };
+        let path = store.ensure("dep", &dependency, true).expect("vendored");
+        assert_eq!(fs::read(path).expect("stored"), b"wanted");
+        assert!(!store.holds(&sha256_hex(b"absent")));
+        fs::remove_dir_all(root).expect("remove scratch directory");
     }
 
     #[test]

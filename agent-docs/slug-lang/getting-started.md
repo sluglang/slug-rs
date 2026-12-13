@@ -8,7 +8,8 @@ in its `AGENTS.md` unless `slug` on `PATH` is that runner. It is one of:
 
 - A release installation: `<home>/bin/slug`, where `<home>` is the unpacked
   `slug-<version>-<platform>/` directory holding `bin/`, `lib/`, and
-  `catalogue.toml`. It ships no clutches: a project pins the ones it imports
+  `catalogue.toml`. A project pins the clutches it imports; only `slug-core` ships, in `clutch/`,
+  so the others are fetched
   (see [new projects](#new-projects-and-dependencies)). The runner finds its library beside `bin/`, so `SLUG_HOME` should
   be unset or name `<home>`; a `SLUG_HOME` set elsewhere takes precedence.
 - A source checkout: `$SLUG_HOME/target/release/slug`, where `SLUG_HOME` is

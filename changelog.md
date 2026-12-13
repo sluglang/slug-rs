@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A pinned archive found in the project's `clutch/` folder, or the
+  installation's, is used before anything is fetched
+  ([decision](docs/decisions/2026-12-13-clutch-folders-hold-archives.md)).
+  A release ships `slug-core` there, so `slug init` and scripts that need only
+  it work offline.
+
 - **Breaking:** `slug pack` refuses an import that neither the archive nor its
   `[dependencies]` provide, even when an installed clutch does, since the
   archive would not run without it
