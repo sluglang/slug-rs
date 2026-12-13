@@ -65,8 +65,8 @@ slug --diagnostic-format=json src/main.slug
 The runner writes fatal JSON diagnostics to standard error. Program output
 remains separate. Match diagnostics by `code`, not message wording; inspect
 nested `cause` diagnostics when imports or error unwinding wrap a failure.
-See the upstream [diagnostic codes](https://github.com/sluglang/slug-rs/blob/main/docs/reference/diagnostic-codes.md)
-and [diagnostic format](https://github.com/sluglang/slug-rs/blob/main/docs/reference/diagnostics.md).
+See the upstream [diagnostic codes](https://github.com/sluglang/slug-rs/blob/master/docs/reference/diagnostic-codes.md)
+and [diagnostic format](https://github.com/sluglang/slug-rs/blob/master/docs/reference/diagnostics.md).
 Use the installed revision when it differs from upstream `main`.
 
 For a handoff, record the runner path, working directory, command and arguments,

@@ -13,7 +13,7 @@ builds, runtime substitution, or native staging. Source links follow upstream
 
 ## Files — `slug.io.fs`
 
-[Source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.io.fs.clutch/modules/fs.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.io.fs.clutch/modules/fs.slug).
 
 ```text
 resource File
@@ -65,12 +65,12 @@ observe a retained terminal error. Batches contain relative path invalidations,
 not an operation log; `rescan` requires rediscovering all inputs. Exclusions are
 root-relative subtrees using `/`, without empty, `.` or `..` components. Close
 watchers explicitly with `defer`. See the upstream
-[watch contract](https://github.com/sluglang/slug-rs/blob/main/docs/reference/filesystem-watch.md)
+[watch contract](https://github.com/sluglang/slug-rs/blob/master/docs/reference/filesystem-watch.md)
 for overflow, symlinks, root replacement, and cancellation.
 
 ## TCP — `slug.net.tcp`
 
-[Source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.net.tcp.clutch/modules/tcp.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.net.tcp.clutch/modules/tcp.slug).
 `Listener` and `Connection` are exported schema-backed types. Treat them as
 opaque handles and close them explicitly.
 
@@ -98,7 +98,7 @@ cleanup for listeners and connections, including after errors.
 
 ## HTTP server — `slug.net.http`
 
-[Source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.net.http.clutch/modules/http.slug).
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.net.http.clutch/modules/http.slug).
 This is a server API built on TCP, not an HTTP client API.
 
 ```text
@@ -158,7 +158,7 @@ or oversized bodies can throw `http.reject` with a 400, 415, or 413 status.
 
 ## SQLite
 
-[`slug.db.sqlite` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.db.sqlite.clutch/modules/sqlite.slug):
+[`slug.db.sqlite` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.db.sqlite.clutch/modules/sqlite.slug):
 
 ```text
 resource Database
@@ -188,7 +188,7 @@ numbers, strings, and bytes. Rows map SQL NULL to `nil`, integer/real to
 `num`, text to `str`, and blobs to `bytes`. Failures throw `sqlite.error`
 or `sqlite.bind`. Close prepared statements before their database.
 
-[`slug.db.sqlite.statement` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.db.sqlite.clutch/modules/statement.slug):
+[`slug.db.sqlite.statement` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.db.sqlite.clutch/modules/statement.slug):
 
 ```text
 resource Statement
@@ -202,7 +202,7 @@ Prepared statements can be reused; execution resets them and clears their
 bindings. Register statement cleanup after preparation and database cleanup
 after opening. Closed handles cannot be reused.
 
-[`slug.db.sqlite.transaction` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.db.sqlite.clutch/modules/transaction.slug):
+[`slug.db.sqlite.transaction` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.db.sqlite.clutch/modules/transaction.slug):
 
 ```text
 begin = fn(db:sqlite.Database):num
@@ -217,7 +217,7 @@ the active failure under the ordinary deferred-error rules.
 
 ## Secure randomness and hashing
 
-[`slug.random.secure` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.random.secure.clutch/modules/secure.slug):
+[`slug.random.secure` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.random.secure.clutch/modules/secure.slug):
 
 ```text
 bytes = fn(count:num):bytes
@@ -230,7 +230,7 @@ as twice that many lowercase hex digits. `seed` returns a random 32-bit unsigned
 integer. These use the OS generator and cannot be seeded for replay. Failures
 throw `random.range` or `random.os`.
 
-[`slug.crypto.hash` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.crypto.clutch/modules/hash.slug):
+[`slug.crypto.hash` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.crypto.clutch/modules/hash.slug):
 
 ```text
 resource Sha256
@@ -245,7 +245,7 @@ hex = fn(data:bytes):str
 support incremental input. Finishing twice or updating after finishing throws
 `hash.finished`. `hex` returns lowercase hex text.
 
-[`slug.crypto.schnorr` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.crypto.clutch/modules/schnorr.slug):
+[`slug.crypto.schnorr` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.crypto.clutch/modules/schnorr.slug):
 
 ```text
 verify = fn(publicKey:bytes, message:bytes, signature:bytes):bool
@@ -257,7 +257,7 @@ signatures return `false`. Messages may be any length. It does not export signin
 
 ## Templates and Markdown
 
-[`slug.text.mustache` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.text.mustache.clutch/modules/mustache.slug):
+[`slug.text.mustache` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.text.mustache.clutch/modules/mustache.slug):
 
 ```text
 type Template = {mustache: list<Node>}
@@ -271,7 +271,7 @@ numbers, booleans, and `nil` render; a template looks names up only in maps. Nor
 interpolations insert unescaped content. Missing partials render as empty text;
 malformed templates or partials throw `mustache.syntax`.
 
-[`slug.text.markdown` source](https://github.com/sluglang/slug-rs/blob/main/clutch/slug.text.markdown.clutch/modules/markdown.slug):
+[`slug.text.markdown` source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug.text.markdown.clutch/modules/markdown.slug):
 
 ```text
 type HtmlOptions = {links: list<str>|nil, images: list<str>|nil, rel: str|nil, maxBytes: num|nil, maxDepth: num|nil}
@@ -291,7 +291,7 @@ one node at a time, children first. Rendering validates constructed trees and
 always escapes raw HTML and checks link/image URLs. Heading nodes accept an
 application-assigned `id`; link/image nodes expose resolved destinations and
 source provenance. See the
-[document contract](https://github.com/sluglang/slug-rs/blob/main/docs/reference/markdown-documents.md)
+[document contract](https://github.com/sluglang/slug-rs/blob/master/docs/reference/markdown-documents.md)
 for variants, source spans, and independent tree/output budgets. Internal parser
 helper modules are omitted from this compact reference.
 

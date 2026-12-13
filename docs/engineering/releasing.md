@@ -1,6 +1,7 @@
 # Releasing
 
-Releases publish the Slug CLI as one archive per platform, built by
+Releases publish the Slug CLI as one archive per platform, and the standard
+clutches as clutch archives with a catalogue pinning them, all built by
 `.github/workflows/release.yml`.
 
 ## What a release contains
@@ -19,6 +20,7 @@ slug-<version>-<platform>/
   lib/
   clutch/manifest.toml, clutch/<name>.clutch/
   agent-docs/
+  catalogue.toml
   LICENSE.md, README.md
 ```
 
@@ -32,7 +34,18 @@ application ([agent-docs/README.md](../../agent-docs/README.md)).
 
 `slug` is the profile-guided build (`scripts/pgo-build.py`), and `slug
 --version` names its commit and CI build: `slug-vm 0.2.0 (a1b2c3d, build 57)`.
-`SHA256SUMS` lists every archive's hash.
+Beside those, the release holds one `<name>-<version>.clutch` for each clutch
+in `CLUTCHES` of `scripts/publish-clutches.py`, carrying the native library of
+every platform built for it, and the `catalogue.toml` that pins them by
+address and hash. A clutch that imports another pins the archive of the same
+release. `slug.embedded` and `slug.games.crawl` are not published
+([the decision](../decisions/2026-12-12-project-pins-and-catalogue.md)).
+
+The workflow builds each platform's libraries first (`libraries`), packs the
+clutches from them on one runner (`clutches`), and then builds each platform
+archive with that catalogue (`build`).
+
+`SHA256SUMS` lists the hash of every archive and of the catalogue.
 
 Known gaps: the Windows archive has no native `slug.db.sqlite` or
 `slug.arcade`, and the binaries are not yet signed, so macOS quarantines a
@@ -56,7 +69,10 @@ clears it).
    changelog (`scripts/release-notes.py`), builds and checks each archive,
    and drafts a release with the changelog section as its notes. A tag with
    a pre-release suffix, such as `v0.2.0-rc.1`, drafts a pre-release.
-4. Review the draft on GitHub and publish it.
+4. Review the draft on GitHub and publish it. The catalogue's addresses work
+   only once the release is published. Then check one from a new project:
+   `slug init` and `slug add slug.core` with the released `slug`, and an empty
+   `SLUG_ROOT`.
 
 Each archive is checked unpacked, run from outside the checkout with
 `$SLUG_HOME` unset: `scripts/release-smoke.py` imports each installed module

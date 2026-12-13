@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A catalogue clutch whose name or modules differ from its catalogue entry is
+  no longer left in the store.
+
 - A module's `var` read through its import map now gives the value it has at
   the read: in `[counter.count, counter.bump(), counter.count]` the first item
   no longer shows what `bump` changed. Compiled native code also no longer

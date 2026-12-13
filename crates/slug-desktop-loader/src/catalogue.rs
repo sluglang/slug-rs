@@ -15,7 +15,7 @@ use std::{
 
 use crate::{
     ClutchRepository,
-    clutch::{self, ClutchRoot, Dependency, PRIVATE_MAIN, read_clutch_info},
+    clutch::{self, ClutchInfo, ClutchRoot, Dependency, PRIVATE_MAIN, read_clutch_info},
     resolve::fetch_library,
     store::Store,
 };
@@ -130,38 +130,54 @@ impl Catalogue {
     /// # Errors
     ///
     /// Returns a message when `name` is not listed, it cannot be fetched or
-    /// fails its hash, or its name or modules differ from the entry's.
+    /// fails its hash, or its name or modules differ from the entry's. An
+    /// archive fetched here that differs is not left in the store.
     pub fn fetch(&self, name: &str, store: &Store, offline: bool) -> Result<PathBuf, String> {
         let entry = self
             .entry(name)
             .ok_or_else(|| format!("`{name}` is not in the catalogue"))?;
+        let stored = store.contains(&entry.dependency.sha256);
         let path = store.ensure(name, &entry.dependency, offline)?;
         let context = |message| format!("catalogue clutch `{name}`: {message}");
-        let info = read_clutch_info(&path).map_err(context)?;
-        if info.name != name {
-            return Err(context(format!("the archive is `{}`", info.name)));
-        }
+        let info = match check_entry(&path, name, entry) {
+            Ok(info) => info,
+            Err(message) => {
+                if !stored {
+                    store.remove(&entry.dependency.sha256)?;
+                }
+                return Err(context(message));
+            }
+        };
         if let Some(native) = &info.native {
             fetch_library(native, name, store, offline).map_err(context)?;
         }
-        let repository =
-            ClutchRepository::from_clutch(&path).map_err(|error| context(error.to_string()))?;
-        let mut provided = repository
-            .module_names()
-            .filter(|module| *module != PRIVATE_MAIN)
-            .collect::<Vec<_>>();
-        provided.sort_unstable();
-        let mut listed = entry.modules.iter().map(String::as_str).collect::<Vec<_>>();
-        listed.sort_unstable();
-        if provided != listed {
-            return Err(context(format!(
-                "the catalogue lists the modules {}, but the archive provides {}",
-                listed.join(", "),
-                provided.join(", ")
-            )));
-        }
         Ok(path)
     }
+}
+
+/// What the archive at `path` says it is, when that is what `entry` lists
+/// under `name`.
+fn check_entry(path: &Path, name: &str, entry: &CatalogueEntry) -> Result<ClutchInfo, String> {
+    let info = read_clutch_info(path)?;
+    if info.name != name {
+        return Err(format!("the archive is `{}`", info.name));
+    }
+    let repository = ClutchRepository::from_clutch(path).map_err(|error| error.to_string())?;
+    let mut provided = repository
+        .module_names()
+        .filter(|module| *module != PRIVATE_MAIN)
+        .collect::<Vec<_>>();
+    provided.sort_unstable();
+    let mut listed = entry.modules.iter().map(String::as_str).collect::<Vec<_>>();
+    listed.sort_unstable();
+    if provided != listed {
+        return Err(format!(
+            "the catalogue lists the modules {}, but the archive provides {}",
+            listed.join(", "),
+            provided.join(", ")
+        ));
+    }
+    Ok(info)
 }
 
 /// What a resolver does with a catalogue.

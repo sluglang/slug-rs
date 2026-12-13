@@ -10,6 +10,9 @@ staged in `clutch/<name>.clutch/native/<platform>/` (see
 just packed, the standard clutches it imports. `catalogue.toml` lists each
 archive's address under `--url-prefix`, its hash, and its modules.
 
+`--out` must be absent or empty; only the default,
+`target/release-clutches`, is cleared first.
+
 With `--platforms`, every one of those a clutch lists must be staged, and the
 others are left out. Without it, whatever is staged is packed, which is for
 trying this locally. Packing runs offline, so an import of a clutch not
@@ -24,6 +27,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 
 # The clutches published, each after those it imports. `slug.embedded` is for
 # firmware builds, and its `slug.time` would collide with `slug.core`'s;
@@ -114,11 +118,19 @@ def toml_string(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def clear(out):
+    """An `--out` that this run may write: absent, empty, or the default."""
+    if out == DEFAULT_OUT:
+        shutil.rmtree(out, ignore_errors=True)
+    elif os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
+        sys.exit(f"--out {out} is not an empty directory")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--slug", required=True, help="the `slug` executable that packs")
     parser.add_argument("--url-prefix", required=True, help="where the archives will be downloaded from")
-    parser.add_argument("--out", default=os.path.join(ROOT, "target/release-clutches"))
+    parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--platforms", help="comma-separated platforms every listed library must cover")
     options = parser.parse_args()
 
@@ -127,7 +139,7 @@ def main():
     platforms = set(options.platforms.split(",")) if options.platforms else None
     out = os.path.abspath(options.out)
     work = os.path.join(out, "work")
-    shutil.rmtree(out, ignore_errors=True)
+    clear(out)
     shutil.copytree(os.path.join(ROOT, "lib"), os.path.join(work, "home", "lib"))
     env = dict(
         os.environ,

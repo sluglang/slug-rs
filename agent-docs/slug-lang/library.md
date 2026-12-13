@@ -10,7 +10,7 @@ confirmation before staging native clutches or changing the installation.
 
 Use the installed sources or the matching revision of the
 [public repository](https://github.com/sluglang/slug-rs). Its
-[`clutch/manifest.toml`](https://github.com/sluglang/slug-rs/blob/main/clutch/manifest.toml)
+[`clutch/manifest.toml`](https://github.com/sluglang/slug-rs/blob/master/clutch/manifest.toml)
 maps module names to clutches; each clutch's `clutch.toml` maps modules to
 source files. Read the exported declarations, their documentation, and nearby
 tests. Keep the signature's argument order, labels, defaults, nilability, and
