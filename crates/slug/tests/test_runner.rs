@@ -2,9 +2,7 @@
 //! installed in a temporary `SLUG_HOME`.
 
 use std::{
-    env,
-    fmt::Write as _,
-    fs,
+    env, fs,
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -48,24 +46,6 @@ impl Home {
                 &repository.join(clutch),
             );
         }
-        // The repository's index, limited to the two clutches copied here.
-        let manifest = fs::read_to_string(workspace_root().join("clutch/manifest.toml"))
-            .expect("read repository manifest")
-            .lines()
-            .filter(|line| {
-                line.starts_with('[')
-                    || line.ends_with("\"slug-core.clutch\"")
-                    || line.ends_with("\"slug-io-fs.clutch\"")
-            })
-            .fold(String::new(), |mut manifest, line| {
-                let _ = writeln!(manifest, "{line}");
-                manifest
-            });
-        fs::write(
-            repository.join("manifest.toml"),
-            format!("{manifest}\"demo.lib\" = \"demo.clutch\"\n"),
-        )
-        .expect("write repository manifest");
         let demo = repository.join("demo.clutch");
         fs::create_dir_all(demo.join("modules")).expect("create demo modules");
         fs::create_dir_all(demo.join("tests")).expect("create demo tests");

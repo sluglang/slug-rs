@@ -202,11 +202,6 @@ fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
         format!("{manifest}\n[tests]\nfiles = [\"tests/hello.slug\"]\n").into_bytes(),
     );
     write_directory(&home.join("clutch/my-demo.clutch"), &installed);
-    fs::write(
-        home.join("clutch/manifest.toml"),
-        "[modules]\n\"demo.hello\" = \"my-demo.clutch\"\n\"demo.greet\" = \"my-demo.clutch\"\n\"demo.fail\" = \"my-demo.clutch\"\n",
-    )
-    .expect("write home repository");
     let run = |clutch: &Path| {
         let output = slug()
             .current_dir(&work)
@@ -541,11 +536,6 @@ fn pack_refuses_projects_an_archive_cannot_hold() {
     );
 
     write_project(&project, "name = \"demo\"\nversion = \"1.0.0\"\n");
-    fs::create_dir_all(project.join("clutch")).expect("create project repository");
-    fs::write(project.join("clutch/manifest.toml"), "[modules]\n").expect("write manifest");
-    let (status, _, stderr) = pack(&project, &out);
-    assert_eq!(status, Some(1));
-    assert!(stderr.contains("indexes its own clutches"), "{stderr}");
 
     let (status, _, stderr) = pack(&root.join("work"), &out);
     assert_eq!(status, Some(1));
@@ -738,11 +728,6 @@ fn pack_refuses_an_import_that_only_an_installed_clutch_provides() {
         ("word.slug".into(), b"export val word = \"w\"\n".to_vec()),
     ]);
     write_directory(&home.join("clutch/word.clutch"), &word);
-    fs::write(
-        home.join("clutch/manifest.toml"),
-        "[modules]\n\"lib.word\" = \"word.clutch\"\n",
-    )
-    .expect("write home repository");
     let app = root.join("app.clutch");
     write_directory(
         &app,
@@ -1067,7 +1052,7 @@ fn a_project_directory_can_be_the_fork() {
 }
 
 #[test]
-fn a_dependency_replaces_the_installed_clutch_of_its_name() {
+fn a_clutch_directory_stands_in_for_a_pinned_clutch_of_its_name() {
     let root = scratch("dependency-over-installed");
     let installed = root.join("home/clutch/base.clutch");
     let manifest = "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n";
@@ -1084,11 +1069,6 @@ fn a_dependency_replaces_the_installed_clutch_of_its_name() {
         .map(|(name, text)| (name.to_owned(), text.into_bytes()))
         .collect(),
     );
-    fs::write(
-        root.join("home/clutch/manifest.toml"),
-        "[modules]\n\"lib.base\" = \"base.clutch\"\n",
-    )
-    .expect("write installed index");
     let (archive, hash) = pack_dependency(
         &root,
         "base",
@@ -1102,32 +1082,80 @@ fn a_dependency_replaces_the_installed_clutch_of_its_name() {
         "val {word} = import(\"lib.base\")\nval main = fn(args:list) { println(word) }\n",
     )
     .expect("write main");
-    let run = |dependencies: &str| {
+    let run = |dependencies: &str, args: &[&str]| {
         fs::write(
             project.join("project.toml"),
-            format!("name = \"app\"\n{dependencies}"),
+            format!("name = \"app\"\nversion = \"1.0.0\"\n{dependencies}"),
         )
         .expect("write project.toml");
         let output = slug()
             .current_dir(&project)
             .env("SLUG_HOME", root.join("home"))
             .env("SLUG_ROOT", root.join("store"))
-            .arg(".")
+            .args(args)
             .output()
             .expect("run slug");
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap()
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "{stderr}");
+        (String::from_utf8(output.stdout).unwrap(), stderr)
     };
-    assert_eq!(run(""), "installed\n");
     let pinned = format!(
         "[dependencies.base]\nurl = '{}'\nsha256 = \"{hash}\"\n",
         archive.display()
     );
-    assert_eq!(run(&pinned), "pinned\n");
+    let stands_in = "using clutch/ source in place of the pinned `base`";
+    let undeclared = "`base` is imported from clutch/ but not declared";
+
+    let (stdout, stderr) = run("", &["."]);
+    assert_eq!(stdout, "installed\n");
+    assert!(stderr.contains(undeclared), "{stderr}");
+
+    let (stdout, stderr) = run(&pinned, &["."]);
+    assert_eq!(stdout, "installed\n");
+    assert!(stderr.contains(stands_in), "{stderr}");
+    assert!(!stderr.contains(undeclared), "{stderr}");
+
+    // The project's own directory comes before the installation's.
+    let manifest = format!("name = \"base\"\nversion = \"0.9.1\"\n{manifest}");
+    write_directory(
+        &project.join("clutch/base.clutch"),
+        &[
+            ("clutch.toml", manifest),
+            ("base.slug", "export val word = \"project\"\n".to_owned()),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.into_bytes()))
+        .collect(),
+    );
+    assert_eq!(run(&pinned, &["."]).0, "project\n");
+
+    // A fork is what was asked for.
+    let fork = root.join("fork/base.clutch");
+    write_directory(
+        &fork,
+        &[
+            (
+                "clutch.toml",
+                "name = \"base\"\nversion = \"1.1.0\"\n[modules]\n\"lib.base\" = { source = \"base.slug\" }\n",
+            ),
+            ("base.slug", "export val word = \"forked\"\n"),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.as_bytes().to_vec()))
+        .collect(),
+    );
+    let flag = format!("base={}", fork.display());
+    let (stdout, stderr) = run(&pinned, &["--fork", &flag, "."]);
+    assert_eq!(stdout, "forked\n");
+    assert!(!stderr.contains(stands_in), "{stderr}");
+
+    // Packing builds against the pin, and says what it passed over.
+    let out = root.join("out");
+    let (_, stderr) = run(&pinned, &["pack", ".", out.to_str().unwrap()]);
+    assert!(
+        stderr.contains("packed against the pinned `base`, not the source in clutch/"),
+        "{stderr}"
+    );
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 

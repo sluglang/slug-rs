@@ -124,16 +124,16 @@ local server executable.
 ### Use the library clutches
 
 Slug's library ships as *clutches*: directories that provide modules, with
-optional native code. `clutch/` holds them, indexed by `clutch/manifest.toml`:
+optional native code. `clutch/` holds them:
 `slug-core.clutch` provides `slug.std`, `slug.string`, `slug.fmt.json`,
 `slug.test`, `slug.time`, `slug.io.stdin`, and more; others provide
 `slug.io.fs`, `slug.net.tcp`, `slug.net.http`, `slug.db.sqlite`,
 `slug.crypto.hash`, `slug.crypto.schnorr`, `slug.text.mustache`, and
-`slug.text.markdown`. A release ships none of them: a project pins those it
+`slug.text.markdown`. A release ships only `slug-core`: a project pins those it
 imports with `slug add`, and a script outside any project fetches them. The
-runner also finds installed clutches through `$SLUG_HOME/clutch/manifest.toml` (an installed `slug` uses
-the directory above its `bin/` when `$SLUG_HOME` is unset), and a project may index its
-own in `clutch/manifest.toml` at its root. Native calls are generated from
+runner also uses the clutch directories in `$SLUG_HOME/clutch/` (an installed
+`slug` uses the directory above its `bin/` when `$SLUG_HOME` is unset) and in
+a project's `clutch/`. Native calls are generated from
 typed manifests. This checkout is also the clutches' development repository,
 so stage their native libraries before a program imports one:
 

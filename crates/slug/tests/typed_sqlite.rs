@@ -69,21 +69,13 @@ fn sqlite_clutch(directory: &TemporaryDirectory) -> ClutchRepository {
             .expect("create clutch directory");
         fs::copy(source.join(file), target).expect("copy SQLite clutch file");
     }
-    fs::write(
-        repository.join("manifest.toml"),
-        "[modules]\n\
-         \"slug.db.sqlite\" = \"slug-db-sqlite.clutch\"\n\
-         \"slug.db.sqlite.statement\" = \"slug-db-sqlite.clutch\"\n\
-         \"slug.db.sqlite.transaction\" = \"slug-db-sqlite.clutch\"\n",
-    )
-    .expect("write repository manifest");
     let manifest = NativeManifest::from_clutch_source(
         &fs::read_to_string(root.join("clutch.toml")).expect("read SQLite manifest"),
     )
     .expect("valid SQLite manifest");
     build_dynamic(&root, &manifest, "slug_db_sqlite", platform())
         .unwrap_or_else(|error| panic!("build SQLite clutch: {error}"));
-    ClutchRepository::from_manifest(&repository).expect("load SQLite repository")
+    ClutchRepository::from_folder(&repository).expect("load SQLite repository")
 }
 
 /// The repository's `lib`, which supplies `slug.builtin` values such as

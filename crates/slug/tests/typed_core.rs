@@ -80,19 +80,6 @@ fn slug_home(directory: &TemporaryDirectory) {
             .expect("create clutch directory");
         fs::copy(source.join(file), target).expect("copy core clutch file");
     }
-    fs::write(
-        repository.join("manifest.toml"),
-        "[modules]\n\
-         \"slug.std\" = \"slug-core.clutch\"\n\
-         \"slug.io.stdin\" = \"slug-core.clutch\"\n\
-         \"slug.os.signal\" = \"slug-core.clutch\"\n\
-         \"slug.math\" = \"slug-core.clutch\"\n\
-         \"slug.string\" = \"slug-core.clutch\"\n\
-         \"slug.bytes\" = \"slug-core.clutch\"\n\
-         \"slug.fmt.toml\" = \"slug-core.clutch\"\n\
-         \"slug.test\" = \"slug-core.clutch\"\n",
-    )
-    .expect("write repository manifest");
     let manifest = NativeManifest::from_clutch_source(
         &fs::read_to_string(root.join("clutch.toml")).expect("read core manifest"),
     )

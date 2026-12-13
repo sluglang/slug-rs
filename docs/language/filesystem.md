@@ -106,9 +106,9 @@ rather than a thrown value.
 
 ## Installation
 
-The CLI installation provides this module through the
-`slug.io.fs` entry in `$SLUG_HOME/clutch/manifest.toml`, which selects the
-`$SLUG_HOME/clutch/slug-io-fs.clutch` clutch. The module is Slug code over typed
+The `slug-io-fs` clutch provides this module: a project pins it with
+`slug add slug-io-fs`, and a source checkout has it in
+`clutch/slug-io-fs.clutch`. The module is Slug code over typed
 native bindings declared in the clutch manifest, with the `events` native
 profile for its replies. The clutch contains its C source and header under
 `native/source/`; `make stage-native-clutches` builds the library for the

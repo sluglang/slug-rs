@@ -145,11 +145,6 @@ fn an_installed_clutch_comes_before_the_catalogues() {
         "export val base = \"installed\"\n",
     )
     .expect("write module");
-    fs::write(
-        fixture.root.join("home/clutch/manifest.toml"),
-        "[modules]\n\"lib.base\" = \"lib.base.clutch\"\n",
-    )
-    .expect("write index");
 
     let script = fixture.script();
     let (ok, stdout, stderr) = run(fixture.slug(&fixture.root.join("work")).arg(&script));

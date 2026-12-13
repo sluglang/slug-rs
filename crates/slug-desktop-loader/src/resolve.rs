@@ -117,6 +117,16 @@ struct Scope {
 }
 
 impl DependencyScopes {
+    /// The names of the project's direct dependencies.
+    #[must_use]
+    pub fn declared(&self) -> BTreeSet<String> {
+        self.project
+            .iter()
+            .filter_map(|path| self.name_of(path))
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The name of the dependency whose archive is at `provider`.
     #[must_use]
     pub fn name_of(&self, provider: &std::path::Path) -> Option<&str> {
@@ -448,10 +458,10 @@ fn explain(
         return format!("dependency `{via}`: {error}");
     };
     let earlier = clutches.iter().find(|clutch| {
-        std::fs::canonicalize(&clutch.path).is_ok_and(|canonical| canonical == first.clutch)
+        std::fs::canonicalize(&clutch.path).is_ok_and(|canonical| canonical == *first)
     });
     let first = earlier.map_or_else(
-        || first.clutch.display().to_string(),
+        || first.display().to_string(),
         |clutch| format!("`{}` ({})", clutch.via, clutch.name),
     );
     format!("module `{module}` is provided by both {first} and `{via}` ({name})")

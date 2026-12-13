@@ -9,7 +9,7 @@ use slug_vm::{NativeDescriptorError, NativeFunction};
 
 use crate::store::{Store, default_root};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt, fs,
     path::{Component, Path, PathBuf},
     rc::Rc,
@@ -28,32 +28,7 @@ pub struct ClutchRepository {
     /// Each indexed clutch's test files, by import name: the clutch root and
     /// the file's path in it, which is read only when the module resolves.
     tests: HashMap<String, TestFile>,
-    /// The repository manifest that indexed each provider and test module,
-    /// for those loaded from one.
-    manifests: HashMap<String, PathBuf>,
     plugin_initializers: HashMap<String, ClutchPluginInitializer>,
-}
-
-/// Where a repository's provider of one module comes from.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ProviderOrigin {
-    /// The repository manifest that indexes it, unless a host built the index.
-    pub manifest: Option<PathBuf>,
-    /// The clutch root.
-    pub clutch: PathBuf,
-}
-
-impl fmt::Display for ProviderOrigin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let directory = self.clutch.file_name().map_or_else(
-            || self.clutch.to_string_lossy(),
-            |name| name.to_string_lossy(),
-        );
-        match &self.manifest {
-            Some(manifest) => write!(f, "`{directory}` in {}", manifest.display()),
-            None => write!(f, "{}", self.clutch.display()),
-        }
-    }
 }
 
 impl fmt::Debug for ClutchRepository {
@@ -62,7 +37,6 @@ impl fmt::Debug for ClutchRepository {
             .debug_struct("ClutchRepository")
             .field("providers", &self.providers)
             .field("tests", &self.tests)
-            .field("manifests", &self.manifests)
             .field("plugin_initializer_count", &self.plugin_initializers.len())
             .finish()
     }
@@ -77,8 +51,8 @@ pub enum ClutchRepositoryError {
     /// Two combined repositories both index `name`.
     LayerConflict {
         name: String,
-        first: ProviderOrigin,
-        second: ProviderOrigin,
+        first: PathBuf,
+        second: PathBuf,
     },
     DuplicatePlugin {
         entry: String,
@@ -106,7 +80,9 @@ impl fmt::Display for ClutchRepositoryError {
                 second,
             } => write!(
                 f,
-                "module `{name}` is provided by both {first} and {second}"
+                "module `{name}` is provided by both {} and {}",
+                first.display(),
+                second.display()
             ),
             Self::DuplicatePlugin { entry } => {
                 write!(f, "clutch plugin entry `{entry}` is already defined")
@@ -161,106 +137,58 @@ impl ClutchRepository {
         })
     }
 
-    /// Loads providers explicitly selected by `root/manifest.toml`.
-    ///
-    /// The repository manifest maps each module identity to a direct relative
-    /// `.clutch` directory. The selected clutch must in turn declare that
-    /// identity in its own manifest.
+    /// Indexes every clutch directory, named `<name>.clutch` and holding a
+    /// `clutch.toml`, in the folder at `root`. Archives there are a cache,
+    /// found by hash, and are not indexed.
     ///
     /// # Errors
     ///
-    /// Returns an error when either manifest cannot be read or is invalid, or
-    /// an indexed clutch is absent or disagrees with the repository index.
-    pub fn from_manifest(root: impl AsRef<Path>) -> Result<Self, ClutchRepositoryError> {
-        let root =
-            fs::canonicalize(root.as_ref()).map_err(|error| ClutchRepositoryError::Read {
-                path: root.as_ref().into(),
-                message: error.to_string(),
-            })?;
-        if !root.is_dir() {
-            return Err(ClutchRepositoryError::Read {
-                path: root,
-                message: "clutch repository must be a directory".into(),
-            });
-        }
-        let repository_manifest_path = root.join("manifest.toml");
-        let repository_source = fs::read_to_string(&repository_manifest_path).map_err(|error| {
-            ClutchRepositoryError::Read {
-                path: repository_manifest_path.clone(),
-                message: error.to_string(),
-            }
-        })?;
-        let indexed = parse_repository_manifest(&repository_source).map_err(|message| {
-            ClutchRepositoryError::Manifest {
-                path: repository_manifest_path.clone(),
-                message,
-            }
-        })?;
-        let mut providers = HashMap::new();
-        let mut tests = HashMap::new();
-        let mut clutches = HashSet::new();
-        for (name, directory) in indexed {
-            let path = clutch_directory(&root, &directory).map_err(|message| {
-                ClutchRepositoryError::Manifest {
-                    path: root.join("manifest.toml"),
-                    message,
-                }
-            })?;
-            let clutch =
-                ClutchRoot::open(&path).map_err(|message| ClutchRepositoryError::Read {
-                    path: path.clone(),
-                    message,
-                })?;
-            let manifest_path = clutch.manifest_location();
-            let source = clutch
-                .read_manifest()
-                .map_err(|error| ClutchRepositoryError::Read {
-                    path: manifest_path.clone(),
-                    message: error.to_string(),
-                })?;
-            let manifest =
-                parse_manifest(&source).map_err(|message| ClutchRepositoryError::Manifest {
-                    path: manifest_path,
-                    message,
-                })?;
-            if !manifest.modules.contains_key(&name) {
-                return Err(ClutchRepositoryError::Manifest {
-                    path: path.join("clutch.toml"),
-                    message: format!("clutch does not provide indexed module `{name}`"),
-                });
-            }
-            if clutches.insert(path.clone()) {
-                let invalid = |message| ClutchRepositoryError::Manifest {
-                    path: path.join("clutch.toml"),
-                    message,
-                };
-                let name_of_clutch = clutch_name(&clutch, &manifest).map_err(invalid)?;
-                for (test, file) in
-                    test_modules(&clutch, &name_of_clutch, &manifest.tests).map_err(invalid)?
-                {
-                    if tests.insert(test.clone(), file).is_some() {
-                        return Err(ClutchRepositoryError::DuplicateProvider { name: test });
-                    }
-                }
-            }
-            if providers.insert(name.clone(), clutch).is_some() {
-                return Err(ClutchRepositoryError::DuplicateProvider { name });
+    /// Returns an error when the folder or a clutch in it cannot be read or
+    /// is invalid, or two provide one module.
+    pub fn from_folder(root: impl AsRef<Path>) -> Result<Self, ClutchRepositoryError> {
+        let root = root.as_ref();
+        let read = |error: std::io::Error| ClutchRepositoryError::Read {
+            path: root.into(),
+            message: error.to_string(),
+        };
+        let mut directories = Vec::new();
+        for entry in fs::read_dir(root).map_err(read)? {
+            let path = entry.map_err(read)?.path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "clutch")
+                && path.join("clutch.toml").is_file()
+            {
+                directories.push(path);
             }
         }
-        if let Some(name) = tests.keys().find(|test| providers.contains_key(*test)) {
-            return Err(ClutchRepositoryError::DuplicateProvider { name: name.clone() });
-        }
-        let manifests = providers
-            .keys()
-            .chain(tests.keys())
-            .map(|name| (name.clone(), repository_manifest_path.clone()))
-            .collect();
-        Ok(Self {
-            providers,
-            tests,
-            manifests,
-            plugin_initializers: HashMap::new(),
-        })
+        directories.sort();
+        directories
+            .into_iter()
+            .try_fold(Self::default(), |repository, path| {
+                let mut clutch = Self::from_clutch(path)?;
+                clutch.providers.remove(PRIVATE_MAIN);
+                repository.layer(clutch)
+            })
+    }
+
+    /// The names of the clutches indexed here.
+    #[must_use]
+    pub fn clutch_names(&self) -> BTreeSet<String> {
+        self.providers
+            .values()
+            .filter_map(ClutchRoot::clutch_name)
+            .collect()
+    }
+
+    /// This repository without the modules and test modules of the clutch at
+    /// `path`.
+    #[must_use]
+    pub fn without_path(mut self, path: &Path) -> Self {
+        let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.providers.retain(|_, root| root.path() != path);
+        self.tests.retain(|_, (root, _)| root.path() != path);
+        self
     }
 
     /// Combines this repository with `other`, such as a project's over the
@@ -291,7 +219,6 @@ impl ClutchRepository {
         }
         self.providers.extend(other.providers);
         self.tests.extend(other.tests);
-        self.manifests.extend(other.manifests);
         self.plugin_initializers.extend(other.plugin_initializers);
         Ok(self)
     }
@@ -339,7 +266,6 @@ impl ClutchRepository {
         Ok(Self {
             providers,
             tests,
-            manifests: HashMap::new(),
             plugin_initializers: HashMap::new(),
         })
     }
@@ -352,22 +278,16 @@ impl ClutchRepository {
         let named = |root: &ClutchRoot| root.clutch_name().as_deref() == Some(name);
         self.providers.retain(|_, root| !named(root));
         self.tests.retain(|_, (root, _)| !named(root));
-        let (providers, tests) = (&self.providers, &self.tests);
-        self.manifests
-            .retain(|module, _| providers.contains_key(module) || tests.contains_key(module));
         self
     }
 
-    /// Where the provider or test module indexed under `name` comes from.
-    fn origin(&self, name: &str) -> Option<ProviderOrigin> {
+    /// The clutch that provides the module or test module `name`.
+    fn origin(&self, name: &str) -> Option<PathBuf> {
         let clutch = self
             .providers
             .get(name)
             .or_else(|| self.tests.get(name).map(|(root, _)| root))?;
-        Some(ProviderOrigin {
-            manifest: self.manifests.get(name).cloned(),
-            clutch: clutch.path().to_path_buf(),
-        })
+        Some(clutch.path().to_path_buf())
     }
 
     /// Registers one host-provided initializer for a manifest plugin entry.
@@ -449,73 +369,6 @@ impl ClutchRepository {
 pub(crate) const PRIVATE_MAIN: &str = "main";
 
 const PRIVATE_MAIN_MESSAGE: &str = "a repository cannot index `main`: it is private to its clutch, which provides it only when it runs";
-
-fn parse_repository_manifest(source: &str) -> Result<HashMap<String, String>, String> {
-    let value = source
-        .parse::<toml::Value>()
-        .map_err(|error| format!("invalid TOML: {error}"))?;
-    let table = value
-        .as_table()
-        .ok_or_else(|| "repository manifest root must be a table".to_string())?;
-    require_keys(table, &["modules"], "repository manifest")?;
-    let modules = table_value(table, "modules", "repository manifest")?;
-    let modules = modules
-        .as_table()
-        .ok_or_else(|| "`modules` in repository manifest must be a table".to_string())?;
-    if modules.is_empty() {
-        return Err("`modules` in repository manifest must provide at least one module".into());
-    }
-    let mut indexed = HashMap::new();
-    for (name, directory) in modules {
-        if !valid_module_name(name) {
-            return Err(format!("invalid module name `{name}`"));
-        }
-        if name == PRIVATE_MAIN {
-            return Err(PRIVATE_MAIN_MESSAGE.into());
-        }
-        let directory = directory.as_str().ok_or_else(|| {
-            format!("repository module `{name}` must name a clutch directory string")
-        })?;
-        validate_clutch_directory(directory)?;
-        indexed.insert(name.clone(), directory.to_owned());
-    }
-    Ok(indexed)
-}
-
-fn clutch_directory(root: &Path, directory: &str) -> Result<PathBuf, String> {
-    validate_clutch_directory(directory)?;
-    let path = root.join(directory);
-    let canonical = fs::canonicalize(&path)
-        .map_err(|error| format!("cannot access clutch directory {}: {error}", path.display()))?;
-    if !canonical.starts_with(root) {
-        return Err(format!(
-            "clutch directory `{directory}` escapes the repository root"
-        ));
-    }
-    if !canonical.is_dir() && !canonical.is_file() {
-        return Err(format!(
-            "clutch `{directory}` is neither a directory nor an archive"
-        ));
-    }
-    Ok(canonical)
-}
-
-fn validate_clutch_directory(directory: &str) -> Result<(), String> {
-    let path = Path::new(directory);
-    if path.as_os_str().is_empty()
-        || path.is_absolute()
-        || path.components().count() != 1
-        || path
-            .components()
-            .any(|component| !matches!(component, Component::Normal(_)))
-        || path.extension().and_then(|extension| extension.to_str()) != Some("clutch")
-    {
-        return Err(format!(
-            "repository clutch directory `{directory}` must be a direct relative `.clutch` directory"
-        ));
-    }
-    Ok(())
-}
 
 /// Initializes one manifest-selected plugin within one clutch-owned scope.
 pub type ClutchPluginInitializer =
@@ -1270,11 +1123,6 @@ fn pack_project(root: &Path) -> Result<PackedClutch, String> {
     if !root.join(PROJECT_FILE).is_file() {
         return Err(format!(
             "{shown} is not a clutch directory, whose name ends in `.clutch`, or a project, with a project.toml"
-        ));
-    }
-    if root.join("clutch/manifest.toml").exists() {
-        return Err(format!(
-            "{shown} indexes its own clutches in clutch/manifest.toml, which an archive cannot carry yet"
         ));
     }
     let Project {
