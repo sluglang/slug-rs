@@ -471,11 +471,6 @@ def isolated_install(slug, withheld_modules):
     ignore = shutil.ignore_patterns(".DS_Store", "tests", *HIDDEN_CLUTCHES, *withheld_modules.values())
     for directory in ("lib", "clutch"):
         shutil.copytree(REPO / directory, install / "home" / directory, ignore=ignore)
-    hidden = [*withheld_modules, *HIDDEN_CLUTCHES]
-    for manifest in (install / "home" / "clutch").glob("**/*.toml"):
-        lines = manifest.read_text().splitlines(keepends=True)
-        kept = [line for line in lines if not any(f'"{name}"' in line for name in hidden)]
-        manifest.write_text("".join(kept))
     (install / "bin").mkdir()
     shutil.copy2(slug, install / "bin" / "slug-real")
     shutil.copy2(HERE / "slug_wrapper.py", install / "bin" / "slug_wrapper.py")

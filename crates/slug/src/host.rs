@@ -682,8 +682,12 @@ pub fn build_default_host_vm(
     if let Some(project) = layout.project() {
         resolver = resolver.with_project_root(project.to_path_buf());
         // Only a hint: a broken directory there is not this run's concern.
-        let folder = slug_home.map(|home| home.join("clutch"));
-        if let Ok(folders) = home_repository(folder.as_deref()) {
+        let folders = [Some(project), slug_home]
+            .into_iter()
+            .flatten()
+            .filter_map(|root| home_repository(Some(&root.join("clutch"))).ok())
+            .try_fold(ClutchRepository::default(), ClutchRepository::layer);
+        if let Ok(folders) = folders {
             resolver = resolver.with_declarable(folders);
         }
     }

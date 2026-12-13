@@ -361,7 +361,12 @@ pub fn deps_fetch(all_platforms: bool) -> Result<String, String> {
             }
         }
     }
-    let count = resolved.clutches.len() + libraries.len();
+    // A local clutch is used in place, not stored.
+    let stored = resolved
+        .clutches
+        .iter()
+        .filter(|clutch| !clutch.id.starts_with("local:"));
+    let count = stored.count() + libraries.len();
     Ok(format!("{count} clutches in the store"))
 }
 
@@ -436,11 +441,15 @@ fn tree_line(
         .forked_from
         .as_ref()
         .map_or_else(String::new, |path| format!(" (fork of {})", path.display()));
+    let source = if sha256.starts_with("local:") {
+        "local".to_owned()
+    } else {
+        format!("sha256:{}", &sha256[..12])
+    };
     let _ = writeln!(
         out,
-        "{indent}{label}: {}{version} sha256:{}{fork}{repeat}",
-        clutch.name,
-        &sha256[..12]
+        "{indent}{label}: {}{version} {source}{fork}{repeat}",
+        clutch.name
     );
     if !first {
         return;

@@ -212,9 +212,14 @@ pub fn resolve(
 
 /// `store`, which also looks beside each fork for what it declares by name.
 fn beside_forks(store: &Store, forks: &BTreeMap<String, PackedFork>) -> Store {
-    let beside = forks
-        .values()
-        .filter_map(|fork| fork.source.parent().map(Path::to_path_buf));
+    // A clutch directory's neighbours, or a project's own `clutch/`.
+    let beside = forks.values().filter_map(|fork| {
+        if fork.source.extension().is_some_and(|ext| ext == "clutch") {
+            fork.source.parent().map(Path::to_path_buf)
+        } else {
+            Some(fork.source.join("clutch"))
+        }
+    });
     store.clone().with_vendored(beside)
 }
 
