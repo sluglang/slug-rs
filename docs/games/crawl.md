@@ -24,7 +24,8 @@ target/release/slug clutch/slug-games-crawl.clutch --host=0.0.0.0
 ```
 
 That runs the clutch's one program, `play` (the module
-`slug.games.crawl.play`). To run Crawl elsewhere, pack it into one file,
+`slug.games.crawl.play`). It runs on the released clutches its `clutch.toml`
+pins, fetched the first time. To run Crawl elsewhere, pack it into one file,
 which runs on any machine with this version of Slug or later installed:
 
 ```sh

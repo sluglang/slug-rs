@@ -1047,7 +1047,21 @@ fn pack(directory: &str, output: Option<&str>, json: bool) -> ExitCode {
         );
         return ExitCode::from(1);
     }
-    if let Err(message) = check_packed(&path, &packed.info) {
+    if let Err(mut message) = check_packed(&path, &packed.info) {
+        // The installed clutches a checkout runs with are not in the check.
+        if message.contains("was not found") {
+            let manifest = if Path::new(directory)
+                .join(slug_desktop_loader::PROJECT_FILE)
+                .is_file()
+            {
+                slug_desktop_loader::PROJECT_FILE
+            } else {
+                "clutch.toml"
+            };
+            message = format!(
+                "{message}\n  an archive imports only what it holds and what the `[dependencies]` of {manifest} provide"
+            );
+        }
         let _ = fs::remove_file(&path);
         eprint_startup_error(
             "artifact",
@@ -1090,7 +1104,7 @@ fn check_packed(path: &Path, info: &slug_desktop_loader::ClutchInfo) -> Result<(
     let slug_home = slug::slug_home();
     let modules = slug_desktop_loader::ClutchRepository::from_clutch(path)
         .map_err(|error| error.to_string())?;
-    let (_, loader) = slug::build_clutch_host_vm(path, info, slug_home.as_deref(), &[], "")
+    let (_, loader) = slug::build_archive_host_vm(path, info, slug_home.as_deref())
         .map_err(|error| error.to_string())?;
     let mut names = modules
         .module_names()

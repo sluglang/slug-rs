@@ -126,7 +126,8 @@ slug pack directory [output-directory]
 ```
 
 Packs a `.clutch` directory or a project into one archive, after checking that
-every module compiles from it. An archive with programs runs as
+every module compiles from it, using only the archive, its `[dependencies]`,
+and the library. An archive with programs runs as
 `slug name-1.0.0.clutch`, or on Unix as `./name-1.0.0.clutch`. `pack` needs a `name` and `version`, takes no
 `--fork`, and refuses a dependency pinned by a relative path. See
 [Packing a clutch](clutches.md#packing-a-clutch).

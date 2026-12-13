@@ -775,6 +775,41 @@ pub fn build_clutch_host_vm(
     program_arguments: &[String],
     entry_module: &str,
 ) -> Result<(Vm, DesktopLoader), ClutchRepositoryError> {
+    let installed = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?;
+    clutch_host_vm(
+        installed,
+        clutch,
+        info,
+        slug_home,
+        program_arguments,
+        entry_module,
+    )
+}
+
+/// Builds the host VM that checks the archive at `clutch`: as
+/// [`build_clutch_host_vm`], but without the installed clutches, so that it
+/// imports only what it holds and declares, as it must wherever it is used.
+///
+/// # Errors
+///
+/// Returns an error when the archive or a dependency cannot be indexed.
+pub fn build_archive_host_vm(
+    clutch: &Path,
+    info: &ClutchInfo,
+    slug_home: Option<&Path>,
+) -> Result<(Vm, DesktopLoader), ClutchRepositoryError> {
+    let none = ClutchRepository::default();
+    clutch_host_vm(none, clutch, info, slug_home, &[], "")
+}
+
+fn clutch_host_vm(
+    installed: ClutchRepository,
+    clutch: &Path,
+    info: &ClutchInfo,
+    slug_home: Option<&Path>,
+    program_arguments: &[String],
+    entry_module: &str,
+) -> Result<(Vm, DesktopLoader), ClutchRepositoryError> {
     let working = ProgramLayout::discover(Path::new("."));
     let configuration = Configuration::load_for_clutch(
         info.configuration.as_deref(),
@@ -785,7 +820,7 @@ pub fn build_clutch_host_vm(
         entry_module,
     );
     // The clutch runs in place of an installed clutch of its name, if any.
-    let clutches = home_repository(slug_home.map(|home| home.join("clutch")).as_deref())?
+    let clutches = installed
         .without_clutch(&info.name)
         .layer(ClutchRepository::from_clutch(clutch)?)?;
     // A clutch directory's relative pins start at it; an archive has no

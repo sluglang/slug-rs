@@ -155,20 +155,18 @@ boundary.
 ### Run and pack a clutch
 
 A clutch can name the programs it runs in its `clutch.toml`, and
-`slug path/to/app.clutch[:program]` runs one. `slug pack` turns a clutch
-directory into a single archive file, `<name>-<version>.clutch`, that runs
-on any machine with Slug installed:
+`slug path/to/app.clutch[:program]` runs one. `slug pack` turns a clutch or
+project directory into a single archive file, `<name>-<version>.clutch`, that
+runs on any machine with Slug installed:
 
 ```sh
-slug clutch/slug-games-crawl.clutch --port=8080      # Crawl, from its directory
-slug pack clutch/slug-games-crawl.clutch             # writes slug-games-crawl-0.8.0.clutch
-./slug-games-crawl-0.8.0.clutch --port=8080          # the same, from the archive
+slug clutch/slug-games-crawl.clutch --port=8080   # Crawl, from its directory
+slug pack path/to/project                         # writes <name>-<version>.clutch
 ```
 
-A clutch imports from the `[dependencies]` it declares, or from installed
-clutches in a checkout, and runs in place of an installed clutch of its own
-name. Declare them for an archive that should run on a release. Clutches with native code
-cannot be packed yet. See [running](docs/reference/clutches.md#running-a-clutch)
+An archive imports only what it holds and what its `[dependencies]` provide,
+so `pack` refuses an import that only a checkout's installed clutches supply.
+See [running](docs/reference/clutches.md#running-a-clutch)
 and [packing](docs/reference/clutches.md#packing-a-clutch) a clutch.
 
 ## Inside the project
