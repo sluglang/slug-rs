@@ -42,6 +42,10 @@
   `slug.time` no longer sit side by side. A firmware target descriptor names
   its contracts under `firmware/slug-embedded.clutch/`.
 
+- A release raises the version of a standard clutch only when the clutch, or
+  one it imports, changed; an unchanged one keeps its archive, address and hash
+  ([decision](docs/decisions/2026-12-13-clutches-are-versioned-by-change.md)).
+
 ## 0.8.0 (2026-12-12)
 
 - **Breaking:** the standard clutches are renamed with hyphens: `slug.core` is

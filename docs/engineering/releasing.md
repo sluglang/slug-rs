@@ -20,7 +20,7 @@ slug-<version>-<platform>/
   lib/
   agent-docs/
   catalogue.toml
-  clutch/slug-core-<version>.clutch
+  clutch/slug-core-<clutch version>.clutch
   LICENSE.md, README.md
 ```
 
@@ -35,11 +35,12 @@ with each example project pinned to what it imports.
 
 `slug` is the profile-guided build (`scripts/pgo-build.py`), and `slug
 --version` names its commit and CI build: `slug-vm 0.2.0 (a1b2c3d, build 57)`.
-Beside those, the release holds one `<name>-<version>.clutch` for each clutch
+Beside those, the release holds one `<name>-<clutch version>.clutch` for each clutch
 in `CLUTCHES` of `scripts/publish-clutches.py`, carrying the native library of
 every platform built for it, and the `catalogue.toml` that pins them by
-address and hash. A clutch that imports another pins the archive of the same
-release. `slug-embedded` and `slug-games-crawl` are not published
+address and hash. A clutch that imports another pins the archive that
+catalogue lists. An unchanged clutch keeps an earlier release's archive
+([clutch versions](#clutch-versions)). `slug-embedded` and `slug-games-crawl` are not published
 ([the decision](../decisions/2026-12-12-project-pins-and-catalogue.md)).
 
 The workflow builds each platform's libraries first (`libraries`), packs the
@@ -55,12 +56,10 @@ clears it).
 
 ## Cutting a release
 
-1. On a branch, set `[workspace.package] version` in `Cargo.toml` and
-   `version` in each `clutch/*.clutch/clutch.toml` and in
-   `firmware/slug-embedded.clutch/clutch.toml` (a test checks they
-   agree; a pre-release suffix is left off the clutches), rename
+1. On a branch, set `[workspace.package] version` in `Cargo.toml`, rename
    `## Unreleased` in `changelog.md` to `## <version> (<date>)`, and add a
-   fresh `## Unreleased` above it. Merge it to `master` with CI green.
+   fresh `## Unreleased` above it. Raise the clutches that changed
+   ([below](#clutch-versions)). Merge it to `master` with CI green.
 2. Tag the merge commit and push the tag:
 
    ```sh
@@ -75,6 +74,31 @@ clears it).
    only once the release is published. Then check one from a new project:
    `slug init` and `slug add slug-core` with the released `slug`, and an empty
    `SLUG_ROOT`.
+
+## Clutch versions
+
+A clutch's `version` is the release it last changed in (a pre-release suffix
+is left off), so a release raises only those that changed. After setting the
+workspace version, list them with:
+
+```sh
+python3 -I scripts/publish-clutches.py --check
+```
+
+Set each listed `clutch.toml` to the new version and run it again. A clutch is
+listed when anything committed in its directory differs from the previous
+release, or when a clutch it imports is raised, since its archive pins that
+one by hash. A tag build runs the same check and stops if it fails.
+
+A clutch that is not raised is not packed again: the new catalogue gives the
+previous release's archive, at the same address and hash, and the release
+holds a copy. The check reads only the clutch's directory, so raise a clutch
+by hand when something outside it changes what its archive should hold: a
+platform added to `scripts/publish-clutches.py`, or a change to how native
+libraries are built or loaded that an old library does not survive. The
+smoke test calls into each native library, reused ones too.
+
+## What is checked
 
 Each archive is checked unpacked, run from outside the checkout with
 `$SLUG_HOME` unset: `scripts/release-smoke.py` installs the packed clutches

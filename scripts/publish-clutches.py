@@ -2,13 +2,21 @@
 """Pack the standard clutches for release, and write `catalogue.toml`.
 
     python3 -I scripts/publish-clutches.py --slug PATH --url-prefix URL
-        [--out DIR] [--platforms P,P...]
+        [--out DIR] [--platforms P,P...] [--reuse]
+    python3 -I scripts/publish-clutches.py --check
 
 Each clutch is packed as `<name>-<version>.clutch` with the native libraries
 staged in `clutch/<name>.clutch/native/<platform>/` (see
 `stage-native-clutches.sh`), and with `[dependencies]` pinning, by the hash
 just packed, the standard clutches it imports. `catalogue.toml` lists each
 archive's address under `--url-prefix`, its hash, and its modules.
+
+A clutch's `version` is raised, by hand, only when it changes: when anything
+committed in its directory differs from the previous release, or a clutch it
+imports is raised. `--check` lists what needs raising. With `--reuse`, a
+clutch that is unchanged is not packed again: its archive is downloaded from
+where the previous release's catalogue says, and listed with the same address
+and hash.
 
 `--out` must be absent or empty; only the default,
 `target/release-clutches`, is cleared first.
@@ -100,6 +108,78 @@ def choose_platforms(name, clutch, libraries, platforms):
     return dropped
 
 
+def git(*arguments):
+    result = subprocess.run(["git", "-C", ROOT, *arguments], capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit(f"git {' '.join(arguments)} failed:\n{result.stderr}")
+    return result.stdout
+
+
+def previous_release():
+    """The tag of the last release before the commit checked out."""
+    return git("describe", "--tags", "--abbrev=0", "--match", "v*", "--exclude", "*-*", "HEAD^").strip()
+
+
+def version_of(manifest, name):
+    value = table(manifest, "").get("version", "").strip('"')
+    if not re.fullmatch(r"\d+\.\d+\.\d+", value):
+        sys.exit(f"{name}: `version` must be MAJOR.MINOR.PATCH, not {value!r}")
+    return tuple(int(part) for part in value.split("."))
+
+
+def compare(since):
+    """Each published clutch against the release `since`.
+
+    Returns those unchanged, whose archives that release already holds, and,
+    for each that changed without its `version` being raised, why.
+    """
+    existing = set(git("ls-tree", "--name-only", since, "clutch/").split())
+    unchanged, unraised = set(), {}
+    for name, dependencies in CLUTCHES.items():
+        directory = f"clutch/{name}.clutch"
+        if directory not in existing:
+            continue
+        with open(os.path.join(ROOT, directory, "clutch.toml"), encoding="utf-8") as file:
+            version = version_of(file.read(), name)
+        previous = version_of(git("show", f"{since}:{directory}/clutch.toml"), name)
+        if version > previous:
+            continue
+        reasons = []
+        if version < previous:
+            reasons.append("its version is lower")
+        if git("diff", "--name-only", since, "--", directory):
+            reasons.append("its files changed")
+        # `CLUTCHES` lists each after those it imports.
+        repacked = [dependency for dependency in dependencies if dependency not in unchanged]
+        if repacked:
+            reasons.append(f"it imports {', '.join(repacked)}, which changed")
+        if reasons:
+            unraised[name] = f"still {'.'.join(map(str, version))}, but {' and '.join(reasons)}"
+        else:
+            unchanged.add(name)
+    return unchanged, unraised
+
+
+def download(url, path):
+    result = subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", path, url], capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.exit(f"cannot download {url} (is that release published?):\n{result.stderr}")
+
+
+def released_catalogue(url, work):
+    """The entries of the catalogue at `url`: address, hash and modules."""
+    path = os.path.join(work, "previous-catalogue.toml")
+    download(url, path)
+    with open(path, encoding="utf-8") as file:
+        text = file.read()
+    entries = {}
+    for name in re.findall(r"^\[dependencies\.([^\]]+)\]$", text, re.MULTILINE):
+        entry = table(text, f"[dependencies.{name}]")
+        modules = re.findall(r'"([^"]+)"', entry["modules"])
+        entries[name] = (entry["url"].strip('"'), entry["sha256"].strip('"'), modules)
+    return entries
+
+
 def run(slug, env, *arguments):
     result = subprocess.run([slug, *arguments], env=env, capture_output=True, text=True)
     if result.returncode != 0:
@@ -129,11 +209,25 @@ def clear(out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--slug", required=True, help="the `slug` executable that packs")
-    parser.add_argument("--url-prefix", required=True, help="where the archives will be downloaded from")
+    parser.add_argument("--slug", help="the `slug` executable that packs")
+    parser.add_argument("--url-prefix", help="where the archives will be downloaded from")
+    parser.add_argument("--reuse", action="store_true", help="republish the previous release's unchanged archives")
+    parser.add_argument("--check", action="store_true", help="only list the clutches whose version must be raised")
     parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--platforms", help="comma-separated platforms every listed library must cover")
     options = parser.parse_args()
+
+    if options.check:
+        since = previous_release()
+        unraised = compare(since)[1]
+        for name, reason in unraised.items():
+            print(f"{name}: {reason}")
+        if unraised:
+            sys.exit(f"raise the `version` of each, as it changed since {since}")
+        print(f"every clutch changed since {since} has a new version")
+        return
+    if not options.slug or not options.url_prefix:
+        parser.error("--slug and --url-prefix are required")
 
     slug = os.path.abspath(options.slug)
     prefix = options.url_prefix.rstrip("/") + "/"
@@ -149,8 +243,28 @@ def main():
         SLUG_OFFLINE="1",
     )
 
+    reused = {}
+    if options.reuse:
+        since = previous_release()
+        unchanged, unraised = compare(since)
+        for name, reason in unraised.items():
+            print(f"warning: {name} is {reason}; packing it", file=sys.stderr)
+        # `prefix` ends in this release's tag.
+        previous = released_catalogue(f"{prefix.rsplit('/', 2)[0]}/{since}/catalogue.toml", work)
+        reused = {name: previous[name] for name in unchanged if name in previous}
+
     published = {}
     for name, dependencies in CLUTCHES.items():
+        if name in reused:
+            url, digest, modules = reused[name]
+            archive = os.path.join(out, url.rsplit("/", 1)[1])
+            download(url, archive)
+            if sha256(archive) != digest:
+                sys.exit(f"{url} does not have the hash its catalogue gives")
+            run(slug, env, "repo", "install", archive)
+            published[name] = reused[name]
+            print(f"{archive} (unchanged)")
+            continue
         clutch = os.path.join(work, f"{name}.clutch")
         shutil.copytree(os.path.join(ROOT, "clutch", f"{name}.clutch"), clutch)
         path = os.path.join(clutch, "clutch.toml")
