@@ -802,8 +802,13 @@ fn standard_clutches_carry_the_workspace_version() {
 
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../clutch");
     let mut checked = 0;
-    for entry in fs::read_dir(&repository).expect("read the clutch repository") {
-        let path = entry.expect("read a repository entry").path();
+    // The firmware's clutch lives beside the firmware, outside the repository.
+    let embedded = repository.join("../firmware/slug-embedded.clutch");
+    let entries = fs::read_dir(&repository).expect("read the clutch repository");
+    for path in entries
+        .map(|entry| entry.expect("read a repository entry").path())
+        .chain([embedded])
+    {
         if path.extension().and_then(|extension| extension.to_str()) != Some("clutch") {
             continue;
         }

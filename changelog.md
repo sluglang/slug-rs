@@ -7,6 +7,10 @@
   archive would not run without it
   ([decision](docs/decisions/2026-12-13-pack-checks-declared-imports.md)).
 
+- `slug-embedded` moved from `clutch/` to `firmware/`, so the two providers of
+  `slug.time` no longer sit side by side. A firmware target descriptor names
+  its contracts under `firmware/slug-embedded.clutch/`.
+
 - **Breaking:** a release no longer ships a `clutch/` folder. A project pins
   what it imports with `slug add`, and a script outside any project fetches it
   as it loads, which needs the network once. A clutch run or packed declares

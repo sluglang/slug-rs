@@ -24,11 +24,11 @@ use slug_vm::{
 
 /// Source contract for a host-selected physical GPIO output capability.
 pub const GPIO_MODULE_SOURCE: &str =
-    include_str!("../../../clutch/slug-embedded.clutch/modules/gpio.slug");
+    include_str!("../../../firmware/slug-embedded.clutch/modules/gpio.slug");
 
 /// Source contract for a deliberately blocking delay capability.
 pub const TIME_MODULE_SOURCE: &str =
-    include_str!("../../../clutch/slug-embedded.clutch/modules/time.slug");
+    include_str!("../../../firmware/slug-embedded.clutch/modules/time.slug");
 
 /// Returns the selected provider for `slug.gpio`.
 ///
