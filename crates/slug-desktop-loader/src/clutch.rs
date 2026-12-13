@@ -181,6 +181,15 @@ impl ClutchRepository {
             .collect()
     }
 
+    /// Where the clutch named `name` is, when it is indexed here.
+    #[must_use]
+    pub fn path_of_clutch(&self, name: &str) -> Option<&Path> {
+        self.providers
+            .values()
+            .find(|root| root.clutch_name().as_deref() == Some(name))
+            .map(ClutchRoot::path)
+    }
+
     /// This repository without the modules and test modules of the clutch at
     /// `path`.
     #[must_use]

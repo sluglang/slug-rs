@@ -107,6 +107,9 @@ pub struct DependencyScopes {
     /// Each archive of the closure, by path: how it was reached, its name,
     /// and what it may import besides itself.
     archives: BTreeMap<PathBuf, Scope>,
+    /// Clutch directories standing in, which the project may import whether
+    /// or not it declares their clutch.
+    stand_ins: BTreeSet<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +120,24 @@ struct Scope {
 }
 
 impl DependencyScopes {
+    /// Lets the clutch directory at `folder` take the place of the archive
+    /// at `archive`: it imports what the archive declares, and whoever
+    /// declares the archive imports from it.
+    pub fn stand_in(&mut self, archive: &std::path::Path, folder: &std::path::Path) {
+        let archive = std::fs::canonicalize(archive).unwrap_or_else(|_| archive.to_path_buf());
+        let Some(scope) = self.archives.remove(&archive) else {
+            return;
+        };
+        self.archives.insert(folder.to_path_buf(), scope);
+        let imports = self.archives.values_mut().map(|scope| &mut scope.imports);
+        for path in imports.chain([&mut self.project]).flatten() {
+            if *path == archive {
+                folder.clone_into(path);
+            }
+        }
+        self.stand_ins.insert(folder.to_path_buf());
+    }
+
     /// The names of the project's direct dependencies.
     #[must_use]
     pub fn declared(&self) -> BTreeSet<String> {
@@ -168,7 +189,9 @@ impl DependencyScopes {
                 "`[dependencies]` in project.toml".to_owned(),
             ),
         };
-        if allowed.iter().any(|path| path == provider) {
+        // Undeclared, a stand-in only draws a warning from the project.
+        let from_project = scope.is_none() && self.stand_ins.contains(provider);
+        if from_project || allowed.iter().any(|path| path == provider) {
             return Ok(());
         }
         Err(format!(
@@ -391,6 +414,7 @@ fn scopes_of(
                 .collect(),
         ),
         archives,
+        stand_ins: BTreeSet::new(),
     }
 }
 

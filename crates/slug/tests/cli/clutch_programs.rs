@@ -1160,6 +1160,66 @@ fn a_clutch_directory_stands_in_for_a_pinned_clutch_of_its_name() {
 }
 
 #[test]
+fn a_stand_in_keeps_the_import_rights_of_the_clutch_it_replaces() {
+    let root = scratch("stand-in-scope");
+    let base_manifest = "[modules]\n\"lib.base\" = { source = \"base.slug\" }\n";
+    let (base, base_hash) = pack_dependency(
+        &root,
+        "base",
+        base_manifest,
+        &[("base.slug", "export val word = \"base\"\n")],
+    );
+    let mid_manifest = format!(
+        "[modules]\n\"lib.mid\" = {{ source = \"mid.slug\" }}\n\
+         [dependencies.base]\nurl = '{}'\nsha256 = \"{base_hash}\"\n",
+        base.display()
+    );
+    let mid_source = "val {word} = import(\"lib.base\")\nexport val both = word\n";
+    let (mid, mid_hash) = pack_dependency(&root, "mid", &mid_manifest, &[("mid.slug", mid_source)]);
+    let project = root.join("app");
+    fs::create_dir_all(project.join("src")).expect("create project");
+    write_directory(
+        &project.join("clutch/mid.clutch"),
+        &[
+            (
+                "clutch.toml",
+                format!("name = \"mid\"\nversion = \"1.0.0\"\n{mid_manifest}"),
+            ),
+            ("mid.slug", mid_source.to_owned()),
+        ]
+        .into_iter()
+        .map(|(name, text)| (name.to_owned(), text.into_bytes()))
+        .collect(),
+    );
+    fs::write(
+        project.join("project.toml"),
+        format!(
+            "name = \"app\"\n[dependencies.mid]\nurl = '{}'\nsha256 = \"{mid_hash}\"\n",
+            mid.display()
+        ),
+    )
+    .expect("write project.toml");
+    fs::write(
+        project.join("src/main.slug"),
+        "val {both} = import(\"lib.mid\")\nval main = fn(args:list) { println(both) }\n",
+    )
+    .expect("write main");
+    let run = || {
+        slug()
+            .current_dir(&project)
+            .env("SLUG_ROOT", root.join("store"))
+            .arg(".")
+            .output()
+            .expect("run slug")
+    };
+    let output = run();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(output.stdout, b"base\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn a_project_imports_only_from_its_direct_dependencies() {
     let root = scratch("project-direct-only");
     let store = root.join("store");

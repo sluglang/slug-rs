@@ -23,6 +23,9 @@ A directory stands in for a pinned clutch of the same name, unverified, and
 the run says so. The project's comes before the installation's, and `--fork`
 before both. Archives in these folders stay a cache found by hash.
 
+A directory that stands in imports what the pinned archive declares, not what
+its own manifest now says, and whoever declares the archive imports from it.
+
 A project need not declare a directory it imports, but the run warns, because
 `slug pack` refuses it. `pack` ignores directories altogether, so an archive
 is checked against its pins alone, and names the ones it passed over.

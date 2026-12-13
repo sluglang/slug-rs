@@ -523,8 +523,7 @@ impl Drop for DesktopLoaderState {
 
 /// The Slug installation programs import from: `$SLUG_HOME` when it is set,
 /// otherwise the directory holding the running executable's `bin/`, when it
-/// is laid out as an installation, with `lib/` and `clutch/` or
-/// `catalogue.toml`, as a release archive is. A build in a checkout's `target/` has neither, so it
+/// is laid out as an installation, with `lib/` and `catalogue.toml`, as a release archive is. A build in a checkout's `target/` has neither, so it
 /// keeps needing `$SLUG_HOME`.
 #[must_use]
 pub fn slug_home() -> Option<PathBuf> {
@@ -542,8 +541,7 @@ fn installed_home(executable: &Path) -> Option<PathBuf> {
         return None;
     }
     let home = bin.parent()?;
-    let clutches = home.join("clutch").is_dir() || home.join(CATALOGUE_FILE).is_file();
-    (home.join("lib").is_dir() && clutches).then(|| home.to_path_buf())
+    (home.join("lib").is_dir() && home.join(CATALOGUE_FILE).is_file()).then(|| home.to_path_buf())
 }
 
 /// Resolves the bundled library root from the standard host environment.
@@ -767,14 +765,15 @@ fn layer_dependencies(
     }
     // A clutch directory in a `clutch/` folder stands in for a pinned clutch
     // of its name, unless a fork was asked for.
-    let folders = clutches.clutch_names();
+    let mut scopes = resolved.scopes;
     let mut installed = clutches;
     let mut pinned = resolved.repository;
     let mut stood_in = Vec::new();
     for dependency in &resolved.clutches {
         if dependency.forked_from.is_some() {
             installed = installed.without_clutch(&dependency.name);
-        } else if folders.contains(&dependency.name) {
+        } else if let Some(folder) = installed.path_of_clutch(&dependency.name) {
+            scopes.stand_in(&dependency.path, folder);
             pinned = pinned.without_path(&dependency.path);
             stood_in.push(format!("`{}`", dependency.name));
         }
@@ -785,7 +784,7 @@ fn layer_dependencies(
             stood_in.join(", ")
         );
     }
-    Ok((installed.layer(pinned)?, Some(resolved.scopes)))
+    Ok((installed.layer(pinned)?, Some(scopes)))
 }
 
 /// The clutch directories in the `clutch/` folder `folder`, or none when
@@ -911,20 +910,12 @@ mod tests {
     }
 
     #[test]
-    fn a_catalogue_is_enough_to_mark_an_installation() {
-        let root = scratch("catalogue-only");
-        fs::create_dir_all(root.join("lib")).unwrap();
-        assert_eq!(installed_home(&root.join("bin/slug")), None);
-        fs::write(root.join("catalogue.toml"), "").unwrap();
-        assert_eq!(installed_home(&root.join("bin/slug")), Some(root.clone()));
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
     fn an_executable_in_an_installation_finds_its_home() {
         let root = scratch("laid-out");
         fs::create_dir_all(root.join("lib")).unwrap();
         fs::create_dir_all(root.join("clutch")).unwrap();
+        assert_eq!(installed_home(&root.join("bin/slug")), None);
+        fs::write(root.join("catalogue.toml"), "").unwrap();
         assert_eq!(installed_home(&root.join("bin/slug")), Some(root.clone()));
         fs::remove_dir_all(root).unwrap();
     }
@@ -937,7 +928,7 @@ mod tests {
         assert_eq!(
             installed_home(&root.join("bin/slug")),
             None,
-            "needs clutch/ or catalogue.toml"
+            "needs catalogue.toml"
         );
         assert_eq!(installed_home(Path::new("target/debug/slug")), None);
         fs::remove_dir_all(root).unwrap();
