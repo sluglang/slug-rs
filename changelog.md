@@ -20,11 +20,18 @@
   its name, and `slug pack` no longer refuses a project that has one
   ([decision](docs/decisions/2026-12-13-clutch-folders-need-no-index.md)).
 
+- **Breaking:** a release no longer ships the standard clutches: its `clutch/`
+  folder holds only the `slug-core` archive, so `slug init` and scripts that
+  need nothing else work offline. A project pins what it imports with
+  `slug add`, and a script outside any project fetches any other clutch as it
+  loads, which needs the network once. A clutch run or packed declares what it
+  imports in `[dependencies]`; a missing one is reported with the clutch to
+  pin. The example projects in `agent-docs/` carry their pins. A source
+  checkout still reads its own `clutch/`.
+
 - A pinned archive found in the project's `clutch/` folder, or the
   installation's, is used before anything is fetched
   ([decision](docs/decisions/2026-12-13-clutch-folders-hold-archives.md)).
-  A release ships `slug-core` there, so `slug init` and scripts that need only
-  it work offline.
 
 - **Breaking:** `slug pack` refuses an import that neither the archive nor its
   `[dependencies]` provide, even when an installed clutch does, since the
@@ -35,13 +42,8 @@
   `slug.time` no longer sit side by side. A firmware target descriptor names
   its contracts under `firmware/slug-embedded.clutch/`.
 
-- **Breaking:** a release no longer ships a `clutch/` folder. A project pins
-  what it imports with `slug add`, and a script outside any project fetches it
-  as it loads, which needs the network once. A clutch run or packed declares
-  what it imports in `[dependencies]`; a missing one is reported with the
-  clutch to pin. The example projects in `agent-docs/` carry their pins. A
-  source checkout still reads its own `clutch/`.
-- A release raises the version of a standard clutch only when the clutch, or one it imports, changed; an unchanged one keeps its archive, address and hash
+- A release raises the version of a standard clutch only when the clutch, or
+  one it imports, changed; an unchanged one keeps its archive, address and hash
   ([decision](docs/decisions/2026-12-13-clutches-are-versioned-by-change.md)).
 
 ## 0.8.0 (2026-12-12)
