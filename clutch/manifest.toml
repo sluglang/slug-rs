@@ -23,7 +23,6 @@
 "slug.random.secure" = "slug-random-secure.clutch"
 "slug.crypto.hash" = "slug-crypto.clutch"
 "slug.crypto.schnorr" = "slug-crypto.clutch"
-"slug.gpio" = "slug-embedded.clutch"
 "slug.time" = "slug-core.clutch"
 "slug.arcade" = "slug-arcade.clutch"
 "slug.games.crawl" = "slug-games-crawl.clutch"
