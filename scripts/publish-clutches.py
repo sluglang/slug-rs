@@ -2,13 +2,16 @@
 """Pack the standard clutches for release, and write `catalogue.toml`.
 
     python3 -I scripts/publish-clutches.py --slug PATH --url-prefix URL
-        [--out DIR] [--platforms P,P...]
+        [--out DIR] [--platforms P,P...] [--only NAME,NAME...]
 
 Each clutch is packed as `<name>-<version>.clutch` with the native libraries
 staged in `clutch/<name>.clutch/native/<platform>/` (see
 `stage-native-clutches.sh`), and with `[dependencies]` pinning, by the hash
 just packed, the standard clutches it imports. `catalogue.toml` lists each
 archive's address under `--url-prefix`, its hash, and its modules.
+
+`--only` packs just the named clutches, which must include those they import,
+for trying one of them locally.
 
 `--out` must be absent or empty; only the default,
 `target/release-clutches`, is cleared first.
@@ -132,6 +135,7 @@ def main():
     parser.add_argument("--url-prefix", required=True, help="where the archives will be downloaded from")
     parser.add_argument("--out", default=DEFAULT_OUT)
     parser.add_argument("--platforms", help="comma-separated platforms every listed library must cover")
+    parser.add_argument("--only", help="comma-separated clutches to pack, with those they import")
     options = parser.parse_args()
 
     slug = os.path.abspath(options.slug)
@@ -148,8 +152,13 @@ def main():
         SLUG_OFFLINE="1",
     )
 
+    only = set(options.only.split(",")) if options.only else set(CLUTCHES)
+    if only - CLUTCHES.keys():
+        sys.exit(f"not published: {', '.join(sorted(only - CLUTCHES.keys()))}")
     published = {}
     for name, dependencies in CLUTCHES.items():
+        if name not in only:
+            continue
         clutch = os.path.join(work, f"{name}.clutch")
         shutil.copytree(os.path.join(ROOT, "clutch", f"{name}.clutch"), clutch)
         path = os.path.join(clutch, "clutch.toml")

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** `slug pack` refuses an import that neither the archive nor its
+  `[dependencies]` provide, even when an installed clutch does, since the
+  archive would not run without it
+  ([decision](docs/decisions/2026-12-13-pack-checks-declared-imports.md)).
+
 - **Breaking:** a release no longer ships a `clutch/` folder. A project pins
   what it imports with `slug add`, and a script outside any project fetches it
   as it loads, which needs the network once. A clutch run or packed declares
