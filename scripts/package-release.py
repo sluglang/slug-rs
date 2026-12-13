@@ -12,7 +12,7 @@ directory above it is the Slug home they find without `$SLUG_HOME`:
       lib/
       agent-docs/
       catalogue.toml
-      clutch/slug-core-<version>.clutch
+      clutch/slug-core-<clutch version>.clutch
       LICENSE.md, README.md
 
 `catalogue.toml` pins the release's published archives, which `slug add` and
