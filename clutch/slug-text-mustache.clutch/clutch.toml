@@ -6,3 +6,5 @@ version = "0.8.0"
 
 [tests]
 files = ["tests/mustache.slug"]
+
+[dependencies.slug-core]

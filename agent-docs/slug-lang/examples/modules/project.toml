@@ -1,1 +1,3 @@
 # Marks the project root: modules resolve from src/ for entries and tests.
+
+[dependencies.slug-core]

@@ -1204,6 +1204,39 @@ fn a_dependency_with_only_a_name_is_the_directory_in_clutch() {
 }
 
 #[test]
+fn a_checkout_project_declares_standard_clutches_by_name() {
+    let root = scratch("checkout-standard");
+    fs::create_dir_all(root.join("src")).expect("create project");
+    write_project(
+        &root,
+        "name = \"app\"\n[dependencies.slug-core]\n[dependencies.slug-text-mustache]\n",
+    );
+    fs::write(
+        root.join("src/main.slug"),
+        "val m = import(\"slug.text.mustache\")\nval main = fn(args:list) { println(\"ok\") }\n",
+    )
+    .expect("write main");
+    let fork = format!(
+        "slug-text-mustache={}",
+        crate::workspace_root()
+            .join("clutch/slug-text-mustache.clutch")
+            .display()
+    );
+    for args in [vec!["."], vec!["--fork", &fork, "."]] {
+        let output = slug()
+            .current_dir(&root)
+            .env("SLUG_ROOT", root.join("store"))
+            .args(&args)
+            .output()
+            .expect("run slug");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {stderr}");
+        assert_eq!(output.stdout, b"ok\n");
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn a_project_imports_only_from_its_direct_dependencies() {
     let root = scratch("project-direct-only");
     let store = root.join("store");

@@ -838,6 +838,24 @@ pub const PACKED_PROGRAM_PREFIX: &[u8] = b"#!/usr/bin/env slug\n";
 /// `name` or `version`, embeds a library that is not built, or holds a file that breaks an
 /// archive rule.
 pub fn pack_clutch(directory: &Path) -> Result<PackedClutch, String> {
+    let packed = pack_fork(directory)?;
+    if let Some((label, _)) = packed
+        .info
+        .dependencies
+        .iter()
+        .find(|(_, declared)| declared.pinned().is_none())
+    {
+        return Err(format!(
+            "cannot pack: dependency `{label}` has no `url` or `sha256`; \
+             an archive can only depend on published clutches"
+        ));
+    }
+    Ok(packed)
+}
+
+/// [`pack_clutch`] for a fork, which is run here and not published, so it
+/// may declare a dependency by name.
+pub(crate) fn pack_fork(directory: &Path) -> Result<PackedClutch, String> {
     if !directory.is_dir() {
         return Err(format!(
             "{} is not a clutch directory or a project",
@@ -1165,16 +1183,6 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     }
     if manifest.version.is_none() {
         return Err(format!("a packed clutch needs a `version` in {file}"));
-    }
-    if let Some((label, _)) = manifest
-        .dependencies
-        .iter()
-        .find(|(_, declared)| declared.pinned().is_none())
-    {
-        return Err(format!(
-            "cannot pack: dependency `{label}` in {file} has no `url` or `sha256`; \
-             an archive can only depend on published clutches"
-        ));
     }
     Ok(())
 }

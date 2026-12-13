@@ -6,3 +6,7 @@ version = "0.8.0"
 
 [tests]
 files = ["tests/http.slug"]
+
+[dependencies.slug-core]
+
+[dependencies.slug-net-tcp]

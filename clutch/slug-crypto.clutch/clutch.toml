@@ -36,3 +36,5 @@ ofRaw = { symbol = "slug_hash_sha256_of", signature = "(bytes data, out bytes di
 
 [native.functions."slug.crypto.schnorr"]
 verifyRaw = { symbol = "slug_schnorr_verify", signature = "(bytes publicKey, bytes message, bytes signature) -> bool", thread_safe = true }
+
+[dependencies.slug-core]

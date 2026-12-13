@@ -15,7 +15,7 @@ use std::{
 use crate::{
     clutch::{
         ClutchInfo, ClutchRepository, ClutchRepositoryError, ClutchVersion, Declared, Dependency,
-        NativeInfo, current_platform, pack_clutch, rebase_dependencies,
+        NativeInfo, current_platform, pack_fork, rebase_dependencies,
     },
     read_clutch_info,
     store::{Store, sha256_hex},
@@ -65,8 +65,8 @@ struct PackedFork {
 fn pack_forks(forks: &[Fork], store: &Store) -> Result<BTreeMap<String, PackedFork>, String> {
     let mut packed = BTreeMap::new();
     for fork in forks {
-        let archive = pack_clutch(&fork.path)
-            .map_err(|message| format!("--fork {}: {message}", fork.name))?;
+        let archive =
+            pack_fork(&fork.path).map_err(|message| format!("--fork {}: {message}", fork.name))?;
         if archive.info.name != fork.name {
             return Err(format!(
                 "--fork {}: {} is the clutch `{}`, not `{}`",
@@ -210,6 +210,14 @@ pub fn resolve(
     resolve_with(direct, store, offline, &[], store)
 }
 
+/// `store`, which also looks beside each fork for what it declares by name.
+fn beside_forks(store: &Store, forks: &BTreeMap<String, PackedFork>) -> Store {
+    let beside = forks
+        .values()
+        .filter_map(|fork| fork.source.parent().map(Path::to_path_buf));
+    store.clone().with_vendored(beside)
+}
+
 /// Where the clutch declared by the last label of `via` is, and what it
 /// declares: a pinned archive in `store`, or a local directory. A fork of a
 /// local one needs no directory to replace.
@@ -276,6 +284,7 @@ pub fn resolve_with(
     fork_store: &Store,
 ) -> Result<Resolved, String> {
     let forks = pack_forks(forks, fork_store)?;
+    let store = &beside_forks(store, &forks);
     let mut used = BTreeSet::new();
     let mut aliases = BTreeMap::new();
     // What the project itself pins, by clutch name: it decides for all.
@@ -293,6 +302,14 @@ pub fn resolve_with(
         let label = via.rsplit(" > ").next().unwrap_or(&via);
         let mut id = declared.id(label);
         if !seen.insert(id.clone()) {
+            continue;
+        }
+        // By name, a clutch the project declares is the project's.
+        if declared == Declared::Local
+            && via.contains(" > ")
+            && let Some((chosen, _)) = project.get(label)
+        {
+            aliases.insert(id, chosen.clone());
             continue;
         }
         let (mut path, mut info) = locate(&via, &declared, store, offline, &forks)?;
@@ -359,11 +376,7 @@ pub fn resolve_with(
             native: info.native,
         });
     }
-    if let Some(unused) = forks.keys().find(|name| !used.contains(*name)) {
-        return Err(format!(
-            "--fork {unused} matches no dependency of this project"
-        ));
-    }
+    check_forks_used(&forks, &used)?;
     apply_aliases(&mut clutches, &aliases);
     let scopes = scopes_of(direct, &aliases, &clutches);
     Ok(Resolved {
@@ -373,6 +386,19 @@ pub fn resolve_with(
         replaced,
         aliases,
     })
+}
+
+/// Every `--fork` must have replaced something.
+fn check_forks_used(
+    forks: &BTreeMap<String, PackedFork>,
+    used: &BTreeSet<String>,
+) -> Result<(), String> {
+    match forks.keys().find(|name| !used.contains(*name)) {
+        Some(unused) => Err(format!(
+            "--fork {unused} matches no dependency of this project"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// What pinned a replaced clutch now means its replacement.

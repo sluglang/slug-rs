@@ -337,10 +337,26 @@ slug repo find name           those whose name contains `name`
 slug repo purge --all|hash... remove archives and their cached libraries
 ```
 
+### Local clutches
+
+An entry with no keys declares the clutch directory `clutch/<name>.clutch` by
+its name ([decision](../decisions/2026-12-13-local-clutches-are-declared.md)):
+
+```toml
+[dependencies.orble-webauthn]
+```
+
+The project's folder is searched first, then the installation's, which is how a
+project in a source checkout declares the standard clutches. The directory is
+used in place, takes part in the closure with its own `[dependencies]` and the
+same import rules as a pin, and `--fork` replaces it. A declaration of a name
+decides that name for every clutch in the closure. It has no hash, so `slug
+pack` refuses whatever declares one, and no archive may.
+
 ### Starting a project
 
 `slug init [directory]` makes a project: `project.toml` pinning `slug-core`
-from the catalogue, `slug.toml`, a program and its test, a `README.md`,
+from the catalogue, or in a checkout declaring it by name, `slug.toml`, a program and its test, a `README.md`,
 `.gitignore`, and the installation's `AGENTS.md` and `slug-lang/`. It keeps
 files already there, and adds no sources to a project that has `src/`.
 `slug init --sync` replaces `slug-lang/` and nothing else.
@@ -359,7 +375,7 @@ installed fetches the catalogue's clutch for it into the store, and says so.
 The fetch happens as the script loads: an import of a computed name fetches
 nothing, and fails naming the clutch when the store does not hold it.
 `SLUG_OFFLINE` forbids the fetch. A project is never given what it did not
-pin; the error names the `slug add` to run.
+declare; the error names the `slug add` to run.
 
 ## Working on a dependency
 
@@ -420,27 +436,22 @@ app can keep its entry in `src/main.slug`.
 
 A project's `clutch/` folder, at its
 [project root](../language/configuration.md#project-root), and the
-installation's, `$SLUG_HOME/clutch/`, hold two kinds of clutch
-([decision](../decisions/2026-12-13-clutch-folders-need-no-index.md)):
+installation's, `$SLUG_HOME/clutch/`, hold published clutches as archives, a
+cache: one that is not in the store is taken from here by its hash, whatever
+its file name, before anything is fetched
+([decision](../decisions/2026-12-13-clutch-folders-hold-archives.md)). A
+release ships `slug-core` this way. A directory named `<name>.clutch` there is
+a clutch's source.
 
-- **Archives** are a cache of published clutches. One that is not in the store
-  is taken from here by its hash, whatever its file name, before anything is
-  fetched
-  ([decision](../decisions/2026-12-13-clutch-folders-hold-archives.md)). They
-  make nothing importable by themselves. A release ships `slug-core` this way.
-- **Directories** named `<name>.clutch`, holding a `clutch.toml`, are source.
-  A program can import every module and test module in them.
+Nothing in these folders is a project's to import without a
+[declaration](#local-clutches)
+([decision](../decisions/2026-12-13-local-clutches-are-declared.md)). A script
+outside any project has nowhere to declare anything: it imports through the
+[catalogue](#the-catalogue), or, in a source checkout, which has none, from
+every clutch directory in `$SLUG_HOME/clutch/`. Two that provide one module
+are a startup error naming both. A clutch that is run also sees those
+directories, beside its own `[dependencies]`.
 
-A pinned dependency is used in place of a directory of its name. A module or
-test-module name that two directories provide is a startup error naming both,
-so a project cannot replace an installed clutch or one of its modules. When
-the project's folder is the installation's, as for a program in `$SLUG_HOME`,
-it is read once. Running a program loads the native libraries of the clutches
-in the folders.
-
-A source checkout's `clutch/` is its development repository; a release has no
-directories there, and its programs
-[pin](../decisions/2026-12-12-project-pins-and-catalogue.md) what they import.
 Rust hosts may instead build a repository themselves and combine them with
 `ClutchRepository::layer`.
 

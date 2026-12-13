@@ -93,8 +93,11 @@ def pin_examples(examples, catalogue):
                     with open(os.path.join(directory, file), encoding="utf-8") as source:
                         imported.update(re.findall(r'import\("([^"]+)"\)', source.read()))
         pins = [table for table, modules in entries if modules & imported]
-        with open(manifest, "a", encoding="utf-8", newline="\n") as file:
-            file.write("".join("\n" + table for table in pins))
+        # The source declares these by name, for a checkout.
+        with open(manifest, encoding="utf-8") as file:
+            text = re.sub(r"\n*^\[dependencies\.[^\]]+\]\n?", "\n", file.read(), flags=re.MULTILINE)
+        with open(manifest, "w", encoding="utf-8", newline="\n") as file:
+            file.write(text.rstrip("\n") + "\n" + "".join("\n" + table for table in pins))
 
 
 def sha256(path):

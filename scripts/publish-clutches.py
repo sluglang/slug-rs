@@ -22,6 +22,7 @@ declared here fails it.
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -161,11 +162,15 @@ def main():
             for platform, value in table(manifest, "[native.libraries]").items()
         }
         manifest = without_platforms(manifest, choose_platforms(name, clutch, libraries, platforms))
+        # Each dependency it declares by name becomes the pin just published.
+        declared = re.findall(r"^\[dependencies\.([^\]]+)\]$", manifest, re.MULTILINE)
+        if sorted(declared) != sorted(dependencies):
+            sys.exit(f"{name} declares {declared}, but is published after {dependencies}")
         for dependency in dependencies:
             url, digest, _ = published[dependency]
-            manifest += (
-                f"\n[dependencies.{dependency}]\n"
-                f"url = {toml_string(url)}\nsha256 = {toml_string(digest)}\n"
+            header = f"[dependencies.{dependency}]\n"
+            manifest = manifest.replace(
+                header, f"{header}url = {toml_string(url)}\nsha256 = {toml_string(digest)}\n"
             )
         with open(path, "w", encoding="utf-8", newline="\n") as file:
             file.write(manifest)
