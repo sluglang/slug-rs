@@ -15,7 +15,10 @@ slug "$ssg" build --project website   # writes website/dist
 - `templates/home.mustache` and `assets/home.css` are the homepage. `make
   website-check` runs its code samples, those on the Get started page, and the
   first program in the root `README.md`.
-- `themes/slug-docs` is a copy of SSG's documentation theme, taken before
-  0.1.0 was tagged. Copy it again from the tag.
+- `themes/slug-docs` is a copy of SSG 0.1.0's documentation theme. Copy it
+  again when moving to a newer SSG.
 - `docs/planning`, `docs/engineering` and `docs/extras` are not published.
   Links to them, and to source files, go to GitHub.
+
+The `Website` workflow publishes the site when a release is published, and can
+be run by hand to publish between releases.

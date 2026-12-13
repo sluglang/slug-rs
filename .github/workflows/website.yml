@@ -1,0 +1,79 @@
+name: Website
+
+# Publishes website/ and docs/ to sluglang.org when a release is published.
+# Run by hand (workflow_dispatch) to publish between releases, or on a pull
+# request that changes the website, which builds and checks but publishes
+# nothing. The site is built by a released SSG on a released Slug, both pinned;
+# ci.yml checks the code samples against the Slug being developed.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/website.yml
+      - website/**
+      - docs/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.event.pull_request.number || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check out SSG's link checker
+        uses: actions/checkout@v5
+        with:
+          repository: sluglang/ssg
+          ref: v0.1.0
+          path: .ssg
+          sparse-checkout: tests
+          persist-credentials: false
+      - name: Install Slug and SSG
+        run: |
+          cd "$RUNNER_TEMP"
+          slug=slug-0.8.0-linux-x86_64
+          curl --fail --location --retry 3 --remote-name \
+            "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/$slug.tar.gz"
+          curl --fail --location --retry 3 --remote-name \
+            https://github.com/sluglang/ssg/releases/download/v0.1.0/ssg-0.1.0.clutch
+          sha256sum --check --strict <<SUMS
+          ee047fe421bdfc2355ed9f9ddde5379fbc6fef1e08c429337bc2a614df468bda  $slug.tar.gz
+          2ca14ff766726e4feb494678f328abca3a399b39f023aec681642f53339731b2  ssg-0.1.0.clutch
+          SUMS
+          tar -xzf "$slug.tar.gz"
+          echo "SLUG_HOME=$RUNNER_TEMP/$slug" >> "$GITHUB_ENV"
+      - name: Build and check the site
+        run: |
+          "$SLUG_HOME/bin/slug" "$RUNNER_TEMP/ssg-0.1.0.clutch" build --project website
+          python3 .ssg/tests/check-website.py website/dist --canonical https://sluglang.org/
+      - name: Package the site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/dist
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

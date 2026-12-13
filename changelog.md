@@ -4,7 +4,7 @@
 
 - Add the source of a public website in `website/`, built with the Slug Site
   Generator: a homepage, a getting-started page, and the language, reference,
-  and decision documents.
+  and decision documents. Publishing a release publishes the site.
 - Group the language support matrix by status, without its evidence column,
   and check the website's code samples in `make check`.
 
