@@ -20,12 +20,14 @@ slug-<version>-<platform>/
   lib/
   agent-docs/
   catalogue.toml
+  clutch/slug-core-<version>.clutch
   LICENSE.md, README.md
 ```
 
 `slug` uses the directory above its `bin/` as its home when `$SLUG_HOME` is
 unset, so an unpacked archive runs as it is, also through a symlink to
-`bin/slug`. No clutch ships in it; `catalogue.toml` pins the published ones.
+`bin/slug`. `catalogue.toml` pins the published clutches; `slug-core` alone
+ships in `clutch/`, so a project that pins it needs no network.
 `agent-docs/` is the repository's agent documentation package, for copying
 into a Slug application ([agent-docs/README.md](../../agent-docs/README.md)),
 with each example project pinned to what it imports.
@@ -76,7 +78,7 @@ clears it).
 
 Each archive is checked unpacked, run from outside the checkout with
 `$SLUG_HOME` unset: `scripts/release-smoke.py` installs the packed clutches
-into a scratch store, then, offline, imports each catalogue module, calls into
+into a scratch store, all but the one the installation ships, then, offline, imports each catalogue module, calls into
 each native library, and runs the commands the example projects document.
 
 Running the workflow by hand (Actions → Release → Run workflow), or on a pull

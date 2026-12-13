@@ -259,7 +259,7 @@ impl CatalogueUse {
         let held = self
             .catalogue
             .entry(name)
-            .is_some_and(|entry| store.contains(&entry.dependency.sha256));
+            .is_some_and(|entry| store.holds(&entry.dependency.sha256));
         let running = self.running.get() > 0;
         // Not remembered: a later program being loaded may still fetch it.
         if running && !held && cell.get().is_none() {

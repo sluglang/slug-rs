@@ -2,7 +2,7 @@
 """Assemble a release archive of the Slug CLI for the current platform.
 
     python3 -I scripts/package-release.py --version V --slug PATH --repl PATH
-        --catalogue PATH [--out DIR]
+        --catalogue PATH --clutches DIR [--out DIR]
 
 The archive is an installation: `bin/` holds `slug` and `slug-repl`, and the
 directory above it is the Slug home they find without `$SLUG_HOME`:
@@ -12,10 +12,12 @@ directory above it is the Slug home they find without `$SLUG_HOME`:
       lib/
       agent-docs/
       catalogue.toml
+      clutch/slug-core-<version>.clutch
       LICENSE.md, README.md
 
-No clutch ships in it: `catalogue.toml` pins the release's published archives,
-which `slug add` and scripts fetch. `agent-docs/` is the documentation package
+`catalogue.toml` pins the release's published archives, which `slug add` and
+scripts fetch. One of them, `slug-core`, ships in `clutch/`, taken from
+`--clutches`, where `slug` finds it by its hash without the network. `agent-docs/` is the documentation package
 to copy into a Slug application for its agents; each of its example projects
 is given the catalogue's pins for what it imports. The archive is a `.zip` on Windows and a `.tar.gz` elsewhere;
 its SHA-256 is written beside it, and its path is printed.
@@ -64,6 +66,18 @@ def catalogue_entries(path):
     return entries
 
 
+def shipped_archive(clutches, catalogue):
+    """The archive in `clutches` that the catalogue pins for `slug-core`."""
+    for table, _ in catalogue_entries(catalogue):
+        if table.startswith("[dependencies.slug-core]"):
+            wanted = re.search(r'sha256 = "([0-9a-f]{64})"', table).group(1)
+            for name in sorted(os.listdir(clutches)):
+                path = os.path.join(clutches, name)
+                if name.endswith(".clutch") and sha256(path) == wanted:
+                    return path
+    sys.exit(f"{clutches} holds no archive that {catalogue} pins for slug-core")
+
+
 def pin_examples(examples, catalogue):
     """Pins, in each example project, the catalogue's clutches it imports."""
     entries = catalogue_entries(catalogue)
@@ -97,6 +111,7 @@ def main():
     parser.add_argument("--slug", required=True, help="the release `slug` executable")
     parser.add_argument("--repl", required=True, help="the release `slug-repl` executable")
     parser.add_argument("--catalogue", required=True, help="the release's `catalogue.toml`")
+    parser.add_argument("--clutches", required=True, help="the release's clutch archives")
     parser.add_argument("--out", default=os.path.join(ROOT, "target/release-archive"))
     options = parser.parse_args()
 
@@ -118,6 +133,8 @@ def main():
     shutil.copytree(os.path.join(ROOT, "agent-docs"), docs, ignore=ignore_junk)
     pin_examples(os.path.join(docs, "slug-lang", "examples"), options.catalogue)
     shutil.copy2(options.catalogue, os.path.join(home, "catalogue.toml"))
+    os.makedirs(os.path.join(home, "clutch"))
+    shutil.copy2(shipped_archive(options.clutches, options.catalogue), os.path.join(home, "clutch"))
     for document in ("LICENSE.md", "README.md"):
         shutil.copy2(os.path.join(ROOT, document), home)
 

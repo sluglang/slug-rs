@@ -202,7 +202,7 @@ jobs:
           name: clutches
           path: published
       - name: Assemble the archive
-        run: python -I scripts/package-release.py --catalogue published/catalogue.toml --version "$VERSION" --slug "target/pgo/slug${{ matrix.exe }}" --repl "target/release/slug-repl${{ matrix.exe }}" --out dist
+        run: python -I scripts/package-release.py --catalogue published/catalogue.toml --clutches published --version "$VERSION" --slug "target/pgo/slug${{ matrix.exe }}" --repl "target/release/slug-repl${{ matrix.exe }}" --out dist
       - name: Check the unpacked archive as an installation
         run: |
           name="slug-$VERSION-${{ matrix.platform }}"

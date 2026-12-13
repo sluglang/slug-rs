@@ -66,13 +66,39 @@ pub fn parse_fork(text: &str) -> Result<Fork, String> {
 /// # Errors
 ///
 /// Returns a message as [`resolve_with`] does.
-pub fn resolve_closure(direct: &BTreeMap<String, Dependency>) -> Result<Resolved, String> {
+pub fn resolve_closure(
+    direct: &BTreeMap<String, Dependency>,
+    project: Option<&Path>,
+) -> Result<Resolved, String> {
     let fork_store = Store::new(default_root()?.join("cache").join("forks"));
-    resolve_with(direct, &store()?, offline(), forks(), &fork_store)
+    resolve_with(
+        direct,
+        &store_for(project)?,
+        offline(),
+        forks(),
+        &fork_store,
+    )
 }
 
+/// The shared store, taking what it lacks from the `clutch/` folder of the
+/// working directory's project, then of the installation.
 fn store() -> Result<Store, String> {
-    default_root().map(Store::new)
+    store_for(project_root().ok().as_deref())
+}
+
+fn store_for(project: Option<&Path>) -> Result<Store, String> {
+    let home = slug_home();
+    default_root().map(|root| Store::new(root).with_vendored(vendored(project, home.as_deref())))
+}
+
+/// The `clutch/` folders that may hold a project's archives, in the order
+/// they are searched.
+pub(crate) fn vendored(project: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
+    [project, home]
+        .into_iter()
+        .flatten()
+        .map(|root| root.join("clutch"))
+        .collect()
 }
 
 pub(crate) fn offline() -> bool {
@@ -274,7 +300,7 @@ pub fn remove(label: &str) -> Result<String, String> {
 
 fn resolve_project() -> Result<Resolved, String> {
     let root = project_root()?;
-    resolve_closure(&read_project_dependencies(&root)?)
+    resolve_closure(&read_project_dependencies(&root)?, Some(&root))
 }
 
 /// `slug deps fetch`: brings the whole closure into the store, so a later
@@ -331,7 +357,7 @@ pub fn deps_tree() -> Result<String, String> {
     if direct.is_empty() {
         return Ok("no dependencies".into());
     }
-    let resolved = resolve_closure(&direct)?;
+    let resolved = resolve_closure(&direct, project_root().ok().as_deref())?;
     let by_hash = resolved
         .clutches
         .iter()

@@ -669,8 +669,12 @@ pub fn build_default_host_vm(
                 message,
             }
         })?;
-        (clutches, scopes) =
-            layer_dependencies(clutches, &dependencies, &project.join(PROJECT_FILE))?;
+        (clutches, scopes) = layer_dependencies(
+            clutches,
+            &dependencies,
+            &project.join(PROJECT_FILE),
+            Some(project),
+        )?;
     }
     let mut resolver = DesktopResolver::with_clutch_repository(
         layout.modules().to_path_buf(),
@@ -689,7 +693,8 @@ pub fn build_default_host_vm(
         // A project pins its own; only a script fetches.
         let used = match default_root() {
             Ok(root) if layout.project().is_none() => {
-                CatalogueUse::on_demand(catalogue, Store::new(root), crate::deps::offline())
+                let store = Store::new(root).with_vendored(crate::deps::vendored(None, Some(home)));
+                CatalogueUse::on_demand(catalogue, store, crate::deps::offline())
             }
             _ => CatalogueUse::hints(catalogue),
         };
@@ -714,6 +719,7 @@ fn layer_dependencies(
     clutches: ClutchRepository,
     dependencies: &BTreeMap<String, Dependency>,
     source: &Path,
+    project: Option<&Path>,
 ) -> Result<(ClutchRepository, Option<DependencyScopes>), ClutchRepositoryError> {
     let manifest = |message| ClutchRepositoryError::Manifest {
         path: source.to_path_buf(),
@@ -728,7 +734,7 @@ fn layer_dependencies(
             None => Ok((clutches, None)),
         };
     }
-    let resolved = crate::deps::resolve_closure(dependencies).map_err(manifest)?;
+    let resolved = crate::deps::resolve_closure(dependencies, project).map_err(manifest)?;
     for forked in resolved.clutches.iter().filter(|c| c.forked_from.is_some()) {
         if let Some(path) = &forked.forked_from {
             eprintln!(
@@ -831,7 +837,7 @@ fn clutch_host_vm(
     {
         rebase_dependencies(&mut dependencies, &root);
     }
-    let (clutches, scopes) = layer_dependencies(clutches, &dependencies, clutch)?;
+    let (clutches, scopes) = layer_dependencies(clutches, &dependencies, clutch, None)?;
     let mut resolver =
         DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
             .without_project_modules();

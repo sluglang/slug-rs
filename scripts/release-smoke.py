@@ -8,7 +8,8 @@ Runs `HOME/bin/slug` from a scratch directory outside any checkout, with
 `$SLUG_HOME` unset, so it must find its library and catalogue beside itself.
 The release's addresses do not work until it is published, so the archives in
 `--clutches` are installed into a scratch store and nothing is fetched: each
-is found by the hash the catalogue pins. Each check is a small program
+is found by the hash the catalogue pins. An archive the installation ships in
+its `clutch/` is not installed. Each check is a small program
 importing one catalogue module; those with native libraries call into them, so
 each published library is loaded. `--skip` leaves out modules the platform
 does not ship a native build of. The commands the example projects document run
@@ -114,7 +115,13 @@ def main():
             failures.append(f"--version gave {version.stdout!r} (exit {version.returncode})")
         environment["SLUG_ROOT"] = os.path.join(scratch, "store")
         environment["SLUG_OFFLINE"] = "1"
+        # What the installation ships is left to it, to show it is found there.
+        shipped = os.listdir(os.path.join(home, "clutch"))
+        if not shipped:
+            failures.append("the installation ships no clutch archive")
         for archive in archives:
+            if archive in shipped:
+                continue
             installed = run([slug, "repo", "install", os.path.join(clutches, archive)], scratch, environment)
             if installed.returncode != 0:
                 sys.exit(f"cannot install {archive}:\n{installed.stderr}")
