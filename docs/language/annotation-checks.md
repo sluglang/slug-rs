@@ -208,7 +208,7 @@ Its location is the declaration, assignment, `return`, struct, or call; for
 a parameter or a body's result, the function whose signature has the
 annotation, with the call in the frames. A field a schema checks where the
 struct is made names where the schema, which has the annotation, was
-declared: `the field \`name\`, annotated in the schema at pets.slug:1:17`.
+declared: ``the field `name`, annotated in the schema at pets.slug:1:17``.
 
 ## Not checked
 

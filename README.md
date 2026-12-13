@@ -22,7 +22,7 @@ remain unstable during pre-release development.
 ## A first Slug program
 
 ```slug
-val greeting = fn(name) { "Hello, " + name + "!" }
+val greeting = fn(name:str) { "Hello, " + name + "!" }
 
 val main = fn() {
     println(greeting("Slug"))

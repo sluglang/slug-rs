@@ -1,7 +1,6 @@
----
-title: ADR-000 Enable the native clutch prototype by default
-date: 2026-09-07
----
+# Enable the native clutch prototype by default
+
+Date: 2026-09-07
 
 ## Status
 

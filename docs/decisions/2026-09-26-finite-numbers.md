@@ -1,9 +1,6 @@
----
-title: ADR-026 finite Slug numbers
-date: 2026-09-26
----
-
 # Finite Slug Numbers
+
+Date: 2026-09-26
 
 ## Status
 

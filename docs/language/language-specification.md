@@ -278,12 +278,12 @@ Operator precedence, from lowest to highest, is:
 | Operators | Associativity |
 |---|---|
 | `=` | right |
-| `||` | left |
+| `\|\|` | left |
 | `&&` | left |
 | `==` `!=` | left |
 | `<` `<=` `>` `>=` | left |
 | `??` | right |
-| `|` `^` `&` | left |
+| `\|` `^` `&` | left |
 | `<<` `>>` | left |
 | `+` `-` | left |
 | `*` `/` `%` | left |

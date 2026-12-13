@@ -1,7 +1,6 @@
----
-title: ADR-001 Include math in the core Clutch
-date: 2026-09-10
----
+# Include math in the core Clutch
+
+Date: 2026-09-10
 
 ## Status
 

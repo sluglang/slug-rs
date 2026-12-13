@@ -1,7 +1,6 @@
----
-title: ADR-000 Establish the experimental clutch boundary
-date: 2026-09-06
----
+# Establish the experimental clutch boundary
+
+Date: 2026-09-06
 
 ## Status
 

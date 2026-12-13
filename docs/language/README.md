@@ -27,26 +27,26 @@ normative.
 |---|---|
 | `language-specification.md` | Source syntax and language semantics. |
 | `slug.ebnf` | Parser grammar derived from the accepted source syntax. |
-| `runtime-requirements.md` | Observable evaluation, module, diagnostic, configuration, and concurrency requirements. |
-| `configuration.md` | The `cfg` contract, configuration sources, namespaces, precedence, and conversions. |
-| `automatic-semicolon-insertion.md` | Automatic statement termination rules. |
-| `errors.md` | Error categories and diagnostic behavior. |
-| `deferred-work.md` | Deferred-action execution and recovery behavior. |
-| `filesystem.md` | Opaque file resources and explicit lifecycle. |
-| `embedded-host-modules.md` | Optional GPIO and blocking-delay module contracts for selected hosts. |
-| `nominal-types.md` | Nominal native resource handles, fieldless enums, and transparent aliases. |
-| `maps.md` | Map literals, keys, and operations. |
-| `record-types.md` | Structural record types, `{name: str}`, for maps and structs. |
-| `annotation-checks.md` | Where annotations are checked at run time, what a check covers, and its error. |
 | `match-and-destructuring.md` | Match expressions and destructuring patterns. |
-| `structs.md` | Schema identity, construction, defaults, field access, and equality. |
-| `strings.md` | String literals and string operations. |
-| `standard-input.md` | Process-standard-input stream and interactive helpers. |
-| `signals.md` | Interrupt and terminate requests as channel messages. |
-| `networking.md` | TCP listeners and connections, reading, writing, and backpressure. |
 | `value-pinning-in-match-patterns.md` | Pinning existing values in match patterns. |
+| `maps.md` | Map literals, keys, and operations. |
+| `strings.md` | String literals and string operations. |
+| `record-types.md` | Structural record types, `{name: str}`, for maps and structs. |
+| `structs.md` | Schema identity, construction, defaults, field access, and equality. |
+| `nominal-types.md` | Nominal native resource handles, fieldless enums, and transparent aliases. |
+| `annotation-checks.md` | Where annotations are checked at run time, what a check covers, and its error. |
 | `variadic-functions-and-spread-syntax.md` | Variadic parameters and spread arguments. |
+| `errors.md` | Error categories and diagnostic behavior. |
+| `automatic-semicolon-insertion.md` | Automatic statement termination rules. |
 | `testing.md` | Guide, not normative: testing a program's logic in one `slug` run with `slug.test`. |
+| `configuration.md` | The `cfg` contract, configuration sources, namespaces, precedence, and conversions. |
+| `standard-input.md` | Process-standard-input stream and interactive helpers. |
+| `filesystem.md` | Opaque file resources and explicit lifecycle. |
+| `networking.md` | TCP listeners and connections, reading, writing, and backpressure. |
+| `signals.md` | Interrupt and terminate requests as channel messages. |
+| `embedded-host-modules.md` | Optional GPIO and blocking-delay module contracts for selected hosts. |
+| `runtime-requirements.md` | Observable evaluation, module, diagnostic, configuration, and concurrency requirements. |
+| `deferred-work.md` | Deferred-action execution and recovery behavior. |
 
 The package also includes focused supplemental notes for automatic semicolon
 insertion, errors, deferred work, maps, matching and destructuring, structs,

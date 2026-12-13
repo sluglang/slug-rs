@@ -51,7 +51,7 @@ Statically, a type conforms to a record type as follows.
 | --- | --- |
 | A record type | each field `f` it has conforms to `T`; a field it lacks may hold anything, so `T` must accept any value |
 | A map literal's type | each key `f` it has holds a `T`; a key it lacks reads `nil`, so `T` must include `nil` |
-| `map<K, V>` | `V|nil` conforms to each `T`, since the map may lack any key |
+| `map<K, V>` | `V\|nil` conforms to each `T`, since the map may lack any key |
 | `struct<S>` | `S` has each field `f`, with a type that conforms to `T` |
 | `map` or `struct` | always: the checker does not know the contents |
 
