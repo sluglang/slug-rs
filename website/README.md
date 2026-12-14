@@ -1,10 +1,10 @@
 # The Slug website
 
 The source of [sluglang.org](https://sluglang.org/), built with the
-[Slug Site Generator](https://github.com/sluglang/ssg) (SSG) 0.1.0.
+[Slug Site Generator](https://github.com/sluglang/ssg) (SSG) 0.2.0.
 
 ```sh
-ssg=ssg-0.1.0.clutch   # from the SSG releases
+ssg=ssg-0.2.0.clutch   # from the SSG releases
 slug "$ssg" check --project website
 slug "$ssg" serve --project website --port 8000
 slug "$ssg" build --project website   # writes website/dist
@@ -15,7 +15,7 @@ slug "$ssg" build --project website   # writes website/dist
 - `templates/home.mustache` and `assets/home.css` are the homepage. `make
   website-check` runs its code samples, those on the Get started page, and the
   first program in the root `README.md`.
-- `themes/slug-docs` is a copy of SSG 0.1.0's documentation theme. Copy it
+- `themes/slug-docs` is a copy of SSG 0.2.0's documentation theme. Copy it
   again when moving to a newer SSG.
 - `docs/planning`, `docs/engineering` and `docs/extras` are not published.
   Links to them, and to source files, go to GitHub.

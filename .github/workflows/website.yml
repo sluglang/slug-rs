@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: sluglang/ssg
-          ref: v0.1.0
+          ref: v0.2.0
           path: .ssg
           sparse-checkout: tests
           persist-credentials: false
@@ -46,16 +46,16 @@ jobs:
           curl --fail --location --retry 3 --remote-name \
             "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/$slug.tar.gz"
           curl --fail --location --retry 3 --remote-name \
-            https://github.com/sluglang/ssg/releases/download/v0.1.0/ssg-0.1.0.clutch
+            https://github.com/sluglang/ssg/releases/download/v0.2.0/ssg-0.2.0.clutch
           sha256sum --check --strict <<SUMS
           9cdeed3cd92c79891ed9acbc44dc2cc5c50033a65b796601133bb49e13eeed9f  $slug.tar.gz
-          2ca14ff766726e4feb494678f328abca3a399b39f023aec681642f53339731b2  ssg-0.1.0.clutch
+          6686a29f9772137fc15563323565841f5935e6bc0709703cc044aa51830df9c9  ssg-0.2.0.clutch
           SUMS
           tar -xzf "$slug.tar.gz"
           echo "SLUG_HOME=$RUNNER_TEMP/$slug" >> "$GITHUB_ENV"
       - name: Build and check the site
         run: |
-          "$SLUG_HOME/bin/slug" "$RUNNER_TEMP/ssg-0.1.0.clutch" build --project website
+          "$SLUG_HOME/bin/slug" "$RUNNER_TEMP/ssg-0.2.0.clutch" build --project website
           python3 .ssg/tests/check-website.py website/dist --canonical https://sluglang.org/
       - name: Package the site
         if: github.event_name != 'pull_request'
