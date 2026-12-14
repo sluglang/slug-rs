@@ -33,25 +33,25 @@ files = ["tests/web.slug", "tests/world.slug", "tests/players.slug", "tests/tick
 
 # What Crawl imports, pinned to the published release.
 [dependencies.slug-core]
-url = "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/slug-core-0.8.0.clutch"
-sha256 = "12836cf225afd87bcddfcaf637c1e58ed38a2fe1e301385f212b5c5caa4ee42d"
+url = "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/slug-core-0.9.0.clutch"
+sha256 = "ede635d6ab29e083d409aebb186f4019a122565295c7135ed8325e5f3d3b7867"
 
 [dependencies.slug-db-sqlite]
-url = "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/slug-db-sqlite-0.8.0.clutch"
-sha256 = "28c5b60b80b94902f82be8bc92ecdfc7cf896cc5c71fc5bbd512912cdcbd399c"
+url = "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/slug-db-sqlite-0.9.0.clutch"
+sha256 = "0671201df005fec408be370d4f5e78176270105b095526dfbca1f0ed7ff8c766"
 
 [dependencies.slug-net-http]
-url = "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/slug-net-http-0.8.0.clutch"
-sha256 = "af6abc11ba203aec79ea6d01cb608e3fa82b99ddde3304a1c3bd24633fe876ac"
+url = "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/slug-net-http-0.9.0.clutch"
+sha256 = "8e9fe4c549a11b79d36e546b540dc1d5124e844726b330695a5cd458130d306a"
 
 [dependencies.slug-net-tcp]
-url = "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/slug-net-tcp-0.8.0.clutch"
-sha256 = "84c18812d62cfe0676fd166b2bf5bcbd2e5a53f71bad1b7695bcdaddd6e4037b"
+url = "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/slug-net-tcp-0.9.0.clutch"
+sha256 = "f6f350cc93168adce83c40436f42fb6bbbbde224a21780a47e11a8c9f4a1d5a7"
 
 [dependencies.slug-random-secure]
-url = "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/slug-random-secure-0.8.0.clutch"
-sha256 = "ceb5e460e69106044b4c49a5035d66ff04f68943d15b3a34f157052d843d0165"
+url = "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/slug-random-secure-0.9.0.clutch"
+sha256 = "63fce1a060ee0af7a6073c5adfd820ee93f574ae1190b3fb189cc1f86e242be4"
 
 [dependencies.slug-text-mustache]
-url = "https://github.com/sluglang/slug-rs/releases/download/v0.8.0/slug-text-mustache-0.8.0.clutch"
-sha256 = "8188a407e57bb67d3c809a212764771002ff46ebae4f916447c1a39357f5762d"
+url = "https://github.com/sluglang/slug-rs/releases/download/v0.9.0/slug-text-mustache-0.9.0.clutch"
+sha256 = "313843046f98d5d8ee52dc28d39c7f9f22d4812bbe6975b278639f8ca6ee65e4"
