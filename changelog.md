@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.9.0 (2026-12-13)
+
+- **Breaking:** documentation of the standard clutches moved from `docs/` to
+  each clutch's `docs/`, so it ships with the version it describes, and
+  their website addresses changed. Module documentation comments are now
+  summaries.
+
+- **Breaking:** the agent documentation replaces its API references and library
+  guide with `clutches.md`, an index of the standard clutches. `slug init --sync`
+  removes `api-reference.md`, `api-desktop.md`, and `library.md` from a
+  project, which its `AGENTS.md` may name.
+
+- **Breaking:** a project imports only what it declares. A directory in a
+  `clutch/` folder is no longer importable because it is there: declare it with
+  `slug add`, or an entry with no `url` or `sha256`, such as
+  `[dependencies.slug-core]`, which cannot be packed. A script outside any
+  project imports through the catalogue, or in a source checkout from its
+  `clutch/`, and no longer from a `clutch/` folder beside it
+  ([decision](docs/decisions/2026-12-13-local-clutches-are-declared.md)).
+
+- **Breaking:** `clutch/manifest.toml` is gone: a clutch directory is found by
+  its name, and `slug pack` no longer refuses a project that has one
+  ([decision](docs/decisions/2026-12-13-clutch-folders-need-no-index.md)).
+
+- **Breaking:** a release no longer ships the standard clutches: its `clutch/`
+  folder holds only the `slug-core` archive, so `slug init` and scripts that
+  need nothing else work offline. A project pins what it imports with
+  `slug add`, and a script outside any project fetches any other clutch as it
+  loads, which needs the network once. A clutch run or packed declares what it
+  imports in `[dependencies]`; a missing one is reported with the clutch to
+  pin. The example projects in `agent-docs/` carry their pins. A source
+  checkout still reads its own `clutch/`.
+
+- **Breaking:** `slug pack` refuses an import that neither the archive nor its
+  `[dependencies]` provide, even when an installed clutch does, since the
+  archive would not run without it
+  ([decision](docs/decisions/2026-12-13-pack-checks-declared-imports.md)).
+
 - Security fixes:
   - `slug` no longer writes a project's documentation through a `.slug` that
     is a link, which could delete and create files outside the project.
@@ -37,16 +75,6 @@
 - A release ships Slug's language and reference documentation, and the
   implementation support matrix, in `docs/`.
 
-- **Breaking:** documentation of the standard clutches moved from `docs/` to
-  each clutch's `docs/`, so it ships with the version it describes, and
-  their website addresses changed. Module documentation comments are now
-  summaries.
-
-- **Breaking:** the agent documentation replaces its API references and library
-  guide with `clutches.md`, an index of the standard clutches. `slug init --sync`
-  removes `api-reference.md`, `api-desktop.md`, and `library.md` from a
-  project, which its `AGENTS.md` may name.
-
 - `slug pack` includes the documentation for a package's users: a clutch's
   `docs/`, or a project's `docs/clutch/`, which the archive holds as `docs/`
   ([decision](docs/decisions/2026-12-13-documentation-ships-with-its-code.md)).
@@ -54,38 +82,13 @@
 - Add the source of a public website in `website/`, built with the Slug Site
   Generator: a homepage, a getting-started page, and the language, reference,
   and decision documents. Publishing a release publishes the site.
+
 - Group the language support matrix by status, without its evidence column,
   and check the website's code samples in `make check`.
-
-- **Breaking:** a project imports only what it declares. A directory in a
-  `clutch/` folder is no longer importable because it is there: declare it with
-  `slug add`, or an entry with no `url` or `sha256`, such as
-  `[dependencies.slug-core]`, which cannot be packed. A script outside any
-  project imports through the catalogue, or in a source checkout from its
-  `clutch/`, and no longer from a `clutch/` folder beside it
-  ([decision](docs/decisions/2026-12-13-local-clutches-are-declared.md)).
-
-- **Breaking:** `clutch/manifest.toml` is gone: a clutch directory is found by
-  its name, and `slug pack` no longer refuses a project that has one
-  ([decision](docs/decisions/2026-12-13-clutch-folders-need-no-index.md)).
-
-- **Breaking:** a release no longer ships the standard clutches: its `clutch/`
-  folder holds only the `slug-core` archive, so `slug init` and scripts that
-  need nothing else work offline. A project pins what it imports with
-  `slug add`, and a script outside any project fetches any other clutch as it
-  loads, which needs the network once. A clutch run or packed declares what it
-  imports in `[dependencies]`; a missing one is reported with the clutch to
-  pin. The example projects in `agent-docs/` carry their pins. A source
-  checkout still reads its own `clutch/`.
 
 - A pinned archive found in the project's `clutch/` folder, or the
   installation's, is used before anything is fetched
   ([decision](docs/decisions/2026-12-13-clutch-folders-hold-archives.md)).
-
-- **Breaking:** `slug pack` refuses an import that neither the archive nor its
-  `[dependencies]` provide, even when an installed clutch does, since the
-  archive would not run without it
-  ([decision](docs/decisions/2026-12-13-pack-checks-declared-imports.md)).
 
 - `slug-embedded` moved from `clutch/` to `firmware/`, so the two providers of
   `slug.time` no longer sit side by side. A firmware target descriptor names

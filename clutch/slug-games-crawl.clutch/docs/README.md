@@ -32,7 +32,7 @@ which runs on any machine with this version of Slug or later installed:
 
 ```sh
 target/release/slug pack clutch/slug-games-crawl.clutch
-./slug-games-crawl-0.8.0.clutch --host=0.0.0.0
+./slug-games-crawl-0.9.0.clutch --host=0.0.0.0
 ```
 
 The server prints its address and the world's seed. Phones and other

@@ -16,15 +16,15 @@ Download the archive for your platform from
 unpacked directory is the Slug home: it holds the programs, the standard
 library, and the catalogue of clutches. Add its `bin/` directory to your `PATH`.
 
-On Apple silicon, for release 0.8.0:
+On Apple silicon, for release 0.9.0:
 
 The binaries are not yet signed, so macOS quarantines a download made in a
 browser. The `xattr` line below clears that.
 
 ```sh
-tar -xzf slug-0.8.0-macos-aarch64.tar.gz
-xattr -dr com.apple.quarantine slug-0.8.0-macos-aarch64
-export PATH="$PWD/slug-0.8.0-macos-aarch64/bin:$PATH"
+tar -xzf slug-0.9.0-macos-aarch64.tar.gz
+xattr -dr com.apple.quarantine slug-0.9.0-macos-aarch64
+export PATH="$PWD/slug-0.9.0-macos-aarch64/bin:$PATH"
 ```
 
 ## Create a project
