@@ -6,7 +6,11 @@ use std::{
     io::{BufRead as _, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    sync::mpsc::{Receiver, channel},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, channel},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -96,6 +100,12 @@ impl Drop for Watching {
     fn drop(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
             terminate(&self.child);
+            // One that does not stop must not hang the tests.
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            let _ = self.child.kill();
             let _ = self.child.wait();
         }
     }
@@ -208,6 +218,60 @@ fn a_change_in_a_fork_restarts_the_program_that_uses_it() {
     watching.wait_for("the program ended");
     fs::write(&words, "export val word = \"forked\"\n").expect("edit fork");
     watching.wait_for("forked");
+    watching.stop();
+    fs::remove_dir_all(root).expect("remove project");
+}
+
+#[test]
+fn stops_while_files_keep_changing() {
+    let root = project("churn");
+    fs::write(
+        root.join("src/main.slug"),
+        "val main = fn() { println(\"ran\") }\n",
+    )
+    .expect("write main");
+    let mut watching = Watching::start(&root, &["--watch", "."]);
+    watching.wait_for("ran");
+    watching.wait_for("the program ended");
+
+    let churning = Arc::new(AtomicBool::new(true));
+    let changes = {
+        let churning = Arc::clone(&churning);
+        let other = root.join("src/other.slug");
+        thread::spawn(move || {
+            let mut lines = 0;
+            while churning.load(Ordering::Relaxed) {
+                lines = (lines + 1) % 50;
+                let _ = fs::write(&other, "\n".repeat(lines));
+                thread::sleep(Duration::from_millis(20));
+            }
+        })
+    };
+    // Long enough for slug to be waiting for the files to be still.
+    thread::sleep(Duration::from_secs(1));
+    watching.stop();
+    churning.store(false, Ordering::Relaxed);
+    changes.join().expect("changes");
+    fs::remove_dir_all(root).expect("remove project");
+}
+
+#[test]
+fn stops_during_a_compile_check_that_does_not_end() {
+    let root = project("hung-check");
+    fs::write(
+        root.join("src/main.slug"),
+        "val main = fn() { println(import(\"words\").word) }\n",
+    )
+    .expect("write main");
+    // Reading a pipe that nothing writes to waits for ever.
+    let made = std::process::Command::new("mkfifo")
+        .arg(root.join("src/words.slug"))
+        .status()
+        .expect("run mkfifo");
+    assert!(made.success());
+    let watching = Watching::start(&root, &["--watch", "."]);
+    thread::sleep(Duration::from_secs(1));
+    assert!(watching.seen.is_empty());
     watching.stop();
     fs::remove_dir_all(root).expect("remove project");
 }

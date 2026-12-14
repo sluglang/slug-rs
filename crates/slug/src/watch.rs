@@ -8,7 +8,8 @@
 
 use std::{
     collections::BTreeMap,
-    env, fs, io,
+    env, fs,
+    io::{self, Read as _},
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode, Stdio},
     thread,
@@ -196,18 +197,10 @@ fn watch(
     loop {
         // `seen` was taken before the check, so a change made during it is
         // seen after.
-        let checked = Command::new(program)
-            .arg(check)
-            .args(arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
-            .map_err(|error| format!("cannot run slug: {error}"))?;
-        if signals::received().is_some() {
+        let Some((compiles, errors)) = compile_check(program, arguments, check)? else {
             return Ok(());
-        }
-        if checked.status.success() {
+        };
+        if compiles {
             if let Some(child) = running {
                 eprintln!("slug: restarting");
                 signals::terminate(child);
@@ -227,7 +220,7 @@ fn watch(
                     .map_err(|error| format!("cannot run slug: {error}"))?,
             );
         } else {
-            let _ = io::Write::write_all(&mut io::stderr(), &checked.stderr);
+            let _ = io::Write::write_all(&mut io::stderr(), &errors);
             if running.is_some() {
                 eprintln!("slug: still running the previous version; fix the error to restart");
             } else {
@@ -241,6 +234,47 @@ fn watch(
         };
         seen = changed;
     }
+}
+
+/// Compiles the program in a child of its own: whether it compiled, and what
+/// it said; `None` when a signal arrives first, which ends the child. It only
+/// compiles, so killing it loses nothing.
+fn compile_check(
+    program: &Path,
+    arguments: &[String],
+    check: &str,
+) -> Result<Option<(bool, Vec<u8>)>, String> {
+    let failed = |error: io::Error| format!("cannot run slug: {error}");
+    let mut child = Command::new(program)
+        .arg(check)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    // Read as it comes: a child with much to say would otherwise wait for a
+    // reader, and never end.
+    let stderr = child.stderr.take();
+    let reader = thread::spawn(move || {
+        let mut said = Vec::new();
+        if let Some(mut stderr) = stderr {
+            let _ = stderr.read_to_end(&mut said);
+        }
+        said
+    });
+    let status = loop {
+        if signals::received().is_some() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        if let Some(status) = child.try_wait().map_err(failed)? {
+            break status;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    Ok(Some((status.success(), reader.join().unwrap_or_default())))
 }
 
 /// Waits until the sources differ from `seen` and have then been still for a
@@ -265,8 +299,12 @@ fn wait_for_change(
         if now == *seen {
             continue;
         }
+        // Files that never stop changing must not stop this from ending.
         loop {
             thread::sleep(POLL);
+            if signals::received().is_some() {
+                return Ok(None);
+            }
             let next = scan(sources)?;
             if next == now {
                 return Ok(Some(now));
