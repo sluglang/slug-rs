@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-10); network fetching amended 2026-12-11. Builds on [clutch archives and
+Accepted (2026-12-10); network fetching amended 2026-12-11, and running a
+remote reference by [`slug run` runs every
+target](2026-12-13-run-runs-every-target.md). Builds on [clutch archives and
 programs](2026-12-08-clutch-archives-and-programs.md) and the [project
 manifest](2026-12-08-project-manifest.md).
 

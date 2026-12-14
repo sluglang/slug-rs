@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `slug run` runs a clutch from an `https:` address, or from an `http:` one
+  that gives its hash: `slug run https://host/app.clutch#sha256=<hash>`.
+
+- `slug run` runs everything `slug` does: source files, clutches, project
+  directories, and `.cslug` artifacts, which `slug app.cslug` now runs too.
+  Only `run` takes an address
+  ([decision](docs/decisions/2026-12-13-run-runs-every-target.md)).
+
 - Releases add Linux on arm64 (`linux-aarch64`), and the standard clutches
   carry its native libraries. Slug 0.8.0 rejects a clutch that lists this
   platform, so it cannot load the next release's native clutches.
