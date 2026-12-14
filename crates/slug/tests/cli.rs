@@ -77,3 +77,7 @@ mod type_inference;
 mod types_and_metadata;
 #[path = "cli/untrusted.rs"]
 mod untrusted;
+// Stops what it starts with SIGTERM.
+#[cfg(unix)]
+#[path = "cli/watch.rs"]
+mod watch;

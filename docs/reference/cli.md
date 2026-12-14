@@ -57,12 +57,31 @@ address belongs to the program.
 
 | Option | Effect |
 |---|---|
+| `--watch` | [Restart](#restarting-on-changes) the program when its sources change. |
 | `--fork name=path` | Use the local clutch or project at `path` in place of the dependency `name`. Not hash-verified. Repeatable. |
 | `--diagnostic-format=json` | Report errors as [JSON](diagnostics.md). |
 | `--allow-unexported` | Let the program inspect unexported declarations, as `slug test` does. |
 
 A numeric result from `main` is the exit code, from 0 to 255. An error that
 ends the program exits 1.
+
+### Restarting on changes
+
+```sh
+slug --watch .
+slug run --watch --fork markdown=../markdown .
+```
+
+`--watch` runs the program, and restarts it when its sources change: the
+project's, a local clutch's, or a fork's. It first compiles the new code
+without running it, and while that fails, the old program keeps running. A
+program that ends is run again at the next change.
+
+The program is stopped with `SIGTERM`, and killed after 5 seconds, so one
+that saves on `SIGTERM` keeps its data; on Windows it is killed at once. A
+`--watch` after the target belongs to the program.
+[The decision](../decisions/2026-12-13-watch-restarts-on-change.md) lists
+what is watched.
 
 ### Running from an address
 
