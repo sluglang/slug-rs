@@ -91,6 +91,7 @@ p{margin:.9rem 0 1.25rem}
 .tok-number{color:#f5c078}
 .tok-operator{color:#8dccf4}
 .site-footer{display:flex;align-items:start;gap:2rem;justify-content:space-between;border-top:1px solid var(--line);padding-top:2rem;padding-bottom:2.5rem;font-size:.875rem;color:var(--muted)}
+.powered-by{display:block;line-height:0}
 .footer-brand{font-weight:750;color:var(--ink);text-decoration:none}
 .site-footer p{font-size:.75rem;margin:.4rem 0}
 .site-footer nav{display:flex;gap:1.3rem;flex-wrap:wrap}
