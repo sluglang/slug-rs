@@ -10,6 +10,8 @@ use slug_frontend::{SourceErrorCode, compile};
 const NESTING: usize = 256;
 /// The expression depth the parser accepts, reached by chains.
 const CHAIN: usize = 4096;
+/// The depth of `${}` inside `${}` the lexer accepts.
+const INTERPOLATIONS: usize = 32;
 
 /// A program binding `x` to `expression`, with `f` and `n` in scope.
 fn program(expression: &str) -> String {
@@ -96,6 +98,32 @@ fn bracketed_nesting_compiles_up_to_the_nesting_limit() {
     // The binding's own nesting leaves room for one level less of type.
     assert_accepted("type", nesting("type", NESTING - 2));
     assert_rejected("type", nesting("type", NESTING + 16));
+}
+
+/// `inside` wrapped in `levels` interpolations, each between `open` and
+/// `close`.
+fn interpolated(levels: usize, open: &str, close: &str) -> String {
+    let mut inside = String::from("1");
+    for _ in 0..levels {
+        inside = format!("\"${{{open}{inside}{close}}}\"");
+    }
+    program(&inside)
+}
+
+#[test]
+fn interpolations_share_the_limits_of_what_holds_them() {
+    assert_accepted("interpolation", interpolated(INTERPOLATIONS, "", ""));
+    assert_rejected("interpolation", interpolated(INTERPOLATIONS + 1, "", ""));
+    // Brackets and chains split over interpolations add up.
+    assert_accepted(
+        "brackets",
+        interpolated(2, &"(".repeat(100), &")".repeat(100)),
+    );
+    assert_rejected(
+        "brackets",
+        interpolated(4, &"(".repeat(100), &")".repeat(100)),
+    );
+    assert_rejected("chains", interpolated(4, &"nil ?? ".repeat(CHAIN / 2), ""));
 }
 
 #[test]

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Security fixes:
+  - `slug` no longer writes a project's documentation through a `.slug` that
+    is a link, which could delete and create files outside the project.
+  - `${}` in strings nests at most 32 deep, and nesting and chain limits run
+    on into it. Deep nesting could overflow the stack or use a great deal of
+    memory.
+  - A clutch archive's member names are bounded (512 bytes, 64 parts, 16 MiB
+    in all), as long ones could use a great deal of memory.
+  - `slug run` and `slug report` read a `.cslug` only if it is a regular file
+    within the size limit.
+
 - `slug run` runs a clutch from an `https:` address, or from an `http:` one
   that gives its hash: `slug run https://host/app.clutch#sha256=<hash>`.
 

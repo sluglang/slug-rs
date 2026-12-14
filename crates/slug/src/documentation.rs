@@ -2,7 +2,12 @@
 //! direct dependency's documentation as a folder named by its label. It is
 //! generated, and replaced whole.
 
-use std::{fmt::Write as _, fs, io, path::Path};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{self, Write as _},
+    path::Path,
+};
 
 use slug_desktop_loader::{
     Declared, clutch_documentation, read_project_dependencies, resolve::resolve,
@@ -32,6 +37,16 @@ fn replace(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
     let failed = |error: io::Error| error.to_string();
     let hidden = root.join(".slug");
     let destination = root.join(DOCUMENTATION);
+    // A checkout may make `.slug` a link to anywhere, and what is under it
+    // is deleted.
+    match hidden.symlink_metadata() {
+        Ok(metadata) if !metadata.is_dir() => {
+            return Err(".slug is a link or a file, not a directory".into());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(failed(error)),
+    }
     // Written in full before the old one goes, so a failure leaves it.
     let staged = hidden.join("docs.new");
     if staged.exists() {
@@ -39,9 +54,12 @@ fn replace(root: &Path, notes: &mut Vec<String>) -> Result<(), String> {
     }
     fs::create_dir_all(&staged).map_err(failed)?;
     // A project that `init` did not make may not ignore `.slug/`.
-    let ignore = hidden.join(".gitignore");
-    if !ignore.exists() {
-        fs::write(&ignore, "*\n").map_err(failed)?;
+    // `create_new` also refuses a link to a file that does not exist, which
+    // `fs::write` would create.
+    match fs::File::create_new(hidden.join(".gitignore")) {
+        Ok(mut ignore) => ignore.write_all(b"*\n").map_err(failed)?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(failed(error)),
     }
 
     let mut index = String::from(

@@ -1,4 +1,9 @@
 /// Stateful scanner for the source front end.
+use super::stack::grow;
+
+/// The deepest `${}` inside `${}` may go. Each level holds a copy of its text
+/// while the ones inside it are read, so this bounds memory, not only stack.
+const MAX_INTERPOLATION_NESTING: usize = 32;
 use slug_vm::SourceSpan;
 
 use super::{
@@ -12,6 +17,8 @@ pub(super) struct Lexer {
     index: usize,
     line: u32,
     column: u32,
+    /// How many interpolations the input is inside.
+    nesting: usize,
 }
 
 impl Lexer {
@@ -192,7 +199,7 @@ impl Lexer {
         self.next();
         let (line, column) = (self.line, self.column);
         let start = self.index;
-        self.skip_interpolation(string)?;
+        self.skip_interpolation(string, self.nesting + 1)?;
         // The closing brace is not the expression's.
         let source: String = self.input[start..self.index - 1].iter().collect();
         if source.trim().is_empty() {
@@ -202,18 +209,28 @@ impl Lexer {
                 SourceSpan::new(self.path.clone(), line, column),
             ));
         }
-        Self {
+        let inner = Self {
             path: self.path.clone(),
             input: source.chars().collect(),
             index: 0,
             line,
             column,
-        }
-        .tokens()
+            nesting: self.nesting + 1,
+        };
+        grow(|| inner.tokens())
     }
 
     /// Reads past the `}` that closes a `${`, whose `{` has been read.
-    fn skip_interpolation(&mut self, string: &SourceSpan) -> Result<(), SourceError> {
+    /// `level` counts the interpolations it is inside, itself included: each
+    /// is a level of recursion here, so they are bounded here.
+    fn skip_interpolation(&mut self, string: &SourceSpan, level: usize) -> Result<(), SourceError> {
+        if level > MAX_INTERPOLATION_NESTING {
+            return Err(SourceError::at(
+                SourceErrorCode::NestingLimitExceeded,
+                format!("`${{}}` in strings nests more than {MAX_INTERPOLATION_NESTING} deep"),
+                string.clone(),
+            ));
+        }
         let mut depth = 1usize;
         loop {
             let Some(value) = self.next() else {
@@ -232,7 +249,7 @@ impl Lexer {
                         return Ok(());
                     }
                 }
-                '"' | '\'' => self.skip_string(value, string)?,
+                '"' | '\'' => grow(|| self.skip_string(value, string, level))?,
                 _ => {}
             }
         }
@@ -240,7 +257,12 @@ impl Lexer {
 
     /// Reads past a string inside an interpolation, its opening quote read:
     /// its escapes and its own interpolations are skipped whole.
-    fn skip_string(&mut self, delimiter: char, string: &SourceSpan) -> Result<(), SourceError> {
+    fn skip_string(
+        &mut self,
+        delimiter: char,
+        string: &SourceSpan,
+        level: usize,
+    ) -> Result<(), SourceError> {
         let raw = delimiter == '\'';
         let triple =
             self.peek() == Some(delimiter) && self.input.get(self.index + 1) == Some(&delimiter);
@@ -272,7 +294,7 @@ impl Lexer {
                 self.next();
             } else if !raw && value == '$' && self.peek() == Some('{') {
                 self.next();
-                self.skip_interpolation(string)?;
+                grow(|| self.skip_interpolation(string, level + 1))?;
             }
         }
     }
@@ -284,6 +306,7 @@ impl Lexer {
             index: 0,
             line: 1,
             column: 1,
+            nesting: 0,
         }
     }
 

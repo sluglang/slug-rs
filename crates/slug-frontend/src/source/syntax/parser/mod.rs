@@ -89,6 +89,10 @@ impl Parser {
             };
             let mut parser = Self::new(tokens);
             parser.interpolations = self.interpolations;
+            // The expression is part of this one, so the limits run on into
+            // it rather than starting again.
+            parser.nesting = self.nesting;
+            parser.chain = self.chain;
             parser.separators();
             let value = parser.expression()?;
             parser.separators();
