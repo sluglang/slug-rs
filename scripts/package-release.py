@@ -48,7 +48,7 @@ def current_platform():
     arch = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64"}.get(machine)
     system = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}.get(platform.system())
     name = f"{system}-{arch}"
-    if name not in {"macos-aarch64", "macos-x86_64", "linux-x86_64", "windows-x86_64"}:
+    if name not in {"macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64", "windows-x86_64"}:
         sys.exit(f"releases are unsupported on {platform.system()}-{platform.machine()}")
     return name
 

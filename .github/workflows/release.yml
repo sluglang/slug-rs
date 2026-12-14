@@ -81,6 +81,9 @@ jobs:
           - os: ubuntu-22.04
             platform: linux-x86_64
             clutches: ""
+          - os: ubuntu-22.04-arm
+            platform: linux-aarch64
+            clutches: ""
           - os: windows-latest
             platform: windows-x86_64
             clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch
@@ -136,7 +139,7 @@ jobs:
         run: |
           python -I scripts/publish-clutches.py --slug target/release/slug \
             --url-prefix "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION" \
-            --platforms macos-aarch64,linux-x86_64,windows-x86_64 \
+            --platforms macos-aarch64,linux-aarch64,linux-x86_64,windows-x86_64 \
             --reuse --out published
       - uses: actions/upload-artifact@v4
         with:
@@ -163,6 +166,12 @@ jobs:
           # The oldest supported Ubuntu, so the binaries need the oldest glibc.
           - os: ubuntu-22.04
             platform: linux-x86_64
+            exe: ""
+            clutches: ""
+            skip: ""
+            pgo_skip: ""
+          - os: ubuntu-22.04-arm
+            platform: linux-aarch64
             exe: ""
             clutches: ""
             skip: ""

@@ -415,7 +415,7 @@ native clutch can be forked once its library for this platform is built.
 ### Native dependencies
 
 `[native.libraries]` gives each platform (`macos-aarch64`, `macos-x86_64`,
-`linux-x86_64`, `windows-x86_64`) either a path, for a library the archive
+`linux-aarch64`, `linux-x86_64`, `windows-x86_64`) either a path, for a library the archive
 embeds, or the clutch that holds it:
 
 ```toml

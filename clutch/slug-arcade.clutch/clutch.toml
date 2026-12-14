@@ -14,11 +14,13 @@ sources = ["native/source/arcade.c"]
 [native.link_args]
 "macos-aarch64" = ["native/macos-aarch64/libraylib.a", "-Wl,-framework,Cocoa", "-Wl,-framework,IOKit", "-Wl,-framework,CoreVideo", "-Wl,-framework,OpenGL", "-Wl,-framework,CoreAudio", "-Wl,-framework,AudioToolbox"]
 "macos-x86_64" = ["native/macos-x86_64/libraylib.a", "-Wl,-framework,Cocoa", "-Wl,-framework,IOKit", "-Wl,-framework,CoreVideo", "-Wl,-framework,OpenGL", "-Wl,-framework,CoreAudio", "-Wl,-framework,AudioToolbox"]
+"linux-aarch64" = ["native/linux-aarch64/libraylib.a", "-lGL", "-lX11", "-lpthread", "-ldl", "-lrt", "-lm"]
 "linux-x86_64" = ["native/linux-x86_64/libraylib.a", "-lGL", "-lX11", "-lpthread", "-ldl", "-lrt", "-lm"]
 
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_arcade.dylib"
 "macos-x86_64" = "native/macos-x86_64/libslug_arcade.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_arcade.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_arcade.so"
 
 [native.functions."slug.arcade"]

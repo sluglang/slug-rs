@@ -15,6 +15,7 @@ link = ["sqlite3"]
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_db_sqlite.dylib"
 "macos-x86_64" = "native/macos-x86_64/libslug_db_sqlite.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_db_sqlite.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_db_sqlite.so"
 "windows-x86_64" = "native/windows-x86_64/slug_db_sqlite.dll"
 

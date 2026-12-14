@@ -11,6 +11,7 @@ set -eu
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) platform=macos-aarch64 ;;
   Darwin-x86_64) platform=macos-x86_64 ;;
+  Linux-aarch64) platform=linux-aarch64 ;;
   Linux-x86_64) platform=linux-x86_64 ;;
   MINGW*_NT-*-x86_64|MSYS_NT-*-x86_64|CYGWIN_NT-*-x86_64) platform=windows-x86_64 ;;
   *)
