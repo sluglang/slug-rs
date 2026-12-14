@@ -2,7 +2,7 @@
 # for tokens, ids, and fresh seeds; slug.random stays the seeded generator
 # for anything that must repeat.
 name = "slug-random-secure"
-version = "0.8.0"
+version = "0.9.0"
 
 [modules]
 "slug.random.secure" = { source = "modules/secure.slug" }

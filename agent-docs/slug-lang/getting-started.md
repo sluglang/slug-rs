@@ -19,7 +19,7 @@ Neither home is the application directory. Check the recorded runner before
 running application commands, substituting its path:
 
 ```sh
-test -x /path/to/slug-0.8.0-macos-aarch64/bin/slug    # a release installation
+test -x /path/to/slug-0.9.0-macos-aarch64/bin/slug    # a release installation
 test -x slug              # a source checkout
 slug --version
 ```
