@@ -9,6 +9,7 @@ clutches as clutch archives with a catalogue pinning them, all built by
 | Platform | Runner | Archive |
 | --- | --- | --- |
 | `macos-aarch64` | `macos-latest` (macOS 12 and later) | `slug-<version>-macos-aarch64.tar.gz` |
+| `linux-aarch64` | `ubuntu-22.04-arm` (glibc 2.35 and later) | `slug-<version>-linux-aarch64.tar.gz` |
 | `linux-x86_64` | `ubuntu-22.04` (glibc 2.35 and later) | `slug-<version>-linux-x86_64.tar.gz` |
 | `windows-x86_64` | `windows-latest` | `slug-<version>-windows-x86_64.zip` |
 

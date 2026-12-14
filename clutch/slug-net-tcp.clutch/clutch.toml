@@ -15,6 +15,7 @@ sources = ["native/source/tcp.c"]
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_net_tcp.dylib"
 "macos-x86_64" = "native/macos-x86_64/libslug_net_tcp.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_net_tcp.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_net_tcp.so"
 "windows-x86_64" = "native/windows-x86_64/slug_net_tcp.dll"
 

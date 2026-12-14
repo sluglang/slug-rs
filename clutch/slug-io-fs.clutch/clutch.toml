@@ -21,6 +21,7 @@ sources = ["native/source/fs.c", "native/source/watch.c"]
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_io_fs.dylib"
 "macos-x86_64" = "native/macos-x86_64/libslug_io_fs.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_io_fs.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_io_fs.so"
 "windows-x86_64" = "native/windows-x86_64/slug_io_fs.dll"
 

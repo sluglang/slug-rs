@@ -20,6 +20,7 @@ sources = ["native/source/hash.c", "native/source/schnorr.c"]
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_crypto.dylib"
 "macos-x86_64" = "native/macos-x86_64/libslug_crypto.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_crypto.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_crypto.so"
 "windows-x86_64" = "native/windows-x86_64/slug_crypto.dll"
 
