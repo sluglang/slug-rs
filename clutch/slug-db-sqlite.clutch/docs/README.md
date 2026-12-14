@@ -1,0 +1,86 @@
+# slug-db-sqlite
+
+SQLite databases, prepared statements, and transactions. It needs the system's
+SQLite.
+
+## `slug.db.sqlite`
+
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-db-sqlite.clutch/modules/sqlite.slug):
+
+```text
+resource Database
+type Value = num|str|bytes|nil
+type Row = map<str, Value>
+open = fn(path:str):Database
+close = fn(database:Database):num
+exec = fn(database:Database, sql:str, ...parameters:any|nil):num
+query = fn(database:Database, sql:str, ...parameters:any|nil):list<Row>
+```
+
+`open(":memory:")` creates an in-memory database. `exec` executes one statement
+and returns affected rows; `query` returns all rows as column-name maps.
+Convert them to the row type you expect with `as`, which checks each row:
+
+```slug
+val rows = sqlite.query(db, "SELECT id, name FROM t") as list<{id: num, name: str}>
+val counts = sqlite.query(db, "SELECT count(*) AS n FROM t") as list<{n: num}>
+```
+
+A row that does not match throws `annotation_mismatch` at the `as`. Give a
+nullable column `|nil`, as `{note: str|nil}`; unconverted rows are
+`sqlite.Row`, whose values are `sqlite.Value`.
+Bind values to `?` placeholders by passing positional parameters after SQL;
+do not interpolate application data into SQL. Supported bindings are `nil`,
+numbers, strings, and bytes. Rows map SQL NULL to `nil`, integer/real to
+`num`, text to `str`, and blobs to `bytes`. Failures throw `sqlite.error`
+or `sqlite.bind`. Close prepared statements before their database.
+
+## `slug.db.sqlite.statement`
+
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-db-sqlite.clutch/modules/statement.slug):
+
+```text
+resource Statement
+prepare = fn(database:sqlite.Database, sql:str):Statement
+close = fn(statement:Statement):num
+exec = fn(statement:Statement, ...parameters:any|nil):num
+query = fn<T>(statement:Statement, ...parameters:any|nil):list<T>
+```
+
+Prepared statements can be reused; execution resets them and clears their
+bindings. Register statement cleanup after preparation and database cleanup
+after opening. Closed handles cannot be reused.
+
+## `slug.db.sqlite.transaction`
+
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-db-sqlite.clutch/modules/transaction.slug):
+
+```text
+begin = fn(db:sqlite.Database):num
+commit = fn(db:sqlite.Database):num
+rollback = fn(db:sqlite.Database):num
+transaction = fn<T>(db:sqlite.Database, work:fn<T, sqlite.Database>):T
+```
+
+`transaction` begins, calls `work(db)`, commits, and returns its result. On a
+work failure it attempts rollback and rethrows. A rollback failure can replace
+the active failure under the ordinary deferred-error rules.
+
+## Example
+
+Requires the existing SQLite clutch and its native dependency. Run as a source
+program with the configured release runner; the database lives only in memory.
+
+```slug
+val sqlite = import("slug.db.sqlite")
+val test = import("slug.test")
+
+val main = fn() {
+    val database = sqlite.open(":memory:")
+    defer { sqlite.close(database) }
+    sqlite.exec(database, "CREATE TABLE greeting (name TEXT)")
+    sqlite.exec(database, "INSERT INTO greeting (name) VALUES (?)", "Slug")
+    test.assertEqual(sqlite.query(database, "SELECT name FROM greeting"), [{name: "Slug"}])
+    println("SQLite API example passed")
+}
+```

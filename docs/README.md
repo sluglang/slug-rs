@@ -20,6 +20,12 @@ implementation intentionally supports only a subset. Consult the generated
 [language support matrix](generated/language-support.md) before claiming that
 a specified feature is implemented.
 
+## Where a clutch is documented
+
+A clutch documents itself in its `docs/` folder, such as
+[slug-core's](../clutch/slug-core.clutch/docs/README.md), which is
+packed with it. This directory holds what belongs to Slug itself.
+
 ## Documentation areas
 
 | Area | Purpose |
@@ -29,32 +35,24 @@ a specified feature is implemented.
 | [engineering/](engineering/) | Rust implementation architecture and contributor workflow. |
 | [planning/](planning/) | Living implementation roadmaps and completed plans retained for context. |
 | [decisions/](decisions/README.md) | Immutable records of durable architecture and language decisions. |
-| [games/](games/) | Guides to the games written in Slug. |
 | [generated/](generated/) | Derived implementation-status artifacts. |
 
 ### Reference
 
 | Document | Purpose |
 |---|---|
+| [builtins.md](reference/builtins.md) | The implicit builtins, `slug.channel`, and `slug.test.runner`. |
 | [cli.md](reference/cli.md) | The `slug` and `slug-repl` commands, environment variables, and where files are. |
 | [compatibility.md](reference/compatibility.md) | Promises and intentional non-promises. |
 | [compiled-artifacts.md](reference/compiled-artifacts.md) | VM-first `.cslug` whole-program artifact contract. |
 | [compiled-modules.md](reference/compiled-modules.md) | Version-2 contract for importable compiled modules and closed linking. |
 | [clutches.md](reference/clutches.md) | Clutches: how modules, native libraries, tests, and assets are packaged and resolved. |
-| [markdown-documents.md](reference/markdown-documents.md) | Typed Markdown trees, transformations, source provenance, and safe rendering. |
-| [filesystem-watch.md](reference/filesystem-watch.md) | Native filesystem subscriptions, invalidations, overflow, and cancellation. |
 | [conformance-fixtures.md](reference/conformance-fixtures.md) | Portable fixture-sidecar contract. |
 | [native-abi.md](reference/native-abi.md) | Native calls, values, resources, threading, and future binary ABI contract. |
 | [value-json.md](reference/value-json.md) | The one JSON encoding of every Slug value. |
 | [diagnostics.md](reference/diagnostics.md) | The version 2 diagnostic document shared by the CLI and the interactive server. |
 | [diagnostic-codes.md](reference/diagnostic-codes.md) | Stable codes for parse, semantic, runtime, and startup diagnostics. |
 | [capability-report.md](reference/capability-report.md) | `slug report`: what a program can touch outside its own Slug code. |
-
-### Games
-
-| Document | Purpose |
-|---|---|
-| [crawl.md](games/crawl.md) | How Crawl, the shared-world roguelike in `slug.games.crawl`, plays, and how to run a server. |
 
 ### Engineering
 

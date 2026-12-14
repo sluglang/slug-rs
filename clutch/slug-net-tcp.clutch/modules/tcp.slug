@@ -1,17 +1,7 @@
 /**
- * slug.net.tcp — TCP servers and clients
+ * slug.net.tcp — TCP servers and clients. Close what you open, with `defer`.
  *
- * `listen` opens a listening socket and `accept` waits for the next
- * connection; `connect` opens a connection to a server. `read` returns the
- * bytes a connection receives, as they arrive, and `write` sends bytes or
- * text. Waiting parks only the calling task, so a server can `spawn` a task
- * per connection. Close listeners and connections explicitly, normally with
- * `defer`.
- *
- * Failures throw `Error` values whose `type` is `net.address` for a host that
- * does not resolve, `net.refused` for a refused connection, `net.timeout`
- * when a timeout elapses, or `net.error` for any other failure, with the
- * system's message.
+ * The clutch's docs/ describes it in full.
  */
 
 resource ListenerHandle

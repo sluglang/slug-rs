@@ -1187,8 +1187,8 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds the root's `slug.toml` and `assets/` to `files` and writes the
-/// archive.
+/// Adds the root's `slug.toml`, `assets/` and documentation to `files` and
+/// writes the archive.
 fn finish_pack(
     root: &Path,
     info: ClutchInfo,
@@ -1203,6 +1203,11 @@ fn finish_pack(
     let assets = root.join("assets");
     if assets.is_dir() {
         pack_folder(&assets, "assets", &|_| true, &mut files)?;
+    }
+    let documentation = documentation_folder(root);
+    if documentation.is_dir() {
+        let shown = |name: &str| !name.starts_with('.');
+        pack_folder(&documentation, DOCUMENTATION, &shown, &mut files)?;
     }
     let version = info.version.expect("a packable clutch has a version");
     let prefix = if info.programs.is_empty() {
@@ -1239,7 +1244,7 @@ fn pack_folder(
 ) -> Result<(), String> {
     let read_error =
         |path: &Path, error: std::io::Error| format!("cannot read {}: {error}", path.display());
-    let assets = fs::canonicalize(folder).map_err(|error| read_error(folder, error))?;
+    let root = fs::canonicalize(folder).map_err(|error| read_error(folder, error))?;
     let mut pending = vec![(folder.to_path_buf(), prefix.to_owned())];
     while let Some((directory, name)) = pending.pop() {
         for entry in fs::read_dir(&directory).map_err(|error| read_error(&directory, error))? {
@@ -1254,7 +1259,7 @@ fn pack_folder(
             let member = format!("{name}/{file_name}");
             let path = entry.path();
             let canonical = fs::canonicalize(&path).map_err(|error| read_error(&path, error))?;
-            if !canonical.starts_with(&assets) {
+            if !canonical.starts_with(&root) {
                 return Err(format!("`{member}` links outside its folder"));
             }
             if canonical.is_dir() {
@@ -1266,6 +1271,66 @@ fn pack_folder(
         }
     }
     Ok(())
+}
+
+/// The documentation of the clutch at `root`, a directory or an archive:
+/// each file's `/`-separated name within its folder, and its bytes. Files
+/// whose names start with `.` are left out.
+///
+/// # Errors
+///
+/// Returns a message when the clutch or a file of its documentation cannot be
+/// read, or a link in a directory leads outside the folder.
+pub fn clutch_documentation(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut files = BTreeMap::new();
+    match ClutchRoot::open(root)? {
+        ClutchRoot::Directory(directory) => {
+            let documentation = documentation_folder(&directory);
+            if documentation.is_dir() {
+                let shown = |name: &str| !name.starts_with('.');
+                pack_folder(&documentation, DOCUMENTATION, &shown, &mut files)?;
+            }
+        }
+        ClutchRoot::Archive(archive) => {
+            let mut pending = vec![DOCUMENTATION.to_owned()];
+            while let Some(directory) = pending.pop() {
+                for name in archive.entries(&directory) {
+                    let member = format!("{directory}/{name}");
+                    if archive.is_directory(&member) {
+                        pending.push(member);
+                    } else if !name.starts_with('.') {
+                        let contents = archive.read(&member)?;
+                        files.insert(member, contents);
+                    }
+                }
+            }
+        }
+    }
+    Ok(files
+        .into_iter()
+        .filter_map(|(member, contents)| {
+            let name = member.strip_prefix(DOCUMENTATION)?.strip_prefix('/')?;
+            Some((name.to_owned(), contents))
+        })
+        .collect())
+}
+
+/// Where an archive holds what its users read.
+const DOCUMENTATION: &str = "docs";
+
+/// Where the directory at `root` keeps what its users read: all of a clutch
+/// directory's `docs/`, and a project's `docs/clutch/`, the rest of whose
+/// `docs/` is its own.
+fn documentation_folder(root: &Path) -> PathBuf {
+    let documentation = root.join(DOCUMENTATION);
+    if root
+        .extension()
+        .is_some_and(|extension| extension == "clutch")
+    {
+        documentation
+    } else {
+        documentation.join("clutch")
+    }
 }
 
 /// The text of the archive member at `location`, `<archive>!/<member>`,

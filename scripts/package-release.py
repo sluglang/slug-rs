@@ -11,6 +11,7 @@ directory above it is the Slug home they find without `$SLUG_HOME`:
       bin/slug, bin/slug-repl
       lib/
       agent-docs/
+      docs/language/, docs/reference/, docs/generated/
       catalogue.toml
       clutch/slug-core-<clutch version>.clutch
       LICENSE.md, README.md
@@ -19,7 +20,9 @@ directory above it is the Slug home they find without `$SLUG_HOME`:
 scripts fetch. One of them, `slug-core`, ships in `clutch/`, taken from
 `--clutches`, where `slug` finds it by its hash without the network. `agent-docs/` is the documentation package
 to copy into a Slug application for its agents; each of its example projects
-is given the catalogue's pins for what it imports. The archive is a `.zip` on Windows and a `.tar.gz` elsewhere;
+is given the catalogue's pins for what it imports. `docs/` is Slug's own
+documentation; a link from it to a page that is not shipped points at GitHub.
+The archive is a `.zip` on Windows and a `.tar.gz` elsewhere;
 its SHA-256 is written beside it, and its path is printed.
 """
 
@@ -27,6 +30,7 @@ import argparse
 import hashlib
 import os
 import platform
+import posixpath
 import re
 import shutil
 import sys
@@ -35,6 +39,8 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_NAMES = {".DS_Store"}
+SHIPPED_DOCS = ("language", "reference", "generated")
+REPOSITORY = "https://github.com/sluglang/slug-rs/blob/master/"
 
 
 def current_platform():
@@ -76,6 +82,33 @@ def shipped_archive(clutches, catalogue):
                 if name.endswith(".clutch") and sha256(path) == wanted:
                     return path
     sys.exit(f"{clutches} holds no archive that {catalogue} pins for slug-core")
+
+
+def ship_documentation(home):
+    """Copies Slug's own documentation to `home`, pointing each relative link
+    that leaves the shipped folders at the repository."""
+    source = os.path.join(ROOT, "docs")
+    shipped = tuple(f"docs/{folder}/" for folder in SHIPPED_DOCS)
+    for folder in SHIPPED_DOCS:
+        shutil.copytree(os.path.join(source, folder), os.path.join(home, "docs", folder), ignore=ignore_junk)
+        for directory, _, files in os.walk(os.path.join(home, "docs", folder)):
+            for name in files:
+                if not name.endswith(".md"):
+                    continue
+                path = os.path.join(directory, name)
+                base = posixpath.dirname(os.path.relpath(path, home).replace(os.sep, "/"))
+
+                def link(match, base=base):
+                    target, hash_, fragment = match.group(1).partition("#")
+                    full = posixpath.normpath(posixpath.join(base, target))
+                    if full.startswith(shipped) or f"{full}/" in shipped:
+                        return match.group(0)
+                    return f"]({REPOSITORY}{full}{hash_}{fragment})"
+
+                with open(path, encoding="utf-8", newline="") as file:
+                    text = file.read()
+                with open(path, "w", encoding="utf-8", newline="") as file:
+                    file.write(re.sub(r"\]\((\.\./[^)\s]+)\)", link, text))
 
 
 def pin_examples(examples, catalogue):
@@ -135,6 +168,7 @@ def main():
     docs = os.path.join(home, "agent-docs")
     shutil.copytree(os.path.join(ROOT, "agent-docs"), docs, ignore=ignore_junk)
     pin_examples(os.path.join(docs, "slug-lang", "examples"), options.catalogue)
+    ship_documentation(home)
     shutil.copy2(options.catalogue, os.path.join(home, "catalogue.toml"))
     os.makedirs(os.path.join(home, "clutch"))
     shutil.copy2(shipped_archive(options.clutches, options.catalogue), os.path.join(home, "clutch"))

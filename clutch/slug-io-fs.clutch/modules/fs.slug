@@ -1,42 +1,7 @@
 /**
- * slug.io.fs — files and directories
+ * slug.io.fs — files and directories. Close what you open, with `defer`.
  *
- * Open functions return opaque file resources, read and written as text
- * lines or as bytes. Register `close` with `defer` immediately after opening
- * a file; resource destruction is fallback cleanup, not a replacement for
- * explicit close. Path functions inspect and change directories.
- *
- * File and path I/O runs on a native I/O thread, so waiting for the disk parks
- * only the calling task while the program's other tasks run. Directory watches
- * deliver native event readiness through channels.
- *
- * ```slug
- * val fs = import("slug.io.fs")
- *
- * // Writes a file so that a crash leaves either the old one or the new one.
- * val replace = fn(path:str, data:bytes) {
- *     val partial = path + ".partial"
- *     val file = fs.openWrite(partial)
- *     defer fs.close(file)
- *     fs.write(file, data)
- *     fs.sync(file)
- *     fs.rename(partial, path)
- * }
- * ```
- *
- * Failures throw `Error` values of type `native.io`, whose `msg` names the
- * operation, the path, and the reason, and whose `data` is `{code, errno}`:
- * `code` is one of `not_found`, `exists`, `permission`, `not_directory`,
- * `is_directory`, `not_empty`, `cross_device`, `no_space`, `read_only`,
- * `too_many_open`, `name_too_long`, `link_loop`, `wrong_mode` (reading a file
- * opened for writing, or writing one opened for reading), `invalid`, `busy`,
- * or `io`, and `errno` is the system's own number for it: on Windows, its
- * error code. Running out of memory throws `native.alloc`.
- *
- * Paths are text. Windows accepts `/` as well as `\` between their parts,
- * and `join` builds one with the system's own `separator`. There a path may
- * be longer than Windows' usual 260 characters: each is resolved to an
- * absolute path in Windows' extended form.
+ * The clutch's docs/ describes it in full.
  */
 
 export resource File
@@ -359,7 +324,7 @@ export val join = fn(parts:list<str>):str {
  *
  * `recursive` includes new directories. Notifications are invalidation hints,
  * not an ordered operation log. Removed/replaced roots terminate the watch.
- * See docs/reference/filesystem-watch.md for the complete contract.
+ * See the clutch's docs/filesystem-watch.md for the complete contract.
  */
 export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> = []):Watcher {
     val validate = fn(i:num) {

@@ -7,6 +7,7 @@ mod configuration;
 mod conformance;
 pub mod deps;
 pub mod diagnostic;
+mod documentation;
 mod fixture;
 mod host;
 pub mod init;

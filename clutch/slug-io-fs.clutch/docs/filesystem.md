@@ -55,8 +55,8 @@ release forgotten resources, but do not provide prompt release or observable
 cleanup-error semantics. A file closes after the work already queued for it.
 
 `File` distinguishes this opaque native handle from ordinary Slug values and
-from every other resource type. See [Nominal types](nominal-types.md) for the
-general resource rule.
+from every other resource type. See [Nominal types](https://sluglang.org/docs/language/nominal-types/)
+for the general resource rule.
 
 ## Paths
 
@@ -106,11 +106,9 @@ rather than a thrown value.
 
 ## Installation
 
-The `slug-io-fs` clutch provides this module: a project pins it with
-`slug add slug-io-fs`, and a source checkout has it in
-`clutch/slug-io-fs.clutch`. The module is Slug code over typed
-native bindings declared in the clutch manifest, with the `events` native
-profile for its replies. The clutch contains its C source and header under
-`native/source/`; `make stage-native-clutches` builds the library for the
-current platform. It supports macOS and Linux; other platforms receive a
-checked clutch-load error.
+A project pins the clutch with `slug add slug-io-fs`; a source checkout has it
+in `clutch/slug-io-fs.clutch`, where `make stage-native-clutches` builds the
+library for the current platform. It supports macOS, Linux, and Windows.
+
+On Windows, paths may use `/` as well as `\`, `join` uses the system's own
+`separator`, and a path may be longer than the usual 260 characters.

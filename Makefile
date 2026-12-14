@@ -148,6 +148,7 @@ measure-vm-memory:
 
 docs-generate:
 	sh scripts/generate-language-support.sh
+	python3 -I scripts/generate-clutch-index.py
 
 docs-check:
 	sh scripts/docs-check.sh

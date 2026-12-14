@@ -1,7 +1,9 @@
 # Crawl
 
 Crawl is a roguelike played in a web browser by everyone on one server, in
-one shared world that goes on whether anyone is playing or not. It lives in
+one shared world that goes on whether anyone is playing or not.
+
+It lives in
 the `slug-games-crawl` clutch (`clutch/slug-games-crawl.clutch`), written in
 Slug, and is served over `slug.net.http` with HTMX.
 
@@ -9,8 +11,8 @@ This guide describes the game as it plays now. The numbers in it are the
 current tuning, not promises; the clutch's module documentation and tests
 are the authority on exact rules. Why the world is built this way is
 recorded in the decisions
-[Crawl: a shared world](../decisions/2026-10-26-crawl-shared-world.md) and
-[Crawl: a living world](../decisions/2026-11-01-crawl-living-world.md).
+[Crawl: a shared world](https://github.com/sluglang/slug-rs/blob/master/docs/decisions/2026-10-26-crawl-shared-world.md) and
+[Crawl: a living world](https://github.com/sluglang/slug-rs/blob/master/docs/decisions/2026-11-01-crawl-living-world.md).
 
 The eval's Crawl (`eval/agent/projects/crawl`) is a separate, single-player
 game that this one grew from; nothing here applies to it.

@@ -85,9 +85,6 @@ COMMON_DOCS = [
     "docs/language/variadic-functions-and-spread-syntax.md",
     "docs/language/value-pinning-in-match-patterns.md",
     "docs/language/automatic-semicolon-insertion.md",
-    "docs/language/standard-input.md",
-    "docs/language/filesystem.md",
-    "docs/language/networking.md",
 ]
 JSON_DOCS = [
     "docs/reference/diagnostics.md",
@@ -106,6 +103,12 @@ WITHHELD_MODULES = {
     "http": {"slug.net.http": "http.slug"},
     "mustache": {"slug.text.mustache": "mustache.slug"},
 }
+# The documentation of each of those modules, withheld with its source.
+WITHHELD_DOCS = {
+    "slug.fmt.json": "clutch/slug-core.clutch/docs/json.md",
+    "slug.net.http": "clutch/slug-net-http.clutch/docs",
+    "slug.text.mustache": "clutch/slug-text-mustache.clutch/docs",
+}
 
 
 # Clutches no run installs: `slug-games-crawl` is the Crawl project's
@@ -116,6 +119,18 @@ HIDDEN_CLUTCHES = ["slug-games-crawl.clutch"]
 def withheld(run):
     """The modules withheld from `run`, by module name, with source files."""
     return WITHHELD_MODULES.get(run["task"], {}) if run["kind"] == "project" else {}
+
+
+def leaving_out(withheld_modules, *patterns):
+    """A `copytree` filter that drops names matching `patterns`, and the
+    sources and documentation of `withheld_modules`."""
+    names = shutil.ignore_patterns(".DS_Store", *patterns, *withheld_modules.values())
+    pages = {REPO / WITHHELD_DOCS[module] for module in withheld_modules}
+
+    def ignore(directory, entries):
+        return set(names(directory, entries)) | {entry for entry in entries if Path(directory) / entry in pages}
+
+    return ignore
 
 LIBRARY_SOURCES = [
     ("lib/slug", "library"),
@@ -132,8 +147,9 @@ LIBRARY_SOURCES = [
 CODING_PROMPT = """\
 You are writing a program in Slug, a small programming language. Its
 documentation is in ./slug-docs: start with slug-docs/language-specification.md.
-Library module sources are in ./slug-docs/library. Run a program with
-`slug <file>`. Single-quoted Slug strings are raw: '\\n' is a backslash and an
+Library module sources are in ./slug-docs/library, and each clutch's
+documentation in ./slug-docs/clutches/<clutch>/, starting at README.md. Run a
+program with `slug <file>`. Single-quoted Slug strings are raw: '\\n' is a backslash and an
 `n`, not a newline. Use double quotes, with `\\"` for a quote, when a string
 needs escapes.
 
@@ -158,8 +174,9 @@ Stop when solution.slug is correct.
 PROJECT_PROMPT = """\
 You are writing a library in Slug, a small programming language. Its
 documentation is in ./slug-docs: start with slug-docs/language-specification.md.
-Library module sources are in ./slug-docs/library. Run a program with
-`slug <file>`. Single-quoted Slug strings are raw: '\\n' is a backslash and an
+Library module sources are in ./slug-docs/library, and each clutch's
+documentation in ./slug-docs/clutches/<clutch>/, starting at README.md. Run a
+program with `slug <file>`. Single-quoted Slug strings are raw: '\\n' is a backslash and an
 `n`, not a newline. Use double quotes, with `\\"` for a quote, when a string
 needs escapes.
 
@@ -180,7 +197,9 @@ REVIEW_PROMPT = """\
 You are reviewing a change to a program written in Slug, a small programming
 language. Its documentation is in ./slug-docs: start with
 slug-docs/language-specification.md. Library module sources are in
-./slug-docs/library. Run a program with `slug <file>`.
+./slug-docs/library, and each clutch's documentation in
+./slug-docs/clutches/<clutch>/, starting at README.md. Run a program with
+`slug <file>`.
 
 The program before the change is in ./before and after the change in ./after.
 In both, the entry file is app.slug.
@@ -303,11 +322,12 @@ def prepare_workspace(run, run_temp):
     for path in paths:
         shutil.copyfile(REPO / path, docs / Path(path).name)
     for source, target in LIBRARY_SOURCES:
-        shutil.copytree(
-            REPO / source,
-            docs / target,
-            ignore=shutil.ignore_patterns(".DS_Store", *withheld(run).values()),
-        )
+        shutil.copytree(REPO / source, docs / target, ignore=leaving_out(withheld(run)))
+    withheld_pages = {REPO / WITHHELD_DOCS[module] for module in withheld(run)}
+    for pages in sorted((REPO / "clutch").glob("*.clutch/docs")):
+        clutch = pages.parent
+        if clutch.name not in HIDDEN_CLUTCHES and pages not in withheld_pages:
+            shutil.copytree(pages, docs / "clutches" / clutch.stem, ignore=leaving_out(withheld(run)))
     if run["kind"] == "project":
         shutil.copyfile(PROJECTS / run["task"] / "task.md", workspace / "spec.md")
         # Files a project provides, such as the invaders project's ROM data.
@@ -468,7 +488,7 @@ def isolated_install(slug, withheld_modules):
     solutions and hidden cases live, leaving out `withheld_modules`."""
     install = Path(tempfile.mkdtemp(prefix="slug-eval-install-"))
     # Clutch tests are left out: some hold project suites' hidden cases.
-    ignore = shutil.ignore_patterns(".DS_Store", "tests", *HIDDEN_CLUTCHES, *withheld_modules.values())
+    ignore = leaving_out(withheld_modules, "tests", *HIDDEN_CLUTCHES)
     for directory in ("lib", "clutch"):
         shutil.copytree(REPO / directory, install / "home" / directory, ignore=ignore)
     (install / "bin").mkdir()

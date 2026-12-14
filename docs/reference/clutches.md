@@ -160,6 +160,19 @@ programs from loading the repository.
 Version 0 does not define signatures, remote fetching, lock files, a package
 registry, dependency solving, or a `.cslug` entry.
 
+### Documentation
+
+What the users of a clutch need to read is in its `docs/` folder, with
+`README.md` as the entry page, whose first paragraph says what the clutch is
+for. Packing includes the folder, leaving out files whose names start with
+`.`. There is no manifest entry. A [project](#packing-a-project), whose
+`docs/` also holds its own notes, keeps these pages in `docs/clutch/`; its
+archive has them in `docs/`, as any clutch's does.
+
+A link between two pages of the folder is relative, and a link to anything
+outside it is a full URL, so the folder still reads correctly when copied
+elsewhere.
+
 ### Assets
 
 A clutch ships other files, such as scripts, images, or fonts, in an
@@ -258,7 +271,8 @@ slug pack path/to/app.clutch [output-directory]
 writes the clutch directory as an archive, `<name>-<version>.clutch`, in the
 output directory or the working directory, and prints its path. The archive
 holds `clutch.toml`, each `[modules]` source and `[tests]` file, the root
-`slug.toml` if there is one, and every file in `assets/`; nothing else.
+`slug.toml` if there is one, every file in `assets/`, and the
+[documentation](#documentation) in `docs/`; nothing else.
 Members are deflated, in name order, with fixed timestamps and permissions,
 so the same files always pack to the same bytes. A clutch with programs gets
 a `#!/usr/bin/env slug` first line and, on Unix, is made executable, so
@@ -290,8 +304,9 @@ import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
 are left out. A project's tests are programs that may import by relative
 name, so `tests/` is not packed. Neither is `clutch/`: an archive holds the
 project alone, and takes its dependencies from their pins. The project's
-`slug.toml` and `assets/` go in as a clutch's do. When `project.toml` lists
-no programs and `src/main.slug` exists, its one program is `main`, named
+`slug.toml` and `assets/` go in as a clutch's do, and its `docs/clutch/` goes
+in as the archive's `docs/`; the rest of its `docs/` stays out. When
+`project.toml` lists no programs and `src/main.slug` exists, its one program is `main`, named
 after the project, so `./ssg-0.1.0.clutch build` runs what `slug . build`
 does in the project.
 

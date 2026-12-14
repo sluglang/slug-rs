@@ -262,6 +262,13 @@ fn packable() -> String {
         .replace("fail = \"demo.fail\"\n", "")
 }
 
+/// Whether an archive names `member`: names are stored as they are written.
+fn holds_member(archive: &[u8], member: &str) -> bool {
+    archive
+        .windows(member.len())
+        .any(|window| window == member.as_bytes())
+}
+
 /// Packs `directory` into `output`: (status, stdout, stderr).
 fn pack(directory: &Path, output: &Path) -> (Option<i32>, String, String) {
     let output = slug()
@@ -287,6 +294,9 @@ fn packs_a_clutch_directory_reproducibly_with_only_its_files() {
     fs::create_dir_all(&out).expect("create output directory");
     let mut files = demo_files(&packable());
     files.insert("assets/images/dot.png".into(), vec![0x89, 0x50]);
+    files.insert("docs/README.md".into(), b"# Demo\n".to_vec());
+    files.insert("docs/more/topic.md".into(), b"# Topic\n".to_vec());
+    files.insert("docs/.hidden".into(), b"left out".to_vec());
     files.insert(
         "tests/hello.slug".into(),
         b"export val ok = true\n".to_vec(),
@@ -301,6 +311,10 @@ fn packs_a_clutch_directory_reproducibly_with_only_its_files() {
     assert_eq!(stdout.trim(), archive.display().to_string());
     let first = fs::read(&archive).expect("read packed archive");
     assert!(first.starts_with(b"#!/usr/bin/env slug\n"));
+    for member in ["docs/README.md", "docs/more/topic.md"] {
+        assert!(holds_member(&first, member), "{member} is packed");
+    }
+    assert!(!holds_member(&first, "docs/.hidden"));
 
     // Files the clutch does not ship are left out, so they change nothing.
     fs::write(clutch.join("notes.txt"), "not shipped").expect("write stray file");
@@ -442,6 +456,8 @@ fn write_project(root: &Path, project: &str) {
         ),
         ("src/demo/notes.md", "not a module\n"),
         ("assets/note.txt", "note"),
+        ("docs/clutch/README.md", "# Using demo\n"),
+        ("docs/plan.md", "# Plan\n"),
         ("tests/support.slug", "export val ok = true\n"),
         (
             "tests/all.slug",
@@ -472,6 +488,10 @@ fn packs_a_project_with_main_as_its_program() {
     assert_eq!(status, Some(0), "{stderr}");
     assert_eq!(packed, stdout);
     assert_eq!(packed, "hello, project\n0x\"6e6f7465\"\n[\"x\"]\n");
+    let bytes = fs::read(&archive).expect("read packed project");
+    assert!(holds_member(&bytes, "docs/README.md"));
+    assert!(!holds_member(&bytes, "docs/clutch/README.md"));
+    assert!(!holds_member(&bytes, "docs/plan.md"));
 
     let info = slug_desktop_loader::read_clutch_info(&archive).expect("read packed project");
     assert_eq!(info.programs.get("demo").map(String::as_str), Some("main"));

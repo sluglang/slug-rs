@@ -29,15 +29,13 @@ tests before accepting an update.
 
 ## Maintaining the draft
 
-Keep the core guide small and link to detailed specifications and actual
-module sources. Update `slug-lang/VERSION` when changing the package, and
+Keep the core guide small. API descriptions belong to each clutch's
+`docs/`, and `slug-lang/clutches.md` is generated from them with
+`make docs-generate`. Update `slug-lang/VERSION` when changing the package, and
 record the implementation revision used for verification. Links to upstream
 `main` are discovery links; the recorded revision identifies the baseline.
 
 Validate all Slug fences in `slug-lang/language.md` as standalone programs.
-Check API-reference signatures manually against the corresponding exported
-source declarations, and run their explicitly runnable Slug examples. Signature
-blocks marked `text` omit bodies and are not programs.
 Run the commands in `slug-lang/examples/README.md` with an existing runner,
 `$SLUG_HOME/target/release/slug` from this checkout or a release
 installation's `bin/slug`, and the clutches the project pins. Downloading,

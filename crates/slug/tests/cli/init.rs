@@ -16,6 +16,8 @@ fn installation(name: &str, catalogue: bool) -> (PathBuf, String) {
     fs::write(docs.join("AGENTS.md.template"), "# Instructions\n").expect("write template");
     fs::write(docs.join("slug-lang/VERSION"), "1\n").expect("write version");
     fs::write(docs.join("slug-lang/examples/README.md"), "examples\n").expect("write example");
+    fs::create_dir_all(home.join("docs/language")).expect("create Slug's docs");
+    fs::write(home.join("docs/language/README.md"), "# Language\n").expect("write Slug's docs");
     if !catalogue {
         return (root, String::new());
     }
@@ -23,7 +25,11 @@ fn installation(name: &str, catalogue: bool) -> (PathBuf, String) {
         &root,
         "slug-core",
         "[modules]\n\"slug.std\" = { source = \"std.slug\" }\n",
-        &[("std.slug", "export val word = \"core\"\n")],
+        &[
+            ("std.slug", "export val word = \"core\"\n"),
+            ("docs/README.md", "# slug-core\n"),
+            ("docs/more/topic.md", "# Topic\n"),
+        ],
     );
     fs::write(
         home.join("catalogue.toml"),
@@ -127,6 +133,28 @@ fn init_keeps_what_is_there_and_sync_replaces_only_the_language_docs() {
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
+/// The documentation is not committed, so the commands a clone or a new Slug
+/// calls for write it.
+#[test]
+fn fetch_and_sync_write_the_documentation_again() {
+    let (root, _) = installation("init-docs-again", true);
+    let work = root.join("work");
+    let (ok, _, stderr) = run(command(&root, &work).args(["init", "app"]));
+    assert!(ok, "{stderr}");
+    let project = work.join("app");
+    let page = project.join(".slug/docs/slug-core/README.md");
+
+    for arguments in [["deps", "fetch"], ["init", "--sync"]] {
+        fs::remove_dir_all(project.join(".slug")).expect("leave the folder out, as a clone does");
+        let (ok, stdout, stderr) = run(command(&root, &project).args(arguments));
+        assert!(ok, "{stderr}");
+        assert!(!stdout.contains("not written"), "{stdout}");
+        assert_eq!(read(&page), "# slug-core\n", "{arguments:?}");
+        assert_eq!(read(&project.join(".slug/.gitignore")), "*\n");
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
 /// The files `init` writes, against the repository's library and clutches: a
 /// checkout has no catalogue, so the bundled `slug-core` serves them.
 #[test]
@@ -150,4 +178,48 @@ fn the_scaffold_runs_and_passes_its_test() {
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("Passed: 1,"), "{stdout}");
     fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_project_holds_the_documentation_of_slug_and_of_what_it_declares() {
+    let (root, _) = installation("init-docs", true);
+    let work = root.join("work");
+    let (ok, _, stderr) = run(command(&root, &work).args(["init", "app"]));
+    assert!(ok, "{stderr}");
+    let project = work.join("app");
+    let docs = project.join(".slug/docs");
+    assert_eq!(read(&docs.join("slug/language/README.md")), "# Language\n");
+    assert_eq!(read(&docs.join("slug-core/README.md")), "# slug-core\n");
+    assert_eq!(read(&docs.join("slug-core/more/topic.md")), "# Topic\n");
+    let index = read(&docs.join("README.md"));
+    assert!(index.contains("(slug-core/README.md)"), "{index}");
+
+    // Removing a dependency removes its pages; adding it brings them back,
+    // and what was written by hand there does not stay.
+    fs::write(docs.join("stray.md"), "stray").expect("write stray page");
+    let (ok, _, stderr) = run(command(&root, &project).args(["remove", "slug-core"]));
+    assert!(ok, "{stderr}");
+    assert!(!docs.join("slug-core").exists());
+    assert!(!docs.join("stray.md").exists());
+    assert!(docs.join("slug/language/README.md").exists());
+    let (ok, stdout, stderr) = run(command(&root, &project).args(["add", "slug-core"]));
+    assert!(ok, "{stderr}");
+    assert!(!stdout.contains("not written"), "{stdout}");
+    assert_eq!(read(&docs.join("slug-core/README.md")), "# slug-core\n");
+
+    // A label that would name another folder writes nothing outside it.
+    let manifest = read(&project.join("project.toml"))
+        .replace("[dependencies.slug-core]", "[dependencies.\"..\"]");
+    fs::write(project.join("project.toml"), manifest).expect("relabel the dependency");
+    let (archive, _) = pack_dependency(
+        &root,
+        "extra",
+        "[modules]\n\"extra\" = { source = \"extra.slug\" }\n",
+        &[("extra.slug", "export val word = \"extra\"\n")],
+    );
+    let (ok, stdout, stderr) = run(command(&root, &project).arg("add").arg(&archive));
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("give it another label"), "{stdout}");
+    assert!(!project.join(".slug/more").exists());
+    assert!(docs.join("slug/language/README.md").exists());
 }

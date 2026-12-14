@@ -37,6 +37,34 @@ for file in "$root"/docs/language/*; do
     test "$name" = 'README.md' || grep -F "\`$name\`" "$language_index" >/dev/null
 done
 
+# A clutch's pages are copied out of the repository, so each folder starts at a
+# README.md, and a link that leaves the folder is a full URL.
+clutch_docs=$(find "$root"/clutch/*/docs -maxdepth 0 -type d 2>/dev/null)
+for folder in $clutch_docs; do
+    test -f "$folder/README.md"
+done
+outside=$(for folder in $clutch_docs; do
+    find "$folder" -name '*.md' -type f | while IFS= read -r file; do
+        # Links in code are examples, not links.
+        awk '/^```/ { code = !code; next } !code' "$file" |
+            sed -e 's/`[^`]*`//g' |
+            grep -o -E '\]\([^)[:space:]]+\)' |
+            sed -e 's/^](//' -e 's/)$//' -e 's/#.*//' |
+            grep -v -E '^(https?:|mailto:|$)' |
+            while IFS= read -r target; do
+                case $target in
+                    (/*|../*|*/../*) printf '%s: %s\n' "${file#"$root"/}" "$target" ;;
+                    (*) test -e "$(dirname -- "$file")/$target" || printf '%s: %s\n' "${file#"$root"/}" "$target" ;;
+                esac
+            done
+    done
+done)
+if test -n "$outside"; then
+    printf '%s\n' "$outside" >&2
+    printf '%s\n' 'clutch pages link outside their folder, or to nothing' >&2
+    exit 1
+fi
+
 # Every relative Markdown link to a file or directory must resolve. Links
 # outside `docs/` (in source files) are not checked.
 broken=$(find "$root/docs" -name '*.md' -type f | while IFS= read -r file; do
@@ -56,10 +84,13 @@ if test -n "$broken"; then
     exit 1
 fi
 
-if grep -R -I -n -E '[[:blank:]]+$' "$root/docs"; then
+if grep -R -I -n -E '[[:blank:]]+$' "$root/docs" $clutch_docs; then
     printf '%s\n' 'documentation contains trailing whitespace' >&2
     exit 1
 fi
 
 sh "$root/scripts/generate-language-support.sh" "$temporary"
 diff -u "$generated" "$temporary"
+
+python3 -I "$root/scripts/generate-clutch-index.py" "$temporary"
+diff -u "$root/agent-docs/slug-lang/clutches.md" "$temporary"

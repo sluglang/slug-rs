@@ -27,7 +27,7 @@ wakes consumers, and requests cancellation without waiting on native work.
 
 The first backend uses macOS FSEvents. Other platforms return a checked
 unsupported error; there is no implicit polling fallback. The public contract
-is specified in [filesystem watching](../reference/filesystem-watch.md).
+is specified in [filesystem watching](../../clutch/slug-io-fs.clutch/docs/filesystem-watch.md).
 
 ## Consequences
 

@@ -1,30 +1,8 @@
 /**
- * Reads and writes JSON (RFC 8259) documents.
+ * Reads and writes JSON (RFC 8259) documents: `parse`, `parseStrict`, which
+ * rejects repeated keys, and `stringify`.
  *
- * `parse` reads a document into Slug values: an object is a map with string
- * keys, where a repeated key's last value wins; an array a list; a string a
- * `str`; a number a `num`; `true` and `false` a `bool`; and `null` `nil`. A
- * number that is an integer fitting in 64 bits, however it is written, reads
- * as exactly that integer; any other reads as the nearest binary64 value,
- * rounding a tie to even. `stringify` writes a value as compact, canonical
- * JSON: no whitespace, map keys in ascending order, numbers as Slug displays
- * them.
- *
- * An invalid document throws an `Error` whose `type` is `json.parse` and whose
- * `data` is `{offset}`, the index of the first character at which the text
- * can no longer be valid JSON, or its length when it ends too early. A value
- * with no JSON form throws one whose `type` is `json.type`.
- *
- * `parseStrict` reads the same documents but rejects an object that repeats a
- * key, for protocols where a repeated key must not be silently resolved.
- *
- * Both refuse a document with more than 1000 arrays and objects open at once,
- * throwing an `Error` whose `type` is `json.limit`: reading one costs memory
- * for every level, so untrusted input must not choose how deep it goes. The
- * `maxDepth` option raises or lowers the limit.
- *
- * Contributed by an agent evaluation run (json-fixes-2) and reviewed for the
- * library.
+ * The clutch's docs/ describes it in full.
  */
 
 val {ord, chr, sort, toBytes} = import("slug.string")

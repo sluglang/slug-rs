@@ -40,10 +40,6 @@ normative.
 | `automatic-semicolon-insertion.md` | Automatic statement termination rules. |
 | `testing.md` | Guide, not normative: testing a program's logic in one `slug` run with `slug.test`. |
 | `configuration.md` | The `cfg` contract, configuration sources, namespaces, precedence, and conversions. |
-| `standard-input.md` | Process-standard-input stream and interactive helpers. |
-| `filesystem.md` | Opaque file resources and explicit lifecycle. |
-| `networking.md` | TCP listeners and connections, reading, writing, and backpressure. |
-| `signals.md` | Interrupt and terminate requests as channel messages. |
 | `embedded-host-modules.md` | Optional GPIO and blocking-delay module contracts for selected hosts. |
 | `runtime-requirements.md` | Observable evaluation, module, diagnostic, configuration, and concurrency requirements. |
 | `deferred-work.md` | Deferred-action execution and recovery behavior. |

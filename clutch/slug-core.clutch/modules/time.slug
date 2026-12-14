@@ -1,22 +1,7 @@
 /**
- * slug.time — clocks and waiting
+ * slug.time — clocks and waiting: `nowMs`, `monotonicMs`, and `sleepMs`.
  *
- * `nowMs()` reads the wall clock, for timestamps a person or another system
- * will read: when a session started, when a row was written. `monotonicMs()`
- * reads a clock that never goes back, for measuring how long something took
- * or whether a deadline has passed; the wall clock can jump when it is set,
- * so a duration measured on it can come out wrong, even negative.
- *
- * ```slug
- * val time = import("slug.time")
- *
- * val start = time.monotonicMs()
- * work()
- * println("took ", time.monotonicMs() - start, " ms")
- * ```
- *
- * Both are whole milliseconds. Waiting goes through the scheduler: `sleepMs`
- * parks only the task that calls it, while the program's other tasks run.
+ * The clutch's docs/ describes it in full.
  */
 
 // Typed native bindings, declared in this clutch's manifest.

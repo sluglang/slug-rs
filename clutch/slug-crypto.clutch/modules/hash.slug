@@ -1,25 +1,7 @@
 /**
- * slug.crypto.hash — content hashes
+ * slug.crypto.hash — SHA-256 content hashes. Not for passwords.
  *
- * SHA-256 digests, for naming data by what it holds: two inputs give the
- * same 32-byte digest only when they are the same bytes. A hash can be fed
- * in pieces, so a large upload is hashed as it is written, with no second
- * pass over it.
- *
- * ```slug
- * val hash = import("slug.crypto.hash")
- *
- * hash.hex(hash.sha256Of("abc"))   // "ba7816bf…"
- *
- * val digest = hash.sha256()
- * hash.update(digest, firstPiece)
- * hash.update(digest, secondPiece)
- * val name = hash.hex(hash.finish(digest))
- * ```
- *
- * Text is hashed as its UTF-8 bytes. A digest names content; it is not a
- * password hash, and comparing a secret's digest takes time that can depend
- * on where it differs.
+ * The clutch's docs/ describes it in full.
  */
 
 /**

@@ -32,8 +32,9 @@ use clutch::StagedClutchPlugin;
 pub use clutch::{
     ClutchInfo, ClutchPluginInitializer, ClutchPluginRegistrar, ClutchRepository,
     ClutchRepositoryError, ClutchVersion, Declared, Dependency, NativeInfo, PACKED_PROGRAM_PREFIX,
-    PROJECT_FILE, PackedClutch, ProjectInfo, pack_clutch, read_archive_location, read_clutch_info,
-    read_project_dependencies, read_project_identity, read_project_info,
+    PROJECT_FILE, PackedClutch, ProjectInfo, clutch_documentation, pack_clutch,
+    read_archive_location, read_clutch_info, read_project_dependencies, read_project_identity,
+    read_project_info,
 };
 pub use dynamic_library::NativeLibraryError;
 use slug_native_adapter::TextResults;

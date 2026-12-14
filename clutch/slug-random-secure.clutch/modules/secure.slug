@@ -1,19 +1,7 @@
 /**
- * slug.random.secure — unpredictable random numbers from the operating system
+ * slug.random.secure — unpredictable random numbers from the operating system.
  *
- * Draws from the operating system's cryptographically secure generator
- * (`arc4random_buf` on macOS, `getrandom` on Linux, `BCryptGenRandom` on
- * Windows), for values no one should be able to guess or repeat: session
- * tokens, ids, and fresh seeds. It cannot be seeded or replayed; use
- * `slug.random` for dice, maps, and anything that must come out the same
- * again.
- *
- * ```slug
- * val secure = import("slug.random.secure")
- *
- * secure.token()                                   // 32 hex digits
- * val dice = import("slug.random").generator(secure.seed())
- * ```
+ * The clutch's docs/ describes it in full.
  */
 
 foreign bytesRaw = fn(count:num):[num, bytes|nil]

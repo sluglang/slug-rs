@@ -1,17 +1,7 @@
 /**
- * slug.random — seeded pseudo-random numbers
+ * slug.random — seeded pseudo-random numbers, not for secrets.
  *
- * `generator(seed)` returns a generator, a map of functions sharing one
- * state. The same seed always gives the same sequence, on every platform, so a
- * game or a test can replay a run exactly. The numbers come from xorshift32;
- * they are not suitable for cryptography: for tokens, ids, and fresh seeds,
- * use `slug.random.secure`.
- *
- * ```slug
- * val random = import("slug.random")
- * val dice = random.generator(42)
- * dice.between(1, 6)
- * ```
+ * The clutch's docs/ describes it in full.
  */
 
 val MASK = 0xFFFFFFFF
