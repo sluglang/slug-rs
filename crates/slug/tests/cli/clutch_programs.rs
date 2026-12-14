@@ -1640,3 +1640,189 @@ fn runs_a_project_directory_as_its_archive_runs() {
     );
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+/// A stand-in for `curl` that answers every address with `archive`, and
+/// notes its arguments in `log`.
+#[cfg(unix)]
+fn serving_curl(root: &Path, archive: &Path, log: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let curl = root.join("curl");
+    fs::write(
+        &curl,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncat '{}'\n",
+            log.display(),
+            archive.display()
+        ),
+    )
+    .expect("write curl");
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).expect("make executable");
+    curl
+}
+
+#[test]
+fn run_takes_everything_bare_slug_takes_and_bare_slug_never_fetches() {
+    let root = scratch("run-forms");
+    let work = root.join("work");
+    write_archive(&work.join("demo-0.1.0.clutch"), &demo_files(MANIFEST));
+    // A directory named like a command.
+    fs::create_dir_all(work.join("deps/src")).expect("create project");
+    fs::write(work.join("deps/project.toml"), "name = \"deps\"\n").expect("write project");
+    fs::write(
+        work.join("deps/src/main.slug"),
+        "val main = fn(args:list) { println(\"project\", args) }\n",
+    )
+    .expect("write program");
+    fs::write(
+        work.join("one.slug"),
+        "val main = fn(args:list) { println(\"source\", args) }\n",
+    )
+    .expect("write program");
+    let (status, _, stderr) = run_in(&work, &["compile", "one.slug", "one.cslug"]);
+    assert_eq!(status, Some(0), "{stderr}");
+
+    for (target, first_line) in [
+        ("one.slug", "source [\"run\"]"),
+        ("one.cslug", "source [\"run\"]"),
+        ("deps", "project [\"run\"]"),
+        ("demo-0.1.0.clutch:hello", "hello, clutch"),
+    ] {
+        // Everything after the target, `run` too, is the program's.
+        let (status, stdout, stderr) = run_in(&work, &["run", target, "run"]);
+        assert_eq!(
+            stdout.lines().next(),
+            Some(first_line),
+            "{target}: {stderr}"
+        );
+        // `slug deps` is the command, not the directory.
+        if target != "deps" {
+            assert_eq!(run_in(&work, &[target, "run"]), (status, stdout, stderr));
+        }
+    }
+    // `run` names a target even where a command has that name.
+    let (_, stdout, _) = run_in(&work, &["run", "deps"]);
+    assert_eq!(stdout, "project []\n");
+
+    for arguments in [
+        &["run", "--allow-unexported", "one.slug"][..],
+        &["--diagnostic-format=json", "run", "one.slug"],
+    ] {
+        let (status, _, stderr) = run_in(&work, arguments);
+        assert_eq!(status, Some(0), "{arguments:?}: {stderr}");
+    }
+    let (status, _, stderr) = run_in(&work, &["run"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("run requires a target"), "{stderr}");
+
+    let (status, _, stderr) = run_in(&work, &["https://example.org/demo.clutch"]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains("slug run https://example.org/demo.clutch"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn run_refuses_addresses_it_should_not_fetch() {
+    let root = scratch("run-refusals");
+    let work = root.join("work");
+    for (target, message) in [
+        ("http://example.org/a.clutch", "give the hash"),
+        ("file:///tmp/a.clutch", "`http:` and `https:`"),
+        ("https://example.org/a.zip", "ending in `.clutch`"),
+        (
+            "https://example.org/a.clutch#md5=1",
+            "only give `sha256=<hash>`",
+        ),
+        ("https://example.org/a.clutch#sha256=12", "is not a SHA-256"),
+    ] {
+        let output = slug()
+            .current_dir(&work)
+            .env("SLUG_ROOT", root.join("store"))
+            .env("SLUG_CURL", "slug-no-such-curl")
+            .args(["run", target])
+            .output()
+            .expect("run slug");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{target}");
+        assert!(stderr.contains(message), "{target}: {stderr}");
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[cfg(unix)]
+#[test]
+fn run_fetches_a_clutch_and_checks_the_hash_it_is_given() {
+    let root = scratch("run-remote");
+    let work = root.join("work");
+    let archive = root.join("demo-0.1.0.clutch");
+    write_archive(&archive, &demo_files(MANIFEST));
+    let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read"));
+    let log = root.join("curl.log");
+    let curl = serving_curl(&root, &archive, &log);
+    let store = root.join("store");
+    let run = |offline: bool, arguments: &[&str]| {
+        let mut command = slug();
+        command
+            .current_dir(&work)
+            .env("SLUG_ROOT", &store)
+            .env("SLUG_CURL", &curl)
+            .arg("run")
+            .args(arguments);
+        if offline {
+            command.env("SLUG_OFFLINE", "1");
+        }
+        let output = command.output().expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let fetches = || fs::read_to_string(&log).unwrap_or_default().lines().count();
+    let url = "https://example.org/demo.clutch";
+
+    let (status, _, stderr) = run(true, &[url]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("offline"), "{stderr}");
+
+    // A wrong hash runs and stores nothing.
+    let wrong = format!("{url}#sha256={}", "0".repeat(64));
+    let (status, stdout, stderr) = run(false, &[&wrong]);
+    assert_eq!((status, stdout.as_str()), (Some(1), ""));
+    assert!(stderr.contains(&hash), "{stderr}");
+    assert!(!store.join("repo").exists());
+
+    // Without a hash: fetched each time, over https all the way, and named.
+    let before = fetches();
+    for _ in 0..2 {
+        let (status, stdout, stderr) = run(false, &[url, "a"]);
+        assert_eq!(status, Some(7), "{stderr}");
+        assert_eq!(stdout, "hello, clutch\n[\"a\"]\n");
+        assert!(
+            stderr.contains(&format!("running {url} (sha256 {hash})")),
+            "{stderr}"
+        );
+    }
+    assert_eq!(fetches(), before + 2);
+    let arguments = fs::read_to_string(&log).expect("read log");
+    assert!(arguments.contains("--proto-redir =https "), "{arguments}");
+
+    // With it, the stored copy serves, offline and over plain http too.
+    for address in [url, "http://example.org/demo.clutch"] {
+        let pinned = format!("{address}:hello#sha256={hash}");
+        let (status, _, stderr) = run(true, &[&pinned]);
+        assert_eq!(status, Some(7), "{stderr}");
+    }
+    assert_eq!(fetches(), before + 2);
+
+    // Messages name the address, not the stored file.
+    let (status, _, stderr) = run(false, &[&format!("{url}:missing")]);
+    assert_eq!(status, Some(1));
+    assert!(
+        stderr.contains(&format!("{url} has no program `missing`")),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}

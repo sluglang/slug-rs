@@ -262,6 +262,31 @@ program, its native library is not activated, and calling one reports that
 the foreign function is not registered. Such code belongs in a module the
 program imports.
 
+### Running a clutch from an address
+
+```text
+slug run https://host/app.clutch[:program][#sha256=<hash>] [arguments...]
+```
+
+fetches the archive with `curl`, as a [dependency](#dependencies) is fetched,
+keeps it in the store, and runs it. Only `slug run` does this: `slug` with an
+address is a usage error. The address ends in `.clutch`, before any
+`:program`, so one with a query string is not accepted.
+
+Each run says on standard error which address and hash it is running. Give
+that hash to run exactly those bytes:
+
+- With `#sha256=`, a stored archive of that hash runs without fetching, and a
+  fetched one that differs is discarded.
+- Without it, the address is fetched every time, a redirect to plain `http:`
+  fails, and `SLUG_OFFLINE` fails the run.
+- A plain `http:` address needs the hash.
+
+The clutch's dependencies are pinned by hash either way. It runs as a local
+archive does, so the working directory's configuration applies to it.
+[The decision](../decisions/2026-12-13-run-runs-every-target.md) has the
+reasons.
+
 ## Packing a clutch
 
 ```text

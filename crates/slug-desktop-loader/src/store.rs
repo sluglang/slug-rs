@@ -307,10 +307,7 @@ pub const CURL_VARIABLE: &str = "SLUG_CURL";
 pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if let Some((scheme, _)) = url.split_once("://") {
         return match scheme {
-            "http" | "https" => {
-                let curl = std::env::var(CURL_VARIABLE).unwrap_or_else(|_| "curl".to_owned());
-                fetch_with(&curl, url, MAX_DOWNLOAD)
-            }
+            "http" | "https" => fetch_with(&curl(), url, MAX_DOWNLOAD, "=http,https"),
             "file" => read_local(url.strip_prefix("file://").unwrap_or(url), MAX_DOWNLOAD),
             _ => Err(format!(
                 "cannot fetch {url}: `{scheme}` addresses are not supported"
@@ -318,6 +315,20 @@ pub fn fetch(url: &str) -> Result<Vec<u8>, String> {
         };
     }
     read_local(url, MAX_DOWNLOAD)
+}
+
+/// The bytes at an `https:` address, for when no hash will check them: a
+/// redirect to plain `http:` fails.
+///
+/// # Errors
+///
+/// Returns a message when the address cannot be fetched.
+pub fn fetch_https(url: &str) -> Result<Vec<u8>, String> {
+    fetch_with(&curl(), url, MAX_DOWNLOAD, "=https")
+}
+
+fn curl() -> String {
+    std::env::var(CURL_VARIABLE).unwrap_or_else(|_| "curl".to_owned())
 }
 
 /// Reads the regular file at `path`, of at most `limit` bytes. Anything
@@ -343,14 +354,15 @@ fn read_local(path: &str, limit: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Runs `curl` to fetch `url`, reading at most `limit` bytes.
-fn fetch_with(curl: &str, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+/// Runs `curl` to fetch `url` over `protocols`, reading at most `limit`
+/// bytes.
+fn fetch_with(curl: &str, url: &str, limit: u64, protocols: &str) -> Result<Vec<u8>, String> {
     let mut child = Command::new(curl)
         .args(["--silent", "--show-error", "--fail", "--location"])
         .args(["--max-redirs", "10", "--connect-timeout", "30"])
         .args(["--speed-limit", STALL_BYTES, "--speed-time", STALL_SECONDS])
         // A redirect must not leave HTTP, as to a local file.
-        .args(["--proto", "=http,https", "--proto-redir", "=http,https"])
+        .args(["--proto", protocols, "--proto-redir", protocols])
         .args(["--output", "-", "--url", url])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -510,17 +522,25 @@ mod tests {
     fn fetches_http_by_running_curl() {
         let root = scratch("curl");
         let curl = fake_curl(&root, "printf 'archive bytes'");
-        let bytes = fetch_with(&curl, "https://example.org/a.clutch", 1024).expect("fetch");
+        let bytes =
+            fetch_with(&curl, "https://example.org/a.clutch", 1024, "=http,https").expect("fetch");
         assert_eq!(bytes, b"archive bytes");
         // Too large: stopped, not buffered.
-        let error = fetch_with(&curl, "https://example.org/a.clutch", 4).expect_err("limit");
+        let error =
+            fetch_with(&curl, "https://example.org/a.clutch", 4, "=http,https").expect_err("limit");
         assert!(error.contains("larger than"), "{error}");
         // curl's own message is reported, with the address.
         let failing = fake_curl(
             &root,
             "echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22",
         );
-        let error = fetch_with(&failing, "https://example.org/a.clutch", 1024).expect_err("404");
+        let error = fetch_with(
+            &failing,
+            "https://example.org/a.clutch",
+            1024,
+            "=http,https",
+        )
+        .expect_err("404");
         assert!(
             error.contains("https://example.org/a.clutch") && error.contains("404"),
             "{error}"
@@ -530,7 +550,7 @@ mod tests {
             &root,
             "for argument in \"$@\"; do printf '%s\\n' \"$argument\"; done",
         );
-        let bytes = fetch_with(&echo, "-oevil", 4096).expect("fetch");
+        let bytes = fetch_with(&echo, "-oevil", 4096, "=http,https").expect("fetch");
         let text = String::from_utf8(bytes).expect("text");
         assert!(text.contains("--url\n-oevil\n"), "{text}");
         // A stalled transfer is given up on.
@@ -575,8 +595,13 @@ mod tests {
 
     #[test]
     fn a_missing_curl_is_reported() {
-        let error = fetch_with("slug-no-such-curl", "https://example.org/a", 1024)
-            .expect_err("not installed");
+        let error = fetch_with(
+            "slug-no-such-curl",
+            "https://example.org/a",
+            1024,
+            "=http,https",
+        )
+        .expect_err("not installed");
         assert!(
             error.contains("was not found") && error.contains(CURL_VARIABLE),
             "{error}"

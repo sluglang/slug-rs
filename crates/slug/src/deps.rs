@@ -19,7 +19,7 @@ use slug_desktop_loader::{
     clutch::{check_label, check_project_dependencies, current_platform},
     read_clutch_info, read_project_dependencies,
     resolve::{Fork, Resolved, fetch_linked, resolve, resolve_with},
-    store::{Store, default_root, fetch, sha256_hex},
+    store::{Store, default_root, fetch, fetch_https, sha256_hex},
 };
 use slug_loader::suggest_module_names;
 use toml_edit::{DocumentMut, Item, Table, value};
@@ -135,6 +135,48 @@ fn install(source: &str) -> Result<(String, PathBuf), String> {
     let sha256 = sha256_hex(&bytes);
     let path = store()?.insert(&bytes, &sha256)?;
     Ok((sha256, path))
+}
+
+/// The stored archive for `slug run url`, and its hash. With `expected`, a
+/// stored archive of that hash is used without fetching, and a fetched one
+/// must have it; without it the address is fetched every time, over `https:`
+/// all the way.
+///
+/// # Errors
+///
+/// Returns a message when `expected` is not a hash, the archive is needed
+/// offline, cannot be fetched, has another hash, or cannot be stored.
+pub fn fetch_remote(url: &str, expected: Option<&str>) -> Result<(PathBuf, String), String> {
+    let store = store()?;
+    if let Some(sha256) = expected {
+        store.path_of(sha256)?;
+        if store.holds(sha256) {
+            let dependency = Dependency {
+                url: url.to_owned(),
+                sha256: sha256.to_owned(),
+            };
+            let path = store.ensure(url, &dependency, offline())?;
+            return Ok((path, dependency.sha256));
+        }
+    }
+    if offline() {
+        let why = if expected.is_some() {
+            "the store lacks it"
+        } else {
+            "without `#sha256=<hash>` the address is always fetched"
+        };
+        return Err(format!("cannot fetch {url}: offline mode is on, and {why}"));
+    }
+    let bytes = if expected.is_some() {
+        fetch(url)?
+    } else {
+        fetch_https(url)?
+    };
+    let sha256 = expected.map_or_else(|| sha256_hex(&bytes), str::to_owned);
+    let path = store
+        .insert(&bytes, &sha256)
+        .map_err(|message| format!("{url}: {message}"))?;
+    Ok((path, sha256))
 }
 
 /// The address to record for `source`: a local path made absolute, so it

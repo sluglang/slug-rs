@@ -39,14 +39,21 @@ left out.
 slug [options] program.slug [arguments...]
 slug [options] project-directory[:program] [arguments...]
 slug [options] app.clutch[:program] [arguments...]
+slug [options] program.cslug [arguments...]
+slug run [options] any-of-the-above [arguments...]
+slug run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]
 ```
+
+`slug run` runs everything the short forms do, and only it fetches. Use it for
+a file or directory named like a command, as `slug run deps`.
 
 A directory must be a project: it holds `project.toml`, and its modules are
 under `src/`. `:program` picks one of the programs `project.toml` or
 `clutch.toml` lists. A `.clutch` may be a directory or an archive.
 
-Options for `slug` come before the path, or before a command such as
-`deps tree` or `deps fetch`. Everything after the path belongs to the program.
+Options for `slug` come before the path, on either side of `run`, or before a
+command such as `deps tree` or `deps fetch`. Everything after the path or
+address belongs to the program.
 
 | Option | Effect |
 |---|---|
@@ -56,6 +63,16 @@ Options for `slug` come before the path, or before a command such as
 
 A numeric result from `main` is the exit code, from 0 to 255. An error that
 ends the program exits 1.
+
+### Running from an address
+
+```sh
+slug run https://example.org/demo-1.0.0.clutch
+```
+
+fetches a [clutch archive](clutches.md#running-a-clutch-from-an-address) and
+runs it. It has your permissions, as any program does, so run only what you
+would download and run yourself.
 
 ### Program arguments and configuration
 
@@ -148,7 +165,7 @@ and the library. An archive with programs runs as
 | Command | Effect |
 |---|---|
 | `slug compile program.slug output.cslug` | Compile to one [artifact](compiled-artifacts.md). |
-| `slug run program.cslug [arguments...]` | Run an artifact, without the sources. |
+| `slug program.cslug [arguments...]` | Run an artifact, without the sources. |
 | `slug report program.slug` | Print what the program can touch outside its own code, without running it. See [the report](capability-report.md). |
 | `slug --version` | The version and build. |
 | `slug --help` | A usage summary. |

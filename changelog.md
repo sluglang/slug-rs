@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `slug run` runs a clutch from an `https:` address, or from an `http:` one
+  that gives its hash: `slug run https://host/app.clutch#sha256=<hash>`.
+
+- `slug run` runs everything `slug` does: source files, clutches, project
+  directories, and `.cslug` artifacts, which `slug app.cslug` now runs too.
+  Only `run` takes an address
+  ([decision](docs/decisions/2026-12-13-run-runs-every-target.md)).
+
 - `slug init`, `slug add`, `slug remove`, and `slug deps fetch` write a
   project's `.slug/docs/`: Slug's documentation and each direct dependency's.
   `slug init --sync` rewrites it too.

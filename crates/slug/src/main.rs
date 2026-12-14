@@ -1,6 +1,6 @@
 use std::{
     env, fs,
-    io::Write as IoWrite,
+    io::{Read as _, Write as IoWrite},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -270,23 +270,34 @@ impl Drop for NativeSummary {
     }
 }
 
-/// Reads the options before the command or program, in any order, and sets
-/// this run's forks: whether diagnostics are JSON and whether unexported
-/// names are allowed. An error carries whether to print it as JSON.
+/// What comes before the command or target.
+#[derive(Default)]
+struct Options {
+    json: bool,
+    allow_unexported: bool,
+    /// `run` was given, so the next argument is a target, never a command.
+    run: bool,
+}
+
+/// Reads `run` and the options before the command or target, in any order,
+/// and sets this run's forks. An error carries whether to print it as JSON.
 fn leading_options(
     remaining: &mut std::iter::Peekable<std::vec::IntoIter<String>>,
-) -> Result<(bool, bool), (String, bool)> {
-    let mut json = false;
-    let mut allow_unexported = false;
+) -> Result<Options, (String, bool)> {
+    let mut options = Options::default();
     let mut forks = Vec::new();
     while let Some(option) = remaining.peek() {
         let fork = match option.as_str() {
+            "run" if !options.run => {
+                options.run = true;
+                None
+            }
             "--diagnostic-format=json" => {
-                json = true;
+                options.json = true;
                 None
             }
             "--allow-unexported" => {
-                allow_unexported = true;
+                options.allow_unexported = true;
                 None
             }
             text if text.starts_with("--fork=") => Some(text["--fork=".len()..].to_owned()),
@@ -296,18 +307,18 @@ fn leading_options(
                     remaining
                         .peek()
                         .cloned()
-                        .ok_or_else(|| ("--fork takes name=path".to_owned(), json))?,
+                        .ok_or_else(|| ("--fork takes name=path".to_owned(), options.json))?,
                 )
             }
             _ => break,
         };
         if let Some(text) = fork {
-            forks.push(slug::deps::parse_fork(&text).map_err(|message| (message, json))?);
+            forks.push(slug::deps::parse_fork(&text).map_err(|message| (message, options.json))?);
         }
         remaining.next();
     }
     slug::deps::set_forks(forks);
-    Ok((json, allow_unexported))
+    Ok(options)
 }
 
 fn main() -> ExitCode {
@@ -320,7 +331,11 @@ fn main() -> ExitCode {
     let mut args = env::args();
     let executable = args.next().unwrap_or_else(|| "slug".into());
     let mut remaining = args.collect::<Vec<_>>().into_iter().peekable();
-    let (json, allow_unexported) = match leading_options(&mut remaining) {
+    let Options {
+        json,
+        allow_unexported,
+        run,
+    } = match leading_options(&mut remaining) {
         Ok(options) => options,
         Err((message, json)) => {
             eprint_startup_error("usage", "fork", message, json);
@@ -337,6 +352,9 @@ fn main() -> ExitCode {
     }) else {
         return ExitCode::from(1);
     };
+    if run {
+        return run_command(&mut remaining, json, allow_unexported);
+    }
     match remaining.next().as_deref() {
         Some("--version" | "-V") => {
             println!("slug-vm {}{}", env!("CARGO_PKG_VERSION"), build_details());
@@ -382,15 +400,92 @@ fn main() -> ExitCode {
             };
             report(&path, json)
         }
-        Some("run") => {
-            let Some(artifact_path) = remaining.next() else {
-                eprint_startup_error("usage", "run", "run requires a .cslug path".into(), json);
-                return ExitCode::from(1);
-            };
-            run_artifact(&artifact_path, &remaining.collect::<Vec<_>>(), json)
+        Some(url) if url.contains("://") => {
+            eprint_startup_error(
+                "usage",
+                "run",
+                format!("only `slug run` fetches: slug run {url}"),
+                json,
+            );
+            ExitCode::from(1)
         }
         Some(path) => run_entry(path, &remaining.collect::<Vec<_>>(), json, allow_unexported),
     }
+}
+
+/// `slug run target [arguments...]`: what `slug target` runs, or a clutch
+/// fetched from an `http:` or `https:` address.
+fn run_command(
+    remaining: &mut impl Iterator<Item = String>,
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let Some(target) = remaining.next() else {
+        eprint_startup_error("usage", "run", "run requires a target".into(), json);
+        return ExitCode::from(1);
+    };
+    let arguments = remaining.collect::<Vec<_>>();
+    if target.contains("://") {
+        run_remote(&target, &arguments, json, allow_unexported)
+    } else {
+        run_entry(&target, &arguments, json, allow_unexported)
+    }
+}
+
+/// Runs a program of the clutch archive at `target`, an address ending in
+/// `.clutch` or `.clutch:program`, then `#sha256=hash` to check what is
+/// fetched. Plain `http:` needs the hash.
+fn run_remote(
+    target: &str,
+    program_arguments: &[String],
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let usage = |message: String| {
+        eprint_startup_error("usage", "run", message, json);
+        ExitCode::from(1)
+    };
+    let (address, sha256) = match target.split_once('#') {
+        Some((address, fragment)) => match fragment.strip_prefix("sha256=") {
+            Some(sha256) => (address, Some(sha256)),
+            None => {
+                return usage(format!("after `#`, {target} may only give `sha256=<hash>`"));
+            }
+        },
+        None => (target, None),
+    };
+    let scheme = address.split_once("://").map_or("", |(scheme, _)| scheme);
+    if !matches!(scheme, "http" | "https") {
+        return usage(format!(
+            "slug run fetches `http:` and `https:` addresses; pass a path for a local file, not {address}"
+        ));
+    }
+    let Some((url, program)) = clutch_target(address) else {
+        return usage(format!(
+            "slug run fetches a clutch archive, an address ending in `.clutch`, not {address}"
+        ));
+    };
+    if scheme == "http" && sha256.is_none() {
+        return usage(format!(
+            "plain http can be changed on the way, so give the hash: {target}#sha256=<hash>"
+        ));
+    }
+    let (archive, sha256) = match slug::deps::fetch_remote(url, sha256) {
+        Ok(fetched) => fetched,
+        Err(message) => {
+            eprint_startup_error("host", "clutch", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    eprintln!("slug: running {url} (sha256 {sha256})");
+    run_clutch(
+        &archive.to_string_lossy(),
+        url,
+        program,
+        program_arguments,
+        json,
+        allow_unexported,
+    )
 }
 
 /// Runs `compile source output`, checking its arguments.
@@ -483,10 +578,29 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] run program.cslug [arguments...]\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS
+}
+
+/// Whether `path` is a compiled artifact: named `.cslug`, or a file under any
+/// name that starts with an artifact's header.
+fn is_artifact(path: &str) -> bool {
+    if Path::new(path)
+        .extension()
+        .is_some_and(|ext| ext == "cslug")
+    {
+        return true;
+    }
+    // Only a regular file: reading a pipe would take its source away.
+    if !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return false;
+    }
+    let mut header = [0; 8];
+    fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok_and(|()| header.starts_with(b"CSLG") && header[4..].contains(&0))
 }
 
 /// Runs the entry program `path` names: a clutch's program, a project's
@@ -498,7 +612,14 @@ fn run_entry(
     allow_unexported: bool,
 ) -> ExitCode {
     if let Some((clutch, program)) = clutch_target(path) {
-        return run_clutch(clutch, program, program_arguments, json, allow_unexported);
+        return run_clutch(
+            clutch,
+            clutch,
+            program,
+            program_arguments,
+            json,
+            allow_unexported,
+        );
     }
     if let Some((project, program)) = project_target(path) {
         return run_project(project, program, program_arguments, json, allow_unexported);
@@ -514,6 +635,9 @@ fn run_entry(
             json,
         );
         return ExitCode::from(1);
+    }
+    if is_artifact(path) {
+        return run_artifact(path, program_arguments, json);
     }
     run(path, None, program_arguments, json, allow_unexported)
 }
@@ -949,9 +1073,10 @@ fn clutch_target(argument: &str) -> Option<(&str, Option<&str>)> {
 }
 
 /// Runs `program`, or the default program, of the clutch directory or
-/// archive at `path`.
+/// archive at `path`, which messages about its programs call `shown`.
 fn run_clutch(
     path: &str,
+    shown: &str,
     program: Option<&str>,
     program_arguments: &[String],
     json: bool,
@@ -965,7 +1090,7 @@ fn run_clutch(
         }
     };
     let module = match choose_program(
-        path,
+        shown,
         &info.programs,
         info.default_program.as_deref(),
         program,
