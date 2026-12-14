@@ -22,6 +22,12 @@ pub(crate) const MAX_MEMBERS: usize = 10_000;
 /// The most bytes an archive's members may hold in all once decompressed,
 /// and the largest archive file read.
 pub(crate) const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+/// The longest member name, in bytes, and the most parts it may have. The
+/// index holds each directory a name implies, so these bound what one member
+/// costs, and the last bounds them all together.
+const MAX_NAME_BYTES: usize = 512;
+const MAX_NAME_PARTS: usize = 64;
+const MAX_INDEX_BYTES: usize = 16 * 1024 * 1024;
 
 const LOCAL_HEADER: u32 = 0x0403_4b50;
 const CENTRAL_HEADER: u32 = 0x0201_4b50;
@@ -272,6 +278,8 @@ struct Index {
     directories: BTreeSet<String>,
     /// Each member and implied directory name, by its lowercase spelling.
     folded: BTreeMap<String, String>,
+    /// The bytes of the names in `folded`.
+    indexed: usize,
     /// Each file's local header and data: where it starts and ends.
     spans: Vec<(usize, usize)>,
     /// The lowest local header offset of any entry, file or directory.
@@ -336,6 +344,11 @@ impl Index {
     /// Records `name` and each directory it implies, each of which must
     /// differ from every other name ignoring case.
     fn add_name(&mut self, name: &str, is_directory: bool) -> Result<(), String> {
+        if name.len() > MAX_NAME_BYTES || name.split('/').count() > MAX_NAME_PARTS {
+            return Err(format!(
+                "a member name is over {MAX_NAME_BYTES} bytes or {MAX_NAME_PARTS} parts"
+            ));
+        }
         let mut implied = name
             .match_indices('/')
             .map(|(index, _)| (&name[..index], true))
@@ -352,6 +365,12 @@ impl Index {
                     ));
                 }
                 None => {
+                    self.indexed += path.len();
+                    if self.indexed > MAX_INDEX_BYTES {
+                        return Err(format!(
+                            "its member names add up to more than {MAX_INDEX_BYTES} bytes"
+                        ));
+                    }
                     self.folded.insert(key, path.to_owned());
                     if directory {
                         self.directories.insert(path.to_owned());
@@ -596,6 +615,27 @@ mod tests {
     };
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn member_names_are_bounded() {
+        let refused = |files: BTreeMap<String, Vec<u8>>| {
+            open(&write_archive(b"", &files)).err().unwrap_or_default()
+        };
+        let one = |name: String| [(name, Vec::new())].into_iter().collect();
+        let deepest = "a/".repeat(super::MAX_NAME_PARTS - 1) + "f";
+        assert_eq!(refused(one(deepest.clone())), "");
+        assert!(refused(one(format!("a/{deepest}"))).contains("parts"));
+        assert!(refused(one("n".repeat(super::MAX_NAME_BYTES + 1))).contains("bytes"));
+
+        // Each within the limits, with directories of its own.
+        let many = (0..4_000)
+            .map(|index| {
+                let name = format!("{index:04}{}/", "d".repeat(20)).repeat(19) + "f";
+                (name, Vec::new())
+            })
+            .collect();
+        assert!(refused(many).contains("add up to more than"));
+    }
 
     /// Writes `bytes` to a new file and opens it as an archive.
     fn open(bytes: &[u8]) -> Result<ClutchArchive, String> {

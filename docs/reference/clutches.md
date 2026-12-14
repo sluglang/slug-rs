@@ -220,7 +220,8 @@ using any of it:
   encrypted. Links, other compression methods, zip64, and archives that span
   disks are errors.
 - A member holds at most 16 MiB, and an archive at most 10,000 members and
-  256 MiB in all. A member that decompresses to another size than it states,
+  256 MiB in all. A member's name is at most 512 bytes and 64 parts, and
+  all names and the directories they imply at most 16 MiB. A member that decompresses to another size than it states,
   or fails its checksum, is an error when it is read.
 - Before the first member there may be nothing, or one line that starts with
   `#!`.

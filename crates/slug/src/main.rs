@@ -1,6 +1,6 @@
 use std::{
     env, fs,
-    io::{Read as _, Write as IoWrite},
+    io::{self, Read as _, Write as IoWrite},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::atomic::{AtomicBool, Ordering},
@@ -861,7 +861,7 @@ fn report(path: &str, json: bool) -> ExitCode {
         .extension()
         .is_some_and(|extension| extension == "cslug")
     {
-        let bytes = match fs::read(path) {
+        let bytes = match read_artifact(path) {
             Ok(bytes) => bytes,
             Err(error) => {
                 eprint_startup_error(
@@ -906,8 +906,26 @@ fn report(path: &str, json: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The bytes of the artifact at `path`: a regular file, as a pipe or a
+/// device may never end, and no longer than the decoder takes.
+fn read_artifact(path: &str) -> io::Result<Vec<u8>> {
+    let refused = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
+    if !fs::metadata(path)?.is_file() {
+        return Err(refused("not a regular file".into()));
+    }
+    let limit = slug_vm::cslug::Limits::default().artifact_bytes as u64;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(refused(format!("larger than {limit} bytes")));
+    }
+    Ok(bytes)
+}
+
 fn run_artifact(path: &str, program_arguments: &[String], json: bool) -> ExitCode {
-    let bytes = match fs::read(path) {
+    let bytes = match read_artifact(path) {
         Ok(bytes) => bytes,
         Err(error) => {
             eprint_startup_error(
