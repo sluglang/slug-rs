@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A container image, `ghcr.io/sluglang/slug`, for `amd64` and `arm64`, runs
+  Slug without installing it ([guide](docs/reference/docker.md)).
+
 ## 0.9.0 (2026-12-13)
 
 - **Breaking:** documentation of the standard clutches moved from `docs/` to

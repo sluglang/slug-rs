@@ -1,0 +1,118 @@
+# Builds the container image from a published release and pushes it to GHCR.
+# Run by hand for a release the workflow did not exist for, or to rebuild one
+# on a newer Debian. A pull request that changes the image builds and checks it,
+# and pushes nothing.
+
+name: Image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release to package, without the `v`
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/image.yml
+      - docker/**
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/sluglang/slug
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      latest: ${{ steps.version.outputs.latest }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Choose the release
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$REQUESTED" ]; then
+            version=$REQUESTED
+          elif [ -n "$TAG" ]; then
+            version=${TAG#v}
+          else
+            version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          fi
+          case "$version" in
+            *[!0-9A-Za-z.-]* | '') echo "not a version: $version" >&2; exit 1 ;;
+          esac
+          # `latest` follows the release GitHub calls latest, so rebuilding an
+          # older one does not move it back.
+          latest=false
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "v$version" ]; then
+            latest=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          docker build --build-arg "SLUG_VERSION=$VERSION" --build-arg TARGETARCH=${{ matrix.arch }} \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            -t "$IMAGE:$VERSION-${{ matrix.arch }}" docker
+      - name: Check
+        run: sh docker/smoke.sh "$IMAGE:$VERSION-${{ matrix.arch }}" "$VERSION"
+      - name: Push
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION-${{ matrix.arch }}"
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      LATEST: ${{ needs.prepare.outputs.latest }}
+    steps:
+      - name: Tag one image for both architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tags="-t $IMAGE:$VERSION"
+          if [ "$LATEST" = true ]; then
+            tags="$tags -t $IMAGE:latest"
+          fi
+          docker buildx imagetools create $tags "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"

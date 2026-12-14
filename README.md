@@ -19,6 +19,16 @@ Slug source programs are the contract. The Rust VM and bytecode are internal
 implementation surfaces: they are available for embedding and testing, but
 remain unstable during pre-release development.
 
+## Try it in a container
+
+```sh
+docker run --rm ghcr.io/sluglang/slug --version
+docker run --rm -v "$PWD:/work:ro" ghcr.io/sluglang/slug hello.slug
+```
+
+The [container guide](docs/reference/docker.md) covers your own programs,
+servers, and what a container protects.
+
 ## A first Slug program
 
 ```slug
