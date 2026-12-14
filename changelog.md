@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `slug --watch` restarts a program when its sources change, including a
+  local clutch's or a `--fork`'s. New code that does not compile leaves the
+  running program alone
+  ([decision](docs/decisions/2026-12-13-watch-restarts-on-change.md)).
+
 - `slug run` runs a clutch from an `https:` address, or from an `http:` one
   that gives its hash: `slug run https://host/app.clutch#sha256=<hash>`.
 
