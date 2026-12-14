@@ -1914,6 +1914,7 @@ pub fn current_platform() -> Result<&'static str, String> {
         ("macos", "aarch64") => Ok("macos-aarch64"),
         ("macos", "x86_64") => Ok("macos-x86_64"),
         ("linux", "x86_64") => Ok("linux-x86_64"),
+        ("linux", "aarch64") => Ok("linux-aarch64"),
         ("windows", "x86_64") => Ok("windows-x86_64"),
         (os, architecture) => Err(format!(
             "native clutch is unsupported on platform `{os}-{architecture}`"
@@ -1924,7 +1925,7 @@ pub fn current_platform() -> Result<&'static str, String> {
 pub(crate) fn supported_platform(platform: &str) -> bool {
     matches!(
         platform,
-        "macos-aarch64" | "macos-x86_64" | "linux-x86_64" | "windows-x86_64"
+        "macos-aarch64" | "macos-x86_64" | "linux-aarch64" | "linux-x86_64" | "windows-x86_64"
     )
 }
 

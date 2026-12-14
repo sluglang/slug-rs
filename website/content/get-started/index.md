@@ -6,8 +6,8 @@ order = 1
 
 # Get started
 
-Slug ships as a single archive for macOS (Apple silicon), Linux (x86_64), and
-Windows (x86_64).
+Slug ships as a single archive for macOS (Apple silicon), Linux (x86_64 and
+arm64), and Windows (x86_64).
 
 ## Install
 

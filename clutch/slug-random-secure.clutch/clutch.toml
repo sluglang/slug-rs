@@ -18,6 +18,7 @@ sources = ["native/source/secure.c"]
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_random_secure.dylib"
 "macos-x86_64" = "native/macos-x86_64/libslug_random_secure.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_random_secure.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_random_secure.so"
 "windows-x86_64" = "native/windows-x86_64/slug_random_secure.dll"
 

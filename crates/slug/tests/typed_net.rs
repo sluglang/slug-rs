@@ -25,6 +25,7 @@ fn platform() -> &'static str {
     match (env::consts::OS, env::consts::ARCH) {
         ("macos", "aarch64") => "macos-aarch64",
         ("macos", "x86_64") => "macos-x86_64",
+        ("linux", "aarch64") => "linux-aarch64",
         ("linux", "x86_64") => "linux-x86_64",
         ("windows", "x86_64") => "windows-x86_64",
         (os, architecture) => panic!("unsupported native test platform {os}-{architecture}"),

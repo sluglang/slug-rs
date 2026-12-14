@@ -10,6 +10,10 @@
   Only `run` takes an address
   ([decision](docs/decisions/2026-12-13-run-runs-every-target.md)).
 
+- Releases add Linux on arm64 (`linux-aarch64`), and the standard clutches
+  carry its native libraries. Slug 0.8.0 rejects a clutch that lists this
+  platform, so it cannot load the next release's native clutches.
+
 - `slug init`, `slug add`, `slug remove`, and `slug deps fetch` write a
   project's `.slug/docs/`: Slug's documentation and each direct dependency's.
   `slug init --sync` rewrites it too.
