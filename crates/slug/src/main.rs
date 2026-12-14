@@ -3,6 +3,7 @@ use std::{
     io::{Read as _, Write as IoWrite},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use slug::{
@@ -14,6 +15,8 @@ use slug_frontend::{ArtifactHost, SourceError};
 use slug_vm::{
     NativeArity, NativeCall, NativeModule, NativeOwnedValue, NativeStatus, RuntimeError, Value, Vm,
 };
+
+mod watch;
 
 // See docs/decisions/2026-10-25-desktop-allocator.md. ThreadSanitizer builds
 // (`--cfg slug_sanitized`, set by scripts/tsan-forks.py) keep the system
@@ -277,7 +280,16 @@ struct Options {
     allow_unexported: bool,
     /// `run` was given, so the next argument is a target, never a command.
     run: bool,
+    /// Where each `--watch` is among the arguments.
+    watch: Vec<usize>,
 }
+
+/// Set by [`CHECK_OPTION`]: the program is compiled and not run.
+static CHECK_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// The option `slug --watch` gives the child that compiles a program before
+/// it restarts.
+const CHECK_OPTION: &str = "--watch-check";
 
 /// Reads `run` and the options before the command or target, in any order,
 /// and sets this run's forks. An error carries whether to print it as JSON.
@@ -286,7 +298,12 @@ fn leading_options(
 ) -> Result<Options, (String, bool)> {
     let mut options = Options::default();
     let mut forks = Vec::new();
-    while let Some(option) = remaining.peek() {
+    let arguments = remaining.len();
+    loop {
+        let index = arguments - remaining.len();
+        let Some(option) = remaining.peek() else {
+            break;
+        };
         let fork = match option.as_str() {
             "run" if !options.run => {
                 options.run = true;
@@ -294,6 +311,14 @@ fn leading_options(
             }
             "--diagnostic-format=json" => {
                 options.json = true;
+                None
+            }
+            "--watch" => {
+                options.watch.push(index);
+                None
+            }
+            CHECK_OPTION => {
+                CHECK_ONLY.store(true, Ordering::Relaxed);
                 None
             }
             "--allow-unexported" => {
@@ -335,6 +360,7 @@ fn main() -> ExitCode {
         json,
         allow_unexported,
         run,
+        watch,
     } = match leading_options(&mut remaining) {
         Ok(options) => options,
         Err((message, json)) => {
@@ -352,6 +378,9 @@ fn main() -> ExitCode {
     }) else {
         return ExitCode::from(1);
     };
+    if !watch.is_empty() {
+        return watch_command(remaining.peek().map(String::as_str), &watch, run, json);
+    }
     if run {
         return run_command(&mut remaining, json, allow_unexported);
     }
@@ -411,6 +440,84 @@ fn main() -> ExitCode {
         }
         Some(path) => run_entry(path, &remaining.collect::<Vec<_>>(), json, allow_unexported),
     }
+}
+
+/// `slug --watch target [arguments...]`: runs the target as `slug` or `slug
+/// run` would, without the `--watch` options, and restarts it when its
+/// sources change.
+fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool) -> ExitCode {
+    let fail = |message: String| {
+        eprint_startup_error("usage", "watch", message, json);
+        ExitCode::from(1)
+    };
+    let Some(target) = target else {
+        return fail("--watch requires a target".into());
+    };
+    if !run
+        && matches!(
+            target,
+            "compile" | "pack" | "init" | "add" | "remove" | "deps" | "repo" | "report"
+        )
+    {
+        return fail(format!(
+            "--watch runs a program, and `{target}` is a command"
+        ));
+    }
+    if !run && target.contains("://") {
+        return fail(format!(
+            "only `slug run` fetches: slug run --watch {target}"
+        ));
+    }
+    let sources = match watched(target) {
+        Ok(sources) => sources,
+        Err(message) => return fail(message),
+    };
+    let mut arguments = env::args().skip(1).collect::<Vec<_>>();
+    for &index in options.iter().rev() {
+        arguments.remove(index);
+    }
+    watch::supervise(&sources, &arguments, CHECK_OPTION).unwrap_or_else(fail)
+}
+
+/// Where the sources of `target`, and of this run's forks, are.
+fn watched(target: &str) -> Result<Vec<watch::Source>, String> {
+    use watch::Source;
+    let mut sources = slug::deps::forks()
+        .iter()
+        .map(|fork| {
+            if fork.path.join(slug::PROJECT_MARKER).is_file() {
+                Source::Project(fork.path.clone())
+            } else {
+                Source::Clutch(fork.path.clone())
+            }
+        })
+        .collect::<Vec<_>>();
+    if let Some((clutch, _)) = clutch_target(target) {
+        let path = Path::new(clutch);
+        if !target.contains("://") && path.is_dir() {
+            sources.push(Source::Clutch(path.to_path_buf()));
+        }
+    } else if let Some((project, _)) = project_target(target) {
+        sources.push(Source::Project(PathBuf::from(project)));
+    } else if !target.contains("://") && !is_artifact(target) {
+        let folder = program_directory(Path::new(target));
+        if let Some(project) = ProgramLayout::discover(folder).project() {
+            sources.push(Source::Project(project.to_path_buf()));
+        }
+        sources.push(Source::Script(folder.to_path_buf()));
+    }
+    if sources.is_empty() {
+        return Err(format!(
+            "--watch has no sources to watch: {target} is an archive or an artifact, and no \
+             --fork is given"
+        ));
+    }
+    // The configuration of the working directory applies to every run.
+    if let Some(project) = ProgramLayout::discover(Path::new(".")).project() {
+        sources.push(Source::File(project.join("slug.toml")));
+    }
+    sources.push(Source::File(PathBuf::from("slug.toml")));
+    Ok(sources)
 }
 
 /// `slug run target [arguments...]`: what `slug target` runs, or a clutch
@@ -578,7 +685,7 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS
@@ -1271,6 +1378,17 @@ fn execute(
             return ExitCode::from(1);
         }
     };
+    if CHECK_ONLY.load(Ordering::Relaxed) {
+        // As an artifact compiles it: with every module it imports by name,
+        // which a run only reaches as it goes.
+        return match loader.compile_artifact(resolved_path, source) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprint_startup_error("source", "compile", error.to_string(), json);
+                ExitCode::from(1)
+            }
+        };
+    }
     program.set_module_name(entry_module);
     register_native_modules(&mut vm);
     #[cfg(feature = "metrics")]

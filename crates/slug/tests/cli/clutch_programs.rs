@@ -1826,3 +1826,28 @@ fn run_fetches_a_clutch_and_checks_the_hash_it_is_given() {
     );
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+#[test]
+fn watch_refuses_what_it_cannot_run_or_watch() {
+    let root = scratch("watch-refusals");
+    let work = root.join("work");
+    write_archive(&work.join("demo-0.1.0.clutch"), &demo_files(MANIFEST));
+    for (arguments, message) in [
+        (&["--watch"][..], "requires a target"),
+        (&["--watch", "deps"], "is a command"),
+        (
+            &["--watch", "https://example.org/a.clutch"],
+            "slug run --watch",
+        ),
+        (&["--watch", "demo-0.1.0.clutch"], "no sources to watch"),
+        (
+            &["run", "--watch", "https://example.org/a.clutch"],
+            "no sources to watch",
+        ),
+    ] {
+        let (status, _, stderr) = run_in(&work, arguments);
+        assert_eq!(status, Some(1), "{arguments:?}");
+        assert!(stderr.contains(message), "{arguments:?}: {stderr}");
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}

@@ -69,6 +69,7 @@ slug [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]
 slug [--diagnostic-format=json] compile program.slug output.cslug
 slug [--diagnostic-format=json] program.cslug [arguments...]
 slug [--diagnostic-format=json] run program.slug|program.cslug [arguments...]
+slug [--diagnostic-format=json] --watch program.slug [arguments...]
 slug [--diagnostic-format=json] report program.slug|program.cslug
 slug --server
 ```
