@@ -87,6 +87,15 @@ fn runs_default_and_named_programs_from_clutch_directories_and_archives() {
         assert_eq!(stdout, "hello, clutch\n[]\n", "{named}");
     }
 
+    // An archive may be named without its version, as a download is from an
+    // address that stays the same across releases.
+    let download = root.join("download");
+    fs::create_dir_all(&download).expect("create download folder");
+    write_archive(&download.join("demo.clutch"), &files);
+    let (status, stdout, stderr) = run_in(&work, &["../download/demo.clutch", "a"]);
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "hello, clutch\n[\"a\"]\n");
+
     // An error in an archive's program shows its source under the archive.
     let (status, _, stderr) = run_in(&work, &["../demo-0.1.0.clutch:fail"]);
     assert_eq!(status, Some(1));
@@ -1824,6 +1833,19 @@ fn run_fetches_a_clutch_and_checks_the_hash_it_is_given() {
         stderr.contains(&format!("{url} has no program `missing`")),
         "{stderr}"
     );
+
+    // An address without a version, such as a GitHub release's
+    // `latest/download/`, runs whatever it serves now.
+    let mut next = demo_files(&MANIFEST.replace("0.1.0", "0.2.0"));
+    for text in next.values_mut() {
+        *text = String::from_utf8_lossy(text)
+            .replace("\"hello, \"", "\"next release, \"")
+            .into_bytes();
+    }
+    write_archive(&archive, &next);
+    let (status, stdout, stderr) = run(false, &[url]);
+    assert_eq!(status, Some(7), "{stderr}");
+    assert_eq!(stdout, "next release, clutch\n[]\n");
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 

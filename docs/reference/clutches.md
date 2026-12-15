@@ -204,8 +204,9 @@ A clutch archive is a zip file holding a clutch's files at its root:
 Wherever a clutch directory is accepted, an archive is too, and its modules,
 test files, and assets follow the same rules. Its manifest must have `name`
 and `version`, and its file name must be `<name>-<version>.clutch`, such as
-`slug-games-crawl-0.1.0.clutch`; any other name is an error that gives the
-expected one. The name `<name>-<version>-<platform>.clutch` is reserved for
+`slug-games-crawl-0.1.0.clutch`, or `<name>.clutch`, such as
+`slug-games-crawl.clutch`. Any other name is an error that gives the expected
+ones, so a file name never claims a version its clutch is not. The name `<name>-<version>-<platform>.clutch` is reserved for
 native archives built for one platform. An archive with a `[native]` table,
 or such a name, is an error: native clutch archives are not supported yet.
 
@@ -282,6 +283,14 @@ that hash to run exactly those bytes:
 - Without it, the address is fetched every time, a redirect to plain `http:`
   fails, and `SLUG_OFFLINE` fails the run.
 - A plain `http:` address needs the hash.
+
+The name and version of a fetched archive come from its manifest, so an
+address may name it without a version. A release that attaches
+`<name>.clutch` has an address that stays the same from one release to the
+next, such as GitHub's
+`https://github.com/<owner>/<repo>/releases/latest/download/<name>.clutch`.
+Without `#sha256=` it runs the newest release each time; to keep to one
+release, use its own address and its hash.
 
 The clutch's dependencies are pinned by hash either way. It runs as a local
 archive does, so the working directory's configuration applies to it.
