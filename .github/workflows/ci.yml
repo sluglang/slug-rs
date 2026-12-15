@@ -66,6 +66,28 @@ jobs:
       - run: make stage-native-clutches
       - run: make check-programs
 
+  # Crawl, a large program in a repository of its own, against this Slug. It
+  # warns of a change that would break a real program and does not block the
+  # pull request: after an intended breaking change, update Crawl.
+  crawl:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'check'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: sluglang/crawl
+          path: target/crawl
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.1
+      - run: cargo build --release --locked -p slug
+      - run: SLUG_HOME="$PWD" target/release/slug target/crawl/tests/all.slug
+
   native:
     if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'native' || inputs.suite == 'windows'
     runs-on: ${{ matrix.os }}

@@ -99,7 +99,7 @@ test-native:
 
 # The clutches' own tests, written in Slug and run by `slug test` with this
 # repository as SLUG_HOME; slug.text.markdown's run compiled as well.
-CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch clutch/slug-games-crawl.clutch
+CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch
 
 test-clutches:
 	$(CHECKED_BUILD)
@@ -107,7 +107,8 @@ test-clutches:
 	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) compile clutch/slug-text-markdown.clutch/tests/compiled.slug target/slug-text-markdown-tests.cslug
 	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) run target/slug-text-markdown-tests.cslug
 
-# Crawl packed as a clutch archive and served from it.
+# The frozen Crawl packed as a clutch archive and served from it: a real
+# program with HTTP, SQLite and assets.
 test-crawl-archive:
 	$(CHECKED_BUILD)
 	python3 -I scripts/crawl-archive-smoke.py $(CHECKED_SLUG)

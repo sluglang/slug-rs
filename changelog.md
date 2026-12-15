@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Crawl lives in [its own repository](https://github.com/sluglang/crawl), with
+  [a website](https://sluglang.github.io/crawl/). The `slug-games-crawl` clutch
+  here is a frozen copy for benchmarks and checks, without its tests and
+  documentation.
 - A container image, `ghcr.io/sluglang/slug`, for `amd64` and `arm64`, runs
   Slug without installing it ([guide](docs/reference/docker.md)). The guide,
   the README and the Get started page run
