@@ -6,6 +6,10 @@
   Slug without installing it ([guide](docs/reference/docker.md)). The guide,
   the README and the Get started page run
   [Crawl](https://github.com/sluglang/crawl) in it.
+- A clutch archive's file may be named `<name>.clutch`, without its version
+  ([decision](docs/decisions/2026-12-14-unversioned-archive-names.md)), so a
+  release can offer an address that stays the same, such as GitHub's
+  `releases/latest/download/<name>.clutch`, for `slug run`.
 
 ## 0.9.0 (2026-12-13)
 

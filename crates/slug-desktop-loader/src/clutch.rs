@@ -1425,8 +1425,8 @@ fn clutch_name(root: &ClutchRoot, manifest: &ClutchManifest) -> Result<String, S
 }
 
 /// The name of an archive whose file name, without `.clutch`, is `stem`:
-/// its manifest must have a `name` and `version`, which the file name must
-/// spell as `<name>-<version>`, and no native code.
+/// its manifest must have a `name` and a `version`. The store names it by its
+/// hash, so there is no file name to check.
 fn stored_archive_name(manifest: &ClutchManifest) -> Result<String, String> {
     let (Some(name), Some(_)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
@@ -1434,10 +1434,17 @@ fn stored_archive_name(manifest: &ClutchManifest) -> Result<String, String> {
     Ok(name.clone())
 }
 
+/// The name of the archive file whose name, without `.clutch`, is `stem`. It
+/// is the manifest's `name`, or `<name>-<version>`, with `-<platform>` for an
+/// archive of one platform's library. A name without a version claims none,
+/// so it suits an address that stays the same across releases.
 fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String> {
     let (Some(name), Some(version)) = (&manifest.name, manifest.version) else {
         return Err("a clutch archive's manifest must have a `name` and a `version`".into());
     };
+    if stem == name {
+        return Ok(name.clone());
+    }
     // A name may hold `-`, so the file name is matched against the manifest
     // rather than split.
     let base = format!("{name}-{version}");
@@ -1464,7 +1471,7 @@ fn archive_name(stem: &str, manifest: &ClutchManifest) -> Result<String, String>
     };
     if stem != expected {
         return Err(format!(
-            "the archive is named `{stem}.clutch`, but its manifest makes it `{expected}.clutch`"
+            "the archive is named `{stem}.clutch`, but its manifest makes it `{expected}.clutch` or `{name}.clutch`"
         ));
     }
     Ok(name.clone())

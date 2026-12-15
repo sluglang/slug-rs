@@ -93,6 +93,15 @@ fetches a [clutch archive](clutches.md#running-a-clutch-from-an-address) and
 runs it. It has your permissions, as any program does, so run only what you
 would download and run yourself.
 
+Without a hash the address is fetched on every run, so one that stays the same
+across releases, with the archive named `demo.clutch`, runs the newest:
+
+```sh
+slug run https://github.com/owner/demo/releases/latest/download/demo.clutch
+```
+
+With `#sha256=<hash>`, the stored copy runs without fetching.
+
 ### Program arguments and configuration
 
 `cfg("app.greeting", "Hello")` reads a setting. Each source below replaces

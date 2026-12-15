@@ -1442,7 +1442,11 @@ mod tests {
         );
         let unversioned = ARCHIVE_MANIFEST.replace("version = \"1.2.3\"\n", "");
         // Native code is archived, under its plain name or its platform's.
-        for file in ["demo-1.2.3.clutch", "demo-1.2.3-macos-aarch64.clutch"] {
+        for file in [
+            "demo.clutch",
+            "demo-1.2.3.clutch",
+            "demo-1.2.3-macos-aarch64.clutch",
+        ] {
             archive_repository(&root, file, &native).expect(file);
             fs::remove_dir_all(&root).expect("remove repository");
         }
@@ -1450,12 +1454,17 @@ mod tests {
             (
                 "demo-1.2.4.clutch",
                 ARCHIVE_MANIFEST,
-                "the archive is named `demo-1.2.4.clutch`, but its manifest makes it `demo-1.2.3.clutch`",
+                "the archive is named `demo-1.2.4.clutch`, but its manifest makes it `demo-1.2.3.clutch` or `demo.clutch`",
+            ),
+            (
+                "other.clutch",
+                ARCHIVE_MANIFEST,
+                "manifest makes it `demo-1.2.3.clutch` or `demo.clutch`",
             ),
             (
                 "demo.clutch",
-                ARCHIVE_MANIFEST,
-                "manifest makes it `demo-1.2.3.clutch`",
+                &unversioned,
+                "must have a `name` and a `version`",
             ),
             (
                 "demo-1.2.3.clutch",
