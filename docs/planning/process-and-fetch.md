@@ -76,10 +76,10 @@ export val run = fn(argv:list<str>, options):Result<Output, RunError>
   so that a timeout kills what it started too. The terminal's Ctrl-C then does
   not reach it, so the clutch kills running children when the program ends. A
   program killed outright leaves them running.
-- **A cancelled task leaves its child running** until it ends or times out. A
-  cancelled task's `defer` does not run, so the module cannot kill the child
-  itself. Doing that later needs the runtime to tell the clutch of the
-  cancellation; `run`'s callers would not change.
+- **A cancelled task kills its child.** `run` defers the kill, which a
+  cancelled task or `fork` still runs. A task that is ending cannot wait, so
+  the kill only asks: it returns at once, and the native thread reaps the
+  child. A fork calls it too, so it is declared safe for forks.
 - **Windows** takes one command line, so arguments are quoted for the usual
   rules. `.bat` and `.cmd` files parse it by other rules, which allows
   injection, and are refused at first.
