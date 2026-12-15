@@ -3,7 +3,9 @@
 ## Unreleased
 
 - A container image, `ghcr.io/sluglang/slug`, for `amd64` and `arm64`, runs
-  Slug without installing it ([guide](docs/reference/docker.md)).
+  Slug without installing it ([guide](docs/reference/docker.md)). The guide,
+  the README and the Get started page run
+  [Crawl](https://github.com/sluglang/crawl) in it.
 
 ## 0.9.0 (2026-12-13)
 

@@ -6,8 +6,30 @@ and `arm64`. It is the quickest way to try Slug: nothing is installed, and
 
 ```sh
 docker run --rm ghcr.io/sluglang/slug --version
-docker run --rm ghcr.io/sluglang/slug run https://example.org/demo.clutch
 ```
+
+## Try Crawl
+
+[Crawl](https://github.com/sluglang/crawl) is a roguelike written in Slug,
+played in a web browser by everyone on one server:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 -v crawl-world:/work \
+  ghcr.io/sluglang/slug \
+  run https://github.com/sluglang/crawl/releases/latest/download/crawl.clutch \
+  --host=0.0.0.0
+```
+
+Then open <http://127.0.0.1:8080/>. Ctrl-C saves the world and stops, and the
+`crawl-world` volume keeps it for the next run.
+
+Crawl is multiplayer. To let others on your network join, publish the port
+with `-p 8080:8080` instead, and give them `http://<your-address>:8080/`,
+with your machine's network address, not the one Crawl prints. Anyone who can
+reach the port can play, over unencrypted HTTP, so don't open it to the
+internet.
+
+## Arguments and versions
 
 Arguments go to `slug`. Tags are release versions, such as `:0.9.0`, and
 `:latest`. Pin a version for anything you keep.
@@ -60,7 +82,8 @@ need:
 
 ```sh
 docker run --rm --cap-drop=ALL --security-opt=no-new-privileges --memory=512m \
-  ghcr.io/sluglang/slug run https://example.org/demo.clutch
+  ghcr.io/sluglang/slug run \
+  https://github.com/sluglang/crawl/releases/latest/download/crawl.clutch
 ```
 
 An address with `https:` is fetched as it is at that moment. Add
