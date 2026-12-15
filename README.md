@@ -21,9 +21,14 @@ remain unstable during pre-release development.
 
 ## Try it in a container
 
+Play [Crawl](https://github.com/sluglang/crawl), a roguelike written in Slug,
+then open <http://127.0.0.1:8080/>:
+
 ```sh
-docker run --rm ghcr.io/sluglang/slug --version
-docker run --rm -v "$PWD:/work:ro" ghcr.io/sluglang/slug hello.slug
+docker run --rm -p 127.0.0.1:8080:8080 -v crawl-world:/work \
+  ghcr.io/sluglang/slug \
+  run https://github.com/sluglang/crawl/releases/latest/download/crawl.clutch \
+  --host=0.0.0.0
 ```
 
 The [container guide](docs/reference/docker.md) covers your own programs,

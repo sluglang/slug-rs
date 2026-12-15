@@ -29,7 +29,7 @@ SLUG
 chmod 644 "$scratch/probe.slug"
 docker run --rm -v "$scratch:/probe:ro" "$image" run /probe/probe.slug | grep -x "natives loaded"
 
-# Crawl, packed and served as the documentation shows.
+# Crawl, packed from this checkout and served on a published port.
 mkdir "$scratch/out"
 chmod 777 "$scratch/out"
 docker run --rm -v "$checkout/clutch:/clutch:ro" -v "$scratch/out:/out" "$image" \

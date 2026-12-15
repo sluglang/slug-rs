@@ -3,7 +3,9 @@
 ## Unreleased
 
 - A container image, `ghcr.io/sluglang/slug`, for `amd64` and `arm64`, runs
-  Slug without installing it ([guide](docs/reference/docker.md)).
+  Slug without installing it ([guide](docs/reference/docker.md)). The guide,
+  the README and the Get started page run
+  [Crawl](https://github.com/sluglang/crawl) in it.
 - A clutch archive's file may be named `<name>.clutch`, without its version
   ([decision](docs/decisions/2026-12-14-unversioned-archive-names.md)), so a
   release can offer an address that stays the same, such as GitHub's

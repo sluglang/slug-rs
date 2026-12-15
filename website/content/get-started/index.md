@@ -9,6 +9,22 @@ order = 1
 Slug ships as a single archive for macOS (Apple silicon), Linux (x86_64 and
 arm64), and Windows (x86_64).
 
+## Try it in a container
+
+With Docker, nothing needs installing. This runs
+[Crawl](https://github.com/sluglang/crawl), a roguelike written in Slug:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 -v crawl-world:/work \
+  ghcr.io/sluglang/slug \
+  run https://github.com/sluglang/crawl/releases/latest/download/crawl.clutch \
+  --host=0.0.0.0
+```
+
+Then open <http://127.0.0.1:8080/>. Ctrl-C saves the world and stops. The
+[container guide](../docs/reference/docker.md) covers running programs of
+your own.
+
 ## Install
 
 Download the archive for your platform from
