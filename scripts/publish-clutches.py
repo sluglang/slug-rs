@@ -40,7 +40,7 @@ DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 
 # The clutches published, each after those it imports. `slug-embedded` is for
 # firmware builds, and its `slug.time` would collide with `slug-core`'s;
-# `slug-games-crawl` is an application.
+# `slug-games-crawl` is a frozen application, kept for benchmarks and checks.
 CLUTCHES = {
     "slug-core": [],
     "slug-arcade": [],

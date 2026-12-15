@@ -175,7 +175,6 @@ project directory into a single archive file, `<name>-<version>.clutch`, that
 runs on any machine with Slug installed:
 
 ```sh
-slug clutch/slug-games-crawl.clutch --port=8080   # Crawl, from its directory
 slug pack path/to/project                         # writes <name>-<version>.clutch
 ```
 

@@ -7,7 +7,6 @@ set -eu
 
 image=$1
 version=$2
-checkout=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d)
 name="slug-smoke-$$"
 cleanup() {
@@ -29,13 +28,12 @@ SLUG
 chmod 644 "$scratch/probe.slug"
 docker run --rm -v "$scratch:/probe:ro" "$image" run /probe/probe.slug | grep -x "natives loaded"
 
-# Crawl, packed from this checkout and served on a published port.
-mkdir "$scratch/out"
-chmod 777 "$scratch/out"
-docker run --rm -v "$checkout/clutch:/clutch:ro" -v "$scratch/out:/out" "$image" \
-  pack /clutch/slug-games-crawl.clutch /out
-docker run -d --name "$name" -p 127.0.0.1:8080:8080 -v "$scratch/out:/app:ro" "$image" \
-  run "/app/$(cd "$scratch/out" && ls slug-games-crawl-*.clutch)" --host=0.0.0.0 --size=4 --history=2
+# Crawl, served as the documentation shows, but pinned to one release, so that
+# rebuilding an older image does not run a Crawl that needs a newer Slug.
+crawl=https://github.com/sluglang/crawl/releases/download/v0.1.0/crawl-0.1.0.clutch
+crawl_sha256=ae45d468acbbd03f40af081ceea0278428e20db1225b3f7bd8114b1f4bcb7807
+docker run -d --name "$name" -p 127.0.0.1:8080:8080 "$image" \
+  run "$crawl#sha256=$crawl_sha256" --host=0.0.0.0 --size=4 --history=2
 
 served=
 for _ in $(seq 60); do
