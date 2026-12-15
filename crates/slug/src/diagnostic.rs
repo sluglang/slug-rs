@@ -558,6 +558,7 @@ pub fn runtime_code(kind: &RuntimeErrorKind) -> &'static str {
         RuntimeErrorKind::NotImplemented => "not_implemented",
         RuntimeErrorKind::Match => "match",
         RuntimeErrorKind::Thrown => "thrown",
+        RuntimeErrorKind::Cancelled => "cancelled",
         RuntimeErrorKind::Permission => "permission",
         RuntimeErrorKind::Fork => "fork",
         RuntimeErrorKind::AnnotationMismatch => "annotation_mismatch",

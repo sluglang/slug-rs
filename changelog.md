@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** a cancelled task runs its `defer` and `defer onerror` blocks,
+  before the nursery reports its failure, and so does a program that can no
+  longer progress. Before, they were skipped, which left transactions open and
+  connections unclosed. Awaiting a cancelled task raises an error of type
+  `cancelled`, not `thrown`. A nursery that cancels a `fork` now waits for it
+  ([decision](docs/decisions/2026-12-14-cancelled-tasks-run-defers.md)).
+- A function called from a `defer` that handles its own error no longer
+  discards the surrounding error or return, and `defer onsuccess` is skipped
+  once a `defer` throws.
 - Crawl lives in [its own repository](https://github.com/sluglang/crawl), with
   [a website](https://sluglang.github.io/crawl/). The `slug-games-crawl` clutch
   here is a frozen copy for benchmarks and checks, without its tests and

@@ -388,7 +388,7 @@ impl Vm {
         loop {
             if let Some(result) = task.outcome() {
                 let cancellation = self.error(
-                    RuntimeErrorKind::Thrown,
+                    RuntimeErrorKind::Cancelled,
                     "sibling cancelled due to fail-fast".into(),
                     None,
                 );

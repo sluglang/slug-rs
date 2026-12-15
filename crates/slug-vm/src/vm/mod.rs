@@ -364,6 +364,16 @@ impl TaskExecution {
         self.vm.resume = Some(result);
     }
 
+    /// Runs what a cancelled task deferred, before it settles.
+    pub(crate) fn cancel(mut self, cancellation: &RuntimeError) {
+        if !self.vm.has_deferred() {
+            return;
+        }
+        let outcome = self.vm.unwind(cancellation.clone());
+        self.vm.warn_failed_cleanup(outcome, cancellation);
+        self.sync_interactive_imports();
+    }
+
     pub(crate) fn reject_closed_send(&mut self) {
         let span = match &self.vm.suspension {
             Some(Suspension::Select { span }) => span.clone(),
@@ -445,6 +455,9 @@ pub struct Vm {
     native_resources: NativeResourceRegistry,
     current_waiter: Option<Waiter>,
     suspension: Option<Suspension>,
+    /// While this execution is unwound for good, how many frames it had:
+    /// no handler among them can resume it.
+    unwinding: Option<usize>,
     resume: Option<VmResult<Value>>,
     wait_registration: Option<WaitSet>,
     host_execution: Option<HostExecution>,
@@ -506,6 +519,7 @@ impl Default for Vm {
             native_resources: native_resource_registry(),
             current_waiter: None,
             suspension: None,
+            unwinding: None,
             resume: None,
             wait_registration: None,
             host_execution: None,
@@ -941,6 +955,9 @@ impl Vm {
 
     /// Performs one host-driven progress round. This method never waits for
     /// external input and never re-enters Slug from a producer callback.
+    ///
+    /// The one wait, on a build with threads, is for a `fork` this round
+    /// cancels: it returns once the fork has run its deferred blocks.
     #[must_use]
     pub fn poll(&mut self) -> VmProgress {
         if self.shutdown {
@@ -1075,13 +1092,21 @@ impl Vm {
                         }
                     } => {}
                 VmProgress::Stalled => {
-                    let result = self
+                    let waiting_root = self
                         .host_execution
                         .as_ref()
-                        .and_then(|execution| execution.result.as_ref())
-                        .and_then(|result| result.as_ref().err())
-                        .cloned()
-                        .unwrap_or_else(|| self.blocked_error());
+                        .filter(|execution| execution.result.is_none())
+                        .map(|execution| execution.root.clone());
+                    let result = match waiting_root {
+                        Some(root) => self.unwind_blocked(&root),
+                        None => self
+                            .host_execution
+                            .as_ref()
+                            .and_then(|execution| execution.result.as_ref())
+                            .and_then(|result| result.as_ref().err())
+                            .cloned()
+                            .unwrap_or_else(|| self.blocked_error()),
+                    };
                     if let Some(execution) = self.host_execution.take() {
                         self.release_host_execution(execution, Some(&result));
                     }
@@ -1183,14 +1208,117 @@ impl Vm {
                     return ExecutionOutcome::Settled(Err(error));
                 }
                 Err(error) => {
-                    self.begin_error(error);
-                    match self.drive_cleanup() {
-                        Ok(Some(value)) => return ExecutionOutcome::Settled(Ok(value)),
-                        Ok(None) => {}
-                        Err(error) => return ExecutionOutcome::Settled(Err(error)),
+                    if let Some(settled) = self.unwind_error(error) {
+                        return settled;
                     }
                 }
             }
+        }
+    }
+
+    /// Runs the deferred actions `error` unwinds through. `None` means that
+    /// execution carries on: an action was called, or one recovered.
+    fn unwind_error(&mut self, mut error: RuntimeError) -> Option<ExecutionOutcome> {
+        loop {
+            self.begin_error(error);
+            match self.drive_cleanup() {
+                Ok(Some(value)) => return Some(ExecutionOutcome::Settled(Ok(value))),
+                Ok(None) => return None,
+                // An action that failed as it was called.
+                Err(next) if !self.frames.is_empty() => error = next,
+                Err(error) => return Some(ExecutionOutcome::Settled(Err(error))),
+            }
+        }
+    }
+
+    /// Whether anything is deferred, so that unwinding has work to do.
+    fn has_deferred(&self) -> bool {
+        !self.cleanup.is_empty()
+            || self
+                .frames
+                .iter()
+                .any(|frame| frame.scopes.iter().any(|actions| !actions.is_empty()))
+    }
+
+    /// Ends a suspended execution that will never resume, running what it
+    /// deferred: `error` is raised where it waits. No handler can resume it,
+    /// and an operation that would wait fails instead. Returns how it ended.
+    fn unwind(&mut self, error: RuntimeError) -> VmResult<Value> {
+        if !self.has_deferred() {
+            return Err(error);
+        }
+        #[cfg(all(feature = "threads", not(target_os = "none")))]
+        if let Some(control) = &self.cancel
+            && control.cancelled()
+        {
+            control.begin_ending();
+        }
+        self.unwinding = Some(self.frames.len());
+        self.resume = Some(Err(error));
+        loop {
+            match self.execute() {
+                // A host may run this VM again.
+                ExecutionOutcome::Settled(result) => {
+                    self.unwinding = None;
+                    return result;
+                }
+                ExecutionOutcome::Suspended => {
+                    #[cfg(all(
+                        feature = "concurrency",
+                        not(all(feature = "threads", not(target_os = "none")))
+                    ))]
+                    if matches!(self.suspension, Some(Suspension::Yield)) {
+                        continue;
+                    }
+                    if let (Some(wait_registration), Some(waiter)) =
+                        (self.wait_registration.take(), self.current_waiter.as_ref())
+                    {
+                        wait_registration.remove_for_waiter(waiter);
+                    }
+                    self.resume = Some(Err(self.error_at(
+                        RuntimeErrorKind::Cancelled,
+                        "a task that is ending cannot wait".into(),
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Reports a deferred block that failed while its task was cancelled:
+    /// nothing else may ever see it.
+    #[cfg(feature = "concurrency")]
+    fn warn_failed_cleanup(&self, outcome: VmResult<Value>, cancellation: &RuntimeError) {
+        if let Err(error) = outcome
+            && !Self::is_passed_on(&error, cancellation)
+        {
+            self.warning(alloc::format!(
+                "a deferred block of a cancelled task failed: {}",
+                error.message
+            ));
+        }
+    }
+
+    /// Whether `error` is `raised` still, or what a handler threw on by
+    /// rethrowing the value it was given.
+    #[cfg(feature = "concurrency")]
+    fn is_passed_on(error: &RuntimeError, raised: &RuntimeError) -> bool {
+        match &error.thrown {
+            Some(thrown) => **thrown == Self::error_value(raised.clone()),
+            None => error.kind == raised.kind && error.message == raised.message,
+        }
+    }
+
+    /// Ends a root that waits for what can never happen, and returns the
+    /// error it ends with.
+    fn unwind_blocked(&mut self, root: &RootWaiter) -> RuntimeError {
+        if let Some(wait_registration) = self.wait_registration.take() {
+            wait_registration.remove_for_waiter(&Waiter::root(root.clone()));
+        }
+        // The root itself is waiting, at its own position.
+        let blocked = self.blocked_error();
+        match self.unwind(blocked.clone()) {
+            Err(error) => error,
+            Ok(_) => blocked,
         }
     }
 
@@ -1214,11 +1342,7 @@ impl Vm {
                         break;
                     }
                     if !self.make_progress() {
-                        if let Some(wait_registration) = self.wait_registration.take() {
-                            wait_registration.remove_for_waiter(&Waiter::root(root.clone()));
-                        }
-                        // The root itself is waiting, at its own position.
-                        let blocked = self.blocked_error();
+                        let blocked = self.unwind_blocked(&root);
                         #[cfg(feature = "concurrency")]
                         return self.settle_tasks(&Err(blocked));
                         #[cfg(not(feature = "concurrency"))]
@@ -2993,6 +3117,7 @@ impl Vm {
             native_resources,
             current_waiter: None,
             suspension: None,
+            unwinding: None,
             resume: None,
             wait_registration: None,
             host_execution: None,
@@ -3030,6 +3155,13 @@ impl Vm {
     /// (`forked`) sees a snapshot of all of them, which it cannot assign.
     #[cfg(feature = "concurrency")]
     fn start_task(&mut self, _program: &Program, forked: bool) -> VmResult<()> {
+        // Nothing would wait for it.
+        if self.unwinding.is_some() {
+            return Err(self.error_at(
+                RuntimeErrorKind::Cancelled,
+                "a task that is ending cannot start another".into(),
+            ));
+        }
         let closure = self.pop()?;
         let Value::Closure(closure) = closure else {
             return Err(self.error_at(
@@ -3135,7 +3267,7 @@ impl Vm {
     #[cfg(feature = "concurrency")]
     fn settle_tasks(&self, result: &VmResult<Value>) -> VmResult<Value> {
         let cancellation = self.error(
-            RuntimeErrorKind::Thrown,
+            RuntimeErrorKind::Cancelled,
             "sibling cancelled due to fail-fast".into(),
             None,
         );
@@ -3148,7 +3280,7 @@ impl Vm {
     #[cfg(feature = "concurrency")]
     fn settle_body(&self, result: &VmResult<Value>) -> Option<VmResult<Value>> {
         let cancellation = self.error(
-            RuntimeErrorKind::Thrown,
+            RuntimeErrorKind::Cancelled,
             "sibling cancelled due to fail-fast".into(),
             None,
         );
@@ -3158,7 +3290,7 @@ impl Vm {
     #[cfg(feature = "concurrency")]
     fn settle_tasks_available(&self, result: &VmResult<Value>) -> Option<VmResult<Value>> {
         let cancellation = self.error(
-            RuntimeErrorKind::Thrown,
+            RuntimeErrorKind::Cancelled,
             "sibling cancelled due to fail-fast".into(),
             None,
         );
@@ -3229,7 +3361,7 @@ impl Vm {
         body.wait_for(waiter);
         nursery.enqueue(body.clone());
         let cancellation = self.error_at(
-            RuntimeErrorKind::Thrown,
+            RuntimeErrorKind::Cancelled,
             "nursery cancelled with the task that started it".into(),
         );
         let cancel: Rc<dyn Fn()> = Rc::new({

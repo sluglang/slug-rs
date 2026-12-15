@@ -459,34 +459,63 @@ impl Task {
         }
     }
 
+    /// Asks a fork running elsewhere to stop, without waiting for it.
+    #[cfg_attr(
+        not(all(feature = "threads", not(target_os = "none"))),
+        allow(
+            clippy::unused_self,
+            reason = "only a threaded build runs forks elsewhere"
+        )
+    )]
+    pub(crate) fn signal_cancel(&self) {
+        #[cfg(all(feature = "threads", not(target_os = "none")))]
+        if let TaskPhase::Remote(control) = &self.state.borrow().phase {
+            control.cancel();
+        }
+    }
+
+    /// Ends the task with `error`. One that is suspended first runs what it
+    /// deferred, so nothing may be borrowed by the caller.
     pub(crate) fn cancel(&self, error: &crate::RuntimeError) {
         let mut state = self.state.borrow_mut();
         let phase = mem::replace(&mut state.phase, TaskPhase::Running);
-        match phase {
-            TaskPhase::Pending(_) => {}
-            // The island stops at its next scheduling point; its result,
-            // when it comes, is dropped.
+        let execution = match phase {
+            TaskPhase::Pending(execution) => Some(execution),
+            // Its island runs what it deferred before this returns; its
+            // result, when it comes, is dropped.
             #[cfg(all(feature = "threads", not(target_os = "none")))]
-            TaskPhase::Remote(control) => control.cancel(),
+            TaskPhase::Remote(control) => {
+                drop(state);
+                control.cancel();
+                control.wait_until_finished();
+                state = self.state.borrow_mut();
+                None
+            }
             phase => {
                 state.phase = phase;
                 return;
             }
-        }
+        };
         let wait_registration = state.wait_registration.take();
-        let waiters = mem::take(&mut state.waiters);
         let ready = state.ready.clone();
+        drop(state);
+        ready
+            .borrow_mut()
+            .retain(|candidate| !Rc::ptr_eq(&candidate.state, &self.state));
+        // A nursery it waits for is cancelled here, and so ends first.
+        if let Some(wait_registration) = wait_registration {
+            wait_registration.remove_for_waiter(&Waiter::task(self));
+        }
+        if let Some(execution) = execution {
+            execution.cancel(error);
+        }
+        let mut state = self.state.borrow_mut();
+        let waiters = mem::take(&mut state.waiters);
         let watch = state.watch.take();
         let slot = state.slot;
         state.phase = TaskPhase::Settled(Err(error.clone()));
         release_admission(&mut state);
         drop(state);
-        ready
-            .borrow_mut()
-            .retain(|candidate| !Rc::ptr_eq(&candidate.state, &self.state));
-        if let Some(wait_registration) = wait_registration {
-            wait_registration.remove_for_waiter(&Waiter::task(self));
-        }
         for waiter in waiters {
             waiter.resume(Err(error.clone()));
         }

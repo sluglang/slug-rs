@@ -727,6 +727,12 @@ as on success, so `defer onsuccess` and plain `defer` actions run and earlier
 `defer onerror` handlers do not. A handler that throws passes its error to the
 handlers registered before it.
 
+An error that a deferred block, or what it calls, raises and handles does not
+disturb the return or error that the block interrupted.
+
+A cancelled task runs what it deferred (see Concurrency), and so does a
+program that can no longer progress, with its blocked-task error.
+
 `defer onerror(err)` receives the original thrown value for `throw value`. For
 a checked VM fault it receives a string-keyed map with `type`, `msg`, and
 `data` fields. `type` is one of `invalid_bytecode`, `type`, `name`, `arity`,
@@ -1736,6 +1742,15 @@ propagates unobserved child failures, and an explicit nursery logically
 cancels pending siblings after its first unobserved child failure;
 cancellation does not forcibly interrupt host execution.
 
+A cancelled task runs its deferred blocks, as if the operation it waits in
+raised an error whose `type` is `cancelled`, before its owner fails. A nursery
+it waits for is cancelled, and runs its blocks, first. A `defer onerror` runs,
+but cannot resume the task: its result is dropped and unwinding carries on. An
+operation that would wait fails instead, as does `spawn` or `fork`, and the
+remaining blocks still run. A
+block that fails is reported as a warning. A cancelled `fork` does the same on
+its own thread, and its owner waits for it.
+
 A nursery limiter admits direct children up to its limit and queues further
 direct spawns, releasing an admission slot at settlement. Awaiting a queued
 task first drives earlier admitted direct children, preserving admission
@@ -1750,6 +1765,10 @@ an error but does not forcibly interrupt a host thread. A task cancelled while
 it waits for a nursery's body cancels that nursery, its body and children
 with it. While a nursery waits, tasks outside it continue to run. After a successful
 body, the root nursery joins its descendants before program completion.
+
+The one exception is cancelling a `fork`: the thread that spawned it runs
+nothing else until the fork has run its deferred blocks. A later version may
+let other tasks run meanwhile, so a program must not rely on the pause.
 
 A spawned task shares every binding it captures, as any closure does: a
 `var` that the spawner or the task assigns is seen by the other, wherever the

@@ -154,7 +154,12 @@ impl Nursery {
     }
 
     pub(super) fn cancel_all(&self, error: &RuntimeError) {
-        for task in self.watch.children() {
+        let children = self.watch.children();
+        // Every fork stops at once, rather than each as the last has ended.
+        for task in &children {
+            task.signal_cancel();
+        }
+        for task in children {
             task.cancel(error);
         }
     }

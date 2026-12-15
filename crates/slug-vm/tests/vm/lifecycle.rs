@@ -176,3 +176,27 @@ fn assert_shutdown_progress(vm: &mut Vm) {
     assert_eq!(error.kind, RuntimeErrorKind::InvalidCall);
     assert_eq!(error.message, "VM has shut down");
 }
+
+/// Ending a blocked root unwinds it for good, which must not outlast that run:
+/// a host may run the same VM again.
+#[cfg(feature = "concurrency")]
+#[test]
+fn a_vm_recovers_errors_after_a_run_that_blocked() {
+    let blocked = compile_with_builtins(
+        "blocked.slug",
+        "val [to, from] = chan<any|nil>(0)\n\
+         val wait = fn() { defer { nil }; select { recv from } }\n\
+         wait()\n",
+    )
+    .expect("compile blocking source");
+    let recovers = compile(
+        "recovers.slug",
+        "val attempt = fn() { defer onerror(e) { 42 }; throw \"recovered\" }\nattempt()\n",
+    )
+    .expect("compile recovering source");
+    let mut vm = vm_with_channel_constructor();
+
+    vm.run_named(&blocked, "main")
+        .expect_err("nothing sends to the channel");
+    assert_eq!(vm.run_named(&recovers, "main").unwrap(), Value::Int(42));
+}
