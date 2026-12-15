@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
 };
 
-use super::{archive::ClutchArchive, supported_platform};
+use super::{ClutchVersion, archive::ClutchArchive, supported_platform};
 
 /// An indexed clutch: its exploded directory or its archive.
 #[derive(Clone, Debug)]
@@ -48,7 +48,7 @@ impl ClutchRoot {
     }
 
     /// The clutch's name as its path spells it: a directory's name without
-    /// `.clutch`, or an archive's up to its version. Indexing checks that the
+    /// `.clutch`, or an archive's without any version. Indexing checks that the
     /// manifest agrees.
     pub(crate) fn clutch_name(&self) -> Option<String> {
         let stem = self.path().file_name()?.to_str()?.strip_suffix(".clutch")?;
@@ -217,7 +217,7 @@ fn read_archive_asset(archive: &ClutchArchive, name: &str) -> Result<Vec<u8>, St
         .map_err(|message| format!("cannot read asset `{name}` in {clutch}: {message}"))
 }
 
-/// The name in an archive's file name, `<name>-<version>[-<platform>]`, or
+/// The name in an archive's file name, `<name>[-<version>[-<platform>]]`:
 /// all of `stem` when it has no version. A name may hold `-` and a version
 /// has none, so it is read from the right.
 fn name_before_version(stem: &str) -> &str {
@@ -226,9 +226,10 @@ fn name_before_version(stem: &str) -> &str {
         .filter_map(|system| stem.rfind(&format!("-{system}-")))
         .find(|&start| supported_platform(&stem[start + 1..]))
         .map_or(stem, |start| &stem[..start]);
-    unplatformed
-        .rsplit_once('-')
-        .map_or(unplatformed, |(name, _)| name)
+    match unplatformed.rsplit_once('-') {
+        Some((name, version)) if ClutchVersion::parse(version, false).is_some() => name,
+        _ => stem,
+    }
 }
 
 #[cfg(test)]
@@ -246,5 +247,8 @@ mod tests {
         }
         let hash = "ab".repeat(32);
         assert_eq!(name_before_version(&hash), hash);
+        for stem in ["my-lib", "lib-2", "my-lib-macos-aarch64"] {
+            assert_eq!(name_before_version(stem), stem);
+        }
     }
 }

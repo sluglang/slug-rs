@@ -3,6 +3,9 @@
 ## Status
 
 Accepted (2026-12-08). Implementation: [clutch archives](../planning/clutch-archives.md).
+Amended by
+[A clutch archive may be named without its version](2026-12-14-unversioned-archive-names.md):
+a file may also be named `<name>.clutch`.
 
 ## Context
 
