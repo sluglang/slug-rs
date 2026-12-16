@@ -135,6 +135,9 @@ val SERVER = "import http.server,sys\ns=http.server.HTTPServer(('127.0.0.1',int(
 // The real `curl` against a local server, when there is `python3` to serve.
 @test
 val theRealCurlFetchesFromALocalServer = fn() {
+    // The shell's paths are not the system's on Windows, where the server
+    // would not find its directory.
+    if (onWindows) { return nil }
     val probe = process.run(["python3", "-c", "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])"])
     match probe {
         {value}: Result.Ok => {

@@ -175,6 +175,14 @@ val aCancelledTaskKillsItsProgram = fn() {
     })
     val pid = trim(fromBytes(finished(["cat", file]).stdout))
     assertTrue(pid != "")
-    // The program is gone, or a moment from it: the kill reaps it at once.
-    assertEqual(finished(["sh", "-c", "kill -0 " + pid + " 2>/dev/null"]).status, 1)
+    // The program is gone once the clutch's thread has reaped it, which it
+    // does just after the kill; until then it is a zombie, which `kill -0`
+    // still finds.
+    val gone = fn(tries:num):bool {
+        if (finished(["sh", "-c", "kill -0 " + pid + " 2>/dev/null"]).status == 1) { return true }
+        if (tries == 0) { return false }
+        finished(["sh", "-c", "sleep 0.1"])
+        recur(tries - 1)
+    }
+    assertTrue(gone(30))
 }
