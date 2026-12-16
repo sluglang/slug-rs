@@ -1,0 +1,300 @@
+val process = import("slug.os.process")
+val {Result, contains} = import("slug.std")
+val {toBytes, fromBytes, trim, split} = import("slug.string")
+val {await} = import("slug.channel")
+val {find} = import("slug.bytes")
+val {assertEqual, assertTrue, assertThrows} = import("slug.test")
+
+// Whether this is Windows, where the shell tests run under Git's `sh` and a
+// few things, such as signals and process numbers, differ.
+val onWindows = match process.run(["cmd.exe", "/c", "exit 0"]) {
+    {value}: Result.Ok => true
+    _ => false
+}
+
+// The output of a run that finished, or a failed assertion.
+val finished = fn(argv:list<str>, options:process.Options = {}):process.Output {
+    match process.run(argv, options) {
+        {value}: Result.Ok => value
+        {error}: Result.Error => throw Error {type: "test", msg: "the run failed: ${error}"}
+    }
+}
+
+val failure = fn(argv:list<str>, options:process.Options = {}):process.RunError {
+    match process.run(argv, options) {
+        {value}: Result.Ok => throw Error {type: "test", msg: "the run finished"}
+        {error}: Result.Error => error
+    }
+}
+
+@test
+val aRunCollectsWhatTheProgramWrote = fn() {
+    val out = finished(["sh", "-c", "printf out; printf err >&2"])
+    assertEqual(out.status, 0)
+    assertEqual(out.signal, nil)
+    assertEqual(out.stdout, toBytes("out"))
+    assertEqual(out.stderr, toBytes("err"))
+}
+
+@test
+val aNonzeroStatusIsAResult = fn() {
+    assertEqual(finished(["sh", "-c", "exit 3"]).status, 3)
+}
+
+@test
+val aSignalEndsTheRunWithItsName = fn() {
+    if (onWindows) { return nil }
+    val out = finished(["sh", "-c", "kill -TERM $$"])
+    assertEqual(out.signal, "TERM")
+    assertEqual(out.status, 143)
+}
+
+@test
+val inputReachesStandardInput = fn() {
+    assertEqual(finished(["cat"], {input: "hello"}).stdout, toBytes("hello"))
+    assertEqual(finished(["cat"], {input: 0x"00ff10"}).stdout, 0x"00ff10")
+}
+
+@test
+val largeInputAndOutputDoNotDeadlock = fn() {
+    val chunk = "0123456789abcdef"
+    val grow = fn(text:str, n:num):str { if (n == 0) { text } else { recur(text + text, n - 1) } }
+    val big = grow(chunk, 16)
+    assertEqual(len(big), 1048576)
+    val out = finished(["cat"], {input: big})
+    assertEqual(len(out.stdout), 1048576)
+}
+
+@test
+val argumentsAreNotParsedByAShell = fn() {
+    val out = finished(["printf", "%s", "a b; echo \$HOME *"])
+    assertEqual(out.stdout, toBytes("a b; echo \$HOME *"))
+}
+
+@test
+val theEnvironmentIsAddedToOrReplaced = fn() {
+    if (onWindows) { return nil }
+    val out = finished(["sh", "-c", "printf %s \"\$SLUG_PROCESS_TEST\""], {env: {SLUG_PROCESS_TEST: "yes"}})
+    assertEqual(out.stdout, toBytes("yes"))
+    val bare = finished(["/usr/bin/env"], {env: {ONLY: "this"}, inheritEnv: false})
+    assertEqual(bare.stdout, toBytes("ONLY=this\n"))
+}
+
+@test
+val theDirectoryIsTheWorkingDirectory = fn() {
+    if (onWindows) { return nil }
+    val out = finished(["pwd"], {directory: "/"})
+    assertEqual(out.stdout, toBytes("/\n"))
+}
+
+@test
+val aMissingProgramIsNotFound = fn() {
+    assertEqual(failure(["slug-no-such-program-here"]), process.RunError.NotFound {program: "slug-no-such-program-here"})
+    assertEqual(failure(["/no/such/dir/program"]), process.RunError.NotFound {program: "/no/such/dir/program"})
+}
+
+@test
+val aMissingDirectoryIsAFailure = fn() {
+    match failure(["true"], {directory: "/no/such/directory"}) {
+        _: process.RunError.NotFound => nil
+        _: process.RunError.Failed => nil
+        other => throw Error {type: "test", msg: "unexpected ${other}"}
+    }
+}
+
+@test
+val aProgramThatRunsTooLongIsKilledWithItsOutput = fn() {
+    match failure(["sh", "-c", "printf partial; sleep 30"], {timeoutMs: 300}) {
+        {stdout}: process.RunError.TimedOut => assertEqual(stdout, toBytes("partial"))
+        other => throw Error {type: "test", msg: "unexpected ${other}"}
+    }
+}
+
+@test
+val aTimeoutKillsWhatTheProgramStarted = fn() {
+    // The child holds the output open; the run must still end.
+    match failure(["sh", "-c", "sleep 30 & wait"], {timeoutMs: 300}) {
+        _: process.RunError.TimedOut => nil
+        other => throw Error {type: "test", msg: "unexpected ${other}"}
+    }
+}
+
+@test
+val aProgramThatWritesTooMuchIsKilled = fn() {
+    assertEqual(failure(["sh", "-c", "yes"], {maxBytes: 1000}), process.RunError.TooLarge {limit: 1000})
+}
+
+@test
+val noTimeoutLetsAProgramTakeItsTime = fn() {
+    assertEqual(finished(["sh", "-c", "sleep 0.2; printf done"], {timeoutMs: 0}).stdout, toBytes("done"))
+}
+
+@test
+val invalidArgumentsThrow = fn() {
+    assertThrows(fn() { process.run([]) })
+    assertThrows(fn() { process.run(["echo", fromBytes(0x"610062")]) })
+    assertThrows(fn() { process.run(["true"], {env: {"A=B": "c"}}) })
+}
+
+@test
+val runsInParallelWhileOtherTasksGoOn = fn() {
+    val results = nursery {
+        val a = spawn { finished(["sh", "-c", "sleep 0.4; printf a"]) }
+        val b = spawn { finished(["sh", "-c", "sleep 0.4; printf b"]) }
+        [await(a), await(b)]
+    }
+    assertEqual(results[0].stdout, toBytes("a"))
+    assertEqual(results[1].stdout, toBytes("b"))
+}
+
+@test
+val aCancelledTaskStopsItsProgramBeforeItFinishes = fn() {
+    val directory = trim(fromBytes(finished(["mktemp", "-d"]).stdout))
+    defer finished(["rm", "-rf", directory])
+    assertThrows(fn() {
+        nursery {
+            spawn { finished(["sh", "-c", "sleep 2; echo late > " + directory + "/late"]) }
+            spawn { select { after 300 }; throw "boom" }
+        }
+    })
+    // Long enough for the program to have written its file, had it lived.
+    finished(["sh", "-c", "sleep 3"])
+    assertEqual(finished(["sh", "-c", "[ ! -e " + directory + "/late ]"]).status, 0)
+}
+
+@test
+val aCancelledTaskKillsItsProgram = fn() {
+    if (onWindows) { return nil }
+    val directory = fromBytes(finished(["mktemp", "-d"]).stdout) /> trim
+    defer finished(["rm", "-rf", directory])
+    val file = directory + "/pid"
+    assertThrows(fn() {
+        nursery {
+            spawn { finished(["sh", "-c", "echo $$ > " + file + "; exec sleep 30"]) }
+            spawn { select { after 500 }; throw "boom" }
+        }
+    })
+    val pid = trim(fromBytes(finished(["cat", file]).stdout))
+    assertTrue(pid != "")
+    // The program is gone once the clutch's thread has reaped it, which it
+    // does just after the kill; until then it is a zombie, which `kill -0`
+    // still finds.
+    val gone = fn(tries:num):bool {
+        if (finished(["sh", "-c", "kill -0 " + pid + " 2>/dev/null"]).status == 1) { return true }
+        if (tries == 0) { return false }
+        finished(["sh", "-c", "sleep 0.1"])
+        recur(tries - 1)
+    }
+    assertTrue(gone(30))
+}
+
+// The tests below run Windows programs only, with no shell from Git, to
+// check what is particular to Windows: the program's lookup, the environment
+// block, the working directory, and how the program ends.
+
+val CMD = "C:\\Windows\\System32\\cmd.exe"
+
+// What `cmd.exe /c` prints for `command`, without its line end.
+val cmd = fn(command:str, options:process.Options = {}):str {
+    trim(fromBytes(finished([CMD, "/c", command], options).stdout))
+}
+
+@test
+val windowsFindsAProgramOnThePathAndGivesItsExitCode = fn() {
+    if (!onWindows) { return nil }
+    // `cmd` has no extension, which the lookup adds.
+    assertEqual(finished(["cmd", "/c", "exit 4"]).status, 4)
+    assertEqual(finished(["cmd.exe", "/c", "exit 0"]).status, 0)
+}
+
+@test
+val windowsCollectsOutputAndStatus = fn() {
+    if (!onWindows) { return nil }
+    assertEqual(cmd("echo hello"), "hello")
+    assertEqual(finished([CMD, "/c", "echo oops 1>&2 & exit 3"]).status, 3)
+    assertEqual(trim(fromBytes(finished([CMD, "/c", "echo oops 1>&2"]).stderr)), "oops")
+}
+
+@test
+val windowsInputReachesStandardInput = fn() {
+    if (!onWindows) { return nil }
+    val out = finished(["findstr", "^"], {input: "one\r\ntwo\r\n"})
+    assertEqual(trim(fromBytes(out.stdout)), "one\r\ntwo")
+}
+
+@test
+val windowsWorkingDirectoryIsTheDirectory = fn() {
+    if (!onWindows) { return nil }
+    assertEqual(cmd("cd", {directory: "C:\\Windows"}), "C:\\Windows")
+}
+
+@test
+val windowsEnvironmentIsAddedToOrReplaced = fn() {
+    if (!onWindows) { return nil }
+    assertEqual(cmd("echo %SLUG_PROCESS_TEST%", {env: {SLUG_PROCESS_TEST: "yes"}}), "yes")
+    // A name is matched without regard to case, so this replaces `Path`
+    // and does not add a second one.
+    assertEqual(cmd("echo %Path%", {env: {PATH: "C:\\Windows"}}), "C:\\Windows")
+    // The program is found on the replaced path.
+    assertEqual(finished(["cmd", "/c", "exit 5"], {env: {Path: "C:\\Windows\\System32"}}).status, 5)
+}
+
+@test
+val windowsEnvironmentCanBeTheWholeOfIt = fn() {
+    if (!onWindows) { return nil }
+    val out = cmd("set", {env: {ONLY: "this"}, inheritEnv: false})
+    assertTrue(out /> split("\r\n") /> contains("ONLY=this"))
+    // Nothing of the caller's, such as its user name, comes through.
+    assertEqual(find(toBytes(out), toBytes("USERNAME=")), nil)
+}
+
+@test
+val windowsAProgramThatRunsTooLongIsKilledWithWhatItStarted = fn() {
+    if (!onWindows) { return nil }
+    match failure(["ping", "-n", "30", "127.0.0.1"], {timeoutMs: 500}) {
+        _: process.RunError.TimedOut => nil
+        other => throw Error {type: "test", msg: "unexpected ${other}"}
+    }
+    // `cmd` starts `ping`; the run ends at once, not when `ping` does.
+    match failure([CMD, "/c", "ping -n 30 127.0.0.1"], {timeoutMs: 500}) {
+        _: process.RunError.TimedOut => nil
+        other => throw Error {type: "test", msg: "unexpected ${other}"}
+    }
+}
+
+@test
+val windowsRefusesBatchFiles = fn() {
+    if (!onWindows) { return nil }
+    val directory = cmd("echo %TEMP%")
+    val path = directory + "\\slug-process-test.bat"
+    cmd("copy nul " + path)
+    defer cmd("del " + path)
+    match failure([path]) {
+        _: process.RunError.Failed => nil
+        other => throw Error {type: "test", msg: "unexpected ${other}"}
+    }
+}
+
+@test
+val windowsAMissingProgramIsNotFound = fn() {
+    if (!onWindows) { return nil }
+    assertEqual(failure(["slug-no-such-program-here"]), process.RunError.NotFound {program: "slug-no-such-program-here"})
+    assertEqual(failure(["C:\\no\\such\\dir\\program.exe"]), process.RunError.NotFound {program: "C:\\no\\such\\dir\\program.exe"})
+}
+
+@test
+val windowsACancelledTaskKillsWhatItStarted = fn() {
+    if (!onWindows) { return nil }
+    val directory = cmd("echo %TEMP%")
+    val marker = directory + "\\slug-process-cancel.txt"
+    cmd("del " + marker + " 2>nul & exit 0")
+    assertThrows(fn() {
+        nursery {
+            // `cmd` starts `ping`, which takes 3 seconds before `echo` runs.
+            spawn { finished([CMD, "/c", "ping -n 4 127.0.0.1 >nul & echo late > " + marker]) }
+            spawn { select { after 300 }; throw "boom" }
+        }
+    })
+    finished(["ping", "-n", "6", "127.0.0.1"])
+    assertEqual(finished([CMD, "/c", "if exist " + marker + " (exit 1) else (exit 0)"]).status, 0)
+}

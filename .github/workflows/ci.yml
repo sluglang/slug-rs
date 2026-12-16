@@ -104,6 +104,8 @@ jobs:
       - run: make test-native
       - name: Test the typed filesystem clutch through the CLI
         run: make test-filesystem-clutch
+      - name: Test the process and fetch clutches
+        run: make test-process-clutches
 
   # The native tier on Windows: the tier's own tests, the slug suite
   # interpreted as a baseline, then with hot chunks compiled in the

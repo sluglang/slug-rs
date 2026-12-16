@@ -86,7 +86,7 @@ jobs:
             clutches: ""
           - os: windows-latest
             platform: windows-x86_64
-            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch
+            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch
     defaults:
       run:
         shell: bash
@@ -181,7 +181,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
             exe: ".exe"
-            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch
+            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch
             skip: slug.db.sqlite slug.arcade
             # crawl-crowd imports slug.games.crawl.web, which needs slug.db.sqlite.
             pgo_skip: crawl-crowd

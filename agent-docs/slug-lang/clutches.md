@@ -25,8 +25,10 @@ and ask before building or staging one. An embedded host has its own modules.
 | `slug-crypto` | `slug.crypto.hash`, `slug.crypto.schnorr` | SHA-256 content hashes and BIP-340 signature verification. |
 | `slug-db-sqlite` | `slug.db.sqlite`, `slug.db.sqlite.statement`, `slug.db.sqlite.transaction` | SQLite databases, prepared statements, and transactions. It needs the system's SQLite. |
 | `slug-io-fs` | `slug.io.fs` | Files and directories, and watching a directory for changes. |
+| `slug-net-fetch` | `slug.net.fetch` | Fetches an address over HTTP or HTTPS, with `curl`. |
 | `slug-net-http` | `slug.net.http` | An HTTP/1.1 server with a router, on TCP. It is not an HTTP client. |
 | `slug-net-tcp` | `slug.net.tcp` | TCP servers and clients over IPv4 and IPv6. Waiting parks only the calling task. |
+| `slug-os-process` | `slug.os.process` | Runs a program to its end and collects what it wrote. |
 | `slug-random-secure` | `slug.random.secure` | Unpredictable random numbers and tokens from the operating system. |
 | `slug-text-markdown` | `slug.text.markdown`, `slug.text.markdown.block`, `slug.text.markdown.data`, `slug.text.markdown.inline` | Markdown to safe HTML, and a typed document tree. |
 | `slug-text-mustache` | `slug.text.mustache` | Mustache templates. |

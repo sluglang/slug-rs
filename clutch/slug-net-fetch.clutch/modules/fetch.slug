@@ -1,0 +1,145 @@
+/**
+ * slug.net.fetch — fetches an address over HTTP or HTTPS, with `curl`.
+ *
+ * The clutch's docs/ describes it in full.
+ */
+
+val {Result} = import("slug.std")
+val {fromBytes, trim, join, toInt} = import("slug.string")
+val {run, RunError} = import("slug.os.process")
+
+/**
+ * Why a fetch did not give the bytes. `Status` is the server's answer of 400
+ * or more; `Failed` is any other `curl` failure, with its exit status and
+ * what it said.
+ */
+export enum FetchError {
+    NoCurl
+    Protocol { url: str }
+    Status { code: num }
+    TimedOut
+    Failed { exit: num, message: str }
+    TooLarge { limit: num }
+}
+
+/**
+ * What `fetch` may be told, each optional, as `fetch` describes.
+ */
+export type Options = {
+    protocols: list<str>|nil,
+    maxBytes: num|nil,
+    maxRedirects: num|nil,
+    connectTimeoutMs: num|nil,
+    timeoutMs: num|nil,
+    curl: str|nil,
+}
+
+val DEFAULT_MAX_BYTES = 16777216
+val DEFAULT_REDIRECTS = 10
+val DEFAULT_CONNECT_TIMEOUT_MS = 30000
+// `curl`'s exit statuses that mean something here.
+val UNSUPPORTED_PROTOCOL = 1
+val TIMED_OUT = 28
+val TOO_LARGE = 63
+
+// Seconds as `curl` takes them: whole milliseconds of a second.
+val seconds = fn(ms:num):str {
+    val whole = int(ms / 1000)
+    val rest = int(ms - whole * 1000)
+    val padded = if (rest < 10) { "00" + rest } else if (rest < 100) { "0" + rest } else { "" + rest }
+    "" + whole + "." + padded
+}
+
+val allowed = fn(protocols:list<str>):bool {
+    if (len(protocols) == 0) { return false }
+    val ok = fn(i:num):bool {
+        if (i == len(protocols)) { return true }
+        if (protocols[i] != "https" && protocols[i] != "http") { return false }
+        recur(i + 1)
+    }
+    ok(0)
+}
+
+// The status code `curl` wrote last on its standard error, and what it said
+// before it. A code of 0 means it wrote none.
+val parseStderr = fn(stderr:bytes):[num, str] {
+    val text = fromBytes(stderr)
+    val size = len(text)
+    if (size < 3) { return [0, trim(text)] }
+    val code = toInt(text[size - 3:size])
+    match code {
+        known:num => [known, trim(text[0:size - 3])]
+        _ => [0, trim(text)]
+    }
+}
+
+/**
+ * Fetches `url` and returns the body.
+ *
+ * `curl` runs without a shell and without the user's `.curlrc`, with the
+ * address after `--url`, so an address can never add an option. The options,
+ * each optional:
+ *
+ * - `protocols`: allowed for the address and its redirects; `["https"]` by
+ *   default, and `"http"` may be added. Nothing else is ever allowed.
+ * - `maxBytes`: a larger body is refused; 16 MiB by default.
+ * - `maxRedirects`: 10 by default.
+ * - `connectTimeoutMs`: 30,000 by default.
+ * - `timeoutMs`: for the whole transfer; none by default. A transfer under
+ *   1 KiB a second for 30 seconds is given up either way.
+ * - `curl`: the program to run; `"curl"` by default.
+ *
+ * A status of 400 or more is `FetchError.Status`. Proxy variables and the
+ * system's certificates apply, as `curl` reads them; `curl` 7.63 or later.
+ * Fetch does not check what it fetched: a caller who knows what to expect
+ * checks it, as with `slug.crypto.hash`.
+ */
+export val fetch = fn(url:str, options:Options = {}):Result<bytes, FetchError> {
+    val protocols = options.protocols ?? ["https"]
+    if (!allowed(protocols)) {
+        throw Error {type: "fetch.argument", msg: "protocols may hold only \"https\" and \"http\""}
+    }
+    val limit = options.maxBytes ?? DEFAULT_MAX_BYTES
+    val connect = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
+    val timeout = options.timeoutMs
+    val list = "=" + join(protocols, ",")
+    val argv = [
+        options.curl ?? "curl",
+        "--disable", "--silent", "--show-error", "--location",
+        "--proto", list, "--proto-redir", list,
+        "--max-redirs", "" + (options.maxRedirects ?? DEFAULT_REDIRECTS),
+        "--connect-timeout", seconds(connect),
+        "--speed-limit", "1024", "--speed-time", "30",
+        "--max-filesize", "" + limit,
+        "--write-out", "%{stderr}%{http_code}",
+    ] + (match timeout { ms:num => ["--max-time", seconds(ms)]; _ => [] }) + ["--url", url]
+    // The transfer's own limits come first; `run`'s stand behind them.
+    val ran = run(argv, {
+        timeoutMs: match timeout { ms:num => ms + 1000; _ => 0 },
+        maxBytes: limit,
+    })
+    match ran {
+        {error}: Result.Error => match error {
+            _: RunError.NotFound => Result.Error {error: FetchError.NoCurl}
+            _: RunError.TimedOut => Result.Error {error: FetchError.TimedOut}
+            {limit}: RunError.TooLarge => Result.Error {error: FetchError.TooLarge {limit: limit}}
+            {message}: RunError.Failed => Result.Error {error: FetchError.Failed {exit: 0, message: message}}
+        }
+        {value}: Result.Ok => {
+            val [code, said] = parseStderr(value.stderr)
+            if (value.status == 0 && code >= 400) {
+                Result.Error {error: FetchError.Status {code: code}}
+            } else if (value.status == 0) {
+                Result.Ok {value: value.stdout}
+            } else if (value.status == UNSUPPORTED_PROTOCOL) {
+                Result.Error {error: FetchError.Protocol {url: url}}
+            } else if (value.status == TIMED_OUT) {
+                Result.Error {error: FetchError.TimedOut}
+            } else if (value.status == TOO_LARGE) {
+                Result.Error {error: FetchError.TooLarge {limit: limit}}
+            } else {
+                Result.Error {error: FetchError.Failed {exit: value.status, message: said}}
+            }
+        }
+    }
+}

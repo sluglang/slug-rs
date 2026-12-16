@@ -309,7 +309,7 @@ fn a_busy_fork_is_unwound_and_no_handler_resumes_it() {
              defer onerror(e) { println(e) }\n\
              nursery fn() {\n\
                fork { defer { println(\"last\") }; work(); println(\"resumed\") }\n\
-               spawn { select { after 30 }; throw \"boom\" }\n\
+               spawn { select { after 400 }; throw \"boom\" }\n\
              }\n\
            }\n\
            attempt()\n\
