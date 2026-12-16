@@ -1,8 +1,10 @@
 # Running programs, and fetching over HTTP
 
-Status: agreed 2026-12-14; implemented 2026-12-15, see the
-[decision](../decisions/2026-12-15-process-and-fetch-clutches.md). Windows is
-written and cross-compiled but not yet run on CI.
+Status: done. Agreed 2026-12-14; both clutches shipped in Slug 0.10.0 on
+2026-12-15 for macOS, Linux and Windows, see the
+[decision](../decisions/2026-12-15-process-and-fetch-clutches.md). SSG 0.3.0
+takes a theme by address, and the Slug website and Crawl fetch `slug-docs`
+from its release.
 
 ## Why
 
@@ -153,11 +155,11 @@ Each step ends with its tests and `make check` passing. Windows is part of the
 first release.
 
 - [x] `slug-os-process` on macOS and Linux: `run`, timeout, limits, tests.
-- [ ] `slug-os-process` on Windows, tested in CI.
+- [x] `slug-os-process` on Windows, tested in CI.
 - [x] `slug-net-fetch`, tested against a local server and a stand-in `curl`.
-- [ ] Publish both: `CLUTCHES` in `scripts/publish-clutches.py`, with
+- [x] Publish both: `CLUTCHES` in `scripts/publish-clutches.py`, with
   `slug-os-process` depending on `slug-core`, for `Result`, and
   `slug-net-fetch` on `slug-core` and `slug-os-process`; the
   clutch suites, the docs, the clutch index, and a decision record.
-- [ ] A Slug release.
-- [ ] SSG `[theme] url`, and the sites.
+- [x] A Slug release: 0.10.0.
+- [x] SSG `[theme] url` (SSG 0.3.0), and the sites.
