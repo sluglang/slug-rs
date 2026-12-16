@@ -327,6 +327,11 @@ impl Drop for Inbox {
 /// and the island's inbox, to wake it when it is.
 pub(crate) struct IslandControl {
     cancelled: AtomicBool,
+    /// Set once a cancelled island runs what it deferred, which may call its
+    /// host as any code may.
+    ending: AtomicBool,
+    /// Set once the island has nothing left to run.
+    finished: AtomicBool,
     inbox: OnceLock<Arc<Inbox>>,
     /// The control of the fork that started this one, if a fork did.
     parent: Option<Arc<IslandControl>>,
@@ -336,6 +341,8 @@ impl IslandControl {
     fn new(parent: Option<Arc<IslandControl>>) -> Self {
         Self {
             cancelled: AtomicBool::new(false),
+            ending: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
             inbox: OnceLock::new(),
             parent,
         }
@@ -371,6 +378,36 @@ impl IslandControl {
 
     pub(crate) fn cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
+    }
+
+    pub(super) fn begin_ending(&self) {
+        self.ending.store(true, Ordering::Release);
+    }
+
+    fn ending(&self) -> bool {
+        self.ending.load(Ordering::Acquire)
+    }
+
+    fn finish(&self) {
+        self.finished.store(true, Ordering::Release);
+    }
+
+    /// Waits on the spawner's thread, whose inbox this is, until the cancelled
+    /// island has run what it deferred, serving the host calls that makes.
+    pub(crate) fn wait_until_finished(&self) {
+        let inbox = Inbox::current();
+        let waiter = inbox.signal.blocking_waiter();
+        loop {
+            let observed = inbox.signal.snapshot();
+            // Read first, so that what the island asked for before it
+            // finished is served.
+            let finished = self.finished.load(Ordering::Acquire);
+            inbox.serve_requests();
+            if finished {
+                return;
+            }
+            waiter.wait(&inbox.signal, observed, None);
+        }
     }
 }
 
@@ -419,6 +456,8 @@ fn release_place() {
 /// fork may start now; `false` leaves a fork not yet admitted queued.
 pub(super) fn ship(task: &Rc<Task>) -> bool {
     let control = Arc::new(IslandControl::new(current_island()));
+    // Kept to say that an island which cannot start has finished.
+    let shared = control.clone();
     let Some(execution) = task.take_for_island(&control) else {
         return false;
     };
@@ -432,6 +471,7 @@ pub(super) fn ship(task: &Rc<Task>) -> bool {
             "this fork cannot start: {} forks are running already, the most this program may run at once; start fewer at a time, such as with `nursery limit`",
             fork_limit()
         );
+        shared.finish();
         task.cancel(&failure);
         return true;
     }
@@ -446,6 +486,7 @@ pub(super) fn ship(task: &Rc<Task>) -> bool {
         failure.message = alloc::format!(
             "this fork cannot start: the host's argument map holds {reason}, which a fork cannot receive"
         );
+        shared.finish();
         task.cancel(&failure);
         return true;
     }
@@ -468,6 +509,7 @@ pub(super) fn ship(task: &Rc<Task>) -> bool {
         release_place();
         failure.message =
             alloc::format!("this fork cannot start: no thread could be started for it: {error}");
+        shared.finish();
         task.cancel(&failure);
     }
     true
@@ -682,6 +724,8 @@ fn run(inputs: ForkInputs, link: ParentLink) {
     // Free before the spawner can see the fork settle, which may lead it to
     // start the next fork at once.
     release_place();
+    control.finish();
+    parent.signal.notify();
     if let Some(result) = outcome
         && !control.cancelled()
     {
@@ -727,7 +771,7 @@ impl Vm {
     /// calls forks have queued, and fails once this island's fork is
     /// cancelled. Otherwise it is one load and a branch.
     #[inline]
-    pub(super) fn check_attention(&self) -> VmResult<()> {
+    pub(super) fn check_attention(&mut self) -> VmResult<()> {
         if self.attention.needs_attention() {
             return self.attend();
         }
@@ -736,10 +780,15 @@ impl Vm {
 
     #[cold]
     #[inline(never)]
-    fn attend(&self) -> VmResult<()> {
+    fn attend(&mut self) -> VmResult<()> {
         self.attention.serve_requests();
         match &self.cancel {
-            Some(control) if control.cancelled() => Err(self.cancelled_error()),
+            // Raised once: the code then run is what was deferred.
+            Some(control) if control.cancelled() && self.unwinding.is_none() => {
+                control.begin_ending();
+                self.unwinding = Some(self.frames.len());
+                Err(self.cancelled_error())
+            }
             _ => Ok(()),
         }
     }
@@ -762,7 +811,7 @@ impl Vm {
     #[inline(never)]
     fn cancelled_error(&self) -> super::RuntimeError {
         self.error_at(
-            crate::RuntimeErrorKind::Fork,
+            crate::RuntimeErrorKind::Cancelled,
             "this fork was cancelled".into(),
         )
     }
@@ -777,7 +826,7 @@ impl Vm {
         self.current_waiter = Some(Waiter::root(root.clone()));
         let outcome = self.run_island_root(control, root);
         if control.cancelled() {
-            self.release_island(root);
+            self.release_island(control, root);
             return None;
         }
         // Forks a failed body's settlement cancelled may still be stopping:
@@ -792,8 +841,25 @@ impl Vm {
     /// that nothing they post reaches the next island on this thread.
     /// Otherwise a send could hand its value to a receiver here that will
     /// never run.
-    fn release_island(&mut self, root: &RootWaiter) {
+    fn release_island(&mut self, control: &IslandControl, root: &RootWaiter) {
+        // What runs from here on was deferred, here or in a fork inside this
+        // one, whose host calls this island passes on.
+        control.begin_ending();
         self.release_root(root);
+        if self.has_deferred() {
+            let cancellation = self.cancelled_error();
+            // Already unwinding, it stopped at a wait.
+            let raised = if self.unwinding.is_some() {
+                self.error_at(
+                    crate::RuntimeErrorKind::Cancelled,
+                    "a task that is ending cannot wait".into(),
+                )
+            } else {
+                cancellation.clone()
+            };
+            let outcome = self.unwind(raised);
+            self.warn_failed_cleanup(outcome, &cancellation);
+        }
         self.release_descendants();
     }
 
@@ -922,10 +988,11 @@ impl Remote {
         let host = self.host.clone();
         let answer = reply.clone();
         let control = self.control.clone();
+        let ending = control.ending();
         self.parent.request(move || {
             // A fork cancelled before its call is served no longer waits for
             // it: the host is not called for it at all.
-            if control.cancelled() {
+            if control.cancelled() && !ending {
                 return;
             }
             let result = request(&*host);
@@ -939,7 +1006,7 @@ impl Remote {
             }
             // An answer that comes later is dropped on the spawner's thread,
             // with the request's last handle on the reply.
-            if self.control.cancelled() {
+            if self.control.cancelled() && !ending {
                 return None;
             }
             slot = reply
@@ -955,8 +1022,9 @@ impl Remote {
     fn tell(&self, request: impl FnOnce(&dyn VmHost) + 'static) {
         let host = self.host.clone();
         let control = self.control.clone();
+        let ending = control.ending();
         self.parent.request(move || {
-            if !control.cancelled() {
+            if ending || !control.cancelled() {
                 request(&*host);
             }
         });

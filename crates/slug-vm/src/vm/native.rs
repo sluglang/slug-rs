@@ -1181,6 +1181,10 @@ impl Vm {
         let mut owner = unwinding.then(|| self.frames.len() - 1);
         for frame in frames {
             let unwinding = frame.unwinding;
+            // A deferred action's frame, as `call_cleanup` starts one.
+            if owner.is_some() {
+                self.queue_native_action();
+            }
             self.push_native_frame(frame, owner)?;
             if unwinding {
                 self.queue_native_unwinding()?;

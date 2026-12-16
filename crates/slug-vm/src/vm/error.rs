@@ -43,6 +43,8 @@ pub enum RuntimeErrorKind {
     Fork,
     /// A value that reached an annotated place is not of its type.
     AnnotationMismatch,
+    /// A task's nursery ended it before it finished.
+    Cancelled,
 }
 
 /// A Slug-level runtime error, never a host panic.
@@ -343,6 +345,7 @@ fn fault_type(kind: &RuntimeErrorKind) -> &'static str {
         RuntimeErrorKind::Permission => "permission",
         RuntimeErrorKind::Fork => "fork",
         RuntimeErrorKind::AnnotationMismatch => "annotation_mismatch",
+        RuntimeErrorKind::Cancelled => "cancelled",
     }
 }
 

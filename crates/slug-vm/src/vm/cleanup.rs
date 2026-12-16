@@ -29,6 +29,12 @@ pub(super) enum Cleanup {
         provided: Vec<bool>,
     },
     Error(RuntimeError),
+    /// What lies below was queued before a deferred action was called, which
+    /// runs in the frame at `frame_depth`. Nothing the action does touches it,
+    /// except an error that leaves the action.
+    Boundary {
+        frame_depth: usize,
+    },
 }
 
 /// A frame's `scope_depth` and `scopes` for the scopes native code left:
@@ -375,6 +381,15 @@ impl Vm {
         }
     }
 
+    /// Marks where the cleanup of a deferred action left by native code
+    /// starts, before its frame is pushed.
+    #[cfg(feature = "native-hooks")]
+    pub(super) fn queue_native_action(&mut self) {
+        self.cleanup.push(Cleanup::Boundary {
+            frame_depth: self.frames.len(),
+        });
+    }
+
     pub(super) fn finish_recur(
         &mut self,
         arguments: Vec<Value>,
@@ -434,39 +449,80 @@ impl Vm {
         frame.ip = 0;
     }
 
+    /// Where the unwinding state of the code running now starts in the
+    /// cleanup stack, above the last boundary at or below `frame_depth`, and
+    /// the depth of the first frame it covers.
+    fn cleanup_segment(&self, frame_depth: usize) -> (usize, usize) {
+        self.cleanup
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(index, cleanup)| match cleanup {
+                Cleanup::Boundary { frame_depth: depth } if *depth <= frame_depth => {
+                    Some((index + 1, *depth))
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Starts unwinding for `error`. Inside a deferred action it unwinds the
+    /// action's own frames first, leaving what the action interrupted: a
+    /// handler there may recover the error before it leaves the action.
     pub(super) fn begin_error(&mut self, mut error: RuntimeError) {
-        if let Some(Cleanup::Error(previous)) = self.cleanup.first() {
-            error.cause = Some(Box::new(previous.clone()));
+        let (base, depth) = self.cleanup_segment(usize::MAX);
+        let segment = self.cleanup.split_off(base);
+        if let Some(Cleanup::Error(previous)) = segment.first() {
+            let mut cause = &mut error.cause;
+            while let Some(link) = cause {
+                cause = &mut link.cause;
+            }
+            *cause = Some(Box::new(previous.clone()));
         }
-        let mut cleanup = vec![Cleanup::Error(error)];
-        cleanup.extend(
-            self.cleanup
-                .drain(..)
-                .filter(|item| matches!(item, Cleanup::Actions { .. })),
-        );
-        for (frame_depth, frame) in self.frames.iter_mut().enumerate() {
-            let scopes = mem::take(&mut frame.scopes);
-            cleanup.extend(scopes.into_iter().map(|actions| Cleanup::Actions {
-                actions,
-                success: false,
-                frame_depth,
+        self.cleanup.push(Cleanup::Error(error));
+        self.cleanup
+            .extend(segment.into_iter().filter_map(|item| match item {
+                Cleanup::Actions {
+                    actions,
+                    frame_depth,
+                    ..
+                } => Some(Cleanup::Actions {
+                    actions,
+                    success: false,
+                    frame_depth,
+                }),
+                _ => None,
             }));
+        for (frame_depth, frame) in self.frames.iter_mut().enumerate().skip(depth) {
+            let scopes = mem::take(&mut frame.scopes);
+            self.cleanup
+                .extend(scopes.into_iter().map(|actions| Cleanup::Actions {
+                    actions,
+                    success: false,
+                    frame_depth,
+                }));
         }
-        self.cleanup = cleanup;
     }
 
     pub(super) fn active_error(&self) -> Option<RuntimeError> {
-        self.cleanup.iter().find_map(|cleanup| match cleanup {
+        self.cleanup.iter().rev().find_map(|cleanup| match cleanup {
             Cleanup::Error(error) => Some(error.clone()),
             _ => None,
         })
     }
 
+    /// Returns `value` from the frame at `frame_depth`, whose handler
+    /// recovered the active error.
     pub(super) fn recover_from_error(
         &mut self,
         value: Value,
         frame_depth: usize,
     ) -> VmResult<Option<Value>> {
+        // A cancelled task is not resumed: its handlers run, and the error
+        // carries on.
+        if self.unwinding.is_some_and(|floor| frame_depth < floor) {
+            return self.drive_cleanup();
+        }
         if self.frames.get(frame_depth).is_none() {
             return Err(self.error(
                 RuntimeErrorKind::InvalidBytecode,
@@ -474,8 +530,9 @@ impl Vm {
                 None,
             ));
         }
+        let (base, _) = self.cleanup_segment(frame_depth);
         let mut recovered = Vec::new();
-        for cleanup in self.cleanup.drain(..) {
+        for cleanup in self.cleanup.drain(base..) {
             match cleanup {
                 Cleanup::Actions {
                     frame_depth: depth,
@@ -486,11 +543,7 @@ impl Vm {
                     frame_depth: depth,
                     actions,
                     ..
-                } if depth == frame_depth => recovered.push(Cleanup::Actions {
-                    actions,
-                    success: true,
-                    frame_depth: depth,
-                }),
+                } if depth == frame_depth => recovered.push(actions),
                 _ => {}
             }
         }
@@ -498,11 +551,39 @@ impl Vm {
         self.frames_changed();
         let stack_base = self.frames[frame_depth].stack_base;
         self.stack.truncate(stack_base);
-        self.cleanup = recovered;
-        self.cleanup.insert(0, Cleanup::Return(value));
+        self.frames[frame_depth].scopes = recovered;
+        self.queue_return(value)?;
         self.drive_cleanup()
     }
 
+    /// Removes the boundary under a deferred action that has finished.
+    fn pop_boundary(&mut self) {
+        if matches!(self.cleanup.last(), Some(Cleanup::Boundary { .. })) {
+            self.cleanup.pop();
+        }
+    }
+
+    /// Takes an `error` whose unwinding is done further: out of the deferred
+    /// action it was raised in, which it takes over from what the action
+    /// interrupted, or out of the execution.
+    fn leave_unwinding(&mut self, error: RuntimeError) -> VmResult<()> {
+        if let Some(&Cleanup::Boundary { frame_depth }) = self.cleanup.last() {
+            self.cleanup.pop();
+            if let Some(frame) = self.frames.get(frame_depth) {
+                self.stack.truncate(frame.stack_base);
+                self.frames.truncate(frame_depth);
+                self.frames_changed();
+            }
+            self.begin_error(error);
+            return Ok(());
+        }
+        self.frames.clear();
+        self.frames_changed();
+        self.stack.clear();
+        Err(error)
+    }
+
+    #[allow(clippy::too_many_lines)]
     pub(super) fn drive_cleanup(&mut self) -> VmResult<Option<Value>> {
         loop {
             match self.cleanup.last_mut() {
@@ -564,6 +645,7 @@ impl Vm {
                     })?;
                     self.stack.truncate(frame.stack_base);
                     self.recycle_frame_locals(frame.locals);
+                    self.pop_boundary();
                     return self.recover_from_error(value, frame_depth);
                 }
                 Some(Cleanup::Resume) => {
@@ -596,10 +678,10 @@ impl Vm {
                     let Cleanup::Error(error) = self.cleanup.pop().expect("cleanup exists") else {
                         unreachable!();
                     };
-                    self.frames.clear();
-                    self.frames_changed();
-                    self.stack.clear();
-                    return Err(error);
+                    self.leave_unwinding(error)?;
+                }
+                Some(Cleanup::Boundary { .. }) => {
+                    self.cleanup.pop();
                 }
                 None => return Ok(None),
             }
@@ -646,6 +728,9 @@ impl Vm {
                 if closure.domain != self.domain && self.refuses_fork_call(&closure) {
                     return Err(self.fork_call_error(&closure));
                 }
+                self.cleanup.push(Cleanup::Boundary {
+                    frame_depth: self.frames.len(),
+                });
                 // A compiled action runs without an interpreter frame, as a
                 // native function's does, unless it leaves to the
                 // interpreter, which then continues in the frame it leaves.
@@ -668,6 +753,7 @@ impl Vm {
                         None if self.frames.len() > frames => return Ok(None),
                         None => {
                             let value = self.stack.pop().expect("native code returned a value");
+                            self.pop_boundary();
                             return if recovers_error {
                                 self.recover_from_error(value, frame_depth)
                             } else {

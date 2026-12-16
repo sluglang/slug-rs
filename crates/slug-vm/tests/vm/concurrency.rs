@@ -317,7 +317,7 @@ fn a_failed_nursery_body_settles_its_owned_tasks() {
     let error = Vm::new()
         .run_named(&program, "main")
         .expect_err("an escaped child must already be cancelled");
-    assert_eq!(error.kind, RuntimeErrorKind::Thrown);
+    assert_eq!(error.kind, RuntimeErrorKind::Cancelled);
     assert_eq!(error.message, "sibling cancelled due to fail-fast");
 }
 

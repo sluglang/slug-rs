@@ -246,6 +246,48 @@ fn transaction_module_rolls_back_and_rethrows_work_errors() {
     );
 }
 
+/// A transaction in a task a failing sibling cancels is rolled back, so the
+/// database takes the next one.
+#[cfg(feature = "concurrency")]
+#[test]
+fn a_cancelled_task_rolls_back_its_transaction() {
+    let directory = TemporaryDirectory::new();
+    slug_home(&directory);
+    let output = run_cli(
+        &directory,
+        "val sqlite = import(\"slug.db.sqlite\")\n\
+         val {transaction} = import(\"slug.db.sqlite.transaction\")\n\
+         val db = sqlite.open(\":memory:\")\n\
+         sqlite.exec(db, \"create table t(n integer)\")\n\
+         val interrupted = fn() {\n\
+           defer onerror(e) { println(e) }\n\
+           nursery fn() {\n\
+             spawn {\n\
+               transaction(db, fn(tx) {\n\
+                 sqlite.exec(tx, \"insert into t values (1)\")\n\
+                 select { after 60000 }\n\
+                 0\n\
+               })\n\
+             }\n\
+             spawn { select { after 5 }; throw \"boom\" }\n\
+           }\n\
+         }\n\
+         interrupted()\n\
+         transaction(db, fn(tx) { sqlite.exec(tx, \"insert into t values (2)\") })\n\
+         println(sqlite.query(db, \"select n from t\"))\n",
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "boom\n[{\"n\": 2}]\n"
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}
+
 #[test]
 fn statement_failures_clear_partial_bindings_before_reuse() {
     assert_eq!(
