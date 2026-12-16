@@ -24,3 +24,5 @@
 # Crawl worlds saved by clutch/slug-games-crawl.clutch/play.slug.
 /crawl.db*
 /website/dist/
+# The theme the site fetches, kept by SSG.
+/website/.ssg/
