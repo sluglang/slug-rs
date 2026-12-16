@@ -6,11 +6,22 @@ version = "0.9.0"
 "slug.db.sqlite.statement" = { source = "modules/statement.slug" }
 "slug.db.sqlite.transaction" = { source = "modules/transaction.slug" }
 
+[tests]
+files = ["tests/sqlite.slug"]
+
 [native]
 profile = "core"
 headers = ["native/source/slug_db_sqlite.h"]
 sources = ["native/source/sqlite.c"]
-link = ["sqlite3"]
+
+# macOS and Linux link the system's SQLite. Windows has none: staging builds
+# the amalgamation into native/windows-x86_64/sqlite3.o (see native/VENDOR.md).
+[native.link_args]
+"macos-aarch64" = ["-lsqlite3"]
+"macos-x86_64" = ["-lsqlite3"]
+"linux-aarch64" = ["-lsqlite3"]
+"linux-x86_64" = ["-lsqlite3"]
+"windows-x86_64" = ["native/windows-x86_64/sqlite3.o"]
 
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_db_sqlite.dylib"

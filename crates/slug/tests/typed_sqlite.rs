@@ -1,5 +1,7 @@
 //! `slug.db.sqlite` on typed native bindings, built as clutch staging builds
-//! it. Unix-only: the Windows runner has no system `SQLite`.
+//! it. Unix-only: it builds the clutch as it is committed, without staging's
+//! prerequisites, so on Windows, which has no system `SQLite`, it has none to
+//! link; `make test-sqlite-clutch` covers Windows.
 #![cfg(unix)]
 
 use std::{

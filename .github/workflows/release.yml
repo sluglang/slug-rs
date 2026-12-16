@@ -86,7 +86,7 @@ jobs:
             clutches: ""
           - os: windows-latest
             platform: windows-x86_64
-            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch
+            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch slug-db-sqlite.clutch
     defaults:
       run:
         shell: bash
@@ -176,14 +176,14 @@ jobs:
             clutches: ""
             skip: ""
             pgo_skip: ""
-          # The clutches with a Windows build; slug-db-sqlite needs a system
-          # SQLite and slug-arcade has no Windows build yet.
+          # The clutches with a Windows build; slug-arcade has none yet.
           - os: windows-latest
             platform: windows-x86_64
             exe: ".exe"
-            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch
-            skip: slug.db.sqlite slug.arcade
-            # crawl-crowd imports slug.games.crawl.web, which needs slug.db.sqlite.
+            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch slug-db-sqlite.clutch
+            skip: slug.arcade
+            # crawl-crowd imports slug.games.crawl.web, which has not been tried
+            # with the Windows SQLite build.
             pgo_skip: crawl-crowd
     defaults:
       run:

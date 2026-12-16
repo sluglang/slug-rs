@@ -1,0 +1,66 @@
+val sqlite = import("slug.db.sqlite")
+val statement = import("slug.db.sqlite.statement")
+val {transaction} = import("slug.db.sqlite.transaction")
+val {assertEqual, assertThrows} = import("slug.test")
+
+@test
+val valuesRoundTripThroughBindings = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    sqlite.exec(db, "CREATE TABLE t (n INTEGER, r REAL, s TEXT, b BLOB, x)")
+    sqlite.exec(db, "INSERT INTO t VALUES (?, ?, ?, ?, ?)", 42, 1.5, "héllo €", 0x"00ff10", nil)
+    assertEqual(sqlite.query(db, "SELECT n, r, s, b, x FROM t"), [{n: 42, r: 1.5, s: "héllo €", b: 0x"00ff10", x: nil}])
+}
+
+@test
+val execReportsAffectedRows = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    sqlite.exec(db, "CREATE TABLE t (n INTEGER)")
+    sqlite.exec(db, "INSERT INTO t VALUES (1), (2), (3)")
+    assertEqual(sqlite.exec(db, "UPDATE t SET n = n + 10 WHERE n > 1"), 2)
+    assertEqual(sqlite.query(db, "SELECT n FROM t ORDER BY n"), [{n: 1}, {n: 12}, {n: 13}])
+}
+
+@test
+val preparedStatementsAreReused = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    sqlite.exec(db, "CREATE TABLE t (name TEXT)")
+    val insert = statement.prepare(db, "INSERT INTO t VALUES (?)")
+    defer statement.close(insert)
+    statement.exec(insert, "a")
+    statement.exec(insert, "b")
+    assertEqual(sqlite.query(db, "SELECT name FROM t ORDER BY name"), [{name: "a"}, {name: "b"}])
+}
+
+@test
+val badSqlThrows = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    assertThrows(fn() { sqlite.exec(db, "NOT SQL") })
+    assertThrows(fn() { sqlite.exec(db, "CREATE TABLE t (n INTEGER)"); sqlite.exec(db, "INSERT INTO t VALUES (?)", [1]) })
+}
+
+@test
+val aFailedTransactionIsRolledBack = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    sqlite.exec(db, "CREATE TABLE t (n INTEGER)")
+    transaction(db, fn(d) { sqlite.exec(d, "INSERT INTO t VALUES (1)") })
+    assertThrows(fn() {
+        transaction(db, fn(d) {
+            sqlite.exec(d, "INSERT INTO t VALUES (2)")
+            throw "stop"
+        })
+    })
+    assertEqual(sqlite.query(db, "SELECT n FROM t"), [{n: 1}])
+}
+
+@test
+val theLibraryReportsItsVersion = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    val rows = sqlite.query(db, "SELECT sqlite_version() AS version") as list<{version: str}>
+    assertEqual(rows[0].version[0:2], "3.")
+}

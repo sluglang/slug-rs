@@ -23,7 +23,7 @@ and ask before building or staging one. An embedded host has its own modules.
 | `slug-arcade` | `slug.arcade` | A 1-bit arcade display, keyboard input, sound, and a 60 Hz frame clock, on macOS and Linux. |
 | `slug-core` | `slug.bytes`, `slug.fmt.json`, `slug.fmt.toml`, `slug.io.stdin`, `slug.math`, `slug.os.signal`, `slug.random`, `slug.std`, `slug.string`, `slug.test`, `slug.time` | Collections, strings, bytes, numbers, JSON and TOML, test assertions, clocks, seeded random numbers, standard input, and stop signals. |
 | `slug-crypto` | `slug.crypto.hash`, `slug.crypto.schnorr` | SHA-256 content hashes and BIP-340 signature verification. |
-| `slug-db-sqlite` | `slug.db.sqlite`, `slug.db.sqlite.statement`, `slug.db.sqlite.transaction` | SQLite databases, prepared statements, and transactions. It needs the system's SQLite. |
+| `slug-db-sqlite` | `slug.db.sqlite`, `slug.db.sqlite.statement`, `slug.db.sqlite.transaction` | SQLite databases, prepared statements, and transactions. On macOS and Linux it links the system's SQLite; on Windows, which has none, staging builds SQLite's amalgamation (3.55.0), as `native/VENDOR.md` describes. |
 | `slug-io-fs` | `slug.io.fs` | Files and directories, and watching a directory for changes. |
 | `slug-net-fetch` | `slug.net.fetch` | Fetches an address over HTTP or HTTPS, with `curl`. |
 | `slug-net-http` | `slug.net.http` | An HTTP/1.1 server with a router, on TCP. It is not an HTTP client. |

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `slug-db-sqlite` builds on Windows: staging compiles SQLite's amalgamation,
+  checked against a pinned hash, since Windows has no system SQLite.
 - New clutch `slug-os-process`, with `slug.os.process`: `run` runs a program to
   its end, without a shell, and collects its output, with input, a working
   directory, environment, a timeout and a size limit. A cancelled task kills
