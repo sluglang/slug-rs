@@ -1,7 +1,8 @@
 val process = import("slug.os.process")
-val {Result, contains, any} = import("slug.std")
+val {Result, contains} = import("slug.std")
 val {toBytes, fromBytes, trim, split} = import("slug.string")
 val {await} = import("slug.channel")
+val {find} = import("slug.bytes")
 val {assertEqual, assertTrue, assertThrows} = import("slug.test")
 
 // Whether this is Windows, where the shell tests run under Git's `sh` and a
@@ -242,9 +243,9 @@ val windowsEnvironmentIsAddedToOrReplaced = fn() {
 val windowsEnvironmentCanBeTheWholeOfIt = fn() {
     if (!onWindows) { return nil }
     val out = cmd("set", {env: {ONLY: "this"}, inheritEnv: false})
-    assertTrue(out /> split("\n") /> contains("ONLY=this"))
+    assertTrue(out /> split("\r\n") /> contains("ONLY=this"))
     // Nothing of the caller's, such as its user name, comes through.
-    assertTrue(!(out /> split("\n") /> any(fn(line) { line == "SystemRoot=C:\\Windows" })))
+    assertEqual(find(toBytes(out), toBytes("USERNAME=")), nil)
 }
 
 @test
