@@ -1,0 +1,171 @@
+val fetch = import("slug.net.fetch")
+val process = import("slug.os.process")
+val {Result} = import("slug.std")
+val {toBytes, fromBytes, trim, split} = import("slug.string")
+val {contains} = import("slug.std")
+val {assertEqual, assertTrue, assertThrows} = import("slug.test")
+
+// Whether this is Windows, where a shell script cannot stand in for `curl`.
+val onWindows = match process.run(["cmd.exe", "/c", "exit 0"]) {
+    {value}: Result.Ok => true
+    _ => false
+}
+
+val shell = fn(script:str):process.Output {
+    match process.run(["sh", "-c", script]) {
+        {value}: Result.Ok => value
+        {error}: Result.Error => throw Error {type: "test", msg: "the script failed: ${error}"}
+    }
+}
+
+// Runs `work` with a directory holding stand-ins for `curl`, one per name,
+// each a shell script that is the text given for it; the directory is removed
+// afterwards.
+val withStandIns = fn(scripts:map<str, str>, work:fn<any|nil, str>) {
+    val directory = trim(fromBytes(shell("mktemp -d").stdout))
+    defer shell("rm -rf '" + directory + "'")
+    val names = keys(scripts)
+    val write = fn(i:num) {
+        if (i == len(names)) { return nil }
+        val path = directory + "/" + names[i]
+        process.run(["sh", "-c", "cat > '" + path + "' && chmod +x '" + path + "'"], {input: "#!/bin/sh\n" + scripts[names[i]]})
+        recur(i + 1)
+    }
+    write(0)
+    work(directory)
+}
+
+val failure = fn(result:Result<bytes, fetch.FetchError>):fetch.FetchError {
+    match result {
+        {value}: Result.Ok => throw Error {type: "test", msg: "the fetch gave ${value}"}
+        {error}: Result.Error => error
+    }
+}
+
+val body = fn(result:Result<bytes, fetch.FetchError>):bytes {
+    match result {
+        {value}: Result.Ok => value
+        {error}: Result.Error => throw Error {type: "test", msg: "the fetch failed: ${error}"}
+    }
+}
+
+val STAND_INS = {
+    echo: "for a in \"\$@\"; do echo \"\$a\"; done; printf 200 >&2",
+    missing: "printf 404 >&2",
+    unavailable: "printf 503 >&2",
+    unresolved: "echo 'curl: (6) Could not resolve host: nowhere.invalid' >&2; printf 000 >&2; exit 6",
+    protocol: "printf 000 >&2; exit 1",
+    slow: "printf 000 >&2; exit 28",
+    big: "printf 000 >&2; exit 63",
+    hang: "sleep 30",
+}
+
+@test
+val curlGetsTheAddressAfterUrlAndNothingElseAddsOptions = fn() {
+    if (onWindows) { return nil }
+    withStandIns(STAND_INS, fn(directory) {
+        val out = body(fetch.fetch("https://example.org/a b?x=1&y=--output", {curl: directory + "/echo"}))
+        val args = split(trim(fromBytes(out)), "\n")
+        assertEqual(args[0], "--disable")
+        assertEqual(args[len(args) - 2], "--url")
+        assertEqual(args[len(args) - 1], "https://example.org/a b?x=1&y=--output")
+        assertTrue(len(args) > 10)
+    })
+}
+
+@test
+val protocolsLimitTheAddressAndItsRedirects = fn() {
+    if (onWindows) { return nil }
+    withStandIns(STAND_INS, fn(directory) {
+        val args = split(trim(fromBytes(body(fetch.fetch("https://h/", {curl: directory + "/echo"})))), "\n")
+        assertTrue(contains(args, "=https"))
+        val both = split(trim(fromBytes(body(fetch.fetch("https://h/", {curl: directory + "/echo", protocols: ["https", "http"]})))), "\n")
+        assertTrue(contains(both, "=https,http"))
+        assertTrue(!contains(both, "=https"))
+    })
+}
+
+@test
+val onlyHttpAndHttpsMayBeAllowed = fn() {
+    assertThrows(fn() { fetch.fetch("file:///etc/passwd", {protocols: ["file"]}) })
+    assertThrows(fn() { fetch.fetch("https://h/", {protocols: []}) })
+}
+
+@test
+val aStatusOf400OrMoreIsAnError = fn() {
+    if (onWindows) { return nil }
+    withStandIns(STAND_INS, fn(directory) {
+        assertEqual(failure(fetch.fetch("https://h/", {curl: directory + "/missing"})), fetch.FetchError.Status {code: 404})
+        assertEqual(failure(fetch.fetch("https://h/", {curl: directory + "/unavailable"})), fetch.FetchError.Status {code: 503})
+    })
+}
+
+@test
+val curlsExitStatusesBecomeErrors = fn() {
+    if (onWindows) { return nil }
+    withStandIns(STAND_INS, fn(directory) {
+        assertEqual(failure(fetch.fetch("https://h/", {curl: directory + "/protocol"})), fetch.FetchError.Protocol {url: "https://h/"})
+        assertEqual(failure(fetch.fetch("https://h/", {curl: directory + "/slow"})), fetch.FetchError.TimedOut)
+        assertEqual(failure(fetch.fetch("https://h/", {curl: directory + "/big", maxBytes: 100})), fetch.FetchError.TooLarge {limit: 100})
+        assertEqual(
+            failure(fetch.fetch("https://h/", {curl: directory + "/unresolved"})),
+            fetch.FetchError.Failed {exit: 6, message: "curl: (6) Could not resolve host: nowhere.invalid"},
+        )
+    })
+}
+
+@test
+val aTransferThatOutlastsItsTimeoutIsKilled = fn() {
+    if (onWindows) { return nil }
+    withStandIns(STAND_INS, fn(directory) {
+        // `run`'s own limit stands behind `curl`'s: a second after it.
+        assertEqual(failure(fetch.fetch("https://h/", {curl: directory + "/hang", timeoutMs: 100})), fetch.FetchError.TimedOut)
+    })
+}
+
+@test
+val aMissingCurlIsReported = fn() {
+    assertEqual(failure(fetch.fetch("https://h/", {curl: "slug-no-such-curl-here"})), fetch.FetchError.NoCurl)
+}
+
+// Serves the current directory on the port given, for the requests the test
+// makes, and ends after the last of them.
+val SERVER = "import http.server,sys\ns=http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),http.server.SimpleHTTPRequestHandler)\nfor _ in range(4): s.handle_request()"
+
+// The real `curl` against a local server, when there is `python3` to serve.
+@test
+val theRealCurlFetchesFromALocalServer = fn() {
+    val probe = process.run(["python3", "-c", "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])"])
+    match probe {
+        {value}: Result.Ok => {
+            val port = trim(fromBytes(value.stdout))
+            val directory = trim(fromBytes(shell("mktemp -d").stdout))
+            defer shell("rm -rf '" + directory + "'")
+            shell("printf hello > '" + directory + "/hello.txt'")
+            val result = nursery {
+                val server = spawn { process.run(["python3", "-c", SERVER, port], {directory: directory, timeoutMs: 20000}) }
+                // Wait for it to listen.
+                val ready = fn(n:num):bool {
+                    if (n == 0) { return false }
+                    val up = process.run(["sh", "-c", "curl -s -o /dev/null http://127.0.0.1:" + port + "/hello.txt"])
+                    match up {
+                        {value}: Result.Ok => if (value.status == 0) { true } else { shell("sleep 0.1"); recur(n - 1) }
+                        _ => false
+                    }
+                }
+                assertTrue(ready(50))
+                val url = "http://127.0.0.1:" + port
+                val found = fetch.fetch(url + "/hello.txt", {protocols: ["http"]})
+                val missing = fetch.fetch(url + "/nothing.txt", {protocols: ["http"]})
+                val refused = fetch.fetch(url + "/hello.txt")
+                val tooBig = fetch.fetch(url + "/hello.txt", {protocols: ["http"], maxBytes: 3})
+                [found, missing, refused, tooBig]
+            }
+            assertEqual(body(result[0]), toBytes("hello"))
+            assertEqual(failure(result[1]), fetch.FetchError.Status {code: 404})
+            assertEqual(failure(result[2]), fetch.FetchError.Protocol {url: "http://127.0.0.1:" + port + "/hello.txt"})
+            assertEqual(failure(result[3]), fetch.FetchError.TooLarge {limit: 3})
+        }
+        _ => nil
+    }
+}

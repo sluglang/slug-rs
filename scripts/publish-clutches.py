@@ -47,6 +47,8 @@ CLUTCHES = {
     "slug-db-sqlite": [],
     "slug-io-fs": [],
     "slug-net-tcp": [],
+    "slug-os-process": ["slug-core"],
+    "slug-net-fetch": ["slug-core", "slug-os-process"],
     "slug-crypto": ["slug-core"],
     "slug-random-secure": ["slug-core"],
     "slug-net-http": ["slug-core", "slug-net-tcp"],

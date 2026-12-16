@@ -1,0 +1,162 @@
+/**
+ * slug.os.process — runs a program to its end and collects what it wrote.
+ *
+ * The clutch's docs/ describes it in full.
+ */
+
+val {Result} = import("slug.std")
+val {toBytes, fromBytes} = import("slug.string")
+val {find} = import("slug.bytes")
+val {recv} = import("slug.channel")
+
+resource Run
+
+/**
+ * What a program wrote and how it ended. `status` is the exit status, or 128
+ * plus the signal number when a signal ended it, and `signal` then names the
+ * signal, such as "KILL".
+ */
+export type Output = {status: num, signal: str|nil, stdout: bytes, stderr: bytes}
+
+/**
+ * Why a run did not finish. `TimedOut` holds what the program wrote before it
+ * was killed.
+ */
+export enum RunError {
+    NotFound { program: str }
+    Failed { message: str }
+    TimedOut { stdout: bytes, stderr: bytes }
+    TooLarge { limit: num }
+}
+
+/**
+ * What `run` may be told, each optional, as `run` describes.
+ */
+export type Options = {
+    input: bytes|str|nil,
+    directory: str|nil,
+    env: map<str, any|nil>|nil,
+    inheritEnv: bool|nil,
+    timeoutMs: num|nil,
+    maxBytes: num|nil,
+}
+
+foreign startRaw = fn(arguments:bytes, environment:bytes, directory:str, input:bytes, inheritEnvironment:num, timeoutMs:num, maxBytes:num, reply:sink<list<any|nil>>):[num, Run|nil]
+foreign killRaw = fn(run:Run):nil
+
+// A channel for one reply: the sink the run's thread sends it into, and the
+// source it is received from.
+val replies = fn():[sink<list<any|nil>>, source<list<any|nil>>] { chan(1) }
+
+// What the run's thread replies: the program ended (exit status, signal name,
+// stdout, stderr), it timed out (stdout, stderr), wrote too much, was not
+// found, could not be started (system error, message), or memory ran out.
+type Reply = [0, num, str|nil, bytes, bytes]|[1, bytes, bytes]|[2]|[3]|[4, num, str]|[5]
+
+val DEFAULT_TIMEOUT_MS = 60000
+val DEFAULT_MAX_BYTES = 16777216
+val NUL = 0x"00"
+
+// Each string followed by a NUL byte. Throws a `process.argument` error for a
+// string that holds one, which the system would refuse too.
+val joined = fn(strings:list<str>, what:str):bytes {
+    val one = fn(i:num, acc:bytes):bytes {
+        if (i == len(strings)) { return acc }
+        val data = toBytes(strings[i])
+        if (find(data, NUL) != nil) {
+            throw Error {type: "process.argument", msg: what + " holds a NUL byte"}
+        }
+        recur(i + 1, acc + data + NUL)
+    }
+    one(0, 0x"")
+}
+
+val environment = fn(env:map<str, any|nil>):list<str> {
+    val names = keys(env)
+    val pair = fn(i:num, acc:list<str>):list<str> {
+        if (i == len(names)) { return acc }
+        val name = names[i]
+        val value = env[name]
+        match value {
+            text:str => {
+                if (len(name) == 0 || find(toBytes(name), 0x"3d") != nil) {
+                    throw Error {type: "process.argument", msg: "an environment name cannot be empty or hold ="}
+                }
+                recur(i + 1, acc + [name + "=" + text])
+            }
+            _ => throw Error {type: "process.argument", msg: "environment variable " + name + " is not a string"}
+        }
+    }
+    pair(0, [])
+}
+
+val text = fn(data:bytes|str|nil):bytes {
+    match data {
+        value:bytes => value
+        value:str => toBytes(value)
+        _ => 0x""
+    }
+}
+
+/**
+ * Runs `argv[0]`, found on PATH unless it holds a separator, with the other
+ * elements as its arguments, and waits for it to end. No shell is involved,
+ * so an argument is never parsed as a command.
+ *
+ * The options, each optional:
+ *
+ * - `input`: bytes or text written to standard input, which is then closed.
+ * - `directory`: the working directory; the caller's by default.
+ * - `env`: a map of variables to add or replace.
+ * - `inheritEnv`: with `false`, `env` is the whole environment.
+ * - `timeoutMs`: kill the program after this long; 60,000 by default, and 0
+ *   for no limit.
+ * - `maxBytes`: the most each of stdout and stderr may hold, 16 MiB by
+ *   default; a program that writes more is killed.
+ *
+ * A nonzero exit status is a result: `Result.Error` is for a run that did not
+ * finish. Throws a `process.argument` error for an argument that is not valid.
+ * Only the calling task waits, and the program and what it started are killed
+ * if the task is cancelled.
+ */
+export val run = fn(argv:list<str>, options:Options = {}):Result<Output, RunError> {
+    if (len(argv) == 0) {
+        throw Error {type: "process.argument", msg: "run needs a program to run"}
+    }
+    val timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+    val limit = options.maxBytes ?? DEFAULT_MAX_BYTES
+    val [reply, replied] = replies()
+    val [queued, run] = startRaw(
+        joined(argv, "an argument"),
+        joined(environment(options.env ?? {}), "an environment variable"),
+        options.directory ?? "",
+        text(options.input),
+        if ((options.inheritEnv ?? true)) { 1 } else { 0 },
+        if (timeout <= 0) { -1 } else { timeout },
+        limit,
+        reply,
+    )
+    match run {
+        started:Run => {
+            // A program still running when this ends, as when the task is
+            // cancelled, is killed; one that has ended is not touched.
+            defer killRaw(started)
+            if (queued != 0) {
+                throw Error {type: "native.alloc", msg: "cannot start a program: out of memory"}
+            }
+            val received = match select { recv replied } {
+                result:list => result
+                _ => throw Error {type: "native.io", msg: "the program's thread did not reply"}
+            }
+            match (received as Reply) {
+                [0, status, signal, stdout, stderr] => Result.Ok {value: {status: status, signal: signal, stdout: stdout, stderr: stderr}}
+                [1, stdout, stderr] => Result.Error {error: RunError.TimedOut {stdout: stdout, stderr: stderr}}
+                [2] => Result.Error {error: RunError.TooLarge {limit: limit}}
+                [3] => Result.Error {error: RunError.NotFound {program: argv[0]}}
+                [4, _, message] => Result.Error {error: RunError.Failed {message: message}}
+                _ => throw Error {type: "native.alloc", msg: "cannot run a program: out of memory"}
+            }
+        }
+        _ => throw Error {type: "native.alloc", msg: "cannot start a program: out of memory"}
+    }
+}

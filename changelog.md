@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New clutch `slug-os-process`, with `slug.os.process`: `run` runs a program to
+  its end, without a shell, and collects its output, with input, a working
+  directory, environment, a timeout and a size limit. A cancelled task kills
+  the program. On Windows it runs in a job object.
+- New clutch `slug-net-fetch`, with `slug.net.fetch`: `fetch` gets an address
+  over HTTPS (or HTTP, when allowed) with `curl`, through `slug.os.process`,
+  and returns the body or a typed error. It follows redirects within the
+  protocols allowed and refuses a body over a limit.
 - **Breaking:** a cancelled task runs its `defer` and `defer onerror` blocks,
   before the nursery reports its failure, and so does a program that can no
   longer progress. Before, they were skipped, which left transactions open and

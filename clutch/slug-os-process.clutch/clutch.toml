@@ -1,0 +1,33 @@
+# Runs a program to its end and collects what it wrote. Each run is served
+# by a native thread that replies through a channel, so only the task that
+# waits for it parks.
+name = "slug-os-process"
+version = "0.9.0"
+
+[modules]
+"slug.os.process" = { source = "modules/process.slug" }
+
+[tests]
+files = ["tests/process.slug"]
+
+[native]
+profile = "events"
+headers = ["native/source/slug_os_process.h"]
+sources = ["native/source/process.c", "native/source/process_windows.c"]
+
+[native.libraries]
+"macos-aarch64" = "native/macos-aarch64/libslug_os_process.dylib"
+"macos-x86_64" = "native/macos-x86_64/libslug_os_process.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_os_process.so"
+"linux-x86_64" = "native/linux-x86_64/libslug_os_process.so"
+"windows-x86_64" = "native/windows-x86_64/slug_os_process.dll"
+
+[native.resources."slug.os.process".Run]
+type = "slug_process_run"
+release = { symbol = "slug_process_release", signature = "(handle<Run> run) -> void" }
+
+[native.functions."slug.os.process"]
+startRaw = { symbol = "slug_process_start", signature = "(bytes arguments, bytes environment, cstr directory, bytes input, i64 inherit_environment, i64 timeout_ms, i64 max_bytes, producer reply, out handle<Run> run) -> i32" }
+killRaw = { symbol = "slug_process_kill", signature = "(handle<Run> run) -> void", thread_safe = true }
+
+[dependencies.slug-core]

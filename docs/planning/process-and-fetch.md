@@ -1,7 +1,8 @@
 # Running programs, and fetching over HTTP
 
-Status: agreed 2026-12-14; nothing here is implemented. Names and signatures
-are sketches.
+Status: agreed 2026-12-14; implemented 2026-12-15, see the
+[decision](../decisions/2026-12-15-process-and-fetch-clutches.md). Windows is
+written and cross-compiled but not yet run on CI.
 
 ## Why
 
@@ -58,7 +59,7 @@ export val run = fn(argv:list<str>, options):Result<Output, RunError>
 | `directory` | the caller's | Working directory. |
 | `env` | `{}` | Variables to add or replace. |
 | `inheritEnv` | `true` | With `false`, `env` is the whole environment. |
-| `timeoutMs` | 60,000 | The program is killed after this; `nil` sets no limit. |
+| `timeoutMs` | 60,000 | The program is killed after this; `0` sets no limit. |
 | `maxBytes` | 16 MiB | Limit for each of stdout and stderr; over it, the program is killed. |
 
 - **A nonzero exit status is a result, not an error.** `RunError` is for a run
@@ -151,9 +152,9 @@ This needs a Slug release that publishes both clutches.
 Each step ends with its tests and `make check` passing. Windows is part of the
 first release.
 
-- [ ] `slug-os-process` on macOS and Linux: `run`, timeout, limits, tests.
+- [x] `slug-os-process` on macOS and Linux: `run`, timeout, limits, tests.
 - [ ] `slug-os-process` on Windows, tested in CI.
-- [ ] `slug-net-fetch`, tested against a local server and a stand-in `curl`.
+- [x] `slug-net-fetch`, tested against a local server and a stand-in `curl`.
 - [ ] Publish both: `CLUTCHES` in `scripts/publish-clutches.py`, with
   `slug-os-process` depending on `slug-core`, for `Result`, and
   `slug-net-fetch` on `slug-core` and `slug-os-process`; the
