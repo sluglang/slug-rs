@@ -132,32 +132,52 @@ val aMissingCurlIsReported = fn() {
 // makes, and ends after the last of them.
 val SERVER = "import http.server,sys\ns=http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),http.server.SimpleHTTPRequestHandler)\nfor _ in range(4): s.handle_request()"
 
+// Runs `python3` with `code` and the arguments, which makes the same paths on
+// every system, unlike a shell's.
+val python = fn(code:str, arguments:list<str> = []):Result<process.Output, process.RunError> {
+    process.run(["python3", "-c", code] + arguments)
+}
+
+@test
+val aRefusedConnectionIsAFailure = fn() {
+    match fetch.fetch("http://127.0.0.1:1/", {protocols: ["http"], connectTimeoutMs: 3000}) {
+        {error}: Result.Error => match error {
+            {exit}: fetch.FetchError.Failed => assertEqual(exit, 7)
+            fetch.FetchError.TimedOut => nil
+            other => throw Error {type: "test", msg: "unexpected ${other}"}
+        }
+        _ => throw Error {type: "test", msg: "the fetch succeeded"}
+    }
+}
+
 // The real `curl` against a local server, when there is `python3` to serve.
 @test
 val theRealCurlFetchesFromALocalServer = fn() {
-    // The shell's paths are not the system's on Windows, where the server
-    // would not find its directory.
-    if (onWindows) { return nil }
-    val probe = process.run(["python3", "-c", "import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])"])
+    val probe = python("import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
     match probe {
         {value}: Result.Ok => {
             val port = trim(fromBytes(value.stdout))
-            val directory = trim(fromBytes(shell("mktemp -d").stdout))
-            defer shell("rm -rf '" + directory + "'")
-            shell("printf hello > '" + directory + "/hello.txt'")
+            val made = python("import tempfile,sys;d=tempfile.mkdtemp();open(d+'/hello.txt','w').write('hello');print(d)")
+            val directory = match made {
+                {value}: Result.Ok => trim(fromBytes(value.stdout))
+                {error}: Result.Error => throw Error {type: "test", msg: "no directory: ${error}"}
+            }
+            defer python("import shutil,sys;shutil.rmtree(sys.argv[1])", [directory])
+            val url = "http://127.0.0.1:" + port
             val result = nursery {
                 val server = spawn { process.run(["python3", "-c", SERVER, port], {directory: directory, timeoutMs: 20000}) }
-                // Wait for it to listen.
+                // Fetches until the server answers: that is its first request.
                 val ready = fn(n:num):bool {
                     if (n == 0) { return false }
-                    val up = process.run(["sh", "-c", "curl -s -o /dev/null http://127.0.0.1:" + port + "/hello.txt"])
-                    match up {
-                        {value}: Result.Ok => if (value.status == 0) { true } else { shell("sleep 0.1"); recur(n - 1) }
-                        _ => false
+                    match fetch.fetch(url + "/hello.txt", {protocols: ["http"], connectTimeoutMs: 2000}) {
+                        {value}: Result.Ok => true
+                        _ => {
+                            python("import time;time.sleep(0.1)")
+                            recur(n - 1)
+                        }
                     }
                 }
-                assertTrue(ready(50))
-                val url = "http://127.0.0.1:" + port
+                assertTrue(ready(100))
                 val found = fetch.fetch(url + "/hello.txt", {protocols: ["http"]})
                 val missing = fetch.fetch(url + "/nothing.txt", {protocols: ["http"]})
                 val refused = fetch.fetch(url + "/hello.txt")
@@ -166,7 +186,7 @@ val theRealCurlFetchesFromALocalServer = fn() {
             }
             assertEqual(body(result[0]), toBytes("hello"))
             assertEqual(failure(result[1]), fetch.FetchError.Status {code: 404})
-            assertEqual(failure(result[2]), fetch.FetchError.Protocol {url: "http://127.0.0.1:" + port + "/hello.txt"})
+            assertEqual(failure(result[2]), fetch.FetchError.Protocol {url: url + "/hello.txt"})
             assertEqual(failure(result[3]), fetch.FetchError.TooLarge {limit: 3})
         }
         _ => nil
