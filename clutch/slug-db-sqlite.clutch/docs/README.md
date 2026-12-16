@@ -1,7 +1,8 @@
 # slug-db-sqlite
 
-SQLite databases, prepared statements, and transactions. It needs the system's
-SQLite.
+SQLite databases, prepared statements, and transactions. On macOS and Linux it
+links the system's SQLite; on Windows, which has none, staging builds SQLite's
+amalgamation (3.55.0), as `native/VENDOR.md` describes.
 
 ## `slug.db.sqlite`
 

@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch test-process-clutches bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check website-check deny check check-rust check-programs ci
+.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch test-process-clutches test-sqlite-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check website-check deny check check-rust check-programs ci
 
 fmt:
 	cargo fmt --all
@@ -99,7 +99,7 @@ test-native:
 
 # The clutches' own tests, written in Slug and run by `slug test` with this
 # repository as SLUG_HOME; slug.text.markdown's run compiled as well.
-CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-os-process.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-net-fetch.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch
+CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-db-sqlite.clutch clutch/slug-os-process.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-net-fetch.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch
 
 test-clutches:
 	$(CHECKED_BUILD)
@@ -132,6 +132,12 @@ test-process-clutches:
 	sh scripts/stage-native-clutches.sh slug-core.clutch slug-os-process.clutch
 	cargo build -p slug
 	SLUG_HOME=$(CURDIR) target/debug/slug --allow-unexported test clutch/slug-os-process.clutch clutch/slug-net-fetch.clutch
+
+# Stages the SQLite clutch (building SQLite itself on Windows) and runs its tests.
+test-sqlite-clutch:
+	sh scripts/stage-native-clutches.sh slug-core.clutch slug-db-sqlite.clutch
+	cargo build -p slug
+	SLUG_HOME=$(CURDIR) target/debug/slug --allow-unexported test clutch/slug-db-sqlite.clutch
 
 bench-vm:
 	cargo bench -p slug-frontend --bench vm --features metrics

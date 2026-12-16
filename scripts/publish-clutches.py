@@ -57,7 +57,7 @@ CLUTCHES = {
 }
 
 # Libraries a manifest lists that no release builds yet.
-NOT_BUILT = {("slug-db-sqlite", "windows-x86_64")}
+NOT_BUILT = set()
 
 
 def table(manifest, header):

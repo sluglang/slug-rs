@@ -106,6 +106,11 @@ jobs:
         run: make test-filesystem-clutch
       - name: Test the process and fetch clutches
         run: make test-process-clutches
+      - name: Install SQLite's headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Test the SQLite clutch
+        run: make test-sqlite-clutch
 
   # The native tier on Windows: the tier's own tests, the slug suite
   # interpreted as a baseline, then with hot chunks compiled in the
@@ -125,7 +130,7 @@ jobs:
         with:
           toolchain: 1.96.1
       # The clutches with a Windows build, which the suite imports from
-      # this checkout; slug.db.sqlite needs a system SQLite.
+      # this checkout.
       - name: Stage the native clutches that build on Windows
         run: sh scripts/stage-native-clutches.sh slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch
       - name: The tier's own tests and differential tests
