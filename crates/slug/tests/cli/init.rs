@@ -75,7 +75,10 @@ fn a_new_project_pins_core_and_runs_offline() {
     assert!(stdout.contains("created: project.toml"), "{stdout}");
     let project = work.join("app");
     let manifest = read(&project.join("project.toml"));
-    assert!(manifest.starts_with("name = \"app\"\n"), "{manifest}");
+    assert!(
+        manifest.starts_with("name = \"app\"\nversion = \"0.1.0\"\n"),
+        "{manifest}"
+    );
     assert!(manifest.contains("[dependencies.slug-core]"), "{manifest}");
     assert!(manifest.contains(&hash), "{manifest}");
     assert_eq!(read(&project.join("AGENTS.md")), "# Instructions\n");

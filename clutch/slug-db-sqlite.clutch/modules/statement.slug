@@ -150,7 +150,9 @@ export val close = fn(statement:Statement):num {
 
 /**
  * Executes `statement` with positional parameters and returns SQLite's
- * affected-row count.
+ * affected-row count. A statement with result columns, as a `SELECT`, some
+ * PRAGMAs, and a `RETURNING` clause have, throws `sqlite.error` without
+ * running: use `query`.
  *
  * The statement is reset and its bindings are cleared after each execution,
  * allowing it to be called again with different `nil`, number, string, or byte
@@ -160,6 +162,11 @@ export val exec = fn(statement:Statement, ...parameters:any|nil):num {
     defer {
         resetRaw(statement)
         clearRaw(statement)
+    }
+    // Refused before the first step, which would already apply a change: the
+    // caller can then run it with `query` without applying it twice.
+    if (columnCountRaw(statement) > 0) {
+        throw Error {type: "sqlite.error", msg: "the statement returns rows; run it with query"}
     }
     bindAll(statement, parameters, 1)
     if (stepRaw(statement) == SQLITE_DONE) {

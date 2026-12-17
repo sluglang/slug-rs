@@ -20,6 +20,9 @@ query = fn(database:Database, sql:str, ...parameters:any|nil):list<Row>
 
 `open(":memory:")` creates an in-memory database. `exec` executes one statement
 and returns affected rows; `query` returns all rows as column-name maps.
+`exec` throws `sqlite.error`, without running it, for a statement with result
+columns, as `SELECT`, `PRAGMA journal_mode = WAL`, or a `RETURNING` clause
+has: use `query` for those.
 Convert them to the row type you expect with `as`, which checks each row:
 
 ```slug
@@ -45,7 +48,7 @@ resource Statement
 prepare = fn(database:sqlite.Database, sql:str):Statement
 close = fn(statement:Statement):num
 exec = fn(statement:Statement, ...parameters:any|nil):num
-query = fn<T>(statement:Statement, ...parameters:any|nil):list<T>
+query = fn(statement:Statement, ...parameters:any|nil):list<sqlite.Row>
 ```
 
 Prepared statements can be reused; execution resets them and clears their

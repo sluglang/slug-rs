@@ -161,3 +161,43 @@ fn passes_the_core_clutch_and_needs_the_permission() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(text(&output.stdout), usage);
 }
+
+#[test]
+fn slug_test_runner_leads_with_why_a_module_cannot_be_discovered() {
+    let home = Home::new("export val x = 1\n", "");
+    let library = home.0.join("lib/slug/test");
+    fs::create_dir_all(&library).expect("create test library");
+    fs::copy(
+        workspace_root().join("lib/slug/test/runner.slug"),
+        library.join("runner.slug"),
+    )
+    .expect("copy application test runner");
+    fs::write(
+        home.0.join("bad.slug"),
+        "/** One line. */\nexport val x = 1\n",
+    )
+    .expect("write module");
+    fs::write(
+        home.0.join("all.slug"),
+        "val runner = import(\"slug.test.runner\")\n\
+         val main = fn():num { runner.run([\"bad\"], fn(name:str):list { describe(name) }) }\n",
+    )
+    .expect("write entry");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_slug"))
+        .env("SLUG_HOME", &home.0)
+        .current_dir(&home.0)
+        .arg("all.slug")
+        .output()
+        .expect("run the tests");
+
+    let stdout = text(&output.stdout);
+    let first = stdout.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("ERROR bad: cannot discover module: cannot compile")
+            && first.contains("documentation line"),
+        "{stdout}{}",
+        text(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(1));
+}

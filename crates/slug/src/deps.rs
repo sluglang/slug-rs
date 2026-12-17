@@ -188,6 +188,46 @@ fn recorded_address(source: &str) -> String {
     fs::canonicalize(source).map_or_else(|_| source.to_owned(), |path| path.display().to_string())
 }
 
+/// `slug add` with its arguments: several clutches, each pinned in turn under
+/// its own name, or one with a label. Of two arguments the second is a label
+/// unless it names a clutch or is an archive's address.
+///
+/// # Errors
+///
+/// Returns the first failure of [`add`], after the report of those already
+/// pinned, which stay.
+pub fn add_each(arguments: &[&str]) -> Result<String, String> {
+    if let [source, label] = arguments
+        && !names_another(label)?
+    {
+        return add(source, Some(label));
+    }
+    let mut added = Vec::new();
+    for source in arguments {
+        match add(source, None) {
+            Ok(report) => added.push(report),
+            Err(message) if added.is_empty() => return Err(message),
+            Err(message) => return Err(format!("{message}\nbefore that:\n{}", added.join("\n"))),
+        }
+    }
+    Ok(added.join("\n"))
+}
+
+/// Whether `argument`, in a label's place, is a second clutch to add.
+fn names_another(argument: &str) -> Result<bool, String> {
+    if argument.contains(['/', '\\']) || argument.ends_with(".clutch") {
+        return Ok(true);
+    }
+    let catalogued = match slug_home() {
+        Some(home) => Catalogue::read(&home)?.is_some_and(|c| c.entry(argument).is_some()),
+        None => false,
+    };
+    Ok(catalogued
+        || store_for(Some(&project_root()?))?
+            .local_clutch(argument)
+            .is_some())
+}
+
 /// `slug add <name|archive> [label]`: pins a clutch of the catalogue, or an
 /// archive, as a dependency of the project. The label defaults to the
 /// clutch's name.

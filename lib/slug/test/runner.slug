@@ -131,7 +131,13 @@ export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = fa
         seen = seen + {[moduleName]: true}
         val discovery = test.attempt(fn() { discover(moduleName) })
         if (discovery.threw) {
-            report(moduleName, Outcome {kind: "error", msg: "cannot discover module", error: discovery.value}, nil, false)
+            // A module that does not compile says where and why in `msg`;
+            // that goes on the first line, not inside a printed map.
+            val outcome = match discovery.value {
+                {msg: reason:str} => Outcome {kind: "error", msg: "cannot discover module: $reason"}
+                error => Outcome {kind: "error", msg: "cannot discover module", error: error}
+            }
+            report(moduleName, outcome, nil, false)
         } else {
             each(discovery.value as list<Declaration>, fn(declaration:Declaration) { runDeclaration(moduleName, declaration) })
         }

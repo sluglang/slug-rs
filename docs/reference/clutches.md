@@ -379,6 +379,7 @@ place of an installed clutch of its name.
 
 ```text
 slug add name|archive [label] pin a clutch in project.toml
+slug add name|archive...      pin several, under their own names
 slug remove label             drop a dependency
 slug deps tree                the closure, with each clutch's modules
 slug deps fetch               fill the store for offline runs

@@ -283,3 +283,33 @@ fn a_running_program_fetches_nothing() {
     assert_eq!(stdout, "running\nbase\n");
     fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
 }
+
+#[test]
+fn add_takes_several_clutches_or_one_with_a_label() {
+    let fixture = Fixture::new("catalogue-add-several");
+    let project = fixture.project();
+    let manifest = project.join("project.toml");
+
+    let (ok, stdout, stderr) = run(fixture.slug(&project).args(["add", "lib.word", "lib.base"]));
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("added `lib.word`"), "{stdout}");
+    assert!(stdout.contains("added `lib.base`"), "{stdout}");
+
+    fs::write(&manifest, "name = \"app\"\n").expect("reset project");
+    let (ok, stdout, stderr) = run(fixture.slug(&project).args(["add", "lib.base", "other"]));
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("added `other`: lib.base"), "{stdout}");
+
+    // What was pinned before a failure stays, and is reported.
+    fs::write(&manifest, "name = \"app\"\n").expect("reset project");
+    let (ok, _, stderr) = run(fixture
+        .slug(&project)
+        .args(["add", "lib.base", "lib.word", "nothing"]));
+    assert!(!ok);
+    assert!(
+        stderr.contains("`nothing` is not in the catalogue"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("added `lib.word`"), "{stderr}");
+    fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
+}

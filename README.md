@@ -92,6 +92,14 @@ macOS (Apple silicon), Linux (x86_64 and arm64), and Windows (x86_64). Unpack it
 the library and the catalogue of clutches, so `$SLUG_HOME` needs no setting. See
 [releasing](docs/engineering/releasing.md) for what an archive holds.
 
+The macOS binaries are not yet signed. An archive downloaded with a browser is
+quarantined, and macOS then kills `slug` as it starts, printing only `Killed`
+or exit status 137. Clear the flag on the unpacked directory:
+
+```sh
+xattr -dr com.apple.quarantine slug-<version>-macos-aarch64
+```
+
 `slug init app` starts a project: it pins `slug-core`, and copies in the
 language documentation and instructions for coding agents.
 The [developer commands](docs/reference/cli.md) cover running, testing,
