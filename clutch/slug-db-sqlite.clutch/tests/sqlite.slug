@@ -23,6 +23,19 @@ val execReportsAffectedRows = fn() {
 }
 
 @test
+val execRefusesAStatementThatReturnsRows = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    assertThrows(fn() { sqlite.exec(db, "SELECT 1") }, "sqlite.error")
+    // Refused unrun, so running it with `query` inserts once.
+    sqlite.exec(db, "CREATE TABLE t (n INTEGER)")
+    val insert = "INSERT INTO t VALUES (1) RETURNING n"
+    assertThrows(fn() { sqlite.exec(db, insert) }, "sqlite.error")
+    assertEqual(sqlite.query(db, insert), [{n: 1}])
+    assertEqual(sqlite.query(db, "SELECT n FROM t"), [{n: 1}])
+}
+
+@test
 val preparedStatementsAreReused = fn() {
     val db = sqlite.open(":memory:")
     defer sqlite.close(db)

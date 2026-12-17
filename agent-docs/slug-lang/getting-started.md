@@ -72,7 +72,7 @@ the project's own clutches and archives. These directory names are fixed. Create
 ```text
 slug init app               # a new project in app/, or `slug init` in place
 slug init --sync            # replace slug-lang/ with the installed one
-slug add <name>             # pin a clutch from the release's catalogue
+slug add <name>...          # pin clutches from the release's catalogue
 slug add <archive> [label]  # pin an archive by path or URL
 slug deps tree              # what the project depends on
 slug deps fetch             # fetch it all, for offline runs

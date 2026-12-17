@@ -34,6 +34,13 @@ listener, each connection in its own task, calling `handler` with each
 request for its response. `router(routes)` builds a handler that
 dispatches by method and path.
 
+A project imports only what it declares, so one that listens pins
+`slug-net-tcp` itself, beside this clutch:
+
+```sh
+slug add slug-net-http slug-net-tcp
+```
+
 ```slug
 val tcp = import("slug.net.tcp")
 val http = import("slug.net.http")

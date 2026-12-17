@@ -91,6 +91,9 @@ impl Report {
     }
 }
 
+/// What `pack` needs a project to declare, and `init` starts it at.
+const FIRST_VERSION: &str = "0.1.0";
+
 /// `slug init [directory]`: makes `directory`, or the working directory, a
 /// project that pins `slug-core` and holds the agent documentation.
 ///
@@ -116,7 +119,7 @@ pub fn init(directory: Option<&str>) -> Result<String, String> {
     let mut report = Report::default();
     // A directory name that cannot be a project's is left out; it is optional.
     let project = if valid_clutch_name(&title) {
-        format!("name = \"{title}\"\n")
+        format!("name = \"{title}\"\nversion = \"{FIRST_VERSION}\"\n")
     } else {
         String::new()
     };

@@ -149,6 +149,7 @@ upwards.
 | Command | Effect |
 |---|---|
 | `slug add name [label]` | Pin a clutch from the release's catalogue. |
+| `slug add name name...` | Pin several, each under its own name. A second argument that is not a clutch or an archive is a label. |
 | `slug add archive [label]` | Pin an archive by path or URL. |
 | `slug remove label` | Drop a dependency. |
 | `slug deps tree` | Show what the project depends on, with each clutch's modules. |

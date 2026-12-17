@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `slug add` takes several clutches, `slug add slug-net-http slug-net-tcp`. A
+  second argument that is not a clutch or an archive is still a label; one that
+  names a clutch, which used to be a label, now adds that clutch.
+- `slug init` writes `version = "0.1.0"`, so a new project can be packed.
+- The test runner puts why a module cannot be discovered, with its file and
+  line, on the error's first line.
+- `slug.db.sqlite`'s `exec` refuses a statement with result columns before
+  running it, and says to use `query`. Before, it ran the statement up to its
+  first row and then failed.
+- Documentation: serving HTTP needs `slug-net-tcp` pinned, macOS release
+  downloads need their quarantine flag cleared, and `statement.query` returns
+  `list<sqlite.Row>`.
+
 ## 0.10.0 (2026-12-15)
 
 - **Breaking:** a cancelled task runs its `defer` and `defer onerror` blocks,
