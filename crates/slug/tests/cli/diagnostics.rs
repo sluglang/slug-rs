@@ -1581,17 +1581,36 @@ fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
 }
 
 #[test]
-fn an_unimported_standard_library_name_says_where_it_is() {
-    let path = fixture_path("unimported-std-name");
-    fs::write(&path, "println(range(0, 3))\n").expect("write source");
-    let output = slug().arg(&path).output().expect("run source");
-    fs::remove_file(&path).expect("remove source");
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains(
-            "unknown name `range`; `slug.std` has it: `val {range} = import(\"slug.std\")`"
+fn an_unknown_name_an_imported_module_exports_says_how_to_get_it() {
+    let directory = fixture_path("imported-name").with_extension("d");
+    fs::create_dir_all(&directory).expect("create scratch directory");
+    fs::write(
+        directory.join("words.slug"),
+        "export val greet = \"hi\"\nexport val part = \"there\"\n",
+    )
+    .expect("write module");
+    let cases = [
+        (
+            "val {part} = import(\"words\")\nprintln(greet)\n",
+            "unknown name `greet`; `words` exports it: add it to the import, as `val {greet} = import(\"words\")`",
         ),
-        "{stderr}"
-    );
+        (
+            "val words = import(\"words\")\nprintln(greet)\n",
+            "unknown name `greet`; `words` exports it: `words.greet`",
+        ),
+        // Nothing imported exports it.
+        ("println(greet)\n", "unknown name `greet`\n"),
+    ];
+    for (source, expected) in cases {
+        let entry = directory.join("main.slug");
+        fs::write(&entry, source).expect("write entry");
+        let output = slug()
+            .arg(&entry)
+            .current_dir(&directory)
+            .output()
+            .expect("run source");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(expected), "{source}: {stderr}");
+    }
+    fs::remove_dir_all(&directory).expect("remove scratch directory");
 }

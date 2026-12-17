@@ -13,7 +13,7 @@
 //! - `patterns`: `match` cases and destructuring patterns.
 //! - `checks`: runtime checks at typed boundaries.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use slug_vm::{
     CallableIdentity, Chunk, ForeignResourceSignature, ModuleDeclaration, ModuleTag, Op, Program,
@@ -45,6 +45,8 @@ pub(super) struct Compiler {
     expressions: Vec<Expr>,
     chunks: Vec<Chunk>,
     globals: HashMap<String, bool>,
+    /// What each imported module exports, for an error about an unknown name.
+    import_exports: BTreeMap<String, Vec<String>>,
     callable_globals: HashSet<String>,
     /// The functions this module declares at its top level, which calls
     /// read by name after their arguments (`CallGlobal`).
@@ -117,14 +119,6 @@ pub(super) struct CompiledProgram {
     pub(super) callable_globals: HashSet<String>,
 }
 
-/// What `slug.std` exports, for the error about one that was not imported. A
-/// test holds this to the module.
-const STD_EXPORTS: [&str; 22] = [
-    "Result", "all", "any", "compact", "contains", "each", "filter", "find", "flatMap", "get",
-    "hasKey", "map", "must", "or", "orElse", "orThrow", "put", "range", "reduce", "remove", "sort",
-    "times",
-];
-
 impl Compiler {
     pub(super) fn new(path: &str, expressions: Vec<Expr>, analysis: &SemanticAnalysis) -> Self {
         Self::with_globals(path, expressions, analysis, HashMap::new(), HashSet::new())
@@ -173,6 +167,7 @@ impl Compiler {
             implicit_globals: None,
             module_name: None,
             selected_globals: analysis.selected_globals.clone(),
+            import_exports: analysis.import_exports.clone(),
             assets: super::assets::Assets::new(),
         }
     }
@@ -219,6 +214,49 @@ impl Compiler {
         !implicit.contains(name) && !selected.contains(name)
     }
 
+    /// How to get `name` from the modules this one imports that export it,
+    /// or `None` when none does.
+    fn imported_name_hint(&self, name: &str) -> Option<String> {
+        let hints = self
+            .import_exports
+            .iter()
+            .filter(|(_, exports)| exports.iter().any(|export| export == name))
+            .map(|(module, _)| match self.module_binding_name(module) {
+                Some(binding) => format!("`{module}` exports it: `{binding}.{name}`"),
+                None => format!(
+                    "`{module}` exports it: add it to the import, as `val {{{name}}} = import(\"{module}\")`"
+                ),
+            })
+            .collect::<Vec<_>>();
+        (!hints.is_empty()).then(|| hints.join("; "))
+    }
+
+    /// The name a top-level declaration binds the whole of `module` to.
+    fn module_binding_name(&self, module: &str) -> Option<&str> {
+        self.expressions.iter().find_map(|expression| {
+            let ExprKind::Declare {
+                pattern: Pattern::Binding(binding),
+                value,
+                ..
+            } = &expression.kind
+            else {
+                return None;
+            };
+            let ExprKind::Call { callee, arguments } = &value.kind else {
+                return None;
+            };
+            let imports = matches!(&callee.kind, ExprKind::Name(callee) if callee == "import")
+                && matches!(
+                    arguments.as_slice(),
+                    [CallArgument::Positional(Expr {
+                        kind: ExprKind::Value(Value::Str(imported)),
+                        ..
+                    })] if imported.as_ref() == module
+                );
+            imports.then_some(binding.as_str())
+        })
+    }
+
     /// The error for a name that nothing declares, suggesting the names in
     /// scope that it most likely misspells.
     fn unknown_name(&self, name: &str, expression: &Expr, state: &State) -> SourceError {
@@ -230,15 +268,19 @@ impl Compiler {
         candidates.sort();
         let suggestions =
             slug_loader::suggest_module_names(name, candidates.iter().map(String::as_str));
-        // A name of the standard library that was not imported is not a
-        // misspelling of something in scope.
-        let in_std = STD_EXPORTS.contains(&name);
-        let suggestions = if in_std { Vec::new() } else { suggestions };
+        // A name an imported module exports is not a misspelling of one in
+        // scope.
+        let imported = self.imported_name_hint(name);
+        let suggestions = if imported.is_some() {
+            Vec::new()
+        } else {
+            suggestions
+        };
         let message = match suggestions.as_slice() {
-            [] if in_std => format!(
-                "unknown name `{name}`; `slug.std` has it: `val {{{name}}} = import(\"slug.std\")`"
+            [] => imported.map_or_else(
+                || format!("unknown name `{name}`"),
+                |hint| format!("unknown name `{name}`; {hint}"),
             ),
-            [] => format!("unknown name `{name}`"),
             [suggestion] => format!("unknown name `{name}`; did you mean `{suggestion}`?"),
             suggestions => format!(
                 "unknown name `{name}`; did you mean one of {}?",
@@ -855,24 +897,5 @@ fn inert_key(key: &Expr) -> bool {
             right,
         } => !matches!(operator, Binary::Pipeline) && inert_key(left) && inert_key(right),
         _ => false,
-    }
-}
-
-#[cfg(test)]
-mod std_export_tests {
-    use super::STD_EXPORTS;
-
-    #[test]
-    fn the_names_suggested_from_slug_std_are_those_it_exports() {
-        let source = include_str!("../../../../../../clutch/slug-core.clutch/modules/std.slug");
-        let mut exported = source
-            .lines()
-            .filter_map(|line| line.strip_prefix("export "))
-            .filter_map(|rest| rest.split_whitespace().nth(1))
-            .map(|name| name.split('<').next().unwrap_or(name))
-            .collect::<Vec<_>>();
-        exported.sort_unstable();
-        exported.dedup();
-        assert_eq!(exported, STD_EXPORTS);
     }
 }

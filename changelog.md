@@ -4,7 +4,7 @@
 
 - `slug add` says which clutches the ones it added use, and how to pin them,
   as `slug-net-tcp` for `slug-net-http`.
-- An unknown name that `slug.std` exports says how to import it.
+- An unknown name that a module the file imports exports says how to get it.
 - Documentation: periodic work beside a server, SQLite migrations and file
   paths, adding fields to a typed record, and `asset()` text.
 - `slug.string` has `contains`, `indexOf`, `startsWith`, `endsWith`, and
