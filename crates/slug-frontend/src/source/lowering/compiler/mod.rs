@@ -117,6 +117,14 @@ pub(super) struct CompiledProgram {
     pub(super) callable_globals: HashSet<String>,
 }
 
+/// What `slug.std` exports, for the error about one that was not imported. A
+/// test holds this to the module.
+const STD_EXPORTS: [&str; 22] = [
+    "Result", "all", "any", "compact", "contains", "each", "filter", "find", "flatMap", "get",
+    "hasKey", "map", "must", "or", "orElse", "orThrow", "put", "range", "reduce", "remove", "sort",
+    "times",
+];
+
 impl Compiler {
     pub(super) fn new(path: &str, expressions: Vec<Expr>, analysis: &SemanticAnalysis) -> Self {
         Self::with_globals(path, expressions, analysis, HashMap::new(), HashSet::new())
@@ -222,7 +230,14 @@ impl Compiler {
         candidates.sort();
         let suggestions =
             slug_loader::suggest_module_names(name, candidates.iter().map(String::as_str));
+        // A name of the standard library that was not imported is not a
+        // misspelling of something in scope.
+        let in_std = STD_EXPORTS.contains(&name);
+        let suggestions = if in_std { Vec::new() } else { suggestions };
         let message = match suggestions.as_slice() {
+            [] if in_std => format!(
+                "unknown name `{name}`; `slug.std` has it: `val {{{name}}} = import(\"slug.std\")`"
+            ),
             [] => format!("unknown name `{name}`"),
             [suggestion] => format!("unknown name `{name}`; did you mean `{suggestion}`?"),
             suggestions => format!(
@@ -840,5 +855,24 @@ fn inert_key(key: &Expr) -> bool {
             right,
         } => !matches!(operator, Binary::Pipeline) && inert_key(left) && inert_key(right),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod std_export_tests {
+    use super::STD_EXPORTS;
+
+    #[test]
+    fn the_names_suggested_from_slug_std_are_those_it_exports() {
+        let source = include_str!("../../../../../../clutch/slug-core.clutch/modules/std.slug");
+        let mut exported = source
+            .lines()
+            .filter_map(|line| line.strip_prefix("export "))
+            .filter_map(|rest| rest.split_whitespace().nth(1))
+            .map(|name| name.split('<').next().unwrap_or(name))
+            .collect::<Vec<_>>();
+        exported.sort_unstable();
+        exported.dedup();
+        assert_eq!(exported, STD_EXPORTS);
     }
 }

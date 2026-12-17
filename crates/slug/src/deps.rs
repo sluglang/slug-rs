@@ -197,20 +197,46 @@ fn recorded_address(source: &str) -> String {
 /// Returns the first failure of [`add`], after the report of those already
 /// pinned, which stay.
 pub fn add_each(arguments: &[&str]) -> Result<String, String> {
+    let mut used = BTreeMap::new();
     if let [source, label] = arguments
         && !names_another(label)?
     {
-        return add(source, Some(label));
+        let report = add(source, Some(label), &mut used)?;
+        return Ok(report + &undeclared(&used)?);
     }
     let mut added = Vec::new();
     for source in arguments {
-        match add(source, None) {
+        match add(source, None, &mut used) {
             Ok(report) => added.push(report),
             Err(message) if added.is_empty() => return Err(message),
             Err(message) => return Err(format!("{message}\nbefore that:\n{}", added.join("\n"))),
         }
     }
-    Ok(added.join("\n"))
+    Ok(added.join("\n") + &undeclared(&used)?)
+}
+
+/// What the clutches just added import: each label, with its identity and the
+/// clutch that imports it.
+type Used = BTreeMap<String, (String, String)>;
+
+/// A line for each clutch in `used` that the project does not declare, under
+/// that label or another: its own sources cannot import it.
+fn undeclared(used: &Used) -> Result<String, String> {
+    let dependencies = read_project_dependencies(&project_root()?)?;
+    let ids = dependencies
+        .iter()
+        .map(|(label, declared)| declared.id(label))
+        .collect::<BTreeSet<_>>();
+    let mut out = String::new();
+    for (name, (id, user)) in used {
+        if !dependencies.contains_key(name) && !ids.contains(id) {
+            let _ = write!(
+                out,
+                "\n`{user}` uses `{name}`; to import its modules too, run `slug add {name}`"
+            );
+        }
+    }
+    Ok(out)
 }
 
 /// Whether `argument`, in a label's place, is a second clutch to add.
@@ -238,7 +264,7 @@ fn names_another(argument: &str) -> Result<bool, String> {
 /// the archive cannot be read or is not a clutch, the label or archive is
 /// already a dependency, or the closure would conflict; `project.toml` is left
 /// alone then.
-pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
+fn add(source: &str, label: Option<&str>, used: &mut Used) -> Result<String, String> {
     let root = project_root()?;
     if let Some(label) = label {
         check_label(label)?;
@@ -279,6 +305,9 @@ pub fn add(source: &str, label: Option<&str>) -> Result<String, String> {
     resolve(&dependencies, &store()?, offline())?;
 
     write_pin(&root, &label, &declared)?;
+    for (other, pin) in &info.dependencies {
+        used.insert(other.clone(), (pin.id(other), info.name.clone()));
+    }
     let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
     let source = match &declared {
         Declared::Pinned(dependency) => format!("sha256:{}", dependency.sha256),

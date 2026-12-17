@@ -136,6 +136,10 @@ checks each field it sets against the schema and keeps the schema. It binds
 less tightly than `.`, so read a field of the result as `(user + { active: false }).active`. Declare shared
 schemas once at module level. Defaults evaluate when the schema is created.
 
+A record merge sets only the fields the left side's type lists. To add others,
+as when building a template's context from a typed record, make it a map first:
+`(data as map<str, any|nil>) + {dataMode: "demo"}`.
+
 ## Repetition and pipelines
 
 ```slug

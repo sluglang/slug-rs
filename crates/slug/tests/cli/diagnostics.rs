@@ -1579,3 +1579,19 @@ fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
     assert!(stderr.contains("\"text\":\"; _ => throw err\""), "{stderr}");
     assert!(!stderr.contains("_ => nil"), "{stderr}");
 }
+
+#[test]
+fn an_unimported_standard_library_name_says_where_it_is() {
+    let path = fixture_path("unimported-std-name");
+    fs::write(&path, "println(range(0, 3))\n").expect("write source");
+    let output = slug().arg(&path).output().expect("run source");
+    fs::remove_file(&path).expect("remove source");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(
+            "unknown name `range`; `slug.std` has it: `val {range} = import(\"slug.std\")`"
+        ),
+        "{stderr}"
+    );
+}

@@ -64,7 +64,8 @@ directory. Avoid names that accidentally shadow library modules.
 
 The runner discovers the nearest `project.toml` at or above the entry file.
 `slug .` runs the project's `src/main.slug`.
-`assets/` holds files embedded with `asset("name")`; `clutch/` is optional, for
+`assets/` holds files embedded with `asset("name")`, as `bytes`; where text is
+wanted, as for a template, use `fromBytes` of `slug.string`. `clutch/` is optional, for
 the project's own clutches and archives. These directory names are fixed. Create only what you need.
 
 ## New projects and dependencies
