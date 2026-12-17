@@ -1,8 +1,8 @@
 /**
  * String operations: conversion between characters and their Unicode scalar
- * values, conversion to and from UTF-8 bytes, parsing integers, splitting,
- * trimming, classifying ASCII characters, changing ASCII case, sorting, and
- * joining.
+ * values, conversion to and from UTF-8 bytes, parsing integers, searching,
+ * replacing, splitting, trimming, classifying ASCII characters, changing
+ * ASCII case, sorting, and joining.
  *
  * Out-of-range arguments throw `Error` values whose `type` is `string.range`,
  * and bytes that are not UTF-8 throw one whose `type` is `string.utf8`. A
@@ -228,6 +228,61 @@ export val split = fn(text:str, separator:str):list<str> {
         }
     }
     go(0, [])
+}
+
+/**
+ * Returns true when `part` occurs in `text`: `contains("hello", "ell")` is
+ * true. Every string contains `""`.
+ */
+@testWith(["hello", "ell"], true, ["hello", "lo!"], false, ["é€", "€"], true, ["", ""], true, ["", "a"], false)
+export val contains = fn(text:str, part:str):bool {
+    findRaw(toBytes(text), toBytes(part), 0) >= 0
+}
+
+/**
+ * Returns the position, in characters, of the first occurrence of `part` in
+ * `text`, or nil when there is none: `indexOf("héllo", "l")` is 2. `""` is
+ * found at 0.
+ */
+@testWith(["héllo", "l"], 2, ["abc", "a"], 0, ["abc", "d"], nil, ["abc", ""], 0)
+export val indexOf = fn(text:str, part:str):num|nil {
+    val data = toBytes(text)
+    // Found as a byte offset; the characters before it give the position.
+    val at = findRaw(data, toBytes(part), 0)
+    if (at < 0) { nil } else { len(fromBytesRaw(data[:at])[1] ?? "") }
+}
+
+/**
+ * Returns true when `text` begins with `prefix`:
+ * `startsWith("/api/users", "/api/")` is true.
+ */
+@testWith(["/api/users", "/api/"], true, ["é€", "é"], true, ["ab", "abc"], false, ["ab", "b"], false, ["ab", ""], true)
+export val startsWith = fn(text:str, prefix:str):bool {
+    len(prefix) <= len(text) && text[:len(prefix)] == prefix
+}
+
+/**
+ * Returns true when `text` ends with `suffix`:
+ * `endsWith("page.html", ".html")` is true.
+ */
+@testWith(["page.html", ".html"], true, ["é€", "€"], true, ["ab", "xab"], false, ["ab", "a"], false, ["ab", ""], true)
+export val endsWith = fn(text:str, suffix:str):bool {
+    len(suffix) <= len(text) && text[len(text) - len(suffix):] == suffix
+}
+
+/**
+ * Returns `text` with every occurrence of `old`, found from the start without
+ * overlapping, replaced by `new`: `replace("a-b-c", "-", ", ")` is
+ * `"a, b, c"`.
+ *
+ * Throws a `string.range` error when `old` is empty.
+ */
+@testWith(["a-b-c", "-", ", "], "a, b, c", ["aaa", "aa", "b"], "ba", ["é€é", "é", ""], "€", ["abc", "x", "y"], "abc")
+export val replace = fn(text:str, old:str, new:str):str {
+    if (len(old) == 0) {
+        throw Error {type: "string.range", msg: "replace requires a non-empty string to replace"}
+    }
+    join(split(text, old), new)
 }
 
 /**

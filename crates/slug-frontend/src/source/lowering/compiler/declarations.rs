@@ -34,9 +34,10 @@ impl Compiler {
         }
         if let Some(documentation) = documentation {
             debug_assert!(
-                documentation
-                    .lines()
-                    .all(|line| line.trim().is_empty() || line.trim_start().starts_with('*'))
+                !documentation.contains('\n')
+                    || documentation
+                        .lines()
+                        .all(|line| line.trim().is_empty() || line.trim_start().starts_with('*'))
             );
         }
         let declaration = if state.is_module_scope() {

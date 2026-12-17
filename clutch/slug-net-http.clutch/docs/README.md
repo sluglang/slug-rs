@@ -7,7 +7,8 @@ An HTTP/1.1 server with a router, on TCP. It is not an HTTP client.
 ```text
 type Request = {
     method: str, path: str, query: map<str, str>,
-    headers: map<str, str>, params: map<str, str>, body: bytes|nil
+    headers: map<str, str>, params: map<str, str>, body: bytes|nil,
+    bodySource: Body|nil
 }
 type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|source<str|bytes>|nil}
 type Response = str|Answer
@@ -51,6 +52,36 @@ http.serve(listener, http.router([
 ]))
 ```
 
+### Stopping
+
+`serve` returns when its listener is closed. To stop on Ctrl-C or SIGTERM, as
+`docker stop` sends, close it from a task that waits for
+[`slug.os.signal`](https://sluglang.org/clutches/slug-core/):
+
+```slug
+val signal = import("slug.os.signal")
+val tcp = import("slug.net.tcp")
+val http = import("slug.net.http")
+
+val main = fn() {
+    val listener = tcp.listen("127.0.0.1", 8080)
+    val stop = signal.notify(["int", "term"])
+    spawn { select { recv stop }; tcp.close(listener) }
+    nursery {
+        http.serve(listener, fn(request) { "hello" })
+    }
+    println("stopped")
+}
+```
+
+Once the listener is closed no connection is accepted, and requests already
+being served finish. The `nursery` waits for them: without it, `serve` returns
+at once, and what follows it, `defer`s included, runs while handlers may still
+be using what it closes. A connection ends when its client closes it or it has
+been idle for `idleTimeout`, so a client that keeps sending requests, or a
+streamed response that does not end, keeps the nursery waiting. A second signal
+ends the program at once.
+
 A request is a map of `method`, `path` (percent-decoded), `query` (a map
 of decoded parameters), `headers` (a map from lowercased name to value,
 repeated headers joined with ", "), and `params` (what `router` matched).
@@ -61,7 +92,8 @@ decodes a form's fields, and `multipart(request, maxBytes)` reads a
 `multipart/form-data` upload part by part. A handler that refuses a
 request without reading its body saves the client from sending it. A
 request built by hand, as a test builds one, can give its body as a
-`body` field of bytes. `mediaType(name)` gives a file name's media type
+`body` field of bytes. The server sets `bodySource`, which reads a served
+request's body; leave it out of a request built by hand. `mediaType(name)` gives a file name's media type
 from its extension. A
 response is a string, sent as a `200` text body, or a map of `status`, and
 optionally `headers` and `body` (a string or bytes). The server adds

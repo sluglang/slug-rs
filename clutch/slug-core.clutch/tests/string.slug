@@ -1,4 +1,4 @@
-val {ord, chr, sort, join, toInt, chars, fromBytes, toBytes, split, trim, lower, upper} = import("slug.string")
+val {ord, chr, sort, join, toInt, chars, fromBytes, toBytes, split, trim, lower, upper, indexOf, replace} = import("slug.string")
 val {assertEqual, assertThrows} = import("slug.test")
 
 val failure = fn(work:fn<any|nil>):list<str> {
@@ -125,4 +125,12 @@ val headerLinesTrimAndLower = fn() {
     val parts = split(line, ":")
     assertEqual([lower(parts[0]), trim(parts[1])], ["content-length", "42"])
     assertEqual(upper(lower("MiXeD")), "MIXED")
+}
+
+@test
+val searchingCountsCharactersAndReplaceRejectsEmpty = fn() {
+    val text = "né: né"
+    val at = indexOf(text, ": ") as num
+    assertEqual(text[:at], "né")
+    assertEqual(failure(fn() { replace("a", "", "b") }), ["string.range", "replace requires a non-empty string to replace"])
 }

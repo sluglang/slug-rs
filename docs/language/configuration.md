@@ -161,8 +161,10 @@ SLUG__feature__enabled=true
 ```
 
 Those variables override both TOML files. Environment values begin as strings;
-`cfg` converts a string to a number or boolean when its fallback is respectively a number or boolean. If conversion
-fails, the original string is returned.
+`cfg` converts a string to a number or boolean when its fallback is respectively a number or boolean. A string that
+does not convert is left as it is, and then fails the check described under
+[Values and conversion](#values-and-conversion): `cfg` throws rather than giving a string where a number or boolean is
+expected.
 
 ### Program arguments
 

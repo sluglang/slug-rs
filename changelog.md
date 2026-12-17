@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `slug.string` has `contains`, `indexOf`, `startsWith`, `endsWith`, and
+  `replace`. `indexOf` counts in characters.
+- A documentation block on one line, `/** The limit. */`, needs no `*` of its
+  own ([decision](docs/decisions/2026-12-16-one-line-doc-blocks.md)).
+- Documentation: a `cfg` value of the wrong type throws, `slug.net.http`'s
+  `Request` has `bodySource`, stopping a server on a signal, and typed SQL rows.
 - `slug add` takes several clutches, `slug add slug-net-http slug-net-tcp`. A
   second argument that is not a clutch or an archive is still a label; one that
   names a clutch, which used to be a label, now adds that clutch.

@@ -30,6 +30,18 @@ val rows = sqlite.query(db, "SELECT id, name FROM t") as list<{id: num, name: st
 val counts = sqlite.query(db, "SELECT count(*) AS n FROM t") as list<{n: num}>
 ```
 
+Name a row type that is used more than once. A callback over the rows then
+needs no annotation, since its parameter's type comes from the list:
+
+```slug
+val {map} = import("slug.std")
+
+type Guild = {id: str, name: str, created_at: num}
+
+val guilds = sqlite.query(db, "SELECT id, name, created_at FROM guild") as list<Guild>
+val names = guilds /> map(fn(guild) { guild.name })
+```
+
 A row that does not match throws `annotation_mismatch` at the `as`. Give a
 nullable column `|nil`, as `{note: str|nil}`; unconverted rows are
 `sqlite.Row`, whose values are `sqlite.Value`.

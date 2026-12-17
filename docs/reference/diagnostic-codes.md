@@ -22,7 +22,7 @@ Source codes classify parse and semantic errors. Rust hosts read them as
 | `invalid_byte_literal` | parse | A malformed `0x"..."` byte literal. | `byte literal must contain complete hexadecimal byte pairs` |
 | `expected_syntax` | parse | The next token cannot continue the construct being parsed. A `copy` written before the value it copies offers to rewrite it: `copy p { x: 1 }` becomes `p + { x: 1 }`. | `expected }` |
 | `removed_syntax` | parse | A form the language no longer has, with a fix that rewrites it. `value copy { field: new }` becomes `value + { field: new }`, parenthesized where `+` would group differently, as `(p + { x: 1 }).x` for `p copy { x: 1 }.x`. | `` `copy` is removed; `value + { field: new }` sets a struct's fields `` |
-| `invalid_documentation` | parse | A malformed or misplaced documentation block or tag. | `every non-empty documentation line must begin with *` |
+| `invalid_documentation` | parse | A malformed or misplaced documentation block or tag. | `every non-empty documentation line must begin with *` (a block over several lines) |
 | `top_level_only` | parse, semantic | A declaration form used below top level. | `export declarations are only valid at top level` |
 | `invalid_parameters` | parse | A parameter list with a misplaced, repeated, or defaulted variadic parameter. | `variadic parameter must be final` |
 | `invalid_argument_order` | parse | A positional or spread argument after a named argument. | `positional argument cannot appear after a named argument` |

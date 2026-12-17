@@ -14,6 +14,11 @@ join = fn(strings:list<str>, separator:str = ""):str
 toInt = fn(text:str):num|nil
 chars = fn(text:str):list<str>
 split = fn(text:str, separator:str):list<str>
+contains = fn(text:str, part:str):bool
+indexOf = fn(text:str, part:str):num|nil
+startsWith = fn(text:str, prefix:str):bool
+endsWith = fn(text:str, suffix:str):bool
+replace = fn(text:str, old:str, new:str):str
 isDigit = fn(c:str):bool
 isLetter = fn(c:str):bool
 isSpace = fn(c:str):bool
@@ -27,6 +32,11 @@ upper = fn(text:str):str
 `string.utf8`. `toInt` accepts signed decimal integers and returns `nil` for
 invalid or out-of-range input, including surrounding spaces or fractions.
 `split` requires a non-empty separator and preserves empty pieces.
+`indexOf` counts in characters, as indexing and slicing do, and is `nil` for no
+match. `replace` replaces every occurrence, and requires a non-empty string to
+replace. `slug.std` has a `contains` of its own, for lists: a module using both
+binds one of them under another name, as
+`val {contains: containsText} = import("slug.string")`.
 `chars` returns Unicode scalar strings. `isDigit`, `isLetter`, `lower`, and
 `upper` use ASCII rules; `trim` removes spaces, tabs, CR, and LF at both ends.
 `sort` returns a stable ascending copy using Slug string ordering.

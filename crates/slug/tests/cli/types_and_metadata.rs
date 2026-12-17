@@ -1667,3 +1667,33 @@ fn discards_function_parameters_without_introducing_bindings() {
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "<sink>\n7\n");
     assert!(output.stderr.is_empty());
 }
+
+#[test]
+fn a_one_line_documentation_block_is_its_text() {
+    let directory = fixture_path("one-line-documentation").with_extension("d");
+    fs::create_dir_all(&directory).expect("create scratch directory");
+    fs::write(
+        directory.join("limits.slug"),
+        "/** The limit. */\nexport val limit = 1\n",
+    )
+    .expect("write documented module");
+    fs::write(
+        directory.join("main.slug"),
+        "val main = fn() { println(describe(\"limits\")) }\n",
+    )
+    .expect("write entry");
+
+    let output = slug()
+        .arg(directory.join("main.slug"))
+        .current_dir(&directory)
+        .output()
+        .expect("run documented source");
+    fs::remove_dir_all(&directory).expect("remove scratch directory");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("\"documentation\": \"The limit.\""),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
