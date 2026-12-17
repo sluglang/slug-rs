@@ -534,9 +534,11 @@ impl Compiler {
                 }
                 ExprKind::Documentation(content) => {
                     debug_assert!(
-                        content.lines().all(
-                            |line| line.trim().is_empty() || line.trim_start().starts_with('*')
-                        )
+                        !content.contains('\n')
+                            || content
+                                .lines()
+                                .all(|line| line.trim().is_empty()
+                                    || line.trim_start().starts_with('*'))
                     );
                     state.emit(Op::Nil, &expression.span);
                 }

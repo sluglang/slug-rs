@@ -58,9 +58,11 @@ impl Lexer {
             }
             content.push(value);
         }
-        if content
-            .lines()
-            .any(|line| !line.trim().is_empty() && !line.trim_start().starts_with('*'))
+        // A block on one line needs no `*` of its own.
+        if content.contains('\n')
+            && content
+                .lines()
+                .any(|line| !line.trim().is_empty() && !line.trim_start().starts_with('*'))
         {
             return Err(SourceError::at(
                 SourceErrorCode::InvalidDocumentation,

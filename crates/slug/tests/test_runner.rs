@@ -172,11 +172,7 @@ fn slug_test_runner_leads_with_why_a_module_cannot_be_discovered() {
         library.join("runner.slug"),
     )
     .expect("copy application test runner");
-    fs::write(
-        home.0.join("bad.slug"),
-        "/** One line. */\nexport val x = 1\n",
-    )
-    .expect("write module");
+    fs::write(home.0.join("bad.slug"), "export val x:num = \"one\"\n").expect("write module");
     fs::write(
         home.0.join("all.slug"),
         "val runner = import(\"slug.test.runner\")\n\
@@ -195,7 +191,7 @@ fn slug_test_runner_leads_with_why_a_module_cannot_be_discovered() {
     let first = stdout.lines().next().unwrap_or_default();
     assert!(
         first.starts_with("ERROR bad: cannot discover module: cannot compile")
-            && first.contains("documentation line"),
+            && first.contains("expected num"),
         "{stdout}{}",
         text(&output.stderr)
     );

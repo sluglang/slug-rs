@@ -24,7 +24,8 @@ Newlines usually separate statements; use commas between collection entries.
 
 Double quotes support escapes and `$name` or `${expression}` interpolation.
 Single quotes are raw strings. `//` begins a line comment. Documentation blocks
-use `/** ... */`, with `*` at the start of each non-empty content line.
+use `/** ... */`: one line, or with `*` at the start of each non-empty content
+line.
 
 ## Types and narrowing
 

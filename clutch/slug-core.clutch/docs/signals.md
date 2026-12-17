@@ -12,7 +12,7 @@ val main = fn() {
   val listener = tcp.listen("127.0.0.1", 8080)
   val stop = signal.notify(["int", "term"])
   spawn { select { recv stop }; tcp.close(listener) }
-  serveUntilClosed(listener)
+  nursery { serveUntilClosed(listener) }
   saveWork()
 }
 ```
@@ -39,7 +39,10 @@ again, since one is already waiting.
   for it has gone, also takes the default action.
 
 Receiving the message changes nothing by itself: the program decides what to
-do. To end, it finishes its work and returns from `main` as usual, running its
+do. Tasks spawned by what ran before may still be running when the next line
+is reached: put the work to wait for in a `nursery`, as
+`nursery { serveUntilClosed(listener) }`, before closing what it uses.
+To end, it finishes its work and returns from `main` as usual, running its
 `defer`s; the root nursery still waits for every spawned task, so a program
 stops the tasks it started, for example by closing a listener or channels.
 

@@ -1147,8 +1147,9 @@ or adding runtime type validation. Repeated compatible foreign declarations and
 mixed foreign/local callable declarations therefore retain each distinct
 declared member in their live overload set.
 
-A doc block uses `/** ... */`. Every non-empty content line must begin with
-`*`, otherwise parsing fails. At top level, a doc block attaches to the next
+A doc block uses `/** ... */`. A block on one line, as `/** The limit. */`, is
+its text. In a block over several lines every non-empty content line must begin
+with `*`, otherwise parsing fails. At top level, a doc block attaches to the next
 `val`, `var`, `foreign`, `resource`, or `enum` declaration, whether or not it
 is exported, allowing intervening tags, the `export` modifier, and comments.
 The first meaningful doc

@@ -201,8 +201,10 @@ greeting = "Welcome"
 slug src/main.slug --app.greeting=Hello
 ```
 
-`cfg`'s fallback controls basic string conversion, not validation. Conversion
-can fail and leave a string; validate settings before depending on their type.
+`cfg`'s result has the fallback's type. A string from the environment or a
+program option is converted to a `num` or `bool` fallback's type, and a value
+that is not of the type throws `annotation_mismatch` at the `cfg` call. The
+fallback checks only the type, so validate ranges and formats yourself.
 See the runnable [configuration example](examples/README.md).
 
 For machine-readable runner errors:
