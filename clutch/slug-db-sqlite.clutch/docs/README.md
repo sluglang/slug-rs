@@ -51,6 +51,46 @@ numbers, strings, and bytes. Rows map SQL NULL to `nil`, integer/real to
 `num`, text to `str`, and blobs to `bytes`. Failures throw `sqlite.error`
 or `sqlite.bind`. Close prepared statements before their database.
 
+`open` creates the file, not its parent directories: opening `data/app.db`
+fails until `data/` exists. Columns keep their SQL names in a row, so a row
+type spells them as the query does, as `created_at`; give a computed column a
+name with `AS`. To take the first row, or `nil` when there is none:
+
+```slug
+val first = match guilds {
+    [guild, ..._] => guild
+    _ => nil
+}
+```
+
+### Migrations
+
+There is no migration tool. SQLite's `user_version` can count the statements
+already applied, each in a transaction with the count:
+
+```slug
+val {transaction} = import("slug.db.sqlite.transaction")
+
+// In order. Add to the end; never change one that has shipped.
+val migrations = [
+    "CREATE TABLE guild (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+    "ALTER TABLE guild ADD COLUMN motto TEXT",
+]
+
+val migrate = fn(db:sqlite.Database):nil {
+    val rows = sqlite.query(db, "PRAGMA user_version") as list<{user_version: num}>
+    val apply = fn(version:num):nil {
+        if (version >= len(migrations)) { return nil }
+        transaction(db, fn(db) {
+            sqlite.exec(db, migrations[version])
+            sqlite.exec(db, "PRAGMA user_version = ${version + 1}")
+        })
+        recur(version + 1)
+    }
+    apply(rows[0].user_version)
+}
+```
+
 ## `slug.db.sqlite.statement`
 
 [Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-db-sqlite.clutch/modules/statement.slug):

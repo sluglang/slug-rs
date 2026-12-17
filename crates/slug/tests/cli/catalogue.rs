@@ -313,3 +313,22 @@ fn add_takes_several_clutches_or_one_with_a_label() {
     assert!(stderr.contains("added `lib.word`"), "{stderr}");
     fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
 }
+
+#[test]
+fn add_says_what_else_to_pin_to_import_what_a_clutch_uses() {
+    let fixture = Fixture::new("catalogue-add-uses");
+    let project = fixture.project();
+
+    let (ok, stdout, stderr) = run(fixture.slug(&project).args(["add", "lib.word"]));
+    assert!(ok, "{stderr}");
+    assert!(
+        stdout.contains("`lib.word` uses `lib.base`") && stdout.contains("slug add lib.base"),
+        "{stdout}"
+    );
+
+    // Nothing is left to say once it is declared.
+    let (ok, stdout, stderr) = run(fixture.slug(&project).args(["add", "lib.base"]));
+    assert!(ok, "{stderr}");
+    assert!(!stdout.contains("uses"), "{stdout}");
+    fs::remove_dir_all(&fixture.root).expect("remove scratch directory");
+}

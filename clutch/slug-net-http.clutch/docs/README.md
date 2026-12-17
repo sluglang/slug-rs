@@ -82,6 +82,34 @@ been idle for `idleTimeout`, so a client that keeps sending requests, or a
 streamed response that does not end, keeps the nursery waiting. A second signal
 ends the program at once.
 
+### Periodic work
+
+A job that runs beside the server is a task that waits for whichever comes
+first, the interval or the word to stop. Here it goes inside the same
+`nursery`, and the task that waits for the signal also closes `haltSink`:
+
+```slug
+val [haltSink, halt] = chan<bool>()
+nursery {
+    val every = fn():nil {
+        val again = select {
+            recv halt /> fn(_) { false }
+            after 60000 /> fn(_) {
+                collect()
+                true
+            }
+        }
+        if (again) { recur() }
+    }
+    spawn { every() }
+    spawn { select { recv stop }; close(haltSink); tcp.close(listener) }
+    http.serve(listener, handler)
+}
+```
+
+Tasks take turns, so a long `collect` delays requests until it finishes or
+waits for something.
+
 A request is a map of `method`, `path` (percent-decoded), `query` (a map
 of decoded parameters), `headers` (a map from lowercased name to value,
 repeated headers joined with ", "), and `params` (what `router` matched).

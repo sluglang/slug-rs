@@ -1579,3 +1579,38 @@ fn an_incomplete_match_in_an_error_handler_suggests_rethrowing() {
     assert!(stderr.contains("\"text\":\"; _ => throw err\""), "{stderr}");
     assert!(!stderr.contains("_ => nil"), "{stderr}");
 }
+
+#[test]
+fn an_unknown_name_an_imported_module_exports_says_how_to_get_it() {
+    let directory = fixture_path("imported-name").with_extension("d");
+    fs::create_dir_all(&directory).expect("create scratch directory");
+    fs::write(
+        directory.join("words.slug"),
+        "export val greet = \"hi\"\nexport val part = \"there\"\n",
+    )
+    .expect("write module");
+    let cases = [
+        (
+            "val {part} = import(\"words\")\nprintln(greet)\n",
+            "unknown name `greet`; `words` exports it: add it to the import, as `val {greet} = import(\"words\")`",
+        ),
+        (
+            "val words = import(\"words\")\nprintln(greet)\n",
+            "unknown name `greet`; `words` exports it: `words.greet`",
+        ),
+        // Nothing imported exports it.
+        ("println(greet)\n", "unknown name `greet`\n"),
+    ];
+    for (source, expected) in cases {
+        let entry = directory.join("main.slug");
+        fs::write(&entry, source).expect("write entry");
+        let output = slug()
+            .arg(&entry)
+            .current_dir(&directory)
+            .output()
+            .expect("run source");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(expected), "{source}: {stderr}");
+    }
+    fs::remove_dir_all(&directory).expect("remove scratch directory");
+}

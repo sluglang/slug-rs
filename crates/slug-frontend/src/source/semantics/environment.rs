@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    collections::BTreeMap,
     collections::{HashMap, HashSet},
     rc::Rc,
 };
@@ -405,6 +406,19 @@ impl ImportSnapshots {
         self.snapshots.get(name)
     }
 
+    /// Each imported module's exported names. The builtin contract's are
+    /// left out: they are in scope without an import.
+    fn exports(&self) -> BTreeMap<String, Vec<String>> {
+        self.snapshots
+            .iter()
+            .filter(|(module, _)| module.as_str() != "slug.builtin")
+            .map(|(module, snapshot)| {
+                let names = snapshot.export_names().map(str::to_owned).collect();
+                (module.clone(), names)
+            })
+            .collect()
+    }
+
     /// Why import `name` has no snapshot, if it was resolved and has none.
     pub(super) fn unavailable(&self, name: &str) -> Option<&str> {
         self.unavailable.get(name).map(String::as_str)
@@ -507,6 +521,9 @@ pub(super) struct SemanticAnalysis {
     /// The names `{*}` declarations define, or `None` when one selects from
     /// a map whose entries are not known until it runs.
     pub(super) selected_globals: Option<HashSet<String>>,
+    /// What each module the module imports by a literal name exports, by
+    /// which an error about an unknown name can say where it is.
+    pub(super) import_exports: BTreeMap<String, Vec<String>>,
     /// Each module the module imports that could not be loaded, as one that
     /// does not compile, with why.
     pub(super) unavailable_imports: HashMap<String, String>,
@@ -1590,6 +1607,7 @@ impl Environment {
             boundary_checks,
             selected_globals: (!records.unknown_selection)
                 .then(|| records.selected_globals.clone()),
+            import_exports: self.imports.exports(),
             unavailable_imports: self.imports.unavailable.clone(),
             deferred_import_values: records.deferred_import_values.clone(),
         }
