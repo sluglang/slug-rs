@@ -91,6 +91,9 @@ struct ModuleGraphState {
     /// back to each: a cycle through these too has no snapshot.
     interfacing: RefCell<HashSet<ModuleKey>>,
     instances: RefCell<HashMap<ModuleKey, ModuleInstance>>,
+    /// The module each importer's name resolved to, so that importing a
+    /// loaded module again does not resolve it: resolving reads its source.
+    resolutions: RefCell<HashMap<(Option<ModuleKey>, String), ModuleKey>>,
     /// Cells observed by a cyclic importer, kept across failed attempts.
     observed_exports: RefCell<HashMap<ModuleKey, Value>>,
 }
@@ -167,6 +170,7 @@ impl ModuleGraph {
                 interfacing: RefCell::new(HashSet::new()),
                 cycle_cut: Cell::new(false),
                 instances: RefCell::new(HashMap::new()),
+                resolutions: RefCell::new(HashMap::new()),
                 observed_exports: RefCell::new(HashMap::new()),
             }),
         }
@@ -435,7 +439,10 @@ impl ModuleGraph {
         let mut modules = Vec::with_capacity(names.len());
         for name in names {
             let request = ModuleRequest::new(importer.as_ref(), name);
-            resolve_module(resolver, request).map_err(VmHostError::from)?;
+            if self.resolved_key(request).is_none() {
+                let source = resolve_module(resolver, request).map_err(VmHostError::from)?;
+                self.remember_resolution(request, &source.key);
+            }
             let snapshot = self
                 .semantic_snapshot(resolver, request)
                 .map_err(|reason| VmHostError::new(format!("cannot import `{name}`: {reason}")))?;
@@ -458,8 +465,14 @@ impl ModuleGraph {
                 .builtin_snapshot(resolver)
                 .ok_or_else(|| "the host's builtin contract does not compile".into());
         }
+        if let Some(key) = self.resolved_key(request)
+            && let Some(snapshot) = self.state.semantic_snapshots.borrow().get(&key)
+        {
+            return Ok(snapshot.clone());
+        }
         let source = resolve_module(resolver, request)
             .map_err(|error| format!("it cannot be loaded: {error}"))?;
+        self.remember_resolution(request, &source.key);
         if let Some(snapshot) = self.state.semantic_snapshots.borrow().get(&source.key) {
             return Ok(snapshot.clone());
         }
@@ -562,8 +575,21 @@ impl ModuleGraph {
         Ok(())
     }
 
+    /// What `request` resolved to before, if it has.
+    fn resolved_key(&self, request: ModuleRequest<'_>) -> Option<ModuleKey> {
+        let request = (request.importer.cloned(), request.name.to_owned());
+        self.state.resolutions.borrow().get(&request).cloned()
+    }
+
+    fn remember_resolution(&self, request: ModuleRequest<'_>, key: &ModuleKey) {
+        self.state.resolutions.borrow_mut().insert(
+            (request.importer.cloned(), request.name.to_owned()),
+            key.clone(),
+        );
+    }
+
     /// The instance of the module `request` names, only if it has
-    /// initialized: one resolution and one lookup, never initializing it, so
+    /// initialized: at most one resolution and one lookup, never initializing it, so
     /// what a fork is given is what was checked. One whose code is still
     /// running has not; the virtual `slug.builtin` always has.
     pub fn initialized_instance<H: ModuleGraphHost>(
@@ -571,11 +597,17 @@ impl ModuleGraph {
         host: &H,
         request: ModuleRequest<'_>,
     ) -> Option<ModuleInstance> {
-        let source = resolve_module(host, request).ok()?;
+        let key = if let Some(key) = self.resolved_key(request) {
+            key
+        } else {
+            let source = resolve_module(host, request).ok()?;
+            self.remember_resolution(request, &source.key);
+            source.key
+        };
         self.state
             .instances
             .borrow()
-            .get(&source.key)
+            .get(&key)
             .filter(|instance| instance.initialized)
             .cloned()
     }
@@ -590,7 +622,13 @@ impl ModuleGraph {
         host: &H,
         request: ModuleRequest<'_>,
     ) -> Result<ModuleInstance, ModuleLoadError> {
+        if let Some(key) = self.resolved_key(request)
+            && let Some(instance) = self.cached_for_import(&key)
+        {
+            return Ok(instance);
+        }
         let source = resolve_module(host, request)?;
+        self.remember_resolution(request, &source.key);
         if let Some(instance) = self.cached_for_import(&source.key) {
             return Ok(instance);
         }
@@ -1228,9 +1266,12 @@ impl Drop for ModuleHostState {
 #[cfg(test)]
 mod tests {
     use super::{ArtifactHost, ModuleHost};
-    use slug_loader::{ModuleKey, ModuleSource, StaticModuleProvider, StaticModuleResolver};
+    use slug_loader::{
+        ModuleKey, ModuleLoadError, ModuleRequest, ModuleResolver, ModuleSource,
+        StaticModuleProvider, StaticModuleResolver,
+    };
     use slug_vm::{EmptyVmConfiguration, Value, cslug};
-    use std::rc::Rc;
+    use std::{cell::Cell, rc::Rc};
 
     fn host() -> ModuleHost {
         let resolver = StaticModuleResolver::new([StaticModuleProvider::new(
@@ -1245,6 +1286,42 @@ mod tests {
         .expect("valid child provider")])
         .expect("valid resolver");
         ModuleHost::with_resolver(Rc::new(resolver), Rc::new(EmptyVmConfiguration))
+    }
+
+    /// Counts the resolutions of the one module it provides.
+    struct CountingResolver(Rc<Cell<usize>>);
+
+    impl ModuleResolver for CountingResolver {
+        fn resolve(&self, request: ModuleRequest<'_>) -> Result<ModuleSource, ModuleLoadError> {
+            self.0.set(self.0.get() + 1);
+            Ok(ModuleSource {
+                key: ModuleKey::new(request.name),
+                diagnostic_name: "child.slug".into(),
+                text: "export val value = 14\n".into(),
+                activation: None,
+            })
+        }
+    }
+
+    #[test]
+    fn imports_of_a_loaded_module_do_not_resolve_it_again() {
+        let resolutions = Rc::new(Cell::new(0));
+        let host = ModuleHost::with_resolver(
+            Rc::new(CountingResolver(resolutions.clone())),
+            Rc::new(EmptyVmConfiguration),
+        );
+        let program = host
+            .compile_source(
+                "entry.slug",
+                "val get = fn() { import(\"child\").value }\nget() + get() + get()\n",
+            )
+            .expect("compile");
+        resolutions.set(0);
+        let result = slug_vm::Vm::with_host(slug_vm::Shared::new(host))
+            .run_named(&program, "main")
+            .expect("run");
+        assert_eq!(result, Value::Int(42));
+        assert_eq!(resolutions.get(), 1);
     }
 
     #[test]

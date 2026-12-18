@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Importing a module that is already loaded no longer reads its source again,
+  which made each `sqlite.query` and `sqlite.exec` pay for it.
 - `slug add` says which clutches the ones it added use, and how to pin them,
   as `slug-net-tcp` for `slug-net-http`.
 - An unknown name that a module the file imports exports says how to get it.
