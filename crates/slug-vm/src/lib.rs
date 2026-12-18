@@ -102,6 +102,10 @@ pub use vm::InteractiveTask;
 pub use vm::VmMetrics;
 #[cfg(all(feature = "threads", not(target_os = "none")))]
 pub use vm::island::{fork_limit, set_fork_limit};
+#[cfg(all(feature = "threads", not(target_os = "none")))]
+pub use vm::profile::{
+    ProfileClock, ProfileConfig, ProfileFrame, ProfileReport, ProfileStack, ProfileState,
+};
 pub use vm::{
     CallFrame, ImportFailure, InitializationFailure, InstalledProgram, InteractiveEnvironment,
     NativeErrorDetails, RuntimeError, RuntimeErrorKind, Vm, VmLayoutMetrics, VmProgress, VmResult,

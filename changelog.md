@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `SLUG_PROFILE=file slug program.slug` profiles any program, in any desktop
+  build, by time: a timer samples the call stack, native-tier code included,
+  and the output is folded stacks in microseconds. It replaces the instruction
+  sampler that needed a `metrics` build and could not see compiled code
+  ([decision](docs/decisions/2026-12-17-timer-sampled-profiler.md)).
 - Importing a module that is already loaded no longer reads its source again,
   which made each `sqlite.query` and `sqlite.exec` pay for it.
 - `slug add` says which clutches the ones it added use, and how to pin them,

@@ -1408,11 +1408,19 @@ fn execute(
     }
     program.set_module_name(entry_module);
     register_native_modules(&mut vm);
-    #[cfg(feature = "metrics")]
+    #[cfg(feature = "threads")]
     let profile_path = std::env::var_os("SLUG_PROFILE");
-    #[cfg(feature = "metrics")]
+    #[cfg(feature = "threads")]
     if profile_path.is_some() {
-        vm.enable_profile();
+        let mut config = slug_vm::ProfileConfig::default();
+        if let Some(micros) = std::env::var("SLUG_PROFILE_PERIOD_US")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|micros| *micros > 0)
+        {
+            config.period = std::time::Duration::from_micros(micros);
+        }
+        vm.enable_profile(config);
     }
     let outcome = vm.run_program(&program);
     // Counting builds report the VM's internal counters, documented in
@@ -1421,9 +1429,9 @@ fn execute(
     if std::env::var_os("SLUG_DUMP_METRICS").is_some() {
         eprintln!("{:#?}", vm.metrics());
     }
-    #[cfg(feature = "metrics")]
-    if let (Some(path), Some(samples)) = (profile_path, vm.take_profile()) {
-        write_profile(&path, &samples);
+    #[cfg(feature = "threads")]
+    if let (Some(path), Some(report)) = (profile_path, vm.take_profile()) {
+        write_profile(&path, &report);
     }
     match outcome {
         Ok(result) => {
@@ -1439,16 +1447,51 @@ fn execute(
     }
 }
 
-/// Writes sampled Slug stacks as folded stacks, one `stack count` a line.
-#[cfg(feature = "metrics")]
-fn write_profile(path: &std::ffi::OsStr, samples: &std::collections::BTreeMap<String, usize>) {
+/// Writes the sampled stacks as folded stacks, one `stack microseconds` a
+/// line, the input of flame-graph tools.
+#[cfg(feature = "threads")]
+fn write_profile(path: &std::ffi::OsStr, report: &slug_vm::ProfileReport) {
+    use slug_vm::ProfileState;
     use std::fmt::Write as _;
+    let function = |index: u32| {
+        let frame = &report.frames[index as usize];
+        match frame.line {
+            Some(line) => format!("{}:{line}", frame.module),
+            None => format!("{}:?", frame.module),
+        }
+    };
     let mut text = String::new();
-    for (stack, count) in samples {
-        let _ = writeln!(text, "{stack} {count}");
+    for stack in &report.stacks {
+        let mut names: Vec<String> = Vec::new();
+        if stack.truncated {
+            names.push("(truncated)".into());
+        }
+        names.extend(stack.frames.iter().map(|&index| function(index)));
+        if let Some(&innermost) = stack.frames.last() {
+            let module = &report.frames[innermost as usize].module;
+            let line = stack
+                .line
+                .map_or_else(|| "?".into(), |line| line.to_string());
+            let tier = if stack.state == ProfileState::Native {
+                " [native tier]"
+            } else {
+                ""
+            };
+            names.push(format!("{module}:{line}{tier}"));
+        }
+        if stack.state == ProfileState::Unattributed {
+            names.push("(unattributed)".into());
+        }
+        let _ = writeln!(text, "{} {}", names.join(";"), stack.nanos / 1000);
+    }
+    if report.overflow_nanos > 0 {
+        let _ = writeln!(text, "(other stacks) {}", report.overflow_nanos / 1000);
     }
     if let Err(error) = std::fs::write(path, text) {
-        eprintln!("slug: cannot write profile: {error}");
+        eprintln!(
+            "slug: cannot write the profile {}: {error}",
+            path.to_string_lossy()
+        );
     }
 }
 

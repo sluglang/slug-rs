@@ -55,8 +55,7 @@ pub(crate) mod island;
 mod metrics;
 mod modules;
 mod operations;
-#[cfg(feature = "metrics")]
-mod profile;
+pub mod profile;
 mod progress;
 mod reads;
 #[cfg(feature = "concurrency")]
@@ -203,8 +202,7 @@ struct Inherited {
     native_resources: NativeResourceRegistry,
     #[cfg(feature = "metrics")]
     metrics: Rc<RefCell<VmMetrics>>,
-    #[cfg(feature = "metrics")]
-    profile: profile::Samples,
+    profile: profile::Handle,
 }
 
 /// The independently owned interpreter state for a spawned task.
@@ -467,8 +465,12 @@ pub struct Vm {
     shutdown: bool,
     #[cfg(feature = "metrics")]
     metrics: Rc<RefCell<VmMetrics>>,
-    #[cfg(feature = "metrics")]
-    profile: profile::Samples,
+    /// Sampling state; nothing reads it where there is no timer to sample.
+    #[cfg_attr(
+        not(all(feature = "threads", not(target_os = "none"))),
+        allow(dead_code)
+    )]
+    profile: profile::Handle,
 }
 
 impl Default for Vm {
@@ -527,8 +529,7 @@ impl Default for Vm {
             shutdown: false,
             #[cfg(feature = "metrics")]
             metrics,
-            #[cfg(feature = "metrics")]
-            profile: profile::Samples::default(),
+            profile: profile::Handle::default(),
         }
     }
 }
@@ -1408,9 +1409,14 @@ impl Vm {
                     .chunk;
                 if let Some(native) = chunk.native.tick(program, index) {
                     let entry = self.enter_native(native)?;
+                    // An exit for a profile sample says nothing of the function.
+                    let sampled = self.attention.sample_pending();
+                    if sampled && matches!(entry, NativeEntry::Exited) {
+                        self.note_native_exit();
+                    }
                     chunk
                         .native
-                        .record_entry(!matches!(entry, NativeEntry::Returned(_)));
+                        .record_entry(!matches!(entry, NativeEntry::Returned(_)) && !sampled);
                     match entry {
                         NativeEntry::Declined => {}
                         NativeEntry::Exited => {
@@ -1441,14 +1447,7 @@ impl Vm {
                 self.frames.last_mut().expect("active frame was checked").ip = ip;
                 #[cfg(feature = "metrics")]
                 {
-                    let executed = {
-                        let mut metrics = self.metrics.borrow_mut();
-                        metrics.instructions_executed += 1;
-                        metrics.instructions_executed
-                    };
-                    if executed % profile::PERIOD == 0 {
-                        self.sample_stack();
-                    }
+                    self.metrics.borrow_mut().instructions_executed += 1;
                 }
                 if let InstructionOutcome::Settled =
                     self.execute_instruction(program, chunk, instruction, &mut ip)?
@@ -3048,7 +3047,6 @@ impl Vm {
             native_resources: self.native_resources.clone(),
             #[cfg(feature = "metrics")]
             metrics: self.metrics.clone(),
-            #[cfg(feature = "metrics")]
             profile: self.profile.clone(),
         }
     }
@@ -3079,7 +3077,6 @@ impl Vm {
             native_resources,
             #[cfg(feature = "metrics")]
             metrics,
-            #[cfg(feature = "metrics")]
             profile,
         } = inherited;
         let program = closure.program.clone();
@@ -3125,7 +3122,6 @@ impl Vm {
             shutdown: false,
             #[cfg(feature = "metrics")]
             metrics,
-            #[cfg(feature = "metrics")]
             profile,
         };
         let argument_count = arguments.len();

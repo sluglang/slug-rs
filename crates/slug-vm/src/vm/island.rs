@@ -128,6 +128,8 @@ pub(crate) fn current_island() -> Option<Arc<IslandControl>> {
 const REQUESTED: u8 = 1;
 /// [`Inbox::attention`]: the fork on this island is cancelled.
 const CANCELLED: u8 = 2;
+/// [`Inbox::attention`]: the profiler asks for a sample.
+const SAMPLE: u8 = 4;
 
 std::thread_local! {
     static CURRENT: Arc<Inbox> = Arc::new(Inbox::new());
@@ -246,6 +248,24 @@ impl Inbox {
     #[cfg(feature = "native-hooks")]
     pub(crate) fn attention_flag(&self) -> &AtomicU8 {
         &self.attention
+    }
+
+    /// Asks the VM on this thread for a profile sample. It does not wake the
+    /// thread: one that sleeps has nothing to sample.
+    pub(crate) fn raise_sample(&self) {
+        self.attention.fetch_or(SAMPLE, Ordering::Release);
+    }
+
+    /// Whether a profile sample has been asked for and not yet taken.
+    #[cfg(feature = "native-hooks")]
+    #[inline]
+    pub(crate) fn sample_pending(&self) -> bool {
+        self.attention.load(Ordering::Relaxed) & SAMPLE != 0
+    }
+
+    /// Takes the request for a profile sample, if there is one.
+    pub(crate) fn take_sample_request(&self) -> bool {
+        self.attention.fetch_and(!SAMPLE, Ordering::AcqRel) & SAMPLE != 0
     }
 
     /// Runs the host calls queued so far; whether there were any.
@@ -529,9 +549,6 @@ struct ForkInputs {
     /// The host's arguments, read on the spawner's thread, which owns the
     /// host; `None` without a host.
     configuration: Option<(Vec<String>, Value)>,
-    /// Whether the spawner samples call stacks, so the island does too.
-    #[cfg(feature = "metrics")]
-    profiling: bool,
 }
 
 /// What stays the spawner's while its fork runs: the island touches these
@@ -579,8 +596,6 @@ impl ForkInputs {
             domain: vm.domain,
             variables: vm.variables.island_copy(),
             configuration,
-            #[cfg(feature = "metrics")]
-            profiling: vm.profile.borrow().is_some(),
         };
         let link = ParentLink {
             host: vm.host.clone(),
@@ -591,7 +606,6 @@ impl ForkInputs {
             #[cfg(feature = "metrics")]
             counts: Counts {
                 metrics: vm.metrics.clone(),
-                profile: vm.profile.clone(),
             },
         };
         // The rest is the spawner's, released on its thread.
@@ -609,8 +623,6 @@ impl ForkInputs {
             domain,
             variables,
             configuration,
-            #[cfg(feature = "metrics")]
-            profiling,
         } = self;
         let progress = Rc::new(ProgressDriver::island(
             link.control.clone(),
@@ -647,10 +659,7 @@ impl ForkInputs {
                 native_resources: NativeResourceRegistry::new(),
                 #[cfg(feature = "metrics")]
                 metrics,
-                #[cfg(feature = "metrics")]
-                profile: Rc::new(core::cell::RefCell::new(
-                    profiling.then(alloc::collections::BTreeMap::new),
-                )),
+                profile: None,
             },
             closure,
             Vec::new(),
@@ -740,28 +749,21 @@ fn run(inputs: ForkInputs, link: ParentLink) {
     parent.signal.notify();
 }
 
-/// A spawner's counters and samples, which only its thread touches, kept
-/// while its fork's island counts and samples on its own.
+/// A spawner's counters, which only its thread touches, kept while its
+/// fork's island counts on its own.
 #[cfg(feature = "metrics")]
 struct Counts {
     metrics: Rc<core::cell::RefCell<super::VmMetrics>>,
-    profile: super::profile::Samples,
 }
 
 #[cfg(feature = "metrics")]
 impl Counts {
-    /// Posts the island's counters and samples to the spawner's thread,
-    /// which adds them into its own.
+    /// Posts the island's counters to the spawner's thread, which adds them
+    /// into its own.
     fn merge_from(self, vm: &Vm, parent: &Inbox) {
         let counts = vm.metrics.borrow().clone();
-        let samples = vm.profile.borrow_mut().take();
         parent.post(move || {
             self.metrics.borrow_mut().merge(&counts);
-            if let (Some(into), Some(samples)) = (self.profile.borrow_mut().as_mut(), samples) {
-                for (stack, count) in samples {
-                    *into.entry(stack).or_default() += count;
-                }
-            }
         });
     }
 }
@@ -781,6 +783,9 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn attend(&mut self) -> VmResult<()> {
+        if self.attention.take_sample_request() {
+            self.sample_profile();
+        }
         self.attention.serve_requests();
         match &self.cancel {
             // Raised once: the code then run is what was deferred.

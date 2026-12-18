@@ -23,20 +23,28 @@ SLUG_DUMP_METRICS=1 target/metrics/release/slug program.slug
 A separate target directory keeps the counting build from replacing the
 release executable the timing runners use.
 
-The same build samples where a Slug program spends its instructions when
-`SLUG_PROFILE` names a file. Every 997 instructions it records the Slug call
-stack, and at the end it writes one folded stack and its count per line, the
-input of flame-graph tools such as `inferno-flamegraph`:
+Any `slug` executable on a desktop samples where a Slug program spends its
+time when `SLUG_PROFILE` names a file; no special build is needed. A timer
+asks the VM for a sample every millisecond (`SLUG_PROFILE_PERIOD_US` sets it),
+and the next call, `recur`, or loop back-edge takes it. At the end the run
+writes one folded stack and its microseconds per line, the input of
+flame-graph tools such as `inferno-flamegraph`:
 
 ```sh
-SLUG_PROFILE=out.folded target/metrics/release/slug program.slug
+SLUG_PROFILE=out.folded slug program.slug
 ```
 
 Each frame is a function, named `module:line` by the line its code starts
 on; the last entry of a stack is the line the innermost function was
-running. A native profiler sees only the VM's dispatch loop, so this is how
-to find the Slug code to change. Counts are instructions, not time: a native
-call or a large copy counts as one.
+running. The native tier stays on, and time in compiled code is marked
+`[native tier]`. A line ends in `(unattributed)` for time that passed with no
+check to take a sample, such as a host call or a wait: it is shown as a gap
+under the stack the VM was in when it next looked, not charged to a line.
+
+Samples are taken at calls and `recur`s, so inside an interpreted loop the
+line is where the `recur` sends control, not where the work was. Forks are not
+sampled yet, and a program that is killed, as by a signal, writes nothing.
+The design is in `docs/decisions/2026-12-17-timer-sampled-profiler.md`.
 
 `make bench-source` builds the profile-guided `slug` executable (see
 [Profile-guided builds](#profile-guided-builds)) and runs
