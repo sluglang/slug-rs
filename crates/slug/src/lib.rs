@@ -11,6 +11,8 @@ mod documentation;
 mod fixture;
 mod host;
 pub mod init;
+#[cfg(feature = "threads")]
+pub mod profile;
 mod report;
 mod server;
 

@@ -24,7 +24,20 @@ A separate target directory keeps the counting build from replacing the
 release executable the timing runners use.
 
 Any `slug` executable on a desktop samples where a Slug program spends its
-time when `SLUG_PROFILE` names a file; no special build is needed. A timer
+time; no special build is needed. `slug profile` runs a program and writes a
+pprof file, read by `go tool pprof` and the viewers that take it, and prints
+a short summary of where the time went, as the states it was in and the
+functions with the most of it, to standard error:
+
+```sh
+slug profile [-o profile.pprof] [--period-us 1000] program.slug [arguments...]
+```
+
+The pprof file has two values for each stack, the samples and the nanoseconds,
+and labels each with its `state`: `interpreted`, `native tier`, `host`,
+`import`, `idle`, or `unattributed`.
+
+A lower-level output is folded stacks, which `SLUG_PROFILE` asks for. A timer
 asks the VM for a sample every millisecond (`SLUG_PROFILE_PERIOD_US` sets it),
 and the next call, `recur`, or loop back-edge takes it. At the end the run
 writes one folded stack and its microseconds per line, the input of
@@ -34,9 +47,10 @@ flame-graph tools such as `inferno-flamegraph`:
 SLUG_PROFILE=out.folded slug program.slug
 ```
 
-Each frame is a function, named `module:line` by the line its code starts
-on; the last entry of a stack is the line the innermost function was
-running. The native tier stays on, and time in compiled code is marked
+Each frame is a function, named `module.function:line` by the name a `val`
+gave it and the line its code starts on; the last entry of a stack is the
+line the innermost function was running. A function nothing names is
+`<fn #N>`, and one named like an earlier one, as an overload is, `name #N`. The native tier stays on, and time in compiled code is marked
 `[native tier]`.
 
 Some work has no check inside it. When a request for a sample arrives during

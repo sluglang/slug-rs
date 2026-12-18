@@ -73,7 +73,9 @@ impl Compiler {
                     .claim_hoisted(name)
                     .unwrap_or_else(|| state.declare(name.clone(), *mutable, true))
             });
+        self.function_name = callable_name.cloned();
         self.expression(state, value)?;
+        self.function_name = None;
         self.emit_checks(state, &declaration_span, |place| {
             matches!(place, CheckPlace::Binding(_))
         })?;

@@ -417,6 +417,7 @@ fn main() -> ExitCode {
         Some(command @ ("init" | "add" | "remove" | "deps" | "repo")) => {
             dependency_command(command, &remaining.collect::<Vec<_>>(), json)
         }
+        Some("profile") => profile_command(&mut remaining, json, allow_unexported),
         Some("report") => {
             let (Some(path), None) = (remaining.next(), remaining.next()) else {
                 eprint_startup_error(
@@ -456,7 +457,7 @@ fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool)
     if !run
         && matches!(
             target,
-            "compile" | "pack" | "init" | "add" | "remove" | "deps" | "repo" | "report"
+            "compile" | "pack" | "init" | "add" | "remove" | "deps" | "repo" | "report" | "profile"
         )
     {
         return fail(format!(
@@ -684,7 +685,7 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} add name|archive name|archive...\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} add name|archive name|archive...\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n  {executable} profile [-o file.pprof] [--period-us n] program [arguments...]\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS
@@ -1409,16 +1410,12 @@ fn execute(
     program.set_module_name(entry_module);
     register_native_modules(&mut vm);
     #[cfg(feature = "threads")]
-    let profile_path = std::env::var_os("SLUG_PROFILE");
+    let profile = profile_request();
     #[cfg(feature = "threads")]
-    if profile_path.is_some() {
+    if let Some(request) = &profile {
         let mut config = slug_vm::ProfileConfig::default();
-        if let Some(micros) = std::env::var("SLUG_PROFILE_PERIOD_US")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|micros| *micros > 0)
-        {
-            config.period = std::time::Duration::from_micros(micros);
+        if let Some(period) = request.period {
+            config.period = period;
         }
         vm.enable_profile(config);
     }
@@ -1430,8 +1427,8 @@ fn execute(
         eprintln!("{:#?}", vm.metrics());
     }
     #[cfg(feature = "threads")]
-    if let (Some(path), Some(report)) = (profile_path, vm.take_profile()) {
-        write_profile(&path, &report);
+    if let (Some(request), Some(report)) = (profile, vm.take_profile()) {
+        write_profile(&request, &report);
     }
     match outcome {
         Ok(result) => {
@@ -1447,59 +1444,143 @@ fn execute(
     }
 }
 
-/// Writes the sampled stacks as folded stacks, one `stack microseconds` a
-/// line, the input of flame-graph tools.
+/// Without threads there is no timer, and so no profiler.
+#[cfg(not(feature = "threads"))]
+fn profile_command(
+    _remaining: &mut std::iter::Peekable<std::vec::IntoIter<String>>,
+    json: bool,
+    _allow_unexported: bool,
+) -> ExitCode {
+    eprint_startup_error(
+        "usage",
+        "profile",
+        "this build has no profiler: it needs threads".into(),
+        json,
+    );
+    ExitCode::from(1)
+}
+
+/// What a run is asked to write of its profile.
 #[cfg(feature = "threads")]
-fn write_profile(path: &std::ffi::OsStr, report: &slug_vm::ProfileReport) {
-    use slug_vm::ProfileState;
-    use std::fmt::Write as _;
-    let function = |index: u32| {
-        let frame = &report.frames[index as usize];
-        match frame.line {
-            Some(line) => format!("{}:{line}", frame.module),
-            None => format!("{}:?", frame.module),
+#[derive(Default)]
+struct ProfileRequest {
+    /// Folded stacks, for flame-graph tools (`SLUG_PROFILE`).
+    folded: Option<std::ffi::OsString>,
+    /// A pprof file (`slug profile`).
+    pprof: Option<std::ffi::OsString>,
+    /// Whether to print the short summary to standard error.
+    summary: bool,
+    period: Option<std::time::Duration>,
+}
+
+/// Set by `slug profile`, before the program is run.
+#[cfg(feature = "threads")]
+static PROFILE_COMMAND: std::sync::OnceLock<ProfileRequest> = std::sync::OnceLock::new();
+
+/// The profile a run is asked for: by `slug profile`, else by the
+/// `SLUG_PROFILE` environment variable.
+#[cfg(feature = "threads")]
+fn profile_request() -> Option<ProfileRequest> {
+    if let Some(command) = PROFILE_COMMAND.get() {
+        return Some(ProfileRequest {
+            folded: command.folded.clone(),
+            pprof: command.pprof.clone(),
+            summary: command.summary,
+            period: command.period,
+        });
+    }
+    let folded = std::env::var_os("SLUG_PROFILE")?;
+    Some(ProfileRequest {
+        folded: Some(folded),
+        pprof: None,
+        summary: false,
+        period: std::env::var("SLUG_PROFILE_PERIOD_US")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .filter(|micros| *micros > 0)
+            .map(std::time::Duration::from_micros),
+    })
+}
+
+/// Writes the files a profile was asked for, and prints its summary.
+#[cfg(feature = "threads")]
+fn write_profile(request: &ProfileRequest, report: &slug_vm::ProfileReport) {
+    let write = |path: &std::ffi::OsStr, bytes: Vec<u8>| {
+        if let Err(error) = std::fs::write(path, bytes) {
+            eprintln!(
+                "slug: cannot write the profile {}: {error}",
+                path.to_string_lossy()
+            );
         }
     };
-    let mut text = String::new();
-    for stack in &report.stacks {
-        let mut names: Vec<String> = Vec::new();
-        if stack.truncated {
-            names.push("(truncated)".into());
-        }
-        names.extend(stack.frames.iter().map(|&index| function(index)));
-        if let Some(&innermost) = stack.frames.last() {
-            let module = &report.frames[innermost as usize].module;
-            let line = stack
-                .line
-                .map_or_else(|| "?".into(), |line| line.to_string());
-            let tier = if stack.state == ProfileState::Native {
-                " [native tier]"
-            } else {
-                ""
-            };
-            names.push(format!("{module}:{line}{tier}"));
-        }
-        let name = stack
-            .name
-            .map(|index| report.names[index as usize].as_str());
-        match (stack.state, name) {
-            (ProfileState::Foreign, Some(name)) => names.push(format!("[host] {name}")),
-            (ProfileState::Import, Some(name)) => names.push(format!("[import] {name}")),
-            (ProfileState::Idle, _) => names.push("(idle)".into()),
-            (ProfileState::Unattributed, _) => names.push("(unattributed)".into()),
-            _ => {}
-        }
-        let _ = writeln!(text, "{} {}", names.join(";"), stack.nanos / 1000);
+    if let Some(path) = &request.folded {
+        write(path, slug::profile::folded(report).into_bytes());
     }
-    if report.overflow_nanos > 0 {
-        let _ = writeln!(text, "(other stacks) {}", report.overflow_nanos / 1000);
+    if let Some(path) = &request.pprof {
+        write(path, slug::profile::pprof(report));
     }
-    if let Err(error) = std::fs::write(path, text) {
-        eprintln!(
-            "slug: cannot write the profile {}: {error}",
-            path.to_string_lossy()
-        );
+    if request.summary {
+        eprint!("{}", slug::profile::summary(report));
+        if let Some(path) = &request.pprof {
+            eprintln!("wrote {}", path.to_string_lossy());
+        }
     }
+}
+
+/// `slug profile [-o file] [--period-us n] program [arguments...]`: runs
+/// the program as `slug` would, and writes where its time went: a pprof file
+/// and a short summary on standard error.
+#[cfg(feature = "threads")]
+fn profile_command(
+    remaining: &mut std::iter::Peekable<std::vec::IntoIter<String>>,
+    json: bool,
+    allow_unexported: bool,
+) -> ExitCode {
+    let fail = |message: String| {
+        eprint_startup_error("usage", "profile", message, json);
+        ExitCode::from(1)
+    };
+    let mut request = ProfileRequest {
+        pprof: Some("profile.pprof".into()),
+        summary: true,
+        ..ProfileRequest::default()
+    };
+    while let Some(option) = remaining.peek().cloned() {
+        match option.as_str() {
+            "-o" | "--output" => {
+                remaining.next();
+                let Some(path) = remaining.next() else {
+                    return fail(format!("{option} requires a file"));
+                };
+                request.pprof = Some(path.into());
+            }
+            "--period-us" => {
+                remaining.next();
+                let Some(micros) = remaining
+                    .next()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .filter(|micros| *micros > 0)
+                else {
+                    return fail("--period-us requires a number of microseconds".into());
+                };
+                request.period = Some(std::time::Duration::from_micros(micros));
+            }
+            _ => break,
+        }
+    }
+    let Some(target) = remaining.next() else {
+        return fail("profile requires a program to run".into());
+    };
+    if target.contains("://") {
+        return fail("profile runs a local program: fetch it first".into());
+    }
+    let _ = PROFILE_COMMAND.set(request);
+    run_entry(
+        &target,
+        &remaining.collect::<Vec<_>>(),
+        json,
+        allow_unexported,
+    )
 }
 
 /// The process's exit status: the number `main` returned, when it returned

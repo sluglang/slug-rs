@@ -157,3 +157,68 @@ select { after 120 }\n";
         "{imports} us importing of {total}: {profile}"
     );
 }
+
+#[test]
+fn the_profile_command_writes_pprof_and_a_summary_and_leaves_the_output_alone() {
+    let program = fixture_path("profile-command");
+    let output_file = std::env::temp_dir().join(format!(
+        "slug-cli-profile-command-{}.pprof",
+        std::process::id()
+    ));
+    let source = busy(2_000_000);
+    fs::write(&program, &source).expect("write fixture");
+    let _ = fs::remove_file(&output_file);
+    let plain = slug()
+        .env("SLUG_NATIVE", "off")
+        .arg(&program)
+        .output()
+        .expect("run slug");
+    let profiled = slug()
+        .env("SLUG_NATIVE", "off")
+        .args(["profile", "--period-us", "500", "-o"])
+        .arg(&output_file)
+        .arg(&program)
+        .output()
+        .expect("run slug profile");
+    fs::remove_file(&program).expect("remove fixture");
+    let pprof = fs::read(&output_file).unwrap_or_default();
+    let _ = fs::remove_file(&output_file);
+
+    assert!(profiled.status.success());
+    assert_eq!(profiled.stdout, plain.stdout);
+    let summary = String::from_utf8(profiled.stderr).expect("stderr is UTF-8");
+    assert!(summary.starts_with("profile: "), "{summary}");
+    assert!(summary.contains("own time:"), "{summary}");
+    // The function is named as its `val` names it.
+    assert!(summary.contains(".work (line 1)"), "{summary}");
+    assert!(summary.contains("wrote "), "{summary}");
+    // A pprof file: its strings, among them the function's name.
+    assert!(
+        pprof
+            .windows(b".work".len())
+            .any(|window| window == b".work"),
+        "{} bytes",
+        pprof.len()
+    );
+}
+
+#[test]
+fn the_profile_command_refuses_what_it_cannot_run() {
+    for (arguments, message) in [
+        (vec!["profile"], "profile requires a program to run"),
+        (vec!["profile", "-o"], "-o requires a file"),
+        (
+            vec!["profile", "--period-us", "x", "p.slug"],
+            "--period-us requires a number",
+        ),
+        (
+            vec!["profile", "https://example.test/app.clutch"],
+            "profile runs a local program",
+        ),
+    ] {
+        let output = slug().args(&arguments).output().expect("run slug profile");
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{arguments:?}: {stderr}");
+    }
+}

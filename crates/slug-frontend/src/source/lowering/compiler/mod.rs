@@ -44,6 +44,11 @@ pub(super) struct Compiler {
     path: String,
     expressions: Vec<Expr>,
     chunks: Vec<Chunk>,
+    /// The name a `val` gives the function literal about to be compiled,
+    /// taken by it so a nested function does not share it.
+    function_name: Option<String>,
+    /// The names chunks have taken: a program names each only once.
+    chunk_names: HashSet<String>,
     globals: HashMap<String, bool>,
     /// What each imported module exports, for an error about an unknown name.
     import_exports: BTreeMap<String, Vec<String>>,
@@ -146,6 +151,8 @@ impl Compiler {
             path: path.into(),
             expressions,
             chunks: Vec::new(),
+            function_name: None,
+            chunk_names: HashSet::new(),
             globals,
             callable_globals,
             module_functions,

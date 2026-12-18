@@ -416,6 +416,7 @@ impl Compiler {
         else {
             unreachable!("compile_function_literal compiles a `Function` expression");
         };
+        let declared = self.function_name.take();
         for parameter in parameters {
             self.tags(state, &parameter.tags, None, &expression.span)?;
         }
@@ -441,7 +442,16 @@ impl Compiler {
             })
             .collect();
         let index = self.chunks.len();
-        chunk.name = format!("<fn #{index}>");
+        // A function a `val` names takes its name, so a trace or a profile
+        // says which it is. A program names a chunk once, so the next of the
+        // name, an overload or a local of the same name elsewhere, is told
+        // apart by its number, as is a function nothing names. `main` is the
+        // module's own.
+        chunk.name = match declared {
+            Some(name) if name != "main" && self.chunk_names.insert(name.clone()) => name,
+            Some(name) => format!("{name} #{index}"),
+            None => format!("<fn #{index}>"),
+        };
         self.chunks.push(chunk);
         state.emit(
             Op::MakeClosure {

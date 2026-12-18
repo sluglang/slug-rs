@@ -2,13 +2,20 @@
 
 ## Unreleased
 
-- `SLUG_PROFILE=file slug program.slug` profiles any program, in any desktop
-  build, by time: a timer samples the call stack, native-tier code included,
-  and the output is folded stacks in microseconds. It replaces the instruction
-  sampler that needed a `metrics` build and could not see compiled code.
-  Host functions, `import`s, and waits are named in it, and time that no
-  check saw is reported as unattributed
+- `slug profile program.slug` profiles a program, in any desktop build, by
+  time: a timer samples the call stack, native-tier code included. It writes a
+  pprof file (`-o`, `profile.pprof` by default) for `go tool pprof` and the
+  viewers that read it, and prints a short summary of where the time went to
+  standard error. Host functions, `import`s, and waits are named in it, and
+  time that no check saw is reported as unattributed.
+  `SLUG_PROFILE=file` writes folded stacks, in microseconds, for flame-graph
+  tools. It replaces the instruction sampler that needed a `metrics` build and
+  could not see compiled code
   ([decision](docs/decisions/2026-12-17-timer-sampled-profiler.md)).
+- A function a `val` names is named in error traces and profiles:
+  `in divide`, not `in <fn #3>`. A function nothing names stays `<fn #N>`, and
+  one that takes a name an earlier function has, an overload or a local of
+  the same name elsewhere, is `name #N`.
 - Importing a module that is already loaded no longer reads its source again,
   which made each `sqlite.query` and `sqlite.exec` pay for it.
 - `slug add` says which clutches the ones it added use, and how to pin them,

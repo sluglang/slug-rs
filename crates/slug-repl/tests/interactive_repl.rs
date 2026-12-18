@@ -280,7 +280,7 @@ fn repl_renders_runtime_details_from_the_protocol_diagnostic() {
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(stderr.contains("runtime error (divide_by_zero): division by zero"));
     assert!(stderr.contains("--> <interactive:s1>:1:22"));
-    assert!(stderr.contains("at <fn #0> (<interactive:s1>:1:20)"));
+    assert!(stderr.contains("at inner (<interactive:s1>:1:20)"));
 }
 
 #[test]

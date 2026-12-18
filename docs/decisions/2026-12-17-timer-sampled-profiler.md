@@ -47,18 +47,25 @@ function's native-tier record.
 **Where time goes.** A sample is in one of these states: interpreted Slug,
 native-tier Slug, a native function (the leaf names it), loading a module, idle
 (waiting for I/O, a timer, or a channel), or unattributed. Where the VM hands
-control to the host or to a long operation, it reads the clock before and
-after and charges the elapsed time at once, to the caller's stack, with a leaf
-naming the operation. Idle time is its own state, not time on the next
-function. Native code records that it was native when it leaves for a sample.
+control to the host or to a long operation (a native function, an `import`,
+a wait), it notes whether a sample request arrived while it ran. If one did,
+that sample is the operation's: its whole time is charged to the caller's
+stack with a leaf naming it, and the innermost operation is the one named, so
+nested ones are not counted twice. Nothing is timed per call. Idle time is its
+own state, with no function above it, not time on the next function. Native
+code records that it was native when it leaves for a sample.
 
 **A missing boundary shows.** The timer stamps each request. A sample taken
 long after its request, and not covered by a timed boundary, is reported as
 unattributed under the stack that took it, so work that has no safe point
 appears as a visible gap, not as time on a line.
 
-**Names.** The compiler records a function's name, and the module and line it
-starts on, as metadata tables. Instructions do not change.
+**Names.** A function a `val` names takes that name as its chunk's name, so
+error traces and profiles say `divide`, not `<fn #3>`; the chunk already holds
+the line it starts on and its module's name. A program names a chunk once, so
+the second function of a name, an overload or a local of the same name, is
+`name #N`; a function nothing names stays `<fn #N>`, and `main` is the
+module's. Instructions and the bytecode format do not change.
 
 **Data and output.** The VM keeps a bounded profile: a limit on distinct
 stacks, with the rest folded into one entry. The `slug` executable writes it
@@ -78,19 +85,25 @@ The `metrics` feature keeps the VM's internal counters and stays separate.
 Builds without threads, the embedded ones, leave profiling out, since the
 timer is a thread.
 
+**Command line.** `slug profile [-o file.pprof] [--period-us n] program
+[arguments...]` runs a program as `slug` would and writes the pprof file
+(`profile.pprof` by default) and the summary, on standard error. `SLUG_PROFILE`
+stays as the low-level output, folded stacks for flame-graph tools.
+
 **Left for the implementation to settle (the feature question is closed: desktop
 builds always include profiling):**
 
-- The command-line surface: a flag, or `SLUG_PROFILE`.
 - Forks, which need a timer for each island; blocking and contention
   profiles; and sampling by native stack, which would see inside compiled
   code. None is needed for the first version.
 
 ## Consequences
 
-`SLUG_PROFILE` and its folded-stack output in `docs/engineering/benchmarking.md`
-are replaced when this lands. The instruction-counting sampler under `metrics`
-is removed; the counters stay.
+`SLUG_PROFILE` keeps writing folded stacks, now sampled by time, with function
+names; `slug profile` is how a developer or an agent asks for a profile. The
+instruction-counting sampler under `metrics` is removed; the counters stay.
+Error traces name functions, so text that expected `<fn #N>` for a named
+function changes.
 
 The tier's exit accounting and the places the VM times (native functions,
 module loading, waiting) must stay aligned with the profiler, and a new
@@ -103,5 +116,6 @@ measured on both.
 
 ## Migration
 
-None for Slug programs or bytecode. Anything that reads the folded output of
-`SLUG_PROFILE` needs the pprof file instead.
+None for Slug programs or bytecode. Anything that matched `<fn #N>` in an error
+trace for a function a `val` names sees its name instead. Frames in the folded
+output are `module.function:line`, not `module:line`.
