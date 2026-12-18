@@ -67,18 +67,20 @@ own time and with their callees, for agents and for the terminal. The VM
 exposes the data, not a format. Analysis beyond that is left to tools that read
 pprof.
 
-**Cost.** Compiled out, profiling adds nothing. Available and not enabled, it
-should be indistinguishable from noise and at most 1%. Sampling at the default
-rate of 1 ms should stay under 5% on representative workloads. These are
-targets to check with the interleaved comparison in
-`docs/engineering/benchmarking.md`, not results. The `metrics` feature keeps
-the VM's internal counters and stays separate.
+**Cost.** Profiling is built into desktop builds and off until requested.
+Available and not enabled, it must stay indistinguishable from noise and at
+most 1%. On 2026-12-17 the spike's hooks, on the code at `dfef458c`, measured
+0.997x (tuned) and 0.992x (hold-out) against it in an interleaved,
+profile-guided `make bench-ab` of seven rounds, so none of the 25 workloads was
+outside its own spread. Sampling at the default rate of 1 ms should stay under
+5% on representative workloads, which the implementation checks the same way.
+The `metrics` feature keeps the VM's internal counters and stays separate.
+Builds without threads, the embedded ones, leave profiling out, since the
+timer is a thread.
 
-**Left for the implementation to settle:**
+**Left for the implementation to settle (the feature question is closed: desktop
+builds always include profiling):**
 
-- Whether profiling is a Cargo feature, and so absent from a build, or always
-  present on desktop. The deciding measurement is the cost of it being
-  available and not enabled.
 - The command-line surface: a flag, or `SLUG_PROFILE`.
 - Forks, which need a timer for each island; blocking and contention
   profiles; and sampling by native stack, which would see inside compiled
