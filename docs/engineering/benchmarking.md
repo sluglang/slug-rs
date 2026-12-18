@@ -37,13 +37,23 @@ SLUG_PROFILE=out.folded slug program.slug
 Each frame is a function, named `module:line` by the line its code starts
 on; the last entry of a stack is the line the innermost function was
 running. The native tier stays on, and time in compiled code is marked
-`[native tier]`. A line ends in `(unattributed)` for time that passed with no
-check to take a sample, such as a host call or a wait: it is shown as a gap
-under the stack the VM was in when it next looked, not charged to a line.
+`[native tier]`.
+
+Some work has no check inside it. When a request for a sample arrives during
+a call into the host, an `import`, or a wait, that sample is the call's: the
+stack ends in `[host] slug.db.sqlite.statement.stepRaw` or
+`[import] slug.string`, and a wait is the entry `(idle)`, with no function
+above it. A line ends in `(unattributed)` for time that passed with no check
+and no such call to explain it: a gap, under the stack the VM was in when it
+next looked, not charged to a line.
 
 Samples are taken at calls and `recur`s, so inside an interpreted loop the
-line is where the `recur` sends control, not where the work was. Forks are not
-sampled yet, and a program that is killed, as by a signal, writes nothing.
+line is where the `recur` sends control, not where the work was. A call into
+the host that a native-tier function makes is charged to the stack where the
+VM next looks, which is usually that function. The time an `import` spends
+compiling a module for the first time, before its code runs, is not
+explained, and shows as `(unattributed)`. Forks are not sampled yet, and a
+program that is killed, as by a signal, writes nothing.
 The design is in `docs/decisions/2026-12-17-timer-sampled-profiler.md`.
 
 `make bench-source` builds the profile-guided `slug` executable (see

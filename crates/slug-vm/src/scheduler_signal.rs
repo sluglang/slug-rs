@@ -90,6 +90,7 @@ impl BlockingProgressWaiter {
         if signal.snapshot() != observed {
             return;
         }
+        let watch = crate::vm::profile::idle_watch();
         if let Some(timeout) = timeout {
             drop(
                 self.state
@@ -105,5 +106,6 @@ impl BlockingProgressWaiter {
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
             );
         }
+        crate::vm::profile::idle_done(watch);
     }
 }

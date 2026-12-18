@@ -115,3 +115,80 @@ fn profiling_does_not_change_the_result() {
     assert!(vm.take_profile().is_some());
     assert!(vm.take_profile().is_none());
 }
+
+fn slow(call: &mut NativeCall<'_>) -> NativeStatus {
+    std::thread::sleep(Duration::from_millis(60));
+    call.return_value(NativeOwnedValue::integer(7))
+}
+
+fn profiled(
+    config: ProfileConfig,
+    source: &str,
+    natives: Vec<slug_vm::NativeFunction>,
+) -> slug_vm::ProfileReport {
+    let program = compile("boundary.slug", source).expect("compile");
+    let mut vm = Vm::new();
+    for native in natives {
+        vm.define_native(native).expect("a native is defined once");
+    }
+    vm.enable_profile(config);
+    vm.run_program(&program).expect("run");
+    vm.take_profile().expect("profile")
+}
+
+#[test]
+fn a_slow_host_function_is_attributed_to_itself() {
+    let module = NativeModule::new("test.slow", ()).unwrap();
+    let native = module
+        .function("slowly", NativeArity::Exact(0), slow)
+        .unwrap();
+    let report = profiled(
+        ProfileConfig::default(),
+        "val work = fn():num {\n    slowly() as num\n}\nwork()\n",
+        vec![native],
+    );
+    let foreign: Vec<_> = report
+        .stacks
+        .iter()
+        .filter(|stack| stack.state == ProfileState::Foreign)
+        .collect();
+    assert!(!foreign.is_empty(), "{report:#?}");
+    for stack in &foreign {
+        let name = stack.name.expect("a host function has a name");
+        assert!(
+            report.names[name as usize].ends_with("slowly"),
+            "{report:#?}"
+        );
+    }
+    // The call is nearly all of the run, and the stack it is under is the
+    // function that called it.
+    let spent: u64 = foreign.iter().map(|stack| stack.nanos).sum();
+    let total: u64 = report.stacks.iter().map(|stack| stack.nanos).sum();
+    assert!(spent * 10 >= total * 8, "{spent} of {total}: {report:#?}");
+    assert!(foreign.iter().all(|stack| !stack.frames.is_empty()));
+}
+
+#[test]
+fn a_wait_is_idle_and_not_charged_to_what_runs_next() {
+    let report = profiled(
+        ProfileConfig::default(),
+        "val after_wait = fn():num {\n    1 + 1\n}\nselect { after 60 }\nafter_wait()\n",
+        Vec::new(),
+    );
+    let idle: u64 = nanos(&report, ProfileState::Idle);
+    let total: u64 = report.stacks.iter().map(|stack| stack.nanos).sum();
+    assert!(idle * 10 >= total * 8, "{idle} of {total}: {report:#?}");
+    // It has no stack to blame: nothing waited in a function.
+    assert!(
+        report
+            .stacks
+            .iter()
+            .filter(|stack| stack.state == ProfileState::Idle)
+            .all(|stack| stack.frames.is_empty())
+    );
+    // And what ran afterwards is not charged the wait.
+    assert!(
+        nanos(&report, ProfileState::Interpreted) < total / 5,
+        "{report:#?}"
+    );
+}

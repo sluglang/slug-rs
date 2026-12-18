@@ -1479,8 +1479,15 @@ fn write_profile(path: &std::ffi::OsStr, report: &slug_vm::ProfileReport) {
             };
             names.push(format!("{module}:{line}{tier}"));
         }
-        if stack.state == ProfileState::Unattributed {
-            names.push("(unattributed)".into());
+        let name = stack
+            .name
+            .map(|index| report.names[index as usize].as_str());
+        match (stack.state, name) {
+            (ProfileState::Foreign, Some(name)) => names.push(format!("[host] {name}")),
+            (ProfileState::Import, Some(name)) => names.push(format!("[import] {name}")),
+            (ProfileState::Idle, _) => names.push("(idle)".into()),
+            (ProfileState::Unattributed, _) => names.push("(unattributed)".into()),
+            _ => {}
         }
         let _ = writeln!(text, "{} {}", names.join(";"), stack.nanos / 1000);
     }

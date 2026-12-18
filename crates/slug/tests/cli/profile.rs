@@ -115,15 +115,45 @@ fn a_native_loop_stays_native_while_it_is_profiled() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let total = micros(&profile, |_| true);
-    let native = micros(&profile, |line| {
-        line.split(' ')
-            .rev()
-            .nth(1)
-            .is_some_and(|stack| stack.ends_with("[native"))
-            || line.contains("[native tier]")
+    let native = micros(&profile, |line| line.contains("[native tier]"));
+    // Time nobody saw is a gap in the profile, not interpreted time: a loaded
+    // machine delays the timer, and it says nothing of the tier.
+    let interpreted = micros(&profile, |line| {
+        !line.contains("[native tier]") && !line.contains("(unattributed)")
     });
     // Profiling would settle the loop into the interpreter if its exits for
-    // samples counted against it, and then none of it would be native.
-    assert!(native * 10 >= total * 8, "{native} of {total}: {profile}");
+    // samples counted against it, and then almost none of it would be native.
+    assert!(
+        native >= interpreted * 4 && native > 0,
+        "{native} us native, {interpreted} us interpreted: {profile}"
+    );
+}
+
+#[test]
+fn imports_and_waits_are_their_own_entries() {
+    let source = "val once = fn():num {\n\
+    val m = import(\"slug.string\")\n\
+    1\n\
+}\n\
+val many = fn(n:num, acc:num):num {\n\
+    if (n == 0) { acc } else { recur(n - 1, acc + once()) }\n\
+}\n\
+println(many(20000, 0))\n\
+select { after 120 }\n";
+    let (output, profile) = run_profiled("states", source, "off");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let total = micros(&profile, |_| true);
+    let imports = micros(&profile, |line| line.contains(";[import] slug.string "));
+    let idle = micros(&profile, |line| line.starts_with("(idle) "));
+    // The wait is idle time with no function above it, and the imports are
+    // named, whatever the line that ran next.
+    assert!(idle >= 100_000, "{idle} us idle: {profile}");
+    assert!(
+        imports * 10 >= (total - idle) * 5,
+        "{imports} us importing of {total}: {profile}"
+    );
 }
