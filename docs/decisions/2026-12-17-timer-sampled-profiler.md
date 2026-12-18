@@ -1,0 +1,105 @@
+# Timer-sampled profiler
+
+Status: Proposed
+
+## Context
+
+`SLUG_PROFILE` exists only in `metrics` builds. It records the Slug call stack
+every 997 interpreted instructions, which has three faults found by trying it
+on a real application:
+
+- It cannot see native-tier code, which neither counts instructions nor
+  samples, and the tier is on by default. A hot loop showed 320 thousand of
+  142 million instructions; an SQLite-backed web app's startup showed 281
+  million of 914 million.
+- Instructions are not time. A native call, a module load, or a large copy
+  counts as one.
+- It exists only in builds made from a checkout, so developers working in the
+  language cannot use it.
+
+A throwaway spike replaced the counter with a timer thread that raises a flag
+the VM already checks, and takes the sample at the next safe point. On release
+builds, with the native tier on, sampling every 1 ms cost under 2% on loops
+and recursion and nothing measurable on the web app's startup; every 0.1 ms
+cost 3 to 9%. Two findings shape this record:
+
+- The tier stops running a function natively when most of its entries exit
+  early. Sample exits must not count, or sampling every 1 ms made a loop 55%
+  slower and every 0.1 ms made it 7 times slower.
+- A sample is charged to the next safe point, so work that has none is charged
+  to the wrong line. The spike put 30% of the web app's time on the first
+  line of `sqlite.prepare`. It was `import`, which re-read the module's source
+  on every call, and timing `import` where it returned moved the 30% onto it.
+
+## Decision
+
+Profiling is a capability of the VM and its host, not of the language or of
+compiled programs. The instruction set and the bytecode format do not change,
+and no instruction exists to profile. The same compiled program runs with and
+without profiling, and profiling never turns the native tier off.
+
+**Collection.** A timer raises a sample request on the VM's attention flag.
+The next safe point, in the interpreter or in native code that has left to it,
+records the Slug call stack weighted by the time since the previous sample,
+read from a clock, not counted in ticks. Sample exits do not count against a
+function's native-tier record.
+
+**Where time goes.** A sample is in one of these states: interpreted Slug,
+native-tier Slug, a native function (the leaf names it), loading a module, idle
+(waiting for I/O, a timer, or a channel), or unattributed. Where the VM hands
+control to the host or to a long operation, it reads the clock before and
+after and charges the elapsed time at once, to the caller's stack, with a leaf
+naming the operation. Idle time is its own state, not time on the next
+function. Native code records that it was native when it leaves for a sample.
+
+**A missing boundary shows.** The timer stamps each request. A sample taken
+long after its request, and not covered by a timed boundary, is reported as
+unattributed under the stack that took it, so work that has no safe point
+appears as a visible gap, not as time on a line.
+
+**Names.** The compiler records a function's name, and the module and line it
+starts on, as metadata tables. Instructions do not change.
+
+**Data and output.** The VM keeps a bounded profile: a limit on distinct
+stacks, with the rest folded into one entry. The `slug` executable writes it
+as a pprof profile, and as a short text summary of the top functions by their
+own time and with their callees, for agents and for the terminal. The VM
+exposes the data, not a format. Analysis beyond that is left to tools that read
+pprof.
+
+**Cost.** Compiled out, profiling adds nothing. Available and not enabled, it
+should be indistinguishable from noise and at most 1%. Sampling at the default
+rate of 1 ms should stay under 5% on representative workloads. These are
+targets to check with the interleaved comparison in
+`docs/engineering/benchmarking.md`, not results. The `metrics` feature keeps
+the VM's internal counters and stays separate.
+
+**Left for the implementation to settle:**
+
+- Whether profiling is a Cargo feature, and so absent from a build, or always
+  present on desktop. The deciding measurement is the cost of it being
+  available and not enabled.
+- The command-line surface: a flag, or `SLUG_PROFILE`.
+- Forks, which need a timer for each island; blocking and contention
+  profiles; and sampling by native stack, which would see inside compiled
+  code. None is needed for the first version.
+
+## Consequences
+
+`SLUG_PROFILE` and its folded-stack output in `docs/engineering/benchmarking.md`
+are replaced when this lands. The instruction-counting sampler under `metrics`
+is removed; the counters stay.
+
+The tier's exit accounting and the places the VM times (native functions,
+module loading, waiting) must stay aligned with the profiler, and a new
+operation that can run long without a safe point needs a timed boundary or
+shows as unattributed. The unattributed state is how that is noticed.
+
+Samples taken from native code leave it, so a profile perturbs a native-heavy
+program slightly more than an interpreted one; the cost targets above are
+measured on both.
+
+## Migration
+
+None for Slug programs or bytecode. Anything that reads the folded output of
+`SLUG_PROFILE` needs the pprof file instead.
