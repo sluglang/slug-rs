@@ -191,12 +191,16 @@ impl Vm {
                     ),
                 ));
             };
+            let watch = self.profile_watch();
             let loaded = self.load_module(
                 &name,
                 "import",
                 || host.import_initialized(importer, &name),
                 || host.import_module(importer, &name),
             )?;
+            self.profile_done(watch, super::profile::Boundary::Import, || {
+                String::from(&*name)
+            });
             let instance =
                 loaded.map_err(|error| self.import_error(&error, self.owned_span(None)))?;
             let Value::Map(module_exports) = instance.exports else {

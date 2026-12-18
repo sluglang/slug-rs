@@ -1184,7 +1184,7 @@ fn reports_uncaught_throws_with_their_source_location_and_call_frames() {
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(stderr.starts_with("slug: runtime error: uncaught throw: [\"bad\", 7]\n"));
     assert!(stderr.contains(&format!("    --> {}:2:1\n", path.display())));
-    assert!(stderr.contains(&format!("\n  in <fn #0> at {}:4:", path.display())));
+    assert!(stderr.contains(&format!("\n  in fail at {}:4:", path.display())));
     assert!(
         stderr.ends_with("\n  in main\n  = code: thrown\n"),
         "{stderr}"
@@ -1212,7 +1212,7 @@ fn renders_active_error_stacktraces_with_recursive_causes() {
     let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
     assert!(stdout.starts_with("runtime error: uncaught throw: replacement\n"));
     assert!(stdout.contains(&format!("  at {}:3:22\n", path.display())));
-    assert!(stdout.contains(&format!("  in <fn #2> at {}:6:1\n", path.display())));
+    assert!(stdout.contains(&format!("  in fail at {}:6:1\n", path.display())));
     assert!(stdout.contains("caused by:\n  runtime error: uncaught throw: original\n"));
     assert!(stdout.contains(&format!("    at {}:4:1\n", path.display())));
     assert!(stdout.ends_with("    in main\n"));
@@ -1674,5 +1674,37 @@ fn deferred_work_completes_callees_that_leave_block_scopes() {
     assert_eq!(
         String::from_utf8(output.stdout).expect("stdout is UTF-8"),
         "shape defer\nhandler 5\nafter\nouter got boom\n"
+    );
+}
+
+#[test]
+fn a_function_a_val_names_is_named_in_traces_and_overloads_are_told_apart() {
+    let path = fixture_path("stacktrace-names");
+    fs::write(
+        &path,
+        "val main_work = fn(n:num):num {\n\
+           n / 0\n\
+         }\n\
+         val outer = fn(n:num):num {\n\
+           main_work(n)\n\
+         }\n\
+         val main = fn():num {\n\
+           outer(1)\n\
+         }\n\
+         main()\n",
+    )
+    .expect("write names source");
+    let output = slug().arg(&path).output().expect("run names source");
+    fs::remove_file(&path).expect("remove names source");
+
+    let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
+    // A function is called by the name its `val` gives it, but `main` is the
+    // module's own, so the function of that name is told apart by its number.
+    assert!(stderr.contains("\n  in main_work at "), "{stderr}");
+    assert!(stderr.contains("\n  in outer at "), "{stderr}");
+    assert!(stderr.contains("\n  in main #"), "{stderr}");
+    assert!(
+        stderr.ends_with("\n  in main\n  = code: divide_by_zero\n"),
+        "{stderr}"
     );
 }

@@ -23,20 +23,52 @@ SLUG_DUMP_METRICS=1 target/metrics/release/slug program.slug
 A separate target directory keeps the counting build from replacing the
 release executable the timing runners use.
 
-The same build samples where a Slug program spends its instructions when
-`SLUG_PROFILE` names a file. Every 997 instructions it records the Slug call
-stack, and at the end it writes one folded stack and its count per line, the
-input of flame-graph tools such as `inferno-flamegraph`:
+Any `slug` executable on a desktop samples where a Slug program spends its
+time; no special build is needed. `slug profile` runs a program and writes a
+pprof file, read by `go tool pprof` and the viewers that take it, and prints
+a short summary of where the time went, as the states it was in and the
+functions with the most of it, to standard error:
 
 ```sh
-SLUG_PROFILE=out.folded target/metrics/release/slug program.slug
+slug profile [-o profile.pprof] [--period-us 1000] program.slug [arguments...]
 ```
 
-Each frame is a function, named `module:line` by the line its code starts
-on; the last entry of a stack is the line the innermost function was
-running. A native profiler sees only the VM's dispatch loop, so this is how
-to find the Slug code to change. Counts are instructions, not time: a native
-call or a large copy counts as one.
+The pprof file has two values for each stack, the samples and the nanoseconds,
+and labels each with its `state`: `interpreted`, `native tier`, `host`,
+`import`, `idle`, or `unattributed`.
+
+A lower-level output is folded stacks, which `SLUG_PROFILE` asks for. A timer
+asks the VM for a sample every millisecond (`SLUG_PROFILE_PERIOD_US` sets it),
+and the next call, `recur`, or loop back-edge takes it. At the end the run
+writes one folded stack and its microseconds per line, the input of
+flame-graph tools such as `inferno-flamegraph`:
+
+```sh
+SLUG_PROFILE=out.folded slug program.slug
+```
+
+Each frame is a function, named `module.function:line` by the name a `val`
+gave it and the line its code starts on; the last entry of a stack is the
+line the innermost function was running. A function nothing names is
+`<fn #N>`, and one named like an earlier one, as an overload is, `name #N`. The native tier stays on, and time in compiled code is marked
+`[native tier]`.
+
+Some work has no check inside it. When a request for a sample arrives during
+a call into the host, an `import`, or a wait, that sample is the call's: the
+stack ends in `[host] slug.db.sqlite.statement.stepRaw` or
+`[import] slug.string`, and a wait is the entry `(idle)`, with no function
+above it. A line ends in `(unattributed)` for time that passed with no check
+and no such call to explain it: a gap, under the stack the VM was in when it
+next looked, not charged to a line.
+
+Samples are taken at calls and `recur`s, so inside an interpreted loop the
+line is where the `recur` sends control, not where the work was. A call into
+the host that a native-tier function makes is charged to the stack where the
+VM next looks, which is usually that function. The time an `import` spends
+compiling a module for the first time, before its code runs, is not
+explained, and shows as `(unattributed)`. Forks are not sampled yet, and a
+program that is killed, as by a signal, writes nothing.
+The design is in `docs/decisions/2026-12-17-timer-sampled-profiler.md`.
 
 `make bench-source` builds the profile-guided `slug` executable (see
 [Profile-guided builds](#profile-guided-builds)) and runs

@@ -1100,9 +1100,13 @@ impl Vm {
         let outcome = native.run(self, &callee, &mut arguments_moved, past_checks);
         arguments_moved.clear();
         self.native_arguments = arguments_moved;
-        chunk
-            .native
-            .record_entry(!matches!(outcome, crate::tiering::NativeOutcome::Return(_)));
+        // An exit for a profile sample says nothing of the function.
+        let sampled = self.attention.sample_pending();
+        let returned = matches!(outcome, crate::tiering::NativeOutcome::Return(_));
+        if sampled && !returned {
+            self.note_native_exit();
+        }
+        chunk.native.record_entry(!returned && !sampled);
         let local_count = chunk.locals;
         let Value::Closure(closure) = callee else {
             unreachable!("made a closure just now");

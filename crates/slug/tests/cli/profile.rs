@@ -1,0 +1,224 @@
+use super::*;
+
+/// A program that spends its time in one function, over several lines.
+fn busy(iterations: u64) -> String {
+    format!(
+        "val work = fn(n:num, total:num):num {{\n\
+    if (n == 0) {{\n\
+        total\n\
+    }} else {{\n\
+        recur(n - 1, total + n % 7)\n\
+    }}\n\
+}}\n\
+println(work({iterations}, 0))\n"
+    )
+}
+
+fn profile_path(kind: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "slug-cli-profile-{kind}-{}.folded",
+        std::process::id()
+    ))
+}
+
+fn run_profiled(kind: &str, source: &str, native: &str) -> (std::process::Output, String) {
+    let program = fixture_path(&format!("profile-{kind}"));
+    let profile = profile_path(kind);
+    fs::write(&program, source).expect("write profile fixture");
+    let _ = fs::remove_file(&profile);
+    let output = slug()
+        .env("SLUG_NATIVE", native)
+        .env("SLUG_PROFILE", &profile)
+        .env("SLUG_PROFILE_PERIOD_US", "200")
+        .arg(&program)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&program).expect("remove profile fixture");
+    let text = fs::read_to_string(&profile).unwrap_or_default();
+    let _ = fs::remove_file(&profile);
+    (output, text)
+}
+
+/// The microseconds of the folded lines that satisfy `keep`.
+fn micros(profile: &str, keep: impl Fn(&str) -> bool) -> u64 {
+    profile
+        .lines()
+        .filter(|line| keep(line))
+        .map(|line| {
+            line.rsplit(' ')
+                .next()
+                .and_then(|count| count.parse::<u64>().ok())
+                .expect("a line ends in its time")
+        })
+        .sum()
+}
+
+#[test]
+fn a_profile_accounts_for_the_run_and_leaves_the_output_alone() {
+    let source = busy(3_000_000);
+    let program = fixture_path("profile-plain-run");
+    fs::write(&program, &source).expect("write fixture");
+    let plain = slug()
+        .env("SLUG_NATIVE", "off")
+        .arg(&program)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&program).expect("remove fixture");
+    let started = std::time::Instant::now();
+    let (profiled, profile) = run_profiled("plain", &source, "off");
+    let wall = u64::try_from(started.elapsed().as_micros()).expect("a short run");
+    assert!(
+        profiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&profiled.stderr)
+    );
+    assert_eq!(profiled.stdout, plain.stdout);
+    let total = micros(&profile, |_| true);
+    // The samples add up to about the time the run took: all of it is
+    // somewhere, and none twice. The process also starts and stops outside
+    // the profile, so it is a little under.
+    assert!(
+        total * 10 >= wall * 5 && total <= wall,
+        "{total} us of {wall} us: {profile}"
+    );
+    // Interpreted code is checked at every call and `recur`, so none of it
+    // should have gone unseen.
+    let unseen = micros(&profile, |line| line.contains("(unattributed)"));
+    assert!(
+        unseen * 10 <= total,
+        "{unseen} us of {total} us unattributed: {profile}"
+    );
+}
+
+#[test]
+fn an_uncaught_error_still_leaves_a_profile() {
+    let source = "val work = fn(n:num):num {\n\
+        if (n == 0) {\n\
+            throw Error {type: \"boom\", msg: \"late\"}\n\
+        } else {\n\
+            work(n - 1)\n\
+        }\n\
+    }\n\
+    work(200000)\n";
+    let (output, profile) = run_profiled("error", source, "off");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("boom"));
+    assert!(micros(&profile, |_| true) > 0, "{profile:?}");
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn a_native_loop_stays_native_while_it_is_profiled() {
+    let (output, profile) = run_profiled("native", &busy(600_000_000), "on");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let native = micros(&profile, |line| line.contains("[native tier]"));
+    // Time nobody saw is a gap in the profile, not interpreted time: a loaded
+    // machine delays the timer, and it says nothing of the tier.
+    let interpreted = micros(&profile, |line| {
+        !line.contains("[native tier]") && !line.contains("(unattributed)")
+    });
+    // Profiling would settle the loop into the interpreter if its exits for
+    // samples counted against it, and then almost none of it would be native.
+    assert!(
+        native >= interpreted * 4 && native > 0,
+        "{native} us native, {interpreted} us interpreted: {profile}"
+    );
+}
+
+#[test]
+fn imports_and_waits_are_their_own_entries() {
+    let source = "val once = fn():num {\n\
+    val m = import(\"slug.string\")\n\
+    1\n\
+}\n\
+val many = fn(n:num, acc:num):num {\n\
+    if (n == 0) { acc } else { recur(n - 1, acc + once()) }\n\
+}\n\
+println(many(20000, 0))\n\
+select { after 120 }\n";
+    let (output, profile) = run_profiled("states", source, "off");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let total = micros(&profile, |_| true);
+    let imports = micros(&profile, |line| line.contains(";[import] slug.string "));
+    let idle = micros(&profile, |line| line.starts_with("(idle) "));
+    // The wait is idle time with no function above it, and the imports are
+    // named, whatever the line that ran next.
+    assert!(idle >= 100_000, "{idle} us idle: {profile}");
+    assert!(
+        imports * 10 >= (total - idle) * 5,
+        "{imports} us importing of {total}: {profile}"
+    );
+}
+
+#[test]
+fn the_profile_command_writes_pprof_and_a_summary_and_leaves_the_output_alone() {
+    let program = fixture_path("profile-command");
+    let output_file = std::env::temp_dir().join(format!(
+        "slug-cli-profile-command-{}.pprof",
+        std::process::id()
+    ));
+    let source = busy(2_000_000);
+    fs::write(&program, &source).expect("write fixture");
+    let _ = fs::remove_file(&output_file);
+    let plain = slug()
+        .env("SLUG_NATIVE", "off")
+        .arg(&program)
+        .output()
+        .expect("run slug");
+    let profiled = slug()
+        .env("SLUG_NATIVE", "off")
+        .args(["profile", "--period-us", "500", "-o"])
+        .arg(&output_file)
+        .arg(&program)
+        .output()
+        .expect("run slug profile");
+    fs::remove_file(&program).expect("remove fixture");
+    let pprof = fs::read(&output_file).unwrap_or_default();
+    let _ = fs::remove_file(&output_file);
+
+    assert!(profiled.status.success());
+    assert_eq!(profiled.stdout, plain.stdout);
+    let summary = String::from_utf8(profiled.stderr).expect("stderr is UTF-8");
+    assert!(summary.starts_with("profile: "), "{summary}");
+    assert!(summary.contains("own time:"), "{summary}");
+    // The function is named as its `val` names it.
+    assert!(summary.contains(".work (line 1)"), "{summary}");
+    assert!(summary.contains("wrote "), "{summary}");
+    // A pprof file: its strings, among them the function's name.
+    assert!(
+        pprof
+            .windows(b".work".len())
+            .any(|window| window == b".work"),
+        "{} bytes",
+        pprof.len()
+    );
+}
+
+#[test]
+fn the_profile_command_refuses_what_it_cannot_run() {
+    for (arguments, message) in [
+        (vec!["profile"], "profile requires a program to run"),
+        (vec!["profile", "-o"], "-o requires a file"),
+        (
+            vec!["profile", "--period-us", "x", "p.slug"],
+            "--period-us requires a number",
+        ),
+        (
+            vec!["profile", "https://example.test/app.clutch"],
+            "profile runs a local program",
+        ),
+    ] {
+        let output = slug().args(&arguments).output().expect("run slug profile");
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{arguments:?}: {stderr}");
+    }
+}

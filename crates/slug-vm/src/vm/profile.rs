@@ -1,91 +1,802 @@
-//! Sampled Slug call stacks, in counting builds only.
+//! Time-sampled Slug call stacks.
 //!
-//! Every [`PERIOD`] instructions, the active task's Slug frames are recorded
-//! as one folded stack, the input flame-graph tools take: outermost first,
-//! each function as `module:line` of the line its code starts on, then the
-//! line the innermost one is running, as `module:line` too. It answers where a Slug program spends
-//! its instructions, which a native profiler, seeing only the dispatch loop,
-//! cannot. Instructions are not time: a native call or a large copy counts
-//! as one.
+//! A timer thread asks the VM for a sample by raising a bit of the flag the VM
+//! already checks at calls, `recur`s, and loop back-edges, and native code
+//! checks there too. The next check takes the sample: the active task's
+//! frames, weighted by the time since the last one, read from a clock. The
+//! instruction stream does not change, and native-tier code keeps running as
+//! native code, leaving for the interpreter only to be sampled.
+//!
+//! A sample can only be taken at a check, so work that has none, such as a
+//! host call or a wait, would be charged to whatever runs next. Each request
+//! is stamped, and a sample taken more than two periods after its request is
+//! split: the time up to the request goes to the stack, and the rest is
+//! reported as [`ProfileState::Unattributed`], so a gap shows as a gap.
+//!
+//! Some work has no check inside it: a call into the host, an `import`, a wait.
+//! A call that is running when a request arrives explains the sample that
+//! follows, and the sample, whatever time it covers, is that call's, so a
+//! slow host function shows as itself, and a wait as idle time, not as the
+//! line that ran next.
+//!
+//! Profiles are bounded: the distinct stacks kept and the depth of each have
+//! limits, with the rest folded into one overflow entry.
 
-use crate::sync::Rc;
-use alloc::{collections::BTreeMap, string::String};
-use core::{cell::RefCell, fmt, fmt::Write as _};
+#[cfg(all(feature = "threads", not(target_os = "none")))]
+mod timed {
+    use super::{Boundary, Watch};
+    use crate::sync::{Rc, Weak};
+    use crate::vm::{Vm, frames::Frame, island::Inbox};
+    use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
+    use core::{
+        cell::{Cell, RefCell},
+        sync::atomic::{AtomicBool, AtomicU64, Ordering},
+        time::Duration,
+    };
+    use std::{collections::HashMap, thread, time::Instant};
 
-use super::Vm;
+    /// Nanoseconds on the clock the profile reads.
+    pub type ProfileClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
-/// Instructions between samples: prime, so a loop's period does not alias.
-pub(super) const PERIOD: usize = 997;
-
-/// The folded stacks sampled so far, shared by a VM and its tasks; `None`
-/// until profiling is enabled.
-pub(super) type Samples = Rc<RefCell<Option<BTreeMap<String, usize>>>>;
-
-impl Vm {
-    /// Starts sampling Slug call stacks; [`Vm::take_profile`] returns them.
-    pub fn enable_profile(&self) {
-        *self.profile.borrow_mut() = Some(BTreeMap::new());
+    /// What a profile samples and how much of it is kept.
+    #[derive(Clone)]
+    pub struct ProfileConfig {
+        /// The time between sample requests.
+        pub period: Duration,
+        /// The clock to read, in nanoseconds; the monotonic clock by default.
+        pub clock: Option<ProfileClock>,
+        /// Whether a thread raises sample requests. A test turns it off to
+        /// raise them itself, at times it chooses.
+        pub timer: bool,
+        /// The most distinct stacks kept.
+        pub max_stacks: usize,
+        /// The most frames kept of a stack, the innermost.
+        pub max_depth: usize,
     }
 
-    /// The sampled folded stacks and how often each was seen, ending
-    /// profiling; `None` when it was not enabled.
-    #[must_use]
-    pub fn take_profile(&self) -> Option<BTreeMap<String, usize>> {
-        self.profile.borrow_mut().take()
+    impl Default for ProfileConfig {
+        fn default() -> Self {
+            Self {
+                period: Duration::from_millis(1),
+                clock: None,
+                timer: true,
+                max_stacks: 4096,
+                max_depth: 256,
+            }
+        }
     }
 
-    #[cold]
-    #[inline(never)]
-    pub(super) fn sample_stack(&self) {
-        let mut profile = self.profile.borrow_mut();
-        let Some(samples) = profile.as_mut() else {
+    /// What the VM was doing at a sample.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum ProfileState {
+        /// Running Slug code in the interpreter.
+        Interpreted,
+        /// Running Slug code the native tier compiled.
+        Native,
+        /// In a host function, which the stack's name gives, called from the
+        /// stack's innermost function.
+        Foreign,
+        /// In an `import`, whose module the stack's name gives, from the
+        /// stack's innermost function.
+        Import,
+        /// Waiting, with nothing to run: the stack is empty.
+        Idle,
+        /// Time that passed since the sample was requested, at no check:
+        /// the stack is where the VM next looked, not where the time went.
+        Unattributed,
+    }
+
+    /// A function of a profile: its module and name, and the line its code
+    /// starts on. A function nothing names is `<fn #N>`, `N` its place in the
+    /// module.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ProfileFrame {
+        pub module: String,
+        pub function: String,
+        pub line: Option<u32>,
+    }
+
+    /// A call stack and the time sampled in it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ProfileStack {
+        /// Indices into [`ProfileReport::frames`], outermost first.
+        pub frames: Vec<u32>,
+        /// Whether outer frames were left out for the depth limit.
+        pub truncated: bool,
+        /// The line the innermost function was running.
+        pub line: Option<u32>,
+        pub state: ProfileState,
+        /// What the state is in: an index into [`ProfileReport::names`].
+        pub name: Option<u32>,
+        pub samples: u64,
+        pub nanos: u64,
+    }
+
+    /// The stacks of a profile, sorted.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct ProfileReport {
+        pub period: Duration,
+        pub frames: Vec<ProfileFrame>,
+        /// The host functions and modules the stacks' names refer to.
+        pub names: Vec<String>,
+        pub stacks: Vec<ProfileStack>,
+        /// Samples and time beyond the limit on distinct stacks.
+        pub overflow_samples: u64,
+        pub overflow_nanos: u64,
+    }
+
+    /// No sample is requested.
+    const NONE: u64 = u64::MAX;
+
+    /// What the timer thread and the VM share.
+    struct Shared {
+        /// When the oldest unserved request was made.
+        requested: AtomicU64,
+        stop: AtomicBool,
+    }
+
+    #[derive(Hash, PartialEq, Eq)]
+    struct Key {
+        frames: Box<[u32]>,
+        truncated: bool,
+        line: Option<u32>,
+        state: ProfileState,
+        name: Option<u32>,
+    }
+
+    #[derive(Default)]
+    struct Totals {
+        samples: u64,
+        nanos: u64,
+    }
+
+    struct Data {
+        /// The clock reading at the last sample.
+        last: u64,
+        frames: Vec<ProfileFrame>,
+        frame_ids: HashMap<String, HashMap<String, HashMap<Option<u32>, u32>>>,
+        names: Vec<String>,
+        name_ids: HashMap<String, u32>,
+        stacks: HashMap<Key, Totals>,
+        overflow: Totals,
+    }
+
+    pub(in crate::vm) struct Profile {
+        config: ProfileConfig,
+        clock: ProfileClock,
+        shared: Arc<Shared>,
+        timer: RefCell<Option<thread::JoinHandle<()>>>,
+        data: RefCell<Data>,
+        /// Whether native code left because of the request now served.
+        native_exit: Cell<bool>,
+        /// What was running, outside any check, when the request arrived.
+        explained: RefCell<Option<Explained>>,
+        /// How many watches have begun: the order they began in.
+        order: Cell<u64>,
+    }
+
+    /// What explains a sample, and the order its watch began in.
+    type Explained = (ProfileState, Option<String>, u64);
+
+    /// The profile a VM and its tasks share, if profiling is on.
+    pub(in crate::vm) type Handle = Option<Rc<Profile>>;
+
+    thread_local! {
+        /// The profile of the VM on this thread, which a wait, with no VM at
+        /// hand, reports to.
+        static CURRENT: RefCell<Option<Weak<Profile>>> = const { RefCell::new(None) };
+    }
+
+    fn current() -> Option<Rc<Profile>> {
+        CURRENT.with(|current| current.borrow().as_ref().and_then(Weak::upgrade))
+    }
+
+    /// Before a wait: what [`Profile::watch`] says, or nothing when no
+    /// profile is on.
+    pub(crate) fn idle_watch() -> Option<Watch> {
+        current().map(|profile| profile.watch())
+    }
+
+    /// After a wait, given what [`idle_watch`] said: a request that arrived
+    /// meanwhile came while idle.
+    pub(crate) fn idle_done(watch: Option<Watch>) {
+        let Some(watch) = watch else {
             return;
         };
-        let mut stack = String::new();
-        let line = |frame: &super::frames::Frame, at: Option<usize>| -> Option<u32> {
-            let chunk = frame.program().chunk(frame.closure.chunk)?;
-            let instruction = match at {
-                Some(index) => chunk.code.get(index)?,
-                None => chunk
-                    .code
-                    .iter()
-                    .find(|instruction| instruction.span.is_some())?,
-            };
-            Some(frame.program().span(instruction.span?)?.line)
-        };
-        for frame in &self.frames {
-            if !stack.is_empty() {
-                stack.push(';');
+        if let Some(profile) = current()
+            && profile.arrived_during(watch)
+        {
+            profile.explain(ProfileState::Idle, watch, || None);
+        }
+    }
+
+    /// How the time since the last sample divides: what goes to the stack the
+    /// VM is in, and what passed unseen since the request.
+    fn split(last: u64, requested: u64, now: u64, period: u64) -> (u64, u64) {
+        let total = now.saturating_sub(last);
+        let unseen = now.saturating_sub(requested.max(last));
+        if unseen > period.saturating_mul(2) {
+            (total - unseen, unseen)
+        } else {
+            (total, 0)
+        }
+    }
+
+    impl Profile {
+        pub(in crate::vm) fn start(attention: Arc<Inbox>, config: ProfileConfig) -> Self {
+            let clock = config.clock.clone().unwrap_or_else(|| {
+                let start = Instant::now();
+                Arc::new(move || u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX))
+            });
+            let shared = Arc::new(Shared {
+                requested: AtomicU64::new(NONE),
+                stop: AtomicBool::new(false),
+            });
+            let timer = config.timer.then(|| {
+                let (shared, clock, period) = (shared.clone(), clock.clone(), config.period);
+                thread::spawn(move || {
+                    loop {
+                        thread::park_timeout(period);
+                        if shared.stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        shared.request(clock());
+                        // Not a wake-up: a thread that sleeps has nothing to
+                        // sample, and waking it would change what runs.
+                        attention.raise_sample();
+                    }
+                })
+            });
+            let last = clock();
+            Self {
+                config,
+                clock,
+                shared,
+                timer: RefCell::new(timer),
+                data: RefCell::new(Data {
+                    last,
+                    frames: Vec::new(),
+                    frame_ids: HashMap::new(),
+                    names: Vec::new(),
+                    name_ids: HashMap::new(),
+                    stacks: HashMap::new(),
+                    overflow: Totals::default(),
+                }),
+                native_exit: Cell::new(false),
+                explained: RefCell::new(None),
+                order: Cell::new(0),
             }
-            // A function is named by the line its code starts on.
-            let _ = write!(
-                stack,
-                "{}:{}",
-                frame.program().module_name(),
-                Line(line(frame, None))
-            );
         }
-        // The innermost frame's line, so that the samples a function takes
-        // itself divide by line.
-        if let Some(frame) = self.frames.last() {
-            let _ = write!(
-                stack,
-                ";{}:{}",
-                frame.program().module_name(),
-                Line(line(frame, frame.ip.checked_sub(1)))
-            );
+
+        /// Stops the timer thread.
+        pub(in crate::vm) fn stop(&self) {
+            self.shared.stop.store(true, Ordering::Release);
+            if let Some(timer) = self.timer.borrow_mut().take() {
+                timer.thread().unpark();
+                let _ = timer.join();
+            }
         }
-        *samples.entry(stack).or_insert(0) += 1;
+
+        /// Records that native code left to the interpreter to be sampled.
+        #[cfg(feature = "native-hooks")]
+        pub(in crate::vm) fn note_native_exit(&self) {
+            self.native_exit.set(true);
+        }
+
+        pub(in crate::vm) fn report(&self) -> ProfileReport {
+            let data = self.data.borrow();
+            let mut stacks: Vec<ProfileStack> = data
+                .stacks
+                .iter()
+                .map(|(key, totals)| ProfileStack {
+                    frames: key.frames.to_vec(),
+                    truncated: key.truncated,
+                    line: key.line,
+                    state: key.state,
+                    name: key.name,
+                    samples: totals.samples,
+                    nanos: totals.nanos,
+                })
+                .collect();
+            stacks.sort_by(|a, b| {
+                (&a.frames, a.truncated, a.line, a.state, a.name).cmp(&(
+                    &b.frames,
+                    b.truncated,
+                    b.line,
+                    b.state,
+                    b.name,
+                ))
+            });
+            ProfileReport {
+                period: self.config.period,
+                frames: data.frames.clone(),
+                names: data.names.clone(),
+                stacks,
+                overflow_samples: data.overflow.samples,
+                overflow_nanos: data.overflow.nanos,
+            }
+        }
+
+        /// Before work that has no check inside it. When no request is
+        /// waiting, any that arrives came during the work, and the time is
+        /// not read. When one is, the work must outlast a period to have
+        /// caused a request of its own, so the time is.
+        pub(in crate::vm) fn watch(&self) -> Watch {
+            let order = self.order.get() + 1;
+            self.order.set(order);
+            Watch {
+                at: if self.shared.pending() {
+                    (self.clock)().max(1)
+                } else {
+                    0
+                },
+                order,
+            }
+        }
+
+        /// After the work: whether it ran when a request arrived.
+        pub(in crate::vm) fn arrived_during(&self, watch: Watch) -> bool {
+            if !self.shared.pending() {
+                return false;
+            }
+            watch.at == 0 || {
+                let period = u64::try_from(self.config.period.as_nanos()).unwrap_or(u64::MAX);
+                (self.clock)().saturating_sub(watch.at) >= period
+            }
+        }
+
+        /// Says what was running when the request now waiting arrived. The
+        /// innermost call is the one named: what began inside this one is
+        /// kept. What came before it, and ended before it began, is not,
+        /// since the sample is taken after both and most of the time since
+        /// the last one is this one's.
+        pub(in crate::vm) fn explain(
+            &self,
+            state: ProfileState,
+            watch: Watch,
+            name: impl FnOnce() -> Option<String>,
+        ) {
+            let mut explained = self.explained.borrow_mut();
+            if explained
+                .as_ref()
+                .is_some_and(|(_, _, began)| *began > watch.order)
+            {
+                return;
+            }
+            *explained = Some((state, name(), watch.order));
+        }
+
+        fn add(&self, stack: &[(&str, &str, Option<u32>)], truncated: bool, line: Option<u32>) {
+            let now = (self.clock)();
+            let Some(requested) = self.shared.take_request() else {
+                return;
+            };
+            let native = self.native_exit.take();
+            let explained = self.explained.borrow_mut().take();
+            let mut data = self.data.borrow_mut();
+            let total = now.saturating_sub(data.last);
+            let (seen, unseen) = if explained.is_some() {
+                // What was running says where the time went.
+                (total, 0)
+            } else {
+                split(
+                    data.last,
+                    requested,
+                    now,
+                    u64::try_from(self.config.period.as_nanos()).unwrap_or(u64::MAX),
+                )
+            };
+            data.last = now;
+            let (state, name) = match explained {
+                Some((state, name, _)) => (state, name.map(|name| data.name(&name))),
+                None if native => (ProfileState::Native, None),
+                None => (ProfileState::Interpreted, None),
+            };
+            // Waiting has no stack: whatever resumes is not what waited.
+            let (stack, truncated, line) = if state == ProfileState::Idle {
+                (&[][..], false, None)
+            } else {
+                (stack, truncated, line)
+            };
+            let mut frames = Vec::with_capacity(stack.len());
+            for &(module, function, start) in stack {
+                frames.push(data.frame(module, function, start));
+            }
+            let frames: Box<[u32]> = frames.into();
+            for (state, name, nanos) in [
+                (state, name, seen),
+                (ProfileState::Unattributed, None, unseen),
+            ] {
+                // A sample with no time in it, or the unseen part of one that
+                // was not late, is not a sample.
+                if nanos == 0 && state == ProfileState::Unattributed {
+                    continue;
+                }
+                let key = Key {
+                    frames: frames.clone(),
+                    truncated,
+                    line,
+                    state,
+                    name,
+                };
+                let at_limit = data.stacks.len() >= self.config.max_stacks;
+                let totals = if at_limit && !data.stacks.contains_key(&key) {
+                    &mut data.overflow
+                } else {
+                    data.stacks.entry(key).or_default()
+                };
+                totals.samples += u64::from(state != ProfileState::Unattributed);
+                totals.nanos += nanos;
+            }
+        }
+    }
+
+    impl Drop for Profile {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    impl Shared {
+        fn request(&self, at: u64) {
+            // The oldest request stands until a sample serves it.
+            let _ = self
+                .requested
+                .compare_exchange(NONE, at, Ordering::AcqRel, Ordering::Acquire);
+        }
+
+        fn pending(&self) -> bool {
+            self.requested.load(Ordering::Acquire) != NONE
+        }
+
+        fn take_request(&self) -> Option<u64> {
+            match self.requested.swap(NONE, Ordering::AcqRel) {
+                NONE => None,
+                at => Some(at),
+            }
+        }
+    }
+
+    impl Data {
+        fn name(&mut self, name: &str) -> u32 {
+            if let Some(&id) = self.name_ids.get(name) {
+                return id;
+            }
+            let id = u32::try_from(self.names.len()).unwrap_or(u32::MAX);
+            self.names.push(name.into());
+            self.name_ids.insert(name.into(), id);
+            id
+        }
+
+        fn frame(&mut self, module: &str, function: &str, line: Option<u32>) -> u32 {
+            if let Some(&id) = self
+                .frame_ids
+                .get(module)
+                .and_then(|functions| functions.get(function))
+                .and_then(|lines| lines.get(&line))
+            {
+                return id;
+            }
+            let id = u32::try_from(self.frames.len()).unwrap_or(u32::MAX);
+            self.frames.push(ProfileFrame {
+                module: module.into(),
+                function: function.into(),
+                line,
+            });
+            self.frame_ids
+                .entry(module.into())
+                .or_default()
+                .entry(function.into())
+                .or_default()
+                .insert(line, id);
+            id
+        }
+    }
+
+    impl Vm {
+        /// Starts sampling Slug call stacks; [`Vm::take_profile`] returns
+        /// them. Tasks the VM runs are sampled; forks are not yet.
+        pub fn enable_profile(&mut self, config: ProfileConfig) {
+            if let Some(old) = self.profile.take() {
+                old.stop();
+            }
+            let profile = Rc::new(Profile::start(self.attention.clone(), config));
+            CURRENT.with(|current| *current.borrow_mut() = Some(Rc::downgrade(&profile)));
+            self.profile = Some(profile);
+        }
+
+        /// Asks for a sample as the timer does, at the profile's clock, for
+        /// a test that drives it. The next safe point serves it.
+        #[doc(hidden)]
+        pub fn request_profile_sample(&self) {
+            if let Some(profile) = &self.profile {
+                profile.shared.request((profile.clock)());
+                self.attention.raise_sample();
+            }
+        }
+
+        /// Stops profiling and gives what was sampled; `None` when it was
+        /// not enabled.
+        #[must_use]
+        pub fn take_profile(&mut self) -> Option<ProfileReport> {
+            let profile = self.profile.take()?;
+            CURRENT.with(|current| *current.borrow_mut() = None);
+            profile.stop();
+            Some(profile.report())
+        }
+
+        /// Before a host call or an `import`; see [`Profile::watch`]. It is
+        /// nothing when no profile is on.
+        #[inline]
+        pub(in crate::vm) fn profile_watch(&self) -> Option<Watch> {
+            self.profile.as_ref().map(|profile| profile.watch())
+        }
+
+        /// After it, given what [`Vm::profile_watch`] said: a request that
+        /// arrived meanwhile came while it ran, so it explains the sample.
+        #[inline]
+        pub(in crate::vm) fn profile_done(
+            &self,
+            watch: Option<Watch>,
+            boundary: Boundary,
+            name: impl FnOnce() -> String,
+        ) {
+            let Some(watch) = watch else {
+                return;
+            };
+            if let Some(profile) = &self.profile
+                && profile.arrived_during(watch)
+            {
+                let state = match boundary {
+                    Boundary::Foreign => ProfileState::Foreign,
+                    Boundary::Import => ProfileState::Import,
+                };
+                profile.explain(state, watch, || Some(name()));
+            }
+        }
+
+        /// Records that native code left to the interpreter to be sampled.
+        #[cfg(feature = "native-hooks")]
+        pub(in crate::vm) fn note_native_exit(&self) {
+            if let Some(profile) = &self.profile {
+                profile.note_native_exit();
+            }
+        }
+
+        /// Records the active task's stack, for the request a safe point has
+        /// taken.
+        #[cold]
+        #[inline(never)]
+        pub(in crate::vm) fn sample_profile(&self) {
+            let Some(profile) = &self.profile else {
+                return;
+            };
+            let line = |frame: &Frame, at: Option<usize>| -> Option<u32> {
+                let chunk = frame.program().chunk(frame.closure.chunk)?;
+                let instruction = match at {
+                    Some(index) => chunk.code.get(index)?,
+                    None => chunk
+                        .code
+                        .iter()
+                        .find(|instruction| instruction.span.is_some())?,
+                };
+                Some(frame.program().span(instruction.span?)?.line)
+            };
+            let depth = profile.config.max_depth.max(1);
+            let truncated = self.frames.len() > depth;
+            let stack: Vec<(&str, &str, Option<u32>)> = self.frames
+                [self.frames.len().saturating_sub(depth)..]
+                .iter()
+                .map(|frame| {
+                    let function = frame
+                        .program()
+                        .chunk(frame.closure.chunk)
+                        .map_or("?", |chunk| chunk.name.as_str());
+                    (frame.program().module_name(), function, line(frame, None))
+                })
+                .collect();
+            // A function is named by the line its code starts on, and the
+            // innermost one's current line is kept apart, so that the time it
+            // takes itself divides by line.
+            let current = self
+                .frames
+                .last()
+                .and_then(|frame| line(frame, frame.ip.checked_sub(1)));
+            profile.add(&stack, truncated, current);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const MS: u64 = 1_000_000;
+
+        #[test]
+        fn a_prompt_sample_is_all_the_stack_s() {
+            assert_eq!(split(10 * MS, 10 * MS, 11 * MS, MS), (MS, 0));
+            // Served a little after its request: still prompt.
+            assert_eq!(split(10 * MS, 11 * MS, 11 * MS + MS, MS), (2 * MS, 0));
+        }
+
+        #[test]
+        fn a_late_sample_keeps_the_delay_apart() {
+            // Requested at 11, served at 20: nine periods nobody looked.
+            assert_eq!(split(10 * MS, 11 * MS, 20 * MS, MS), (MS, 9 * MS));
+        }
+
+        #[test]
+        fn what_was_last_sampled_bounds_the_delay() {
+            // A request older than the last sample cannot be unseen time
+            // that the last sample already took.
+            assert_eq!(split(15 * MS, 11 * MS, 16 * MS, MS), (MS, 0));
+            assert_eq!(split(15 * MS, 11 * MS, 20 * MS, MS), (0, 5 * MS));
+        }
+
+        #[test]
+        fn the_oldest_request_stands() {
+            let shared = Shared {
+                requested: AtomicU64::new(NONE),
+                stop: AtomicBool::new(false),
+            };
+            shared.request(5);
+            shared.request(9);
+            assert_eq!(shared.take_request(), Some(5));
+            assert_eq!(shared.take_request(), None);
+        }
+
+        #[test]
+        fn nested_boundaries_name_the_innermost_and_count_the_time_once() {
+            let now = Arc::new(AtomicU64::new(0));
+            let clock: ProfileClock = {
+                let now = now.clone();
+                Arc::new(move || now.load(Ordering::Relaxed))
+            };
+            let profile = Profile::start(
+                Inbox::current(),
+                ProfileConfig {
+                    clock: Some(clock),
+                    timer: false,
+                    ..ProfileConfig::default()
+                },
+            );
+            // A request arrives while a host call runs inside an `import`.
+            profile.shared.request(5 * MS);
+            let outer = profile.watch();
+            let inner = profile.watch();
+            profile.explain(ProfileState::Foreign, inner, || Some("inner".into()));
+            profile.explain(ProfileState::Import, outer, || Some("outer".into()));
+            now.store(40 * MS, Ordering::Relaxed);
+            profile.add(&[("m", "f", Some(1))], false, Some(2));
+            let report = profile.report();
+            assert_eq!(report.stacks.len(), 1, "{report:?}");
+            let stack = &report.stacks[0];
+            assert_eq!(stack.state, ProfileState::Foreign);
+            assert_eq!(report.names[stack.name.unwrap() as usize], "inner");
+            // All of the 40 ms, once, however late the sample was.
+            assert_eq!(stack.nanos, 40 * MS);
+            profile.stop();
+        }
+
+        #[test]
+        fn a_later_boundary_replaces_one_that_ended_before_it_began() {
+            let now = Arc::new(AtomicU64::new(0));
+            let clock: ProfileClock = {
+                let now = now.clone();
+                Arc::new(move || now.load(Ordering::Relaxed))
+            };
+            let profile = Profile::start(
+                Inbox::current(),
+                ProfileConfig {
+                    clock: Some(clock),
+                    timer: false,
+                    ..ProfileConfig::default()
+                },
+            );
+            // A brief call, which a request arrived in, and then a long wait:
+            // the sample is taken after both, and the wait has the time.
+            profile.shared.request(5 * MS);
+            let call = profile.watch();
+            profile.explain(ProfileState::Foreign, call, || Some("brief".into()));
+            let wait = profile.watch();
+            now.store(120 * MS, Ordering::Relaxed);
+            profile.explain(ProfileState::Idle, wait, || None);
+            profile.add(&[("m", "f", Some(1))], false, Some(2));
+            let report = profile.report();
+            assert_eq!(report.stacks.len(), 1, "{report:?}");
+            assert_eq!(report.stacks[0].state, ProfileState::Idle);
+            assert_eq!(report.stacks[0].nanos, 120 * MS);
+            profile.stop();
+        }
+
+        #[test]
+        fn frames_are_interned_by_module_and_line() {
+            let mut data = Data {
+                last: 0,
+                frames: Vec::new(),
+                frame_ids: HashMap::new(),
+                names: Vec::new(),
+                name_ids: HashMap::new(),
+                stacks: HashMap::new(),
+                overflow: Totals::default(),
+            };
+            let a = data.frame("m", "f", Some(3));
+            assert_eq!(data.frame("m", "f", Some(3)), a);
+            assert_ne!(data.frame("m", "f", Some(4)), a);
+            assert_ne!(data.frame("n", "f", Some(3)), a);
+            assert_ne!(data.frame("m", "g", Some(3)), a);
+            assert_eq!(data.frames.len(), 4);
+        }
     }
 }
 
-struct Line(Option<u32>);
+#[cfg(all(feature = "threads", not(target_os = "none")))]
+pub(super) use timed::Handle;
+#[cfg(all(feature = "threads", not(target_os = "none")))]
+pub use timed::{
+    ProfileClock, ProfileConfig, ProfileFrame, ProfileReport, ProfileStack, ProfileState,
+};
 
-impl fmt::Display for Line {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            Some(line) => write!(f, "{line}"),
-            None => f.write_str("?"),
+/// The start of work that has no check inside it: when it began, if a request
+/// was already waiting, and the order it began in.
+#[derive(Clone, Copy)]
+#[cfg_attr(
+    not(all(feature = "threads", not(target_os = "none"))),
+    allow(dead_code)
+)]
+pub(crate) struct Watch {
+    at: u64,
+    order: u64,
+}
+
+/// What a host boundary is: a call into the host, or an `import`.
+#[derive(Clone, Copy)]
+pub(super) enum Boundary {
+    Foreign,
+    Import,
+}
+
+#[cfg(all(feature = "threads", not(target_os = "none")))]
+pub(crate) use timed::{idle_done, idle_watch};
+
+/// Without threads there is no timer: a profile is not available.
+#[cfg(not(all(feature = "threads", not(target_os = "none"))))]
+mod untimed {
+    use super::{Boundary, Watch};
+    use crate::vm::Vm;
+    use alloc::string::String;
+
+    #[derive(Clone, Default)]
+    pub(in crate::vm) struct Handle(());
+
+    #[cfg(not(target_os = "none"))]
+    pub(crate) fn idle_watch() -> Option<Watch> {
+        None
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub(crate) fn idle_done(_watch: Option<Watch>) {}
+
+    impl Vm {
+        #[inline]
+        #[allow(clippy::unused_self)]
+        pub(in crate::vm) fn profile_watch(&self) -> Option<Watch> {
+            None
+        }
+
+        #[inline]
+        #[allow(clippy::unused_self)]
+        pub(in crate::vm) fn profile_done(
+            &self,
+            _watch: Option<Watch>,
+            _boundary: Boundary,
+            _name: impl FnOnce() -> String,
+        ) {
         }
     }
 }
+
+#[cfg(not(all(feature = "threads", not(target_os = "none"))))]
+pub(super) use untimed::Handle;
+#[cfg(all(not(feature = "threads"), not(target_os = "none")))]
+pub(crate) use untimed::{idle_done, idle_watch};

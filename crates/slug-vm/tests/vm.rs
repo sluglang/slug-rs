@@ -392,5 +392,8 @@ mod host_contract;
 mod json;
 #[path = "vm/lifecycle.rs"]
 mod lifecycle;
+#[cfg(feature = "threads")]
+#[path = "vm/profile.rs"]
+mod profile;
 #[path = "vm/runtime.rs"]
 mod runtime;

@@ -66,6 +66,9 @@ mod narrowing;
 mod native_tier;
 #[path = "cli/patterns_and_cleanup.rs"]
 mod patterns_and_cleanup;
+#[cfg(feature = "threads")]
+#[path = "cli/profile.rs"]
+mod profile;
 #[path = "cli/records_and_structs.rs"]
 mod records_and_structs;
 #[path = "cli/report.rs"]
