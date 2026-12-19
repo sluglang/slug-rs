@@ -26,9 +26,12 @@
   them: `g.pick([1, 2])` is a `num` and `g.pick(["a"])` a `str`. A parameter
   of the type may itself be polymorphic, and a parameter may not be named
   like a builtin type or repeated. A function generic in its own parameters
-  is stored where one is expected; a polymorphic value does not yet serve
-  where a function of one type is, `as` cannot convert to one, and bounds on
-  its parameters are not supported yet.
+  is stored where one is expected if it is at least as general, so
+  `fn<T>(xs:T):T` is stored where `fn<U>(list<U>):list<U>` is. A polymorphic
+  value serves where a function of one type is, at the types that one asks of
+  it: `mymap(lists, g.pick)` takes `g.pick` at the element type of `lists`.
+  `as` cannot convert to a polymorphic type, and bounds on its parameters are
+  not supported yet.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a

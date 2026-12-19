@@ -1626,11 +1626,18 @@ and at `str`. Its parameters are its own: `fn<T>(fn<U>(U):U, T):T` has a
 parameter that is itself polymorphic, and a function that has one of the
 enclosing function's type parameters in its type does not have it of its own.
 A type parameter may not be named like a builtin type, or be repeated. A
-value stored where a polymorphic type is expected must be a function of that
-shape, generic in its own parameters; a polymorphic value does not yet serve
-where a function of one type is expected, `as` cannot convert to one, and a
-bound on its type parameters is not supported yet. At run time nothing
-changes: type parameters are erased, and the value is a function. A function type has no
+function is stored where a polymorphic type is expected if it is at least as
+general: the type's parameters are held opaque and the function's own are
+inferred from them, so `fn<T>(xs:T):T` is stored where
+`fn<U>(list<U>):list<U>` is expected, and a function of one type, or of a type
+parameter of the function around it, is not. A polymorphic value serves where
+a function of one type is expected, at the types that one asks of it: as an
+argument of a generic function, at the types the function's other arguments
+and its expected result give: given `lists`, `mymap(lists, g.pick)` takes
+`g.pick` at the element type of `lists`. `as` cannot convert to a
+polymorphic type, and a bound on its type parameters is not supported yet. At
+run time nothing changes: type parameters are erased, and the value is a
+function. A function type has no
 parameter names, defaults, or rest parameter, so a call through a value of
 one gives exactly its parameters, positionally: one with another number of
 arguments, or with a named argument, is a compile error, whatever the

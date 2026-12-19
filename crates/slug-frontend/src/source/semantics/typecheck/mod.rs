@@ -62,6 +62,7 @@ mod declarations;
 mod expectation;
 mod functions;
 mod generics;
+pub(in crate::source) use generics::{generalises, instantiate_poly};
 mod interfaces;
 mod matches;
 mod module;

@@ -408,6 +408,11 @@ pub(super) fn infer(
         (Type::Poly { .. }, Type::Function(Some(_)) | Type::Poly { .. }) => {
             infer_poly(expected, actual, substitutions, span)
         }
+        // A polymorphic function where a function of one type is: it is at
+        // the types the parameters known so far give it.
+        (Type::Function(Some(wanted)), Type::Poly { .. }) => {
+            infer_instance(expected, wanted, actual, substitutions, span)
+        }
         (Type::Union(expected), actual) => infer_union(expected, actual, substitutions, span),
         (Type::List(Some(expected)), Type::List(Some(actual))) => {
             infer(expected, actual, substitutions, span)
@@ -494,6 +499,154 @@ fn infer_record(
         }
     }
     require_substituted(expected, substitutions, actual, span)
+}
+
+/// `poly`, a polymorphic function type, as the function of the type
+/// `expected`, a signature, asks of it: its own type parameters are the ones
+/// the parameters `expected` gives it, and its result, fix. `None` where a
+/// parameter is left open, or `expected` is not of its shape.
+pub(in crate::source) fn instantiate_poly(poly: &Type, expected: &[Type]) -> Option<Type> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+    } = poly
+    else {
+        return None;
+    };
+    if signature.len() != expected.len() {
+        return None;
+    }
+    let span = SourceSpan::new("<internal>", 1, 1);
+    let mut bound = HashMap::new();
+    pin_other_generics(signature, *first..*first + names.0.len(), &mut bound);
+    for (parameter, given) in signature.iter().zip(expected).skip(1) {
+        infer(parameter, given, &mut bound, &span).ok()?;
+    }
+    // What the parameters leave open, the result fixes.
+    let mut from_result = HashMap::new();
+    let _ = infer(&signature[0], &expected[0], &mut from_result, &span);
+    for index in *first..*first + names.0.len() {
+        if let std::collections::hash_map::Entry::Vacant(slot) = bound.entry(index) {
+            slot.insert(from_result.get(&index)?.clone());
+        }
+    }
+    Some(Type::Function(Some(
+        signature
+            .iter()
+            .map(|part| substitute(part, &bound))
+            .collect(),
+    )))
+}
+
+/// Whether `given`, a function generic in its own parameters or a
+/// polymorphic type, is at least as general as the polymorphic type
+/// `expected`: the expected type's parameters are held opaque, and the
+/// given function's own are inferred from them, as a call infers them.
+pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
+    let Type::Poly {
+        signature: wanted, ..
+    } = expected
+    else {
+        return false;
+    };
+    // The given type's own parameters, apart from the expected type's, which
+    // may be numbered alike.
+    let apart = crate::source::semantic::POLY_BASE / 2;
+    let (parts, own) = match given {
+        Type::Function(Some(parts)) => {
+            (parts.clone(), crate::source::semantic::own_generics(parts))
+        }
+        Type::Poly {
+            first,
+            names,
+            signature,
+        } => {
+            let renamed = (0..names.0.len())
+                .map(|offset| (first + offset, Type::Generic(apart + offset)))
+                .collect();
+            (
+                signature
+                    .iter()
+                    .map(|part| crate::source::semantic::substitute_known(part, &renamed))
+                    .collect(),
+                (apart..apart + names.0.len()).collect(),
+            )
+        }
+        _ => return false,
+    };
+    if parts.len() != wanted.len() {
+        return false;
+    }
+    let span = SourceSpan::new("<internal>", 1, 1);
+    let mut bound = HashMap::new();
+    pin_other_generics(&parts, own.iter().copied(), &mut bound);
+    for (parameter, rigid) in parts.iter().zip(wanted).skip(1) {
+        if infer(parameter, rigid, &mut bound, &span).is_err() {
+            return false;
+        }
+    }
+    let mut from_result = HashMap::new();
+    let _ = infer(&parts[0], &wanted[0], &mut from_result, &span);
+    for index in own {
+        if let std::collections::hash_map::Entry::Vacant(slot) = bound.entry(index) {
+            let Some(value) = from_result.get(&index) else {
+                return false;
+            };
+            slot.insert(value.clone());
+        }
+    }
+    let instance = parts
+        .iter()
+        .map(|part| substitute(part, &bound))
+        .collect::<Vec<_>>();
+    // The function it is at those types takes what the type takes, and gives
+    // what it gives.
+    Type::Function(Some(instance)).is_assignable_to(&Type::Function(Some(wanted.clone())))
+}
+
+/// Pins to itself each type parameter in `parts` that is not among `own`, so
+/// that inference leaves it alone: the function it is in is fixed there.
+fn pin_other_generics(
+    parts: &[Type],
+    own: impl IntoIterator<Item = usize>,
+    bound: &mut HashMap<usize, Type>,
+) {
+    let own = own.into_iter().collect::<Vec<_>>();
+    let found = std::cell::RefCell::new(Vec::new());
+    for part in parts {
+        part.contains_part(&|part| {
+            if let Type::Generic(index) = part {
+                found.borrow_mut().push(*index);
+            }
+            false
+        });
+    }
+    for index in found.into_inner() {
+        if !own.contains(&index) {
+            bound.insert(index, Type::Generic(index));
+        }
+    }
+}
+
+/// Infers from the polymorphic function `actual` where the function type
+/// `expected`, of signature `wanted`, is: it is at the types the parameters
+/// known so far give it.
+fn infer_instance(
+    expected: &Type,
+    wanted: &[Type],
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    let known = wanted
+        .iter()
+        .map(|part| substitute(part, substitutions))
+        .collect::<Vec<_>>();
+    match instantiate_poly(actual, &known) {
+        Some(instance) => infer(expected, &instance, substitutions, span),
+        None => require_substituted(expected, substitutions, actual, span),
+    }
 }
 
 /// Infers from a function generic in its own parameters, `actual`, where the

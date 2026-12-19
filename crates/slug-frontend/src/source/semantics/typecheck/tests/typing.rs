@@ -698,15 +698,6 @@ fn a_polymorphic_type_accepts_only_a_function_of_its_shape() {
         "val a:A = {f: fn<V>(v:V):V { v }}\n",
         "val b:B = a\n",
     ));
-    // It does not serve where a function of one type is, yet.
-    refuses(
-        concat!(
-            "type H = {id: fn<T>(T):T}\n",
-            "val h:H = {id: fn<T>(x:T):T { x }}\n",
-            "val f:fn(num):num = h.id\n",
-        ),
-        "expected fn(num):num",
-    );
 }
 
 #[test]
@@ -857,4 +848,103 @@ fn a_declared_generic_function_is_refused_where_a_polymorphic_type_is_inside_a_g
         "val first = fn<T>(xs:list<T>):T { xs[0] }\n",
         "val g:{pick: fn<T>(list<T>):T} = {pick: first}\n",
     ));
+}
+
+#[test]
+fn a_function_at_least_as_general_is_stored_where_a_polymorphic_type_is() {
+    // The expected type's parameters are held opaque, and the function's own
+    // are inferred from them.
+    compiles(concat!(
+        "type R = {rev: fn<U>(list<U>):list<U>}\n",
+        "val r:R = {rev: fn<T>(xs:T):T { xs }}\n",
+        "val ys:list<num> = r.rev([1, 2])\n",
+    ));
+    // One with another parameter it does not use is as general.
+    compiles(concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<U, V>(x:U):U { x }}\n",
+    ));
+    // A polymorphic value is stored where one of its own type is.
+    compiles(concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<T>(x:T):T { x }}\n",
+        "val also:G = {id: g.id}\n",
+    ));
+    // Less general is not: a function of one type, or of the enclosing
+    // function's parameter, which is a type like any other.
+    refuses(
+        "type G = {id: fn<T>(T):T}\nval g:G = {id: fn<T>(x:T):num { 1 }}\n",
+        "but must be fn<T>(T):T",
+    );
+    refuses(
+        "val f = fn<A>(a:A):{id: fn<T>(T):T} { {id: fn(x:A):A { a }} }\n",
+        "field `id` is fn(A):A, but must be fn<T>(T):T",
+    );
+}
+
+#[test]
+fn a_polymorphic_value_serves_where_a_function_of_one_type_is() {
+    compiles(concat!(
+        "type Gen = {pick: fn<T>(list<T>):T}\n",
+        "val g:Gen = {pick: fn<T>(xs:list<T>):T { xs[0] }}\n",
+        "val f:fn(list<str>):str = g.pick\n",
+        "val r:{pick: fn(list<num>):num} = g\n",
+    ));
+    refuses(
+        "type G = {id: fn<T>(T):T}\nval g:G = {id: fn<T>(x:T):T { x }}\nval f:fn(num):str = g.id\n",
+        "expected fn(num):str, got fn<T>(T):T",
+    );
+    // As an argument, at the types the arguments before it give: the
+    // parameter's, and so the result's.
+    compiles(concat!(
+        "val mymap = fn<T, U>(vs:list<T>, f:fn(T):U):list<U> { [f(vs[0])] }\n",
+        "type Gen = {pick: fn<T>(list<T>):T}\n",
+        "val g:Gen = {pick: fn<T>(xs:list<T>):T { xs[0] }}\n",
+        "val lists:list<list<num>> = [[1, 2], [3]]\n",
+        "val words:list<list<str>> = [[\"a\"], [\"b\"]]\n",
+        "val a:list<num> = mymap(lists, g.pick)\n",
+        "val b:list<str> = words /> mymap(g.pick)\n",
+    ));
+}
+
+#[test]
+fn a_polymorphic_value_is_a_function_among_the_types_a_function_is() {
+    compiles(concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<T>(x:T):T { x }}\n",
+        "val maybe:(fn<T>(T):T)|nil = g.id\n",
+        "val anything:any = g.id\n",
+        "val list_of:list<fn<T>(T):T> = [g.id]\n",
+    ));
+    // Its result is a type parameter, which may be nil, so it does not give
+    // what `any` excludes.
+    refuses(
+        concat!(
+            "type H = {f: fn<T>(T):any}\n",
+            "val h:H = {f: fn<U>(x:U):U { x }}\n",
+        ),
+        "must be fn<T>(T):any",
+    );
+}
+
+#[test]
+fn a_polymorphic_argument_is_at_the_types_the_other_arguments_and_the_result_give() {
+    let prelude = concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<T>(x:T):T { x }}\n",
+    );
+    // Before or after the argument that fixes its types.
+    compiles(&format!(
+        "{prelude}val apply = fn<T, U>(f:fn(T):U, v:T):U {{ f(v) }}\nval r:num = apply(g.id, 1)\n"
+    ));
+    compiles(&format!(
+        "{prelude}val apply = fn<T, U>(v:T, f:fn(T):U):U {{ f(v) }}\nval r:num = apply(1, g.id)\n"
+    ));
+    // And what it gives is what those types say.
+    refuses(
+        &format!(
+            "{prelude}val apply = fn<T, U>(f:fn(T):U, v:T):U {{ f(v) }}\nval r:str = apply(g.id, 1)\n"
+        ),
+        "expected str, got num",
+    );
 }

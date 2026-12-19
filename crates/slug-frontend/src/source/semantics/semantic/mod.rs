@@ -43,7 +43,7 @@ impl NominalIdentity {
         }
     }
 
-    fn unresolved(name: impl Into<String>) -> Self {
+    pub(in crate::source) fn unresolved(name: impl Into<String>) -> Self {
         let name = name.into();
         Self {
             declaration_path: String::new(),
