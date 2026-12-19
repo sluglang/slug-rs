@@ -496,3 +496,39 @@ fn unprovable_spreads_do_not_bypass_argument_binding() {
     let actuals = [Type::List(Some(Box::new(Type::Str)))];
     assert!(bind_arguments(&parameters, &[ArgumentShape::Spread], &actuals).is_none());
 }
+
+#[test]
+fn a_function_with_an_unprovable_parameter_does_not_become_a_bare_fn() {
+    let prelude = concat!(
+        "type Next = fn<num, num>\n",
+        "type Request = {method: str, next: Next}\n",
+        "val serve = fn(r:Request):str { r.method }\n",
+    );
+    // A call through a bare `fn` could never enter it.
+    let error = compile_with_builtins(&format!(
+        "{prelude}val get = fn(handle:fn):num {{ 1 }}\nget(serve)\n"
+    ))
+    .expect_err("a bare fn cannot be called with the request");
+    assert!(
+        error
+            .message
+            .contains("a call through a bare `fn` could not enter it"),
+        "{}",
+        error.message
+    );
+    assert!(
+        error.message.contains("or a type alias of it"),
+        "{}",
+        error.message
+    );
+    // Where it is received with its type, or its parameters can be checked,
+    // it is accepted.
+    compiles(&format!(
+        "{prelude}val get = fn(handle:fn<str, Request>):num {{ 1 }}\nget(serve)\n"
+    ));
+    compiles(concat!(
+        "val shout = fn(s:str):str { s }\n",
+        "val get = fn(handle:fn):num { 1 }\n",
+        "get(shout)\n",
+    ));
+}

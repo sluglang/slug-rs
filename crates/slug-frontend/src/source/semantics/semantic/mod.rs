@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 mod assignability;
+pub(in crate::source) use assignability::{entry_cannot_establish, holds_everything};
 mod display;
 mod resolve;
 

@@ -326,7 +326,7 @@ pub(super) fn check_function_body_in_scope(
                     element_type
                 };
                 arguments.push(binding_type.clone());
-                if super::calls::entry_cannot_establish(&binding_type) {
+                if crate::source::semantic::entry_cannot_establish(&binding_type) {
                     scoped.record_uncheckable_parameter(span, index, &binding_type);
                 }
                 // The body relies on the type it sees a parameter with, so the

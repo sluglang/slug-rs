@@ -25,7 +25,7 @@ use crate::source::{
     SourceError, SourceErrorCode,
     ast::{CallArgument, Expr, ExprKind},
     environment::{CallableSignature, CheckPlace, Environment, SemanticBinding},
-    semantic::Type,
+    semantic::{Type, holds_everything},
 };
 
 pub(super) fn callable_result_type(value_type: &Type) -> Type {
@@ -439,61 +439,6 @@ fn uncheckable_conversion(target: &Type, expression: &Expr) -> Result<(), Source
         expression.span.clone(),
     )
     .with_extent(expression))
-}
-
-/// Whether `value_type` is `any|nil`, of which every value is one.
-fn holds_everything(value_type: &Type) -> bool {
-    Type::universal().is_exactly_assignable_to(value_type)
-}
-
-/// Whether a parameter of `value_type` takes a value no entry check can
-/// establish, so that a call whose values the checker did not prove, as one
-/// through a bare `fn`, may not enter its function: one that holds a
-/// function, sink, source, or task type, which promise what happens later,
-/// or a generic struct or enum whose fields do once its type arguments
-/// are given. A value at a type parameter alone is fine: values are
-/// immutable, so the body can only pass it on, compare, narrow, or return
-/// it, and such a call's result is `any|nil`.
-pub(super) fn entry_cannot_establish(value_type: &Type) -> bool {
-    entry_cannot_establish_in(value_type, &mut Vec::new())
-}
-
-fn entry_cannot_establish_in(value_type: &Type, entered: &mut Vec<Type>) -> bool {
-    let mut holds = |value_type: &Type| entry_cannot_establish_in(value_type, entered);
-    match value_type {
-        Type::Function(Some(_)) | Type::Sink(Some(_)) => true,
-        Type::Task(Some(given)) | Type::Source(Some(given)) => !holds_everything(given),
-        Type::List(Some(value)) => holds(value),
-        Type::Map(Some((key, value))) => holds(key) || holds(value),
-        Type::Tuple(values) | Type::Union(values) => values.iter().any(holds),
-        Type::Record { fields, .. } => fields.iter().any(|(_, value)| holds(value)),
-        Type::Recursive { body, .. } => holds(body),
-        Type::Struct(Some(identity), arguments) | Type::Enum(identity, arguments)
-            if arguments.iter().any(|argument| {
-                argument.contains_part(&|part| matches!(part, Type::Generic(_)))
-            }) =>
-        {
-            if arguments.iter().any(&mut holds) {
-                return true;
-            }
-            if entered.contains(value_type) {
-                return false;
-            }
-            entered.push(value_type.clone());
-            let fields = crate::source::semantic::nominal_field_types(identity, arguments);
-            let held = fields.is_none_or(|fields| {
-                fields
-                    .iter()
-                    .any(|field| entry_cannot_establish_in(field, entered))
-            });
-            entered.pop();
-            held
-        }
-        Type::Struct(_, arguments)
-        | Type::Enum(_, arguments)
-        | Type::AliasApplication(_, arguments) => arguments.iter().any(holds),
-        _ => false,
-    }
 }
 
 /// Why no run-time check can establish `target`, or `None` when one can.

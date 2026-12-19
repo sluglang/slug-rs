@@ -947,3 +947,35 @@ fn a_name_may_still_be_declared_again_when_no_import_bound_it() {
     );
     assert_eq!(output.stdout, b"2 1 3 ok\n");
 }
+
+#[test]
+fn a_function_passed_as_a_bare_fn_that_could_not_be_called_is_refused_where_it_is_passed() {
+    let path = fixture_path("bare-fn-unprovable");
+    fs::write(
+        &path,
+        "type Request = {method: str, next: fn<num, num>}\n\
+         val serve = fn(r:Request):str { r.method }\n\
+         val get = fn(handle:fn, path:str):str {\n\
+             val reply = handle({method: \"GET\", next: fn(n:num):num { n }})\n\
+             path\n\
+         }\n\
+         println(get(serve, \"/x\"))\n",
+    )
+    .expect("write fixture");
+    let output = slug().arg(&path).output().expect("run slug");
+    fs::remove_file(&path).expect("remove fixture");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    // At the call that passes it, not at the call through the bare `fn`,
+    // before the program runs.
+    assert!(stderr.contains("semantic error"), "{stderr}");
+    assert!(
+        stderr.contains("--> ") && stderr.contains(":7:"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("a call through a bare `fn` could not enter it"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("code: type_mismatch"), "{stderr}");
+}

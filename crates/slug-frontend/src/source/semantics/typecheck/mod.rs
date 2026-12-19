@@ -818,7 +818,25 @@ fn require(expected: &Type, actual: &Type, span: &SourceSpan) -> Result<(), Sour
                  `list<{example}>` for a bare `list`"
             )
         };
-        let detail = format!("{detail}{literal}{bare}{any}");
+        // A typed function becomes a bare `fn`, which cannot be called with a
+        // parameter no check can establish.
+        let unprovable = match (expected, actual) {
+            (Type::Function(None), Type::Function(Some(signature))) => signature
+                .iter()
+                .skip(1)
+                .find(|parameter| crate::source::semantic::entry_cannot_establish(parameter)),
+            _ => None,
+        };
+        let through_bare = unprovable.map_or_else(String::new, |parameter| {
+            format!(
+                "; a call through a bare `fn` could not enter it, because its parameter of type \
+                 {} holds a function, sink, source, or task, which no check at run time can \
+                 establish: take it as `{actual_display}`, or a type alias of it, \
+                 where it is received",
+                parameter.diagnostic_display()
+            )
+        });
+        let detail = format!("{detail}{literal}{bare}{any}{through_bare}");
         Err(SourceError::semantic(
             SourceErrorCode::TypeMismatch,
             format!("expected {expected_display}, got {actual_display}{detail}"),
