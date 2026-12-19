@@ -2,9 +2,8 @@
 
 ## Status
 
-Accepted on 2026-12-19; stages 0 to 4 are implemented on one branch, not yet
-merged, and the notes under "As implemented" record where the work refined
-this. The design follows a throwaway
+Accepted on 2026-12-19, and implemented, stages 0 to 6, in one change; the
+notes under "As implemented" record where the work refined this. The design follows a throwaway
 spike, not merged: it showed the approach works, and listed what a real
 version needs, which is what the staging below is. It builds on
 [bounded generics](2026-12-01-bounded-generics.md) and
@@ -204,7 +203,7 @@ here wrong comes back to this record.
 
 ## As implemented
 
-What stages 0 to 4 settled that the text above left open, or changed.
+What the stages settled that the text above left open, or changed.
 
 - **Numbering.** A generic function literal's type parameters are numbered
   after those of the functions around it, which are fixed types inside it, and
@@ -229,6 +228,14 @@ What stages 0 to 4 settled that the text above left open, or changed.
   run time. A declared function with none keeps its plain type.
 - **A polymorphic value is a function** everywhere one is: `any`, a union
   with `nil`, a list's element.
+
+- **A literal checked against a polymorphic type** adopts its type parameters,
+  bounds, parameter types and result, and is generic in them as if written
+  `fn<T>(xs) {..}`; the at-least-as-general check then compares it, so no
+  separate rule is needed.
+- **`slug.random`'s `Generator`** has `pick:fn<T>(list<T>):T` and
+  `shuffle:fn<T>(list<T>):list<T>`. A call with `[]` has no `T` to infer, so it
+  takes one from an annotation.
 
 Known limits: a declared generic function stored into a polymorphic field
 from inside another generic function is refused, conservatively; a declared
