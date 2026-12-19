@@ -426,9 +426,11 @@ pub(super) fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
         "sink" => return Type::Sink(None),
         _ => {}
     }
+    // The last of that name: a literal's own type parameter shadows one of
+    // the function it is written in.
     if let Some(index) = type_parameters
         .iter()
-        .position(|parameter| parameter == name)
+        .rposition(|parameter| parameter == name)
     {
         return Type::Generic(index);
     }

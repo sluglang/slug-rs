@@ -86,6 +86,7 @@ pub(super) fn function_type(
 ) -> Result<CallableSignature, SourceError> {
     Ok(CallableSignature {
         generic_arity: type_parameters.len(),
+        generic_base: 0,
         type_parameter_names: type_parameters.to_vec(),
         parameters: parameters
             .iter()
@@ -163,14 +164,25 @@ pub(super) fn resolve_type_bounds(
         .collect()
 }
 
-/// The type parameters a function literal's annotations name: its own, or,
-/// when it declares none, those of the function it is written in, whose
-/// parameters are fixed types inside that function's body.
-pub(super) fn scoped_type_parameters<'a>(
-    own: &'a [String],
-    enclosing: &'a [String],
-) -> &'a [String] {
-    if own.is_empty() { enclosing } else { own }
+/// The type parameters a function literal's annotations name: those of the
+/// function it is written in, which are fixed types inside it, then its own,
+/// numbered after them so that no two in scope share an index.
+pub(super) fn scoped_type_parameters(own: &[String], enclosing: &[String]) -> Vec<String> {
+    enclosing.iter().chain(own).cloned().collect()
+}
+
+/// `own`, a literal's bounds by its own type parameters, placed after the
+/// enclosing function's, which it keeps, so a bound is found by index.
+fn scoped_bounds(own: Vec<Option<Type>>, arity: usize, enclosing: usize) -> Vec<Option<Type>> {
+    if arity == 0 {
+        return own;
+    }
+    let mut own = own;
+    own.resize(arity, None);
+    (0..enclosing)
+        .map(crate::source::semantic::type_parameter_bound)
+        .chain(own)
+        .collect()
 }
 
 pub(super) fn callable_signature(
@@ -190,6 +202,7 @@ pub(super) fn callable_signature(
         return Ok(None);
     };
     let type_parameters = scoped_type_parameters(own, enclosing);
+    let type_parameters = type_parameters.as_slice();
     let constraints = parameter_constraints(parameters, body, environment)?;
     let mut inferred_parameters = solved_parameter_types(&constraints);
     apply_expected_parameters(
@@ -208,7 +221,12 @@ pub(super) fn callable_signature(
     )?;
     // The enclosing function's parameters are fixed here, not its own.
     signature.generic_arity = own.len();
-    signature.bounds = resolve_type_bounds(type_bounds, span, environment)?;
+    signature.generic_base = enclosing.len();
+    signature.bounds = scoped_bounds(
+        resolve_type_bounds(type_bounds, span, environment)?,
+        own.len(),
+        enclosing.len(),
+    );
     Ok(Some(signature))
 }
 
@@ -491,6 +509,7 @@ pub(super) fn check_function_literal(
     type_parameters: &[String],
 ) -> Result<Type, SourceError> {
     let function_type_parameters = scoped_type_parameters(own_type_parameters, type_parameters);
+    let function_type_parameters = function_type_parameters.as_slice();
     let constraints = parameter_constraints(parameters, body, environment)?;
     let mut inferred_parameters = solved_parameter_types(&constraints);
     apply_expected_parameters(
@@ -510,7 +529,12 @@ pub(super) fn check_function_literal(
     // The enclosing function's parameters are fixed here, not
     // its own.
     signature.generic_arity = own_type_parameters.len();
-    signature.bounds = resolve_type_bounds(own_type_bounds, &expression.span, environment)?;
+    signature.generic_base = type_parameters.len();
+    signature.bounds = scoped_bounds(
+        resolve_type_bounds(own_type_bounds, &expression.span, environment)?,
+        own_type_parameters.len(),
+        type_parameters.len(),
+    );
     environment.record_function(expression.span.clone(), signature.identity());
     let actual = check_function_body(
         &expression.span,

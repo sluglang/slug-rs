@@ -55,6 +55,11 @@ pub(super) fn instantiate_candidate(
     } else {
         HashMap::new()
     };
+    // The parameters of the functions a generic literal is written in are
+    // fixed types in it: each stands for itself, which an argument must be.
+    for index in 0..signature.generic_base {
+        substitutions.insert(index, Type::Generic(index));
+    }
     if let Some(explicit) = explicit {
         if explicit.len() != signature.generic_arity {
             if report_mismatch {
@@ -68,7 +73,7 @@ pub(super) fn instantiate_candidate(
         }
         for (index, value) in explicit.iter().enumerate() {
             let value = resolve_static_annotation(value, type_parameters, span, environment)?;
-            substitutions.insert(index, value);
+            substitutions.insert(signature.generic_base + index, value);
         }
     }
     let Some(bound) = bind_arguments(&signature.parameters, arguments, actuals) else {
@@ -85,6 +90,7 @@ pub(super) fn instantiate_candidate(
         ) {
             if report_mismatch {
                 if let Some(index) = first_generic_parameter(&parameter.value_type)
+                    && index >= signature.generic_base
                     && let Some(inferred) = substitutions.get(&index)
                 {
                     let name = signature
@@ -125,7 +131,12 @@ pub(super) fn instantiate_candidate(
     }
     // A bounded type argument is its literal's type widened, and must meet
     // its bound.
-    for (index, bound) in signature.bounds.iter().enumerate() {
+    for (index, bound) in signature
+        .bounds
+        .iter()
+        .enumerate()
+        .skip(signature.generic_base)
+    {
         let (Some(bound), Some(argument)) = (bound, substitutions.get(&index)) else {
             continue;
         };
@@ -156,7 +167,7 @@ pub(super) fn instantiate_candidate(
         .iter()
         .map(|(_, parameter, _)| substitute(&parameter.value_type, &substitutions).widen_unknown())
         .collect();
-    let undetermined = (0..signature.generic_arity)
+    let undetermined = (signature.generic_base..signature.generic_base + signature.generic_arity)
         .find(|index| {
             !substitutions.contains_key(index)
                 && signature

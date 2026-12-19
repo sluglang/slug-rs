@@ -334,6 +334,7 @@ fn lower_generic_arity_breaks_equivalent_instantiation_ties() {
 fn generic_list_element_inference_preserves_known_result_types() {
     let signature = CallableSignature {
         generic_arity: 1,
+        generic_base: 0,
         type_parameter_names: Vec::new(),
         parameters: vec![CallableParameter {
             label: Some("values".into()),
@@ -510,6 +511,7 @@ fn independent_generic_parameters_do_not_contaminate_each_other() {
 fn explicit_generic_arguments_match_inferred_substitutions() {
     let signature = CallableSignature {
         generic_arity: 1,
+        generic_base: 0,
         type_parameter_names: Vec::new(),
         parameters: vec![CallableParameter {
             label: Some("values".into()),
@@ -628,6 +630,7 @@ fn unresolved_generic_substitutions_remain_unknown_not_any() {
 fn generic_mismatch_diagnostics_include_the_inferred_type() {
     let signature = CallableSignature {
         generic_arity: 1,
+        generic_base: 0,
         type_parameter_names: Vec::new(),
         parameters: vec![
             CallableParameter {
@@ -778,4 +781,66 @@ fn a_call_through_a_function_value_gives_exactly_its_types_parameters() {
         "val make = fn():fn(num):num { fn(x:num):num { x } }\nval n = make()(1, 2)\n",
         "this function value is a fn(num):num, which takes 1 argument, but this call gives 2",
     );
+}
+
+#[test]
+fn a_generic_literal_names_the_type_parameters_of_the_function_around_it() {
+    compiles(concat!(
+        "val outer = fn<A>(a:A):A {\n",
+        "    val inner = fn<B>(b:B):A { a }\n",
+        "    val x:A = inner(1)\n",
+        "    inner(\"s\")\n",
+        "}\n",
+        "val pair = fn<A>(a:A):[A, str] {\n",
+        "    val tag = fn<B>(b:B, x:A):[A, B] { [x, b] }\n",
+        "    val t = tag(\"k\", a)\n",
+        "    [t[0], t[1]]\n",
+        "}\n",
+    ));
+    // Three deep: each keeps its own index.
+    compiles(concat!(
+        "val f = fn<A>(a:A):A {\n",
+        "    val g = fn<B>(b:B):A {\n",
+        "        val h = fn<C>(c:C):[A, B, C] { [a, b, c] }\n",
+        "        val r = h(true)\n",
+        "        a\n",
+        "    }\n",
+        "    g(1)\n",
+        "}\n",
+    ));
+}
+
+#[test]
+fn an_enclosing_type_parameter_is_not_the_inner_one() {
+    // The inner `B` is not the outer `A`, whichever way it is used.
+    refuses(
+        "val f = fn<A>(a:A):A {\n    val g = fn<B>(b:B):A { b }\n    a\n}\n",
+        "expected A, got B",
+    );
+    refuses(
+        "val f = fn<A>(a:A):A {\n    val g = fn<B>(b:B, x:A):B { b }\n    g(1, 2)\n    a\n}\n",
+        "expected A, got num",
+    );
+    // An inner parameter of the same name shadows the outer one.
+    compiles(concat!(
+        "val f = fn<T>(t:T):T {\n",
+        "    val id = fn<T>(u:T):T { u }\n",
+        "    val s:str = id(\"a\")\n",
+        "    t\n",
+        "}\n",
+    ));
+    refuses(
+        "val f = fn<T>(t:T):T {\n    val id = fn<T>(u:T):T { u }\n    val n:num = id(\"a\")\n    t\n}\n",
+        "expected num, got str",
+    );
+}
+
+#[test]
+fn an_enclosing_bound_holds_in_a_generic_literal_inside() {
+    compiles(concat!(
+        "val f = fn<A:{x: num}>(a:A):num {\n",
+        "    val g = fn<B>(b:B):num { a.x }\n",
+        "    g(true)\n",
+        "}\n",
+    ));
 }

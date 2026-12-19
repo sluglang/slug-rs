@@ -191,6 +191,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
         if environment.lookup(name).is_none() {
             let mut binding = SemanticBinding::callable(CallableSignature {
                 generic_arity: 0,
+                generic_base: 0,
                 type_parameter_names: Vec::new(),
                 parameters,
                 result,
@@ -207,6 +208,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     if environment.lookup("as").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
             generic_arity: 1,
+            generic_base: 0,
             type_parameter_names: vec!["T".into()],
             parameters: vec![parameter("value", Type::universal(), false)],
             result: Type::Generic(0),
@@ -223,6 +225,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     if environment.lookup("cfg").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
             generic_arity: 1,
+            generic_base: 0,
             type_parameter_names: vec!["T".into()],
             parameters: vec![
                 parameter("key", Type::Str, false),

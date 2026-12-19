@@ -56,6 +56,11 @@ impl std::fmt::Debug for CallableParameter {
 #[derive(Clone, Debug)]
 pub(super) struct CallableSignature {
     pub(super) generic_arity: usize,
+    /// How many type parameters of the functions around a generic literal
+    /// come before its own: its own are `Generic(generic_base..)`, and the
+    /// rest are fixed types in it, as they are in the body they were
+    /// declared for, so a name keeps one index wherever it is written.
+    pub(super) generic_base: usize,
     /// A generic signature's type parameters' names, for diagnostics.
     pub(super) type_parameter_names: Vec<String>,
     pub(super) parameters: Vec<CallableParameter>,
@@ -1659,6 +1664,7 @@ mod tests {
     fn signature(input: Type, result: Type) -> CallableSignature {
         CallableSignature {
             generic_arity: 0,
+            generic_base: 0,
             type_parameter_names: Vec::new(),
             parameters: vec![CallableParameter {
                 label: Some("value".into()),

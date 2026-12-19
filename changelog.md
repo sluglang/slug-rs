@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A generic function literal inside another generic function can name the
+  outer function's type parameters: `fn<A>(a:A) { fn<B>(b:B):A { a } }` was
+  "unknown type `A`". Inside the inner literal the outer parameter is a fixed
+  type, as in the outer body, so `B` is not `A` and a call that gives it a
+  `num` is refused, and an inner parameter of the same name shadows the outer
+  one. The outer function's bounds hold there too.
 - **Breaking:** a function type is written `fn(params):result`, as a function
   literal is, not `fn<result, params>`: `fn(num, num):num`, `fn():nil`, and
   `fn(fn(num):num, num):num`. The result is required, `:nil` for a function
