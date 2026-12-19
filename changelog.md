@@ -11,6 +11,14 @@
   this. A declaration inside a function still shadows an import, and
   `export val word = word`, which exports an import as it is, is still
   accepted.
+- **Breaking:** a typed function with a parameter no check at run time can
+  establish, one that holds a `fn<..>`, `sink`, `source` or `task` type, as
+  `fn(r:Request)` for a `Request` with a `fn` field, is no longer accepted
+  where a bare `fn` is expected. A call through a bare `fn` could never enter
+  it, and failed at run time with `annotation_mismatch` reciting the type; it
+  is now a `type_mismatch` where the function is passed, saying so and to
+  take it as its own type. Nothing in the repository or in Engineering
+  Adventure did this.
 - A generic call whose starting value is a record literal and whose callback's
   result is an annotated record type, as `reduce({ok: true}, fn(..):Chain ..)`,
   says why the two types, which print alike, differ, and how to fix it: give

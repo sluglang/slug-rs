@@ -1314,7 +1314,10 @@ conversion to a type that holds any other is the source error
   struct or enum whose fields do, cannot be checked so: such a call to a
   function that has one is the run-time error `annotation_mismatch`, naming
   the parameter. A parameter of a type parameter alone is fine: the function
-  can only pass the value on, compare, narrow, or return it.
+  can only pass the value on, compare, narrow, or return it. Such a
+  function is therefore not accepted where a bare `fn` is expected: passing
+  `f` for an `f:fn<str, Request>` whose `Request` holds a `fn<...>` to a
+  parameter `handle:fn` is a `type_mismatch` there, not a failure at the call.
 
 A `foreign` declaration's result is checked in full when the host function
 returns, so it too must be such a type, except in the host's `slug.builtin`
