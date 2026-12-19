@@ -667,6 +667,26 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
 }
 
 #[test]
+fn a_record_literal_and_a_record_type_that_print_alike_are_told_apart() {
+    // The starting value is a record written as a value; the callback's
+    // annotated result is a record type. Both print as the same.
+    let source = concat!(
+        "val fold = fn<A, T>(xs:list<T>, init:A, step:fn<A, T, A>):A { init }\n",
+        "type Chain = {ok: bool, last: num}\n",
+        "val r = fold([1, 2], {ok: true, last: 0}, fn(acc:Chain, o:num):Chain { acc })\n",
+    );
+    let error = compile_with_builtins(source).expect_err("the kinds differ");
+    assert!(
+        error
+            .message
+            .contains("not the record type an annotation writes"),
+        "{}",
+        error.message
+    );
+    assert!(error.message.contains("val start:"), "{}", error.message);
+}
+
+#[test]
 fn a_declared_function_fits_a_function_type_through_its_signature() {
     compiles(concat!(
         "val ident = fn<T>(x:T):T { x }\n",

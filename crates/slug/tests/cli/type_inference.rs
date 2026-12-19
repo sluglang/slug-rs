@@ -842,3 +842,108 @@ fn a_string_literal_type_is_checked_from_source_and_from_an_artifact() {
         );
     }
 }
+
+#[test]
+fn a_record_literal_start_and_an_annotated_result_say_why_they_differ() {
+    let path = fixture_path("reduce-record-kinds");
+    let fold = |start: &str| {
+        format!(
+            "val {{reduce}} = import(\"slug.std\")\n\
+             type Chain = {{ok: bool, last: num}}\n\
+             {start}\n\
+             val r = [1, 2, 3] /> reduce(start, fn(acc:Chain, o:num):Chain {{ {{ok: acc.ok, last: o}} }})\n\
+             println(r)\n"
+        )
+    };
+    // The starting value is a record written as a value: it prints as the
+    // result's type, and is not it.
+    fs::write(&path, fold("val start = {ok: true, last: 0}")).expect("write fixture");
+    let output = slug().arg(&path).output().expect("run slug");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("expected {last: num, ok: bool}, got {last: num, ok: bool}"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("a record written as a value is not the record type an annotation writes"),
+        "{stderr}"
+    );
+    // Giving it the type, as the message says, is accepted.
+    fs::write(&path, fold("val start:Chain = {ok: true, last: 0}")).expect("write fixture");
+    let output = slug().arg(&path).output().expect("run slug");
+    fs::remove_file(&path).expect("remove fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"{\"ok\": true, \"last\": 3}\n");
+}
+
+#[test]
+fn a_declaration_of_a_name_the_module_imported_is_refused_where_it_is() {
+    let path = fixture_path("rebound-import");
+    for (source, name) in [
+        (
+            "val string = import(\"slug.string\")\nexport val string = fn(n:num):str { \"n\" }\nprintln(string.trim(\" x \"))\n",
+            "string",
+        ),
+        (
+            "val {find} = import(\"slug.std\")\nexport val find = fn(id:str):str|nil { id }\nprintln(find(\"a\"))\n",
+            "find",
+        ),
+        // Another import of the same name replaces it too.
+        (
+            "val m = import(\"slug.string\")\nval m = import(\"slug.std\")\nprintln(1)\n",
+            "m",
+        ),
+    ] {
+        fs::write(&path, source).expect("write fixture");
+        let output = slug().arg(&path).output().expect("run slug");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{source}");
+        assert!(
+            stderr.contains(&format!(
+                "`{name}` is already bound by an import in this module"
+            )),
+            "{stderr}"
+        );
+        assert!(stderr.contains("code: duplicate_name"), "{stderr}");
+        // At the second declaration, not at a use of the name.
+        assert!(
+            stderr.contains("--> ") && stderr.contains(":2:"),
+            "{stderr}"
+        );
+    }
+    fs::remove_file(&path).expect("remove fixture");
+}
+
+#[test]
+fn a_name_may_still_be_declared_again_when_no_import_bound_it() {
+    let path = fixture_path("redeclared-names");
+    fs::write(
+        &path,
+        "val string = import(\"slug.string\")\n\
+         val x = 1\n\
+         val x = 2\n\
+         val f = fn(a:num):num { a }\n\
+         val f = fn(a:str):str { a }\n\
+         val {trim} = import(\"slug.string\")\n\
+         export val trim = trim\n\
+         val inner = fn():num {\n\
+             val string = 3\n\
+             string\n\
+         }\n\
+         println(x, f(1), inner(), string.trim(\" ok \"))\n",
+    )
+    .expect("write fixture");
+    let output = slug().arg(&path).output().expect("run slug");
+    fs::remove_file(&path).expect("remove fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"2 1 3 ok\n");
+}

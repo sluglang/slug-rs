@@ -862,7 +862,12 @@ from that import does not suppress type errors elsewhere in the importing
 source.
 
 A local declaration may shadow an
-imported name, with a warning. When multiple imported modules provide the same
+imported name, with a warning. A declaration at the top level of a module of a
+name that an `import` of the same module bound, `val people = import(..)` or
+`val {find} = import(..)`, is a `duplicate_name` error at the second
+declaration: it would replace the import wherever the module uses it, or join
+it as an overload the earlier uses did not select. Only `export val find =
+find`, which exports the import as it is, is let be. When multiple imported modules provide the same
 non-function name, the first loaded binding is retained with a warning. Callable
 imports with the same name and signature likewise retain the first loaded
 callable and issue a warning; callables with distinct signatures combine into
