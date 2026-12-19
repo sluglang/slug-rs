@@ -65,7 +65,7 @@ pub(super) fn check_interface_import(
     };
     let [annotation] = type_arguments else {
         return Err(invalid(
-            "`import` takes one type argument: a record type of the exports it uses, as `import<{map: fn<list<num>, list<num>, fn<num, num>>}>(name)`",
+            "`import` takes one type argument: a record type of the exports it uses, as `import<{map: fn(list<num>, fn(num):num):list<num>}>(name)`",
         ));
     };
     let interface =
@@ -73,7 +73,7 @@ pub(super) fn check_interface_import(
             .unfolded();
     if !matches!(interface, Type::Record { .. }) {
         return Err(invalid(&format!(
-            "`import`'s type argument is the record type of the exports it uses, as `{{map: fn<...>}}`, not {}",
+            "`import`'s type argument is the record type of the exports it uses, as `{{map: fn(list<num>):list<num>}}`, not {}",
             interface.diagnostic_display()
         )));
     }

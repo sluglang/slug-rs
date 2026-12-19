@@ -38,7 +38,7 @@ fn literals_take_the_tuple_types_expected_of_their_elements() {
 fn a_fold_from_an_empty_start_is_of_what_its_function_makes() {
     // `reduce`'s accumulator, from `[]` or `{}`, is what the literal
     // makes of it, so a typed result needs no check.
-    const REDUCE: &str = "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
+    const REDUCE: &str = "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A match {\n\
           [[], ...] => v\n\
           [[h, ...t], ...] => recur(t, f(v, h), f)\n\
         }\n";
@@ -77,7 +77,7 @@ fn a_function_literal_gives_the_tuple_its_call_expects() {
     // A literal whose result the call's other arguments determine, as a
     // fold's tuple accumulator, makes that tuple of a list literal.
     compile_with_builtins(
-        "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
+        "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A match {\n\
            [[], ...] => v\n\
            [[h, ...t], ...] => recur(t, f(v, h), f)\n\
          }\n\
@@ -190,7 +190,7 @@ fn a_union_of_map_literals_merges_member_by_member() {
 fn an_expected_type_reaches_the_calls_and_literals_that_make_a_value() {
     // A declared result's record field made by a call gives the call its
     // result, and so the function literal given to it its tuple.
-    let source = "val map = fn<T, U>(vs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U> match {\n\
+    let source = "val map = fn<T, U>(vs:list<T>, f:fn(T):U, acc:list<U> = []):list<U> match {\n\
            [[], ...] => acc\n\
            [[h, ...t], ...] => recur(t, f, acc :+ f(h))\n\
          }\n\

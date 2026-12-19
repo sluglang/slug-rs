@@ -1,0 +1,22 @@
+// A polymorphic type may bound its type parameters, as a declared function
+// may: a call keeps the caller's own record type, and what is stored where
+// the type is must ask no more of a type parameter than the type does.
+type Moves = {shift: fn<T:{x: num}>(T):T}
+
+val shift = fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }
+val moves:Moves = {shift: shift}
+
+val moved:{x: num, name: str} = moves.shift({x: 1, name: "orc"})
+println(moved)
+
+// A bounded function is one of a function type at a type that meets it.
+val on_points:fn({x: num, y: num}):{x: num, y: num} = moves.shift
+println(on_points({x: 10, y: 20}))
+
+val mymap = fn<T, U>(vs:list<T>, f:fn(T):U, acc:list<U> = []):list<U> match {
+    [[], ...] => acc
+    [[head, ...rest], ...] => recur(rest, f, acc :+ f(head))
+}
+val things:list<{x: num, hp: num}> = [{x: 1, hp: 5}, {x: 7, hp: 9}]
+val shifted:list<{x: num, hp: num}> = things /> mymap(moves.shift)
+println(shifted)

@@ -36,14 +36,16 @@ parks only the task that calls it, while the program's other tasks run.
 ```text
 generator = fn(seed:num):Generator
 type Generator = {
-    next: fn<num>, below: fn<num, num>, between: fn<num, num, num>,
-    float: fn<num>, pick: fn<any|nil, list>, shuffle: fn<list, list>,
-    state: fn<num>
+    next: fn():num, below: fn(num):num, between: fn(num, num):num,
+    float: fn():num, pick: fn<T>(list<T>):T, shuffle: fn<T>(list<T>):list<T>,
+    state: fn():num
 }
 ```
 
 The returned record's call shapes are `next()`, `below(n)`, `between(low, high)`,
-`float()`, `pick(items)`, `shuffle(items)`, and `state()`. The same integer
+`float()`, `pick(items)`, `shuffle(items)`, and `state()`. `pick` and `shuffle`
+keep the list's element type: `pick` of a `list<Item>` is an `Item`, and
+`shuffle` of one is a `list<Item>`, with no conversion. The same integer
 seed gives the same sequence. `below` excludes its upper bound; `between`
 includes both endpoints; `float` is at least zero and less than one.
 Invalid ranges or an empty `pick` throw `random.range`. The generator is

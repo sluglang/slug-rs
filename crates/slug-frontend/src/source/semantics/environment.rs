@@ -56,6 +56,11 @@ impl std::fmt::Debug for CallableParameter {
 #[derive(Clone, Debug)]
 pub(super) struct CallableSignature {
     pub(super) generic_arity: usize,
+    /// How many type parameters of the functions around a generic literal
+    /// come before its own: its own are `Generic(generic_base..)`, and the
+    /// rest are fixed types in it, as they are in the body they were
+    /// declared for, so a name keeps one index wherever it is written.
+    pub(super) generic_base: usize,
     /// A generic signature's type parameters' names, for diagnostics.
     pub(super) type_parameter_names: Vec<String>,
     pub(super) parameters: Vec<CallableParameter>,
@@ -326,17 +331,87 @@ impl SemanticBinding {
     }
 }
 
-pub(super) fn function_value_type(signature: &CallableSignature) -> Type {
-    Type::Function(Some(
-        std::iter::once(signature.result.clone())
-            .chain(
+/// A function value's types, result then parameters, as `signature` numbers
+/// its type parameters: a polymorphic value's own, which it numbers apart,
+/// are renumbered to follow the `generic_base` around them.
+pub(super) fn function_value_parts(value: &Type, generic_base: usize) -> Option<Vec<Type>> {
+    match value {
+        Type::Function(Some(types)) => Some(types.clone()),
+        Type::Poly {
+            first,
+            names,
+            signature,
+            ..
+        } => {
+            let renumber = (0..names.0.len())
+                .map(|offset| (first + offset, Type::Generic(generic_base + offset)))
+                .collect();
+            Some(
                 signature
-                    .parameters
                     .iter()
-                    .map(|parameter| parameter.value_type.clone()),
+                    .map(|part| crate::source::semantic::substitute_known(part, &renumber))
+                    .collect(),
             )
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn function_value_type(signature: &CallableSignature) -> Type {
+    let types = std::iter::once(signature.result.clone())
+        .chain(
+            signature
+                .parameters
+                .iter()
+                .map(|parameter| parameter.value_type.clone()),
+        )
+        .collect::<Vec<_>>();
+    let own = signature.generic_base..signature.generic_base + signature.generic_arity;
+    let own_bounds = signature
+        .bounds
+        .iter()
+        .skip(signature.generic_base)
+        .take(signature.generic_arity)
+        .cloned()
+        .collect::<Vec<_>>();
+    // A function with a bound on a type parameter of its own is a value of a
+    // polymorphic type, which says what each must meet; any other, whose type
+    // parameters nothing limits, is the plain function type.
+    if own_bounds.iter().all(Option::is_none) {
+        return Type::Function(Some(types));
+    }
+    let inside = std::cell::Cell::new(crate::source::semantic::POLY_BASE);
+    for part in &types {
+        part.contains_part(&|part| {
+            if let Type::Poly { first, names, .. } = part {
+                inside.set(inside.get().max(first + names.0.len()));
+            }
+            false
+        });
+    }
+    let first = inside.get();
+    let renumber = own
+        .clone()
+        .enumerate()
+        .map(|(offset, index)| (index, Type::Generic(first + offset)))
+        .collect();
+    Type::poly(
+        first,
+        crate::source::semantic::BinderNames(
+            signature
+                .type_parameter_names
+                .iter()
+                .skip(signature.generic_base)
+                .take(signature.generic_arity)
+                .cloned()
+                .collect(),
+        ),
+        types
+            .iter()
+            .map(|part| crate::source::semantic::substitute_known(part, &renumber))
             .collect(),
-    ))
+        own_bounds,
+    )
 }
 
 #[derive(Clone, Debug, Default)]
@@ -552,6 +627,9 @@ struct SemanticRecords {
     /// call's types determine it, which its last value is refined to, as a
     /// list literal to the tuple it makes.
     expected_literal_results: HashMap<SourceSpan, Type>,
+    /// For a function literal where a polymorphic type is expected, that
+    /// type, whose type parameters the literal takes as its own.
+    expected_polys: HashMap<SourceSpan, Type>,
     selected_calls: HashMap<SourceSpan, CallableIdentity>,
     undetermined_calls: HashMap<SourceSpan, (String, String, usize)>,
     /// Whether each call that may skip its callee's entry checks was found
@@ -1466,6 +1544,17 @@ impl Environment {
             .insert(span, types);
     }
 
+    /// Records the polymorphic type expected of the function literal at
+    /// `span`.
+    pub(super) fn expect_poly(&self, span: SourceSpan, poly: Type) {
+        self.records.borrow_mut().expected_polys.insert(span, poly);
+    }
+
+    /// The polymorphic type expected of the function literal at `span`.
+    pub(super) fn expected_poly(&self, span: &SourceSpan) -> Option<Type> {
+        self.records.borrow().expected_polys.get(span).cloned()
+    }
+
     /// Records the result expected of the function literal at `span`.
     pub(super) fn expect_literal_result(&self, span: SourceSpan, result: Type) {
         self.records
@@ -1659,6 +1748,7 @@ mod tests {
     fn signature(input: Type, result: Type) -> CallableSignature {
         CallableSignature {
             generic_arity: 0,
+            generic_base: 0,
             type_parameter_names: Vec::new(),
             parameters: vec![CallableParameter {
                 label: Some("value".into()),

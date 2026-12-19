@@ -784,9 +784,9 @@ loads modules the checker cannot know, so it names the exports it uses as a
 type argument, a record type, which is the import's type:
 
 ```slug
-type Plugin = {transform: fn<list<num>, list<num>>, name: str}
+type Plugin = {transform: fn(list<num>):list<num>, name: str}
 val plugin = import<Plugin>(pluginName)
-val {map} = import<{map: fn<list<num>, list<num>, fn<num, num>>}>(prefix + "std")
+val {map} = import<{map: fn(list<num>, fn(num):num):list<num>}>(prefix + "std")
 ```
 
 When it runs, before any of its modules' code does, each field of the type
@@ -1188,7 +1188,7 @@ struct defaults, and calls to statically known annotated functions. It infers
 body-derived `num` parameter types from division, modulo, unary negation, and
 ordering comparisons with a number literal, and `str` from ordering
 comparisons with a string literal. Function expressions infer structural
-`fn<R, P...>` value types from their parameter annotations or solved body facts,
+`fn(P...):R` value types from their parameter annotations or solved body facts,
 and declared or inferred results. That precision is retained through ordinary
 bindings and collection inference. It infers generic arguments from
 annotated call positions and supports explicit type applications. Successful
@@ -1297,12 +1297,12 @@ conversion to a type that holds any other is the source error
 - A type parameter is erased, so no check can see it: `data as list<T>` in
   `fn<T>(data:any|nil):list<T>` is refused. Convert to the concrete type where
   the value is used instead, as `sqlite.query(db, sql) as list<{id: num}>`.
-- `fn<...>`, `task<T>`, `sink<T>`, and `source<T>` are promises about later:
+- `fn(...):R`, `task<T>`, `sink<T>`, and `source<T>` are promises about later:
   what a function returns and accepts, what a task finishes with, and what a
   channel accepts or delivers. A check sees only the value's kind, so `as`
   converts to the bare `fn`, `task`, `sink`, or `source`, which say no more;
   every task and source is a `task<any|nil>` and a `source<any|nil>`. A bare
-  `fn` serves only where a bare `fn` is expected: `val g:fn<num, num> = f`
+  `fn` serves only where a bare `fn` is expected: `val g:fn(num):num = f`
   for an `f:fn` is a type mismatch. A typed function, task, or channel end
   comes from where it is made: a typed parameter, a record or enum that holds
   it, a union narrowed by `match`, or `import<I>(...)` for code chosen at run
@@ -1310,13 +1310,13 @@ conversion to a type that holds any other is the source error
 - A call through a bare `fn`, or with a spread argument, passes values the
   checker did not prove, which the function called checks on entry; it gives
   `any|nil`. A parameter whose type no entry check can establish, one that
-  holds a `fn<...>`, `sink<T>`, `source<T>`, or `task<T>`, or a generic
+  holds a `fn(...):R`, `sink<T>`, `source<T>`, or `task<T>`, or a generic
   struct or enum whose fields do, cannot be checked so: such a call to a
   function that has one is the run-time error `annotation_mismatch`, naming
   the parameter. A parameter of a type parameter alone is fine: the function
   can only pass the value on, compare, narrow, or return it. Such a
   function is therefore not accepted where a bare `fn` is expected: passing
-  `f` for an `f:fn<str, Request>` whose `Request` holds a `fn<...>` to a
+  `f` for an `f:fn(Request):str` whose `Request` holds a `fn(...):R` to a
   parameter `handle:fn` is a `type_mismatch` there, not a failure at the call.
 
 A `foreign` declaration's result is checked in full when the host function
@@ -1440,10 +1440,10 @@ covariant: a `list<A>` conforms to `list<B>` when `A` conforms to `B`, a
 `task<A>` to `task<B>` and a `source<A>` to `source<B>` when `A` conforms to
 `B`. A sink only takes values in, so it is contravariant: a `sink<A>` conforms
 to `sink<B>` when `B` conforms to `A`. A function gives its result out and
-takes its parameters in, so `fn<R, P>` conforms to `fn<S, Q>` when `R`
+takes its parameters in, so `fn(P):R` conforms to `fn(Q):S` when `R`
 conforms to `S` and `Q` to `P`: one that gives a narrower result, or takes a
 wider parameter, serves where another is expected, as a handler `fn(request)
-{ "ok" }`, a `fn<str, any|nil>`, does as a `fn<any|nil, Request>`. Union normalization drops a member that
+{ "ok" }`, a `fn(any|nil):str`, does as a `fn(Request):any|nil`. Union normalization drops a member that
 another member covers, so `list<num>|list<num|str>` is `list<num|str>`.
 
 ```slug
@@ -1456,7 +1456,7 @@ An unannotated parameter derives its type from constraints in its declaring
 function body; callers validate the completed signature but never contribute to
 its inference. The one exception is a function literal written where a function
 type is expected: as an argument, positional or named, to a parameter of
-function type, including a generic one such as `each`'s `fn<any|nil, T>` once
+function type, including a generic one such as `each`'s `fn(T):any|nil` once
 `T` is bound; as the initializer of an annotated binding; as a field or element
 of a value whose annotation gives that position a function type; or as the
 result of a function with a declared result. Each unannotated parameter of the
@@ -1470,7 +1470,7 @@ val total = fn(entries:list<{path: str, size: num}>):num {
   each(entries, fn(entry) { sum = sum + entry.size }) // entry: {path: str, size: num}
   sum
 }
-val measure:fn<num, str> = fn(text) { len(text) }  // text: str
+val measure:fn(str):num = fn(text) { len(text) }  // text: str
 ```
 
 A direct call in that body may use an already-known, uniquely
@@ -1559,7 +1559,7 @@ public type even when its value is inferred more narrowly:
 val inferred = fn() { 1 }             // fn():num
 val widened = fn():any|nil { 1 }      // fn():any|nil
 val nonNil = fn():any { "ready" }     // cannot return nil
-val divided = fn(value) { value / 10 } // fn<num, num>
+val divided = fn(value) { value / 10 } // fn(num):num
 ```
 
 Inference covers direct operand facts, such as `value / 10`, parameter
@@ -1606,10 +1606,49 @@ as `var seen:list<num> = []`; without an annotation it is a compile error
 A tuple is assignable to a tuple of the same length whose elements its own
 are assignable to, and to a list whose element type its elements are; it takes
 part in every other list operation as that list. A `var` initialized with a
-tuple holds a list, since its later values need not have that length. A function type is written `fn<R, P1, P2, ...>`,
-where the first argument is the return type and the remaining arguments are
-the parameter types. For example, `fn<num, num, num>` denotes a function that
-returns `num` and accepts two `num` parameters. A function type has no
+tuple holds a list, since its later values need not have that length. A function type is written `fn(P1, P2, ...):R`:
+the parameter types in parentheses, then `:` and the result type, as a
+function literal is written, without names or a body. For example,
+`fn(num, num):num` denotes a function that returns `num` and accepts two `num`
+parameters. The result is required, `:nil` for a function that gives nothing
+back, and it takes the rest of a union: `fn(num):num|nil` returns `num|nil`,
+and `(fn(num):num)|nil` is a function or `nil`. A type may be grouped in
+parentheses anywhere.
+The spelling `fn<R, P1, ...>`, which put the result first, is an error that
+names the replacement.
+
+A function type may have type parameters of its own, written in angle brackets
+before its parameters: `fn<T>(list<T>):T`. It is polymorphic, and may be written
+wherever a type is, as a record's field type, a parameter's, or a result's. A
+call through a value of it infers its parameters afresh, as a call of a
+declared generic function does, so two calls of one `g.pick` may be at `num`
+and at `str`. Its parameters are its own: `fn<T>(fn<U>(U):U, T):T` has a
+parameter that is itself polymorphic, and a function that has one of the
+enclosing function's type parameters in its type does not have it of its own.
+A type parameter may not be named like a builtin type, or be repeated. A
+function is stored where a polymorphic type is expected if it is at least as
+general: the type's parameters are held opaque and the function's own are
+inferred from them, so `fn<T>(xs:T):T` is stored where
+`fn<U>(list<U>):list<U>` is expected, and a function of one type, or of a type
+parameter of the function around it, is not. A polymorphic value serves where
+a function of one type is expected, at the types that one asks of it: as an
+argument of a generic function, at the types the function's other arguments
+and its expected result give: given `lists`, `mymap(lists, g.pick)` takes
+`g.pick` at the element type of `lists`. `as` cannot convert to a
+polymorphic type. A type parameter of one may have a bound, as a function's
+may, `fn<T:{x: num}>(T):T`: a record type that names no type parameter, which
+the type argument of a call meets by having each field it lists at exactly its
+type, so `s.shift({x: 1, y: 2})` keeps its argument's type. A function that
+asks more of a type parameter than the type does, a bound with a field the
+type's lacks, or one of another type, is not stored where it is expected, and
+a declared function with a bound is a polymorphic value of such a type, so it
+is not stored where a type promises it none. A function literal with no
+parameter types, where a polymorphic type is expected, as a record field, an
+argument, or a result, takes its parameters from it and is generic in its type
+parameters, as if it had been written `fn<T>(xs:list<T>) {..}`: `{pick: fn(xs)
+{ xs[0] }}` for a `pick:fn<T>(list<T>):T` has `xs:list<T>`, and the body can do
+with a `T` only what holds of any type, or what the bound says. At run time
+nothing changes: type parameters are erased, and the value is a function. A function type has no
 parameter names, defaults, or rest parameter, so a call through a value of
 one gives exactly its parameters, positionally: one with another number of
 arguments, or with a named argument, is a compile error, whatever the
@@ -1668,15 +1707,15 @@ function types. For example, passing `task<num>` to a `task<T>` parameter
 infers `T` as `num`. A function argument's parameter types are compared the
 other way round, since the function is given values of the expected type: a
 `fn(e) { ... }`, whose `e` accepts anything, may be passed where a
-`fn<any, T>` is expected whatever `T` is.
+`fn(T):any` is expected whatever `T` is.
 
 A function literal takes the types of its unannotated parameters from where
 it is used, when that says: as an argument to a callee with one signature,
 from that parameter's function type, with the type arguments the arguments
 before it determine; as the value of an annotated binding, from the
 annotation. So in `mapped([1, 2], fn(n) { n * 2 })`, for `mapped =
-fn<T, U>(xs:list<T>, f:fn<U, T>):list<U>`, `n` is a `num` and the result a
-`list<num>`, and `val inc:fn<num, num> = fn(x) { x + 1 }` types `x` as a
+fn<T, U>(xs:list<T>, f:fn(T):U):list<U>`, `n` is a `num` and the result a
+`list<num>`, and `val inc:fn(num):num = fn(x) { x + 1 }` types `x` as a
 `num`. These types replace what the body alone would imply, so a body that
 needs something else is a source error. An overloaded callee gives none.
 
@@ -1686,8 +1725,8 @@ arguments of the type's parameter types, where a result of the type's result
 type is wanted, would be well typed. Its type arguments are inferred as a
 call's are, a trailing parameter with a default may be left out, and a rest
 parameter takes what is left. So, for `ident = fn<T>(x:T):T` and `inc =
-fn(x:num, step:num = 1):num`, `val h:fn<num, num> = ident` and `val
-k:fn<num, num> = inc` are well typed, and `k` takes one argument, as its
+fn(x:num, step:num = 1):num`, `val h:fn(num):num = ident` and `val
+k:fn(num):num = inc` are well typed, and `k` takes one argument, as its
 annotation says. The name may be a module member, as `std.map`, and the
 place an annotated binding, an argument of a callee with one signature
 whose parameter type does not depend on the callee's type parameters, a

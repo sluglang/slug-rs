@@ -191,6 +191,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
         if environment.lookup(name).is_none() {
             let mut binding = SemanticBinding::callable(CallableSignature {
                 generic_arity: 0,
+                generic_base: 0,
                 type_parameter_names: Vec::new(),
                 parameters,
                 result,
@@ -207,6 +208,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     if environment.lookup("as").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
             generic_arity: 1,
+            generic_base: 0,
             type_parameter_names: vec!["T".into()],
             parameters: vec![parameter("value", Type::universal(), false)],
             result: Type::Generic(0),
@@ -223,6 +225,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     if environment.lookup("cfg").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
             generic_arity: 1,
+            generic_base: 0,
             type_parameter_names: vec!["T".into()],
             parameters: vec![
                 parameter("key", Type::Str, false),
@@ -487,7 +490,8 @@ pub(super) fn check_declaration(
     }
     let actual = check_expression(value, environment, type_parameters)?;
     if let Some((name, signature)) = &callable
-        && let Type::Function(Some(types)) = &actual
+        && let Some(types) =
+            crate::source::environment::function_value_parts(&actual, signature.generic_base)
         && let Some(result) = types.first()
     {
         environment.update_callable_result(name, &signature.identity(), result.clone());
@@ -539,7 +543,7 @@ pub(super) fn check_declaration(
         if let Some(declared) = declared {
             // A declared function that fits the annotation only through its
             // signatures, instantiated or with defaults left out, is called
-            // as the annotation says: `val k: fn<num, num> = inc` takes one
+            // as the annotation says: `val k: fn(num):num = inc` takes one
             // argument.
             if !binding.callables.is_empty() && !binding.value_type.is_assignable_to(&declared) {
                 binding.callables.clear();

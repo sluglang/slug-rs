@@ -263,7 +263,7 @@ pub struct ParameterSignature {
     /// resolve takes a member whose parameters accept its arguments.
     pub kinds: Option<u32>,
     /// The parameter's type, when no check at run time can establish it, as
-    /// `fn<num, num>` or a type parameter: a call whose values the compiler
+    /// `fn(num):num` or a type parameter: a call whose values the compiler
     /// did not prove may not enter the function.
     pub uncheckable: Option<String>,
 }

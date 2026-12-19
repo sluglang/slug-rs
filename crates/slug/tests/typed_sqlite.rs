@@ -337,7 +337,7 @@ fn failures_throw_errors_with_sqlite_types() {
         exports(
             "val sqlite = import(\"slug.db.sqlite\")\n\
              val statement = import(\"slug.db.sqlite.statement\")\n\
-             val report = fn(work:fn<any|nil>):any|nil {\n\
+             val report = fn(work:fn():any|nil):any|nil {\n\
                  defer onerror(err) { val e = err as {type: str, msg: str}\n e.type + \": \" + e.msg }\n\
                  work()\n\
              }\n\

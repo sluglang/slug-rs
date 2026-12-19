@@ -56,6 +56,9 @@ pub(super) fn expect_down(value: &Expr, expected: &Type, environment: &Environme
             environment.expect_function(value.span.clone(), expected.clone());
         }
         ExprKind::Function { .. } => {
+            if let poly @ Type::Poly { .. } = expected.unfolded() {
+                environment.expect_poly(value.span.clone(), poly);
+            }
             if let Type::Function(Some(types)) = expected.unfolded()
                 && let Some((result, parameters)) = types.split_first()
             {

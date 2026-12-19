@@ -10,7 +10,7 @@ val {await} = import("slug.channel")
 // A request and a handler as the module takes them; its types are not
 // exported, and record types compare by their fields.
 type Request = {method: str, path: str, query: map<str, str>, headers: map<str, str>, body: bytes, params: map<str, str>}
-type Handler = fn<any|nil, Request>
+type Handler = fn(Request):any|nil
 
 val CLIENTS = 4
 val ROUNDS = 150

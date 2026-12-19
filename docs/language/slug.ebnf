@@ -266,7 +266,22 @@ nil = "nil" ;
 
 (* Type annotations are parsed as type text. These are the supported structural forms. *)
 type_annotation = type_term , { "|" , type_term } ;
-type_term = type_constructor , [ "<" , type_annotation , { "," , type_annotation } , ">" ] ;
+type_term = function_type
+          | "(" , type_annotation , ")"
+          | type_constructor , [ "<" , type_annotation , { "," , type_annotation } , ">" ] ;
+(* A function type is its parameters' types, then its result, which is
+   required and takes the rest of a union: `fn(num):num|nil` returns
+   `num|nil`, and `(fn(num):num)|nil` is a function or nil. A bare `fn` is
+   any function. *)
+function_type = "fn" , [ "<" , type_parameter , { "," , type_parameter } , ">" ] , "(" ,
+                [ type_annotation , { "," , type_annotation } ] , ")" , ":" , type_annotation ;
+(* With type parameters, `fn<T>(list<T>):T`, a function type is polymorphic:
+   each call through a value of it infers them afresh. A parameter may not be
+   named like a builtin type or repeated. *)
+type_parameter = identifier , [ ":" , type_annotation ] ;
+(* The bound of a type parameter, `fn<T:{x: num}>(T):T`, is a record type, or
+   an alias of one, that names no type parameter; an argument meets it by
+   having each field it lists at exactly its type. *)
 type_constructor = type_path | "fn" | "[" , [ type_annotation , { "," , type_annotation } ] , "]"
                  | record_type
                  | string

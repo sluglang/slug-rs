@@ -333,7 +333,7 @@ fn every_chunk_of_the_repository_sources_lifts_and_checks() {
 #[test]
 fn a_call_through_a_function_value_is_proven_and_checks_no_result() {
     let program = compile(
-        "type Box = {find: fn<list<num>|nil, str>}\n\
+        "type Box = {find: fn(str):list<num>|nil}\n\
          val make = fn():Box { {find: fn(name:str):list<num>|nil { if (name == \"a\") { [1] } else { nil } }} }\n\
          val main = fn() { println(make().find(\"a\"))\n nil }\n",
     );

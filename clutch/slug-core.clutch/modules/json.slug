@@ -256,7 +256,7 @@ val nearestFloat = fn(digits:str, exp:num):num|nil {
 // q < 2^53 or q >= 2^54 when f is not available, `remainderHalf()` compares
 // f with one half, and `inexact` is whether f is nonzero; or nil when the
 // value is too large for binary64.
-val roundToFloat = fn(q:num, k0:num, remainderHalf:fn<num>, inexact:bool):num|nil {
+val roundToFloat = fn(q:num, k0:num, remainderHalf:fn():num, inexact:bool):num|nil {
     val excess = if (q >= TWO_53) { smallBitLen(q) - 53 } else { 0 }
     val kept = q >> excess
     // Compare the discarded part with one half: -1 below, 0 equal, 1 above.

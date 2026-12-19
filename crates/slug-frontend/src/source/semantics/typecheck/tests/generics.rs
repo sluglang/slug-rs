@@ -102,7 +102,7 @@ fn a_generic_call_that_leaves_its_result_open_is_where_the_type_is_lost() {
 fn as_refuses_a_promise_about_later_and_keeps_its_bare_kind() {
     let refused = [
         (
-            "val v:any|nil = 1\nval f = v as fn<num, num>\n",
+            "val v:any|nil = 1\nval f = v as fn(num):num\n",
             "a function type",
         ),
         ("val v:any|nil = 1\nval t = v as task<num>\n", "a task type"),
@@ -113,7 +113,7 @@ fn as_refuses_a_promise_about_later_and_keeps_its_bare_kind() {
         ),
         // Inside another type too.
         (
-            "val v:any|nil = 1\nval r = v as {run: fn<num>, name: str}\n",
+            "val v:any|nil = 1\nval r = v as {run: fn():num, name: str}\n",
             "a function type",
         ),
         (
@@ -144,13 +144,13 @@ fn as_refuses_a_promise_about_later_and_keeps_its_bare_kind() {
 fn a_bare_kind_does_not_serve_where_its_promise_is_expected() {
     for (body, expected, why) in [
         (
-            "val v:any|nil = 1\nval f = v as fn\nval g:fn<num, num> = f\n",
-            "expected fn<num, num>, got fn",
+            "val v:any|nil = 1\nval f = v as fn\nval g:fn(num):num = f\n",
+            "expected fn(num):num, got fn",
             "no check at run time can find out",
         ),
         (
-            "val v:any|nil = 1\nval f = v as fn\nval r:{run: fn<num>} = {run: f}\n",
-            "field `run` is fn, but must be fn<num>",
+            "val v:any|nil = 1\nval f = v as fn\nval r:{run: fn():num} = {run: f}\n",
+            "field `run` is fn, but must be fn():num",
             "no check at run time can find out",
         ),
         // A bare `task` is one of `any|nil`.
@@ -177,7 +177,7 @@ fn a_bare_kind_does_not_serve_where_its_promise_is_expected() {
 #[test]
 fn a_foreign_result_is_a_type_its_check_can_establish() {
     for (body, kind) in [
-        ("foreign f = fn():fn<num>\n", "a function type"),
+        ("foreign f = fn():fn():num\n", "a function type"),
         ("foreign f = fn():source<str>\n", "a source type"),
         ("foreign f = fn():[sink<str>, source<str>]\n", "a sink type"),
         ("foreign f = fn<T>(x:T):T\n", "a type parameter"),
@@ -286,8 +286,8 @@ fn a_generic_result_is_proven_where_the_function_gives_it() {
     // A generic call checks no result: a function value it is given is
     // proven of its type, so whatever it gives back at a type parameter is.
     let checks = recorded_checks(
-        "val apply = fn<T, U>(x:T, f:fn<U, T>):U { f(x) }\n\
-         val viaValue = fn(g:fn<str, num>):str { apply(1, g) }\n\
+        "val apply = fn<T, U>(x:T, f:fn(T):U):U { f(x) }\n\
+         val viaValue = fn(g:fn(num):str):str { apply(1, g) }\n\
          val identity = fn<T>(x:T):T { x }\n\
          val m:num = identity(1)\n",
     );
@@ -299,8 +299,8 @@ fn a_generic_result_is_proven_where_the_function_gives_it() {
     assert_eq!(
         checks,
         vec![
-            (1, parameter("f", 1), "fn<T1, T0>".into()),
-            (2, parameter("g", 0), "fn<str, num>".into()),
+            (1, parameter("f", 1), "fn(T0):T1".into()),
+            (2, parameter("g", 0), "fn(num):str".into()),
         ]
     );
 }
@@ -334,6 +334,7 @@ fn lower_generic_arity_breaks_equivalent_instantiation_ties() {
 fn generic_list_element_inference_preserves_known_result_types() {
     let signature = CallableSignature {
         generic_arity: 1,
+        generic_base: 0,
         type_parameter_names: Vec::new(),
         parameters: vec![CallableParameter {
             label: Some("values".into()),
@@ -510,6 +511,7 @@ fn independent_generic_parameters_do_not_contaminate_each_other() {
 fn explicit_generic_arguments_match_inferred_substitutions() {
     let signature = CallableSignature {
         generic_arity: 1,
+        generic_base: 0,
         type_parameter_names: Vec::new(),
         parameters: vec![CallableParameter {
             label: Some("values".into()),
@@ -628,6 +630,7 @@ fn unresolved_generic_substitutions_remain_unknown_not_any() {
 fn generic_mismatch_diagnostics_include_the_inferred_type() {
     let signature = CallableSignature {
         generic_arity: 1,
+        generic_base: 0,
         type_parameter_names: Vec::new(),
         parameters: vec![
             CallableParameter {
@@ -671,7 +674,7 @@ fn a_record_literal_and_a_record_type_that_print_alike_are_told_apart() {
     // The starting value is a record written as a value; the callback's
     // annotated result is a record type. Both print as the same.
     let source = concat!(
-        "val fold = fn<A, T>(xs:list<T>, init:A, step:fn<A, T, A>):A { init }\n",
+        "val fold = fn<A, T>(xs:list<T>, init:A, step:fn(T, A):A):A { init }\n",
         "type Chain = {ok: bool, last: num}\n",
         "val r = fold([1, 2], {ok: true, last: 0}, fn(acc:Chain, o:num):Chain { acc })\n",
     );
@@ -696,19 +699,19 @@ fn a_declared_function_fits_a_function_type_through_its_signature() {
         // An annotated declaration: instantiated, a default left out, a
         // rest parameter binding what is left, a type parameter only the
         // result determines.
-        "val h:fn<num, num> = ident\n",
-        "val k:fn<num, num> = inc\n",
-        "val s:fn<num, num, num> = sum\n",
-        "val m:fn<list<num>> = make\n",
+        "val h:fn(num):num = ident\n",
+        "val k:fn(num):num = inc\n",
+        "val s:fn(num, num):num = sum\n",
+        "val m:fn():list<num> = make\n",
         "val n:list<num> = m()\n",
         // An argument, a record field, a list element, a union member, and
         // a result.
-        "val apply = fn(f:fn<num, num>):num { f(1) }\n",
+        "val apply = fn(f:fn(num):num):num { f(1) }\n",
         "val a:num = apply(ident)\n",
-        "val r:{f: fn<num, num>} = {f: inc}\n",
-        "val fs:list<fn<num, num>> = [ident, inc]\n",
-        "val maybe:fn<num, num>|nil = ident\n",
-        "val get = fn():fn<num, num> { ident }\n",
+        "val r:{f: fn(num):num} = {f: inc}\n",
+        "val fs:list<fn(num):num> = [ident, inc]\n",
+        "val maybe:(fn(num):num)|nil = ident\n",
+        "val get = fn():fn(num):num { ident }\n",
         // A module member through a record.
         "val lib = {ident: ident}\n",
         "val b:num = apply(lib.ident)\n",
@@ -719,23 +722,23 @@ fn a_declared_function_fits_a_function_type_through_its_signature() {
 fn a_declared_function_fits_only_types_its_calls_would_be_well_typed_at() {
     // A parameter conforms to its own, so parameters stay contravariant.
     refuses(
-        "val f = fn<T>(x:T, y:num):T { x }\nval g:fn<str, str, num|str> = f\n",
-        "expected fn<str, str, num|str>",
+        "val f = fn<T>(x:T, y:num):T { x }\nval g:fn(str, num|str):str = f\n",
+        "expected fn(str, num|str):str",
     );
     // The result conforms to the one wanted.
     refuses(
-        "val ident = fn<T>(x:T):T { x }\nval h:fn<str, num> = ident\n",
-        "expected fn<str, num>",
+        "val ident = fn<T>(x:T):T { x }\nval h:fn(num):str = ident\n",
+        "expected fn(num):str",
     );
     // A parameter without a default cannot be left out.
     refuses(
-        "val add = fn(x:num, y:num):num { x + y }\nval k:fn<num, num> = add\n",
-        "expected fn<num, num>",
+        "val add = fn(x:num, y:num):num { x + y }\nval k:fn(num):num = add\n",
+        "expected fn(num):num",
     );
     // Too many parameters for the function.
     refuses(
-        "val one = fn(x:num):num { x }\nval k:fn<num, num, num> = one\n",
-        "expected fn<num, num, num>",
+        "val one = fn(x:num):num { x }\nval k:fn(num, num):num = one\n",
+        "expected fn(num, num):num",
     );
 }
 
@@ -744,18 +747,18 @@ fn a_fitted_declaration_is_called_as_its_annotation_says() {
     refuses(
         concat!(
             "val inc = fn(x:num, step:num = 1):num { x + step }\n",
-            "val k:fn<num, num> = inc\n",
+            "val k:fn(num):num = inc\n",
             "val n = k(3, 4)\n",
         ),
-        "`k` is a fn<num, num>, which takes 1 argument, but this call gives 2",
+        "`k` is a fn(num):num, which takes 1 argument, but this call gives 2",
     );
 }
 
 #[test]
 fn a_function_value_held_in_a_parameter_is_not_generic() {
     refuses(
-        "val use = fn<T>(f:fn<T, T>, x:T):T {\n  val g:fn<num, num> = f\n  x\n}\n",
-        "expected fn<num, num>",
+        "val use = fn<T>(f:fn(T):T, x:T):T {\n  val g:fn(num):num = f\n  x\n}\n",
+        "expected fn(num):num",
     );
 }
 
@@ -763,19 +766,81 @@ fn a_function_value_held_in_a_parameter_is_not_generic() {
 fn a_call_through_a_function_value_gives_exactly_its_types_parameters() {
     // Even where the result is discarded, which needs no type.
     refuses(
-        "val t = fn(f:fn<nil, num>) {\n  f(1, 2)\n  nil\n}\n",
-        "`f` is a fn<nil, num>, which takes 1 argument, but this call gives 2",
+        "val t = fn(f:fn(num):nil) {\n  f(1, 2)\n  nil\n}\n",
+        "`f` is a fn(num):nil, which takes 1 argument, but this call gives 2",
     );
     refuses(
-        "val t = fn(f:fn<num, num>):num { f() }\n",
+        "val t = fn(f:fn(num):num):num { f() }\n",
         "which takes 1 argument, but this call gives 0",
     );
     refuses(
-        "val t = fn(f:fn<num, num>):num { f(x = 3) }\n",
-        "`f` is a fn<num, num>, whose parameters have no names: give its arguments positionally",
+        "val t = fn(f:fn(num):num):num { f(x = 3) }\n",
+        "`f` is a fn(num):num, whose parameters have no names: give its arguments positionally",
     );
     refuses(
-        "val make = fn():fn<num, num> { fn(x:num):num { x } }\nval n = make()(1, 2)\n",
-        "this function value is a fn<num, num>, which takes 1 argument, but this call gives 2",
+        "val make = fn():fn(num):num { fn(x:num):num { x } }\nval n = make()(1, 2)\n",
+        "this function value is a fn(num):num, which takes 1 argument, but this call gives 2",
     );
+}
+
+#[test]
+fn a_generic_literal_names_the_type_parameters_of_the_function_around_it() {
+    compiles(concat!(
+        "val outer = fn<A>(a:A):A {\n",
+        "    val inner = fn<B>(b:B):A { a }\n",
+        "    val x:A = inner(1)\n",
+        "    inner(\"s\")\n",
+        "}\n",
+        "val pair = fn<A>(a:A):[A, str] {\n",
+        "    val tag = fn<B>(b:B, x:A):[A, B] { [x, b] }\n",
+        "    val t = tag(\"k\", a)\n",
+        "    [t[0], t[1]]\n",
+        "}\n",
+    ));
+    // Three deep: each keeps its own index.
+    compiles(concat!(
+        "val f = fn<A>(a:A):A {\n",
+        "    val g = fn<B>(b:B):A {\n",
+        "        val h = fn<C>(c:C):[A, B, C] { [a, b, c] }\n",
+        "        val r = h(true)\n",
+        "        a\n",
+        "    }\n",
+        "    g(1)\n",
+        "}\n",
+    ));
+}
+
+#[test]
+fn an_enclosing_type_parameter_is_not_the_inner_one() {
+    // The inner `B` is not the outer `A`, whichever way it is used.
+    refuses(
+        "val f = fn<A>(a:A):A {\n    val g = fn<B>(b:B):A { b }\n    a\n}\n",
+        "expected A, got B",
+    );
+    refuses(
+        "val f = fn<A>(a:A):A {\n    val g = fn<B>(b:B, x:A):B { b }\n    g(1, 2)\n    a\n}\n",
+        "expected A, got num",
+    );
+    // An inner parameter of the same name shadows the outer one.
+    compiles(concat!(
+        "val f = fn<T>(t:T):T {\n",
+        "    val id = fn<T>(u:T):T { u }\n",
+        "    val s:str = id(\"a\")\n",
+        "    t\n",
+        "}\n",
+    ));
+    refuses(
+        "val f = fn<T>(t:T):T {\n    val id = fn<T>(u:T):T { u }\n    val n:num = id(\"a\")\n    t\n}\n",
+        "expected num, got str",
+    );
+}
+
+#[test]
+fn an_enclosing_bound_holds_in_a_generic_literal_inside() {
+    compiles(concat!(
+        "val f = fn<A:{x: num}>(a:A):num {\n",
+        "    val g = fn<B>(b:B):num { a.x }\n",
+        "    g(true)\n",
+        "}\n",
+    ));
 }

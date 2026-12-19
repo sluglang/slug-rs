@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "{\"x\": 2, \"name\": \"orc\"}\n{\"x\": 11, \"y\": 20}\n[{\"x\": 2, \"hp\": 5}, {\"x\": 8, \"hp\": 9}]\n"
+stderr = ""

@@ -154,7 +154,7 @@ fn strict_message(finding: &Finding) -> (SourceErrorCode, String) {
             let name = detail.split_whitespace().next().unwrap_or(detail);
             let example = match name {
                 "map" => "map<str, num>",
-                "fn" => "fn<num, str>, its result first",
+                "fn" => "fn(str):num",
                 "struct" => "struct<Point>",
                 "task" => "task<num>",
                 "source" => "source<str>",
@@ -785,6 +785,7 @@ fn unknownish(value_type: &Type) -> bool {
         Type::Function(Some(types)) | Type::Tuple(types) | Type::Union(types) => {
             types.iter().any(unknownish)
         }
+        Type::Poly { signature, .. } => signature.iter().any(unknownish),
         Type::Record { fields, .. } => fields.iter().any(|(_, field)| unknownish(field)),
         _ => false,
     }
@@ -816,6 +817,16 @@ fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
         | TypeAnnotation::Tuple(arguments)
         | TypeAnnotation::Union(arguments) => arguments.iter().find_map(bare_name),
         TypeAnnotation::Record(fields) => fields.iter().find_map(|(_, field)| bare_name(field)),
+        TypeAnnotation::Poly {
+            names,
+            parameters,
+            result,
+        } => names
+            .iter()
+            .filter_map(|(_, bound)| bound.as_ref())
+            .chain(parameters)
+            .chain([result.as_ref()])
+            .find_map(bare_name),
         TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => None,
     }
 }

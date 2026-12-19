@@ -21,12 +21,12 @@ export type Request = {
 // A served request's body, as `bodySource` reads it: `next(maxBytes)` its
 // next piece, `all(maxBytes)` all of it, `ended()` whether it was read to
 // its end, and the server's default limit.
-type Body = {next: fn<bytes|nil, num>, all: fn<bytes, num>, ended: fn<bool>, maxBodyBytes: num}
+type Body = {next: fn(num):bytes|nil, all: fn(num):bytes, ended: fn():bool, maxBodyBytes: num}
 
 // What a connection's requests are read from, as `reader` gives it.
 type Input = {
-    line: fn<str, num, num>, take: fn<bytes, num>, piece: fn<bytes, num>, taken: fn<num>,
-    restart: fn<nil>, awaitRequest: fn<nil>, startHead: fn<nil>, endHead: fn<nil>,
+    line: fn(num, num):str, take: fn(num):bytes, piece: fn(num):bytes, taken: fn():num,
+    restart: fn():nil, awaitRequest: fn():nil, startHead: fn():nil, endHead: fn():nil,
 }
 
 // A request's head: its method, target, version, and headers.
@@ -37,14 +37,14 @@ type Head = {method: str, target: str, version: str, headers: map<str, str>}
  */
 export type Part = {
     name: str, filename: str|nil, contentType: str, headers: map<str, str>,
-    read: fn<bytes|nil>, text: fn<str, num>,
+    read: fn():bytes|nil, text: fn(num):str,
 }
 
 /**
  * A reader of a `multipart/form-data` body: `next()` gives its next part,
  * or nil after the last.
  */
-export type Parts = {next: fn<Part|nil>}
+export type Parts = {next: fn():Part|nil}
 
 /**
  * What a handler answers with, as the module's summary describes: a string,
@@ -61,7 +61,7 @@ export type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|s
 /**
  * What `serve` calls with each request, and `router` builds.
  */
-export type Handler = fn<Response, Request>
+export type Handler = fn(Request):Response
 
 /**
  * A route for `router`: a method, a path pattern, and its handler.
@@ -527,7 +527,7 @@ val readRequest = fn(connection:tcp.Connection, input:Input, options:Options):[R
     [request, closing]
 }
 
-val mapList = fn<T, U>(values:list<T>, f:fn<U, T>):list<U> {
+val mapList = fn<T, U>(values:list<T>, f:fn(T):U):list<U> {
     val go = fn(i:num, out:list<U>):list<U> { if (i == len(values)) { out } else { recur(i + 1, out :+ f(values[i])) } }
     go(0, [])
 }

@@ -59,7 +59,7 @@ val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool
  * for a failed test, a discovery/tag error, or a suite with no tests. Return
  * this value from main to make it the process exit status.
  */
-export val run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num {
+export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = false):num {
     var passed = 0
     var failed = 0
     var errors = 0

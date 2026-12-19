@@ -31,7 +31,9 @@ line.
 
 Common annotations are `num`, `str`, `bool`, `bytes`, `nil`, `list<T>`,
 `map<K, V>`, and unions such as `str|nil`. `any` excludes `nil`; `any|nil`
-includes every value. `fn<R, P1, ...>` puts the result type first. A
+includes every value. A function type is `fn(P1, ...):R`: its parameters, then its result; with type
+parameters of its own, `fn<T>(list<T>):T`, a call through it infers them afresh,
+so a record of generic functions keeps their generics. A
 function that always throws returns `never`, `fn(msg:str):never`, and a call
 to it ends its block as `throw` does.
 Annotations do not coerce values. A `var`'s inferred type constrains later
@@ -46,7 +48,7 @@ written where a function type is expected (an argument, an annotated binding,
 a typed field or element, or a declared result) takes its parameter types from
 it, so leave those unannotated: with `entries:list<{path: str}>`,
 `each(entries, fn(entry) { entry.path })` makes `entry` a `{path: str}`, and
-`val f:fn<num, str> = fn(s) { len(s) }` makes `s` a `str`. A recursive
+`val f:fn(str):num = fn(s) { len(s) }` makes `s` a `str`. A recursive
 function's result comes from the paths that do not recurse:
 `val fib = fn(n) { if (n < 2) { n } else { fib(n - 2) + fib(n - 1) } }` gives
 `num`, unannotated. Annotate a declaration
@@ -57,7 +59,7 @@ typed parameter, or returned (`unnarrowed_any`, `type_mismatch`). `value as T`
 checks the value where it is written, so `T` must be a type a check can
 establish (`uncheckable_conversion`): not a type parameter of the enclosing
 function, as `as list<T>`, so convert to the concrete type where the value is
-used; and not `fn<...>`, `task<T>`, `sink<T>`, or `source<T>`, whose check
+used; and not `fn(...):R`, `task<T>`, `sink<T>`, or `source<T>`, whose check
 sees only the kind, so convert to the bare `fn`, `task`, `sink`, or `source`.
 A call through a bare `fn` gives `any|nil`.
 

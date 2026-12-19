@@ -1,0 +1,25 @@
+// A polymorphic value serves where a function of one type is, at the types
+// that one asks of it, and a function at least as general as a polymorphic
+// type is stored where one is expected.
+type Gen = {pick: fn<T>(list<T>):T}
+type Rev = {rev: fn<U>(list<U>):list<U>}
+
+val mymap = fn<T, U>(vs:list<T>, f:fn(T):U, acc:list<U> = []):list<U> match {
+    [[], ...] => acc
+    [[head, ...rest], ...] => recur(rest, f, acc :+ f(head))
+}
+
+val g:Gen = {pick: fn<T>(xs:list<T>):T { xs[0] }}
+val lists:list<list<num>> = [[1, 2], [3, 4]]
+val words:list<list<str>> = [["a", "b"], ["c"]]
+val firsts:list<num> = mymap(lists, g.pick)
+val heads:list<str> = words /> mymap(g.pick)
+val one:fn(list<str>):str = g.pick
+println(firsts)
+println(heads)
+println(one(["x", "y"]))
+
+// More general than asked: `T` is `list<U>`.
+val r:Rev = {rev: fn<T>(xs:T):T { xs }}
+val back:list<num> = r.rev([5, 6])
+println(back)

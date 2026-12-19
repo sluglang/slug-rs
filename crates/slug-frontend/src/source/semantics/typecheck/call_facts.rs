@@ -24,7 +24,7 @@ use crate::source::{
 /// neither or the predicate narrows nothing.
 ///
 /// The checker knows these two by what they do, not by a type that says it:
-/// a generic `fn<T>(list<T>, fn<bool, T>):list<T>` may as well give the
+/// a generic `fn<T>(list<T>, fn(T):bool):list<T>` may as well give the
 /// elements its predicate fails. A type for predicates that narrow, as
 /// TypeScript's `x is S`, would let any function say so; see
 /// docs/planning/typed-slug.md.

@@ -185,8 +185,8 @@ fn a_call_through_a_function_value_trusts_its_result_and_checks_its_arguments() 
     // a call enters it past its checks, checking where it is any argument
     // the checker cannot prove.
     let checks = recorded_checks(
-        "val apply = fn(f:fn<str, num>) { f(1) }\n\
-         val each = fn<T>(f:fn<T, num>) { f(1) }\n",
+        "val apply = fn(f:fn(num):str) { f(1) }\n\
+         val each = fn<T>(f:fn(num):T) { f(1) }\n",
     );
     assert_eq!(
         checks,
@@ -198,7 +198,7 @@ fn a_call_through_a_function_value_trusts_its_result_and_checks_its_arguments() 
                     index: 0,
                     inferred: false
                 },
-                "fn<str, num>".into()
+                "fn(num):str".into()
             ),
             (
                 2,
@@ -207,7 +207,7 @@ fn a_call_through_a_function_value_trusts_its_result_and_checks_its_arguments() 
                     index: 0,
                     inferred: false
                 },
-                "fn<T0, num>".into()
+                "fn(num):T0".into()
             ),
         ]
     );

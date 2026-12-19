@@ -10,7 +10,7 @@ type Entry = {letter: str, item: Item, count: num}
 type Player = {x: num, y: num, hp: num, maxHp: num, str: num, maxStr: num, gold: num, level: num, xp: num, weapon: str|nil, armour: str|nil, food: num, regen: num, frozen: num, confused: num, blind: num}
 type Game = {seed: num, rng: num, turn: num, depth: num, colours: list<str>, titles: list<str>, known: {potions: list<num>, scrolls: list<num>}, messages: list<str>, more: list<str>, prompt: str|nil, showingPack: bool, dead: bool, won: bool, sense: bool, map: list<str>, memory: list<str>, rooms: list<Room>, items: list<Floor>, monsters: list<Monster>, pack: list<Entry>, player: Player}
 export var g:Game = {seed:0,rng:0,turn:0,depth:0,colours:[],titles:[],known:{potions:[],scrolls:[]},messages:[],more:[],prompt:nil,showingPack:false,dead:false,won:false,sense:false,map:[],memory:[],rooms:[],items:[],monsters:[],pack:[],player:{x:0,y:0,hp:0,maxHp:0,str:0,maxStr:0,gold:0,level:0,xp:0,weapon:nil,armour:nil,food:0,regen:0,frozen:0,confused:0,blind:0}}
-val each = fn(n:num, f:fn<any|nil, num>) { val go = fn(i:num) { if (i < n) { f(i); recur(i+1) } }; go(0) }
+val each = fn(n:num, f:fn(num):any|nil) { val go = fn(i:num) { if (i < n) { f(i); recur(i+1) } }; go(0) }
 val has = fn<T>(xs:list<T>, x:T):bool { std.find(xs, fn(v:T):bool { v == x }) != nil }
 val max = fn(a:num,b:num):num { if(a>b){a}else{b} }
 val min = fn(a:num,b:num):num { if(a<b){a}else{b} }
@@ -40,7 +40,7 @@ val join = fn(a:num,b:num) {
  putTile(s[0],s[1],if(ra.gone){"#"}else{"+"}); putTile(e[0],e[1],if(rb.gone){"#"}else{"+"})
 }
 val adjacent=fn(a:num,b:num):bool{(abs(a-b)==3)||(int(a/3)==int(b/3)&&abs(a-b)==1)}
-val reservoir=fn(r:num,qualifies:fn<bool, num>):num|nil{var choice:num|nil=nil; var count=0; each(9,fn(c){if(adjacent(r,c)&&qualifies(c)){count=count+1; if(below(count)==0){choice=c}}}); choice}
+val reservoir=fn(r:num,qualifies:fn(num):bool):num|nil{var choice:num|nil=nil; var count=0; each(9,fn(c){if(adjacent(r,c)&&qualifies(c)){count=count+1; if(below(count)==0){choice=c}}}); choice}
 val newItem=fn():Item{val kind=data.itemKinds[pick(data.itemKinds)].kind; if(kind=="food"){{kind:kind}}else{val t=match kind{"potion"=>pick(data.potions); "scroll"=>pick(data.scrolls); "weapon"=>pick(data.weapons); _=>pick(data.armours)}; if(kind=="weapon"||kind=="armour"){val b=below(100); {kind:kind,type:t,bonus:if(b<10){-1}else if(b<25){1}else{0}}}else{{kind:kind,type:t}}}}
 val inside=fn(r:Room,x:num,y:num):bool{!r.gone&&x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h}
 val room=fn():Room|nil{std.find(g.rooms,fn(r:Room):bool{inside(r,g.player.x,g.player.y)})}

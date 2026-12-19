@@ -495,12 +495,108 @@ pub(super) enum TypeAnnotation {
     },
     Tuple(Vec<TypeAnnotation>),
     Union(Vec<TypeAnnotation>),
+    /// A function type with type parameters of its own, `fn<T>(list<T>):T`:
+    /// their names, each one's bound if it has one, `fn<T:{x: num}>(T):T`,
+    /// its parameters, and its result.
+    Poly {
+        names: Vec<(String, Option<TypeAnnotation>)>,
+        parameters: Vec<TypeAnnotation>,
+        result: Box<TypeAnnotation>,
+    },
     /// `{name: str, hp: num}`: fields in source order.
     Record(Vec<(String, TypeAnnotation)>),
     /// `"potion"`: the type of the one string `potion`.
     Literal(String),
     /// A whole number as a type: the type of that one number.
     Number(i64),
+}
+
+impl TypeAnnotation {
+    /// The annotation as it is written, in source order: a function type as
+    /// `fn(params):result`, which `Apply` holds as `fn` with its result
+    /// first.
+    pub(super) fn text(&self) -> String {
+        match self {
+            Self::Name(name) => name.clone(),
+            Self::Literal(text) => format!("{text:?}"),
+            Self::Number(value) => value.to_string(),
+            Self::Apply { name, arguments } if name == "fn" && !arguments.is_empty() => {
+                let parameters = arguments[1..]
+                    .iter()
+                    .map(Self::text)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("fn({parameters}):{}", arguments[0].text())
+            }
+            Self::Apply { name, arguments } => format!(
+                "{name}<{}>",
+                arguments
+                    .iter()
+                    .map(Self::text)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::Poly {
+                names,
+                parameters,
+                result,
+            } => format!(
+                "fn<{}>({}):{}",
+                names
+                    .iter()
+                    .map(|(name, bound)| match bound {
+                        Some(bound) => format!("{name}:{}", bound.text()),
+                        None => name.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                parameters
+                    .iter()
+                    .map(Self::text)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                result.text()
+            ),
+            Self::Tuple(elements) => format!(
+                "[{}]",
+                elements
+                    .iter()
+                    .map(Self::text)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::Record(fields) => format!(
+                "{{{}}}",
+                fields
+                    .iter()
+                    .map(|(name, annotation)| format!("{name}: {}", annotation.text()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::Union(members) => {
+                let last = members.len().saturating_sub(1);
+                members
+                    .iter()
+                    .enumerate()
+                    .map(|(index, member)| {
+                        // A function type's result takes the rest of a
+                        // union, so one that is not last is grouped.
+                        if index < last && member.is_function_type() {
+                            format!("({})", member.text())
+                        } else {
+                            member.text()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("|")
+            }
+        }
+    }
+
+    fn is_function_type(&self) -> bool {
+        matches!(self, Self::Poly { .. })
+            || matches!(self, Self::Apply { name, arguments } if name == "fn" && !arguments.is_empty())
+    }
 }
 #[derive(Clone, Debug)]
 pub(super) struct MatchCase {

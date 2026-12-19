@@ -797,8 +797,32 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
         ast::TypeAnnotation::Name(name) => name.clone(),
         ast::TypeAnnotation::Literal(text) => format!("{text:?}"),
         ast::TypeAnnotation::Number(value) => value.to_string(),
+        ast::TypeAnnotation::Apply { name, arguments } if name == "fn" && !arguments.is_empty() => {
+            format!(
+                "fn({}):{}",
+                join(&arguments[1..]),
+                annotation_text(&arguments[0])
+            )
+        }
         ast::TypeAnnotation::Apply { name, arguments } => format!("{name}<{}>", join(arguments)),
         ast::TypeAnnotation::Tuple(elements) => format!("({})", join(elements)),
+        ast::TypeAnnotation::Poly {
+            names,
+            parameters,
+            result,
+        } => format!(
+            "fn<{}>({}):{}",
+            names
+                .iter()
+                .map(|(name, bound)| match bound {
+                    Some(bound) => format!("{name}:{}", annotation_text(bound)),
+                    None => name.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(","),
+            join(parameters),
+            annotation_text(result)
+        ),
         ast::TypeAnnotation::Record(fields) => {
             let mut fields = fields
                 .iter()

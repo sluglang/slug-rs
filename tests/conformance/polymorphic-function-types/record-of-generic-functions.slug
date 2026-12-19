@@ -1,0 +1,22 @@
+// A record of generic functions keeps their generics: each call through it
+// infers its type parameters afresh, so one `pick` is used at two types.
+type Generator = {pick: fn<T>(list<T>):T, shuffle: fn<T>(list<T>):list<T>}
+
+val make = fn():Generator {
+    {
+        pick: fn<T>(xs:list<T>):T { xs[len(xs) - 1] },
+        shuffle: fn<T>(xs:list<T>):list<T> { xs[len(xs) - 1:] + xs[:len(xs) - 1] },
+    }
+}
+
+val both = fn(f: fn<T>(list<T>):T, a:list<num>, b:list<str>):[num, str] { [f(a), f(b)] }
+
+val g = make()
+val n:num = g.pick([1, 2, 3])
+val s:str = g.pick(["a", "b"])
+val shuffled:list<str> = g.shuffle(["x", "y", "z"])
+println(n)
+println(s)
+println(shuffled)
+println(both(g.pick, [4, 5], ["p", "q"]))
+println(g.pick<num>([7, 8]))

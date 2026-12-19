@@ -4,6 +4,13 @@ use std::fmt;
 
 use super::{TYPE_PARAMETER_NAMES, Type};
 
+std::thread_local! {
+    /// The type parameters of the polymorphic function types being written,
+    /// by index and name, innermost last.
+    static POLY_NAMES: std::cell::RefCell<Vec<(usize, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl fmt::Display for Type {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -29,12 +36,13 @@ impl fmt::Display for Type {
                     formatter.write_str("map")
                 }
             }
+            // `fn(params):result`; the signature lists the result first.
             Self::Function(signature) => {
-                if let Some(signature) = signature {
+                if let Some([result, parameters @ ..]) = signature.as_deref() {
                     write!(
                         formatter,
-                        "fn<{}>",
-                        signature
+                        "fn({}):{result}",
+                        parameters
                             .iter()
                             .map(ToString::to_string)
                             .collect::<Vec<_>>()
@@ -44,6 +52,12 @@ impl fmt::Display for Type {
                     formatter.write_str("fn")
                 }
             }
+            Self::Poly {
+                first,
+                names,
+                signature,
+                bounds,
+            } => write_poly(formatter, *first, names, signature, bounds),
             Self::Task(argument) => display_application(formatter, "task", argument.as_deref()),
             Self::Sink(argument) => display_application(formatter, "sink", argument.as_deref()),
             Self::Source(argument) => display_application(formatter, "source", argument.as_deref()),
@@ -77,12 +91,7 @@ impl fmt::Display for Type {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Generic(index) => {
-                TYPE_PARAMETER_NAMES.with(|names| match names.borrow().get(*index) {
-                    Some(name) => formatter.write_str(name),
-                    None => write!(formatter, "T{index}"),
-                })
-            }
+            Self::Generic(index) => write_generic(formatter, *index),
             Self::Recursive { name, .. } | Self::RecursionVar(name) => formatter.write_str(name),
             Self::AliasApplication(name, arguments) => write!(
                 formatter,
@@ -93,15 +102,7 @@ impl fmt::Display for Type {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Union(members) => write!(
-                formatter,
-                "{}",
-                members
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("|")
-            ),
+            Self::Union(members) => write_union(formatter, members),
         }
     }
 }
@@ -152,4 +153,91 @@ pub(super) fn display_application(
     } else {
         formatter.write_str(name)
     }
+}
+
+/// A union's members joined by `|`. A function type's result takes the rest
+/// of a union, so one that is not last is grouped.
+fn write_union(formatter: &mut fmt::Formatter<'_>, members: &[Type]) -> fmt::Result {
+    let last = members.len().saturating_sub(1);
+    let shown = members
+        .iter()
+        .enumerate()
+        .map(|(index, member)| {
+            if index < last && matches!(member, Type::Function(Some(_)) | Type::Poly { .. }) {
+                format!("({member})")
+            } else {
+                member.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("|");
+    write!(formatter, "{shown}")
+}
+
+/// `fn<T>(list<T>):T`: the type parameters, then the parameters and the
+/// result, as a function literal is written.
+fn write_poly(
+    formatter: &mut fmt::Formatter<'_>,
+    first: usize,
+    names: &super::BinderNames,
+    signature: &[Type],
+    bounds: &[Option<Type>],
+) -> fmt::Result {
+    let depth = POLY_NAMES.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        let depth = stack.len();
+        stack.extend(
+            names
+                .0
+                .iter()
+                .enumerate()
+                .map(|(offset, name)| (first + offset, name.clone())),
+        );
+        depth
+    });
+    let written = if let [result, parameters @ ..] = signature {
+        write!(
+            formatter,
+            "fn<{}>({}):{result}",
+            names
+                .0
+                .iter()
+                .enumerate()
+                .map(|(index, name)| match bounds.get(index) {
+                    Some(Some(bound)) => format!("{name}:{bound}"),
+                    _ => name.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            parameters
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    } else {
+        formatter.write_str("fn")
+    };
+    POLY_NAMES.with(|stack| stack.borrow_mut().truncate(depth));
+    written
+}
+
+/// A type parameter by the name it was written with: a polymorphic type's
+/// own, or one in scope, or `T` and its index where neither is known.
+fn write_generic(formatter: &mut fmt::Formatter<'_>, index: usize) -> fmt::Result {
+    let polymorphic = POLY_NAMES.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(bound, _)| *bound == index)
+            .map(|(_, name)| name.clone())
+    });
+    if let Some(name) = polymorphic {
+        return formatter.write_str(&name);
+    }
+    TYPE_PARAMETER_NAMES.with(|names| match names.borrow().get(index) {
+        Some(name) => formatter.write_str(name),
+        None => write!(formatter, "T{index}"),
+    })
 }

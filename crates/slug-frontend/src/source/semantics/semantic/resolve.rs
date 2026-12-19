@@ -8,6 +8,89 @@ use super::super::environment::Environment;
 use super::super::{SourceError, SourceErrorCode};
 use super::{ResourceIdentity, SchemaIdentity, Type, substitute};
 
+/// A polymorphic function type, `fn<T>(list<T>):T`, resolved. Its type
+/// parameters are numbered after the function's around it while its parts
+/// are, then from `POLY_BASE`, past those of the polymorphic types inside it,
+/// so that the number depends on the type alone: the same type is equal to
+/// itself wherever it is written, and one inside another has its own.
+fn resolve_poly(
+    declared: &[(String, Option<TypeAnnotation>)],
+    parameters: &[TypeAnnotation],
+    result: &TypeAnnotation,
+    type_parameters: &[String],
+    span: &SourceSpan,
+) -> Result<Type, SourceError> {
+    let names = declared
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    for (index, name) in names.iter().enumerate() {
+        // A name that already means a type, and not one a program declares.
+        if !matches!(resolve_name(name, &[]), Type::Resource(_)) {
+            return Err(SourceError::semantic(
+                SourceErrorCode::InvalidTypeArguments,
+                format!("a type parameter cannot be named `{name}`, which is a type"),
+                span.clone(),
+            ));
+        }
+        if names[..index].contains(name) {
+            return Err(SourceError::semantic(
+                SourceErrorCode::InvalidTypeArguments,
+                format!("type parameter `{name}` is repeated"),
+                span.clone(),
+            ));
+        }
+    }
+    let scope = type_parameters
+        .iter()
+        .chain(&names)
+        .cloned()
+        .collect::<Vec<_>>();
+    let signature = std::iter::once(result)
+        .chain(parameters)
+        .map(|part| resolve_annotation(part, &scope, span))
+        .collect::<Result<Vec<_>, _>>()?;
+    // A bound mentions no type parameter: its own would make it circular,
+    // and the ones around are fixed types, not what a record says it has.
+    let bounds = declared
+        .iter()
+        .map(|(_, bound)| {
+            bound
+                .as_ref()
+                .map(|bound| resolve_annotation(bound, &[], span))
+                .transpose()
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // One past the highest parameter a polymorphic type inside binds.
+    let inside = std::cell::Cell::new(super::POLY_BASE);
+    for part in signature.iter().chain(bounds.iter().flatten()) {
+        part.contains_part(&|part| {
+            if let Type::Poly { first, names, .. } = part {
+                inside.set(inside.get().max(first + names.0.len()));
+            }
+            false
+        });
+    }
+    let first = inside.get();
+    let own = (0..names.len())
+        .map(|offset| {
+            (
+                type_parameters.len() + offset,
+                Type::Generic(first + offset),
+            )
+        })
+        .collect();
+    Ok(Type::Poly {
+        first,
+        names: super::BinderNames(names.iter().cloned().collect()),
+        signature: signature
+            .iter()
+            .map(|part| super::substitute_known(part, &own))
+            .collect(),
+        bounds,
+    })
+}
+
 pub(in super::super) fn resolve_annotation(
     annotation: &TypeAnnotation,
     type_parameters: &[String],
@@ -20,6 +103,11 @@ pub(in super::super) fn resolve_annotation(
         TypeAnnotation::Apply { name, arguments } => {
             resolve_application(name, arguments, type_parameters, span)
         }
+        TypeAnnotation::Poly {
+            names,
+            parameters,
+            result,
+        } => resolve_poly(names, parameters, result, type_parameters, span),
         TypeAnnotation::Tuple(elements) => elements
             .iter()
             .map(|element| resolve_annotation(element, type_parameters, span))
@@ -52,11 +140,38 @@ pub(in super::super) fn resolve_static_annotation(
     environment: &Environment,
 ) -> Result<Type, SourceError> {
     reject_alias_applications(annotation, span, environment)?;
-    resolve_schema_references(
+    let resolved = resolve_schema_references(
         resolve_annotation(annotation, type_parameters, span)?,
         span,
         environment,
-    )
+    )?;
+    check_poly_bounds(&resolved, span)?;
+    Ok(resolved)
+}
+
+/// Each bound in a polymorphic type within `value` is a record type, as a
+/// function's type parameter's is.
+fn check_poly_bounds(value: &Type, span: &SourceSpan) -> Result<(), SourceError> {
+    let bad = std::cell::RefCell::new(None);
+    value.contains_part(&|part| {
+        if let Type::Poly { bounds, .. } = part
+            && let Some(bound) = bounds
+                .iter()
+                .flatten()
+                .find(|bound| !matches!(bound.unfolded(), Type::Record { map: false, .. }))
+        {
+            *bad.borrow_mut() = Some(bound.clone());
+        }
+        false
+    });
+    match bad.into_inner() {
+        Some(bound) => Err(SourceError::semantic(
+            SourceErrorCode::TypeMismatch,
+            format!("a type parameter's bound must be a record type, not {bound}"),
+            span.clone(),
+        )),
+        None => Ok(()),
+    }
 }
 
 pub(super) fn reject_alias_applications(
@@ -88,6 +203,20 @@ pub(super) fn reject_alias_applications(
             }
             TypeAnnotation::Record(fields) => {
                 for (_, annotation) in fields {
+                    reject_alias_applications(annotation, span, environment)?;
+                }
+            }
+            TypeAnnotation::Poly {
+                names,
+                parameters,
+                result,
+            } => {
+                for annotation in names
+                    .iter()
+                    .filter_map(|(_, bound)| bound.as_ref())
+                    .chain(parameters)
+                    .chain([result.as_ref()])
+                {
                     reject_alias_applications(annotation, span, environment)?;
                 }
             }
@@ -145,14 +274,10 @@ pub(in super::super) fn resolve_resource_references(
             )
         }
         Type::Function(signature) => signature
-            .map(|types| {
-                types
-                    .into_iter()
-                    .map(|value| resolve_resource_references(value, span, environment))
-                    .collect()
-            })
+            .map(|types| map_parts(types, resolve_resource_references, span, environment))
             .transpose()
             .map(Type::Function),
+        poly @ Type::Poly { .. } => map_poly(poly, resolve_resource_references, span, environment),
         Type::Task(result) => result
             .map(|result| resolve_resource_references(*result, span, environment).map(Box::new))
             .transpose()
@@ -343,14 +468,10 @@ pub(in super::super) fn resolve_schema_references(
             .transpose()
             .map(Type::Map),
         Type::Function(signature) => signature
-            .map(|types| {
-                types
-                    .into_iter()
-                    .map(|value| resolve_schema_references(value, span, environment))
-                    .collect()
-            })
+            .map(|types| map_parts(types, resolve_schema_references, span, environment))
             .transpose()
             .map(Type::Function),
+        poly @ Type::Poly { .. } => map_poly(poly, resolve_schema_references, span, environment),
         Type::Task(result) => result
             .map(|result| resolve_schema_references(*result, span, environment).map(Box::new))
             .transpose()
@@ -426,9 +547,11 @@ pub(super) fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
         "sink" => return Type::Sink(None),
         _ => {}
     }
+    // The last of that name: a literal's own type parameter shadows one of
+    // the function it is written in.
     if let Some(index) = type_parameters
         .iter()
-        .position(|parameter| parameter == name)
+        .rposition(|parameter| parameter == name)
     {
         return Type::Generic(index);
     }
@@ -601,4 +724,54 @@ pub(super) fn wrong_type_arity(name: &str, expected: &str, span: &SourceSpan) ->
         format!("type `{name}` expects {expected} argument(s)"),
         span.clone(),
     )
+}
+
+/// A polymorphic type with `resolve` applied to its parts and bounds.
+fn map_poly(
+    poly: Type,
+    resolve: fn(Type, &SourceSpan, &Environment) -> Result<Type, SourceError>,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Type, SourceError> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+        bounds,
+    } = poly
+    else {
+        return Ok(poly);
+    };
+    let signature = map_parts(signature, resolve, span, environment)?;
+    let bounds = map_bounds(bounds, resolve, span, environment)?;
+    Ok(Type::poly(first, names, signature, bounds))
+}
+
+/// `bounds` with `resolve` applied to each that is there.
+fn map_bounds(
+    bounds: Vec<Option<Type>>,
+    resolve: fn(Type, &SourceSpan, &Environment) -> Result<Type, SourceError>,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Vec<Option<Type>>, SourceError> {
+    bounds
+        .into_iter()
+        .map(|bound| {
+            bound
+                .map(|bound| resolve(bound, span, environment))
+                .transpose()
+        })
+        .collect()
+}
+
+fn map_parts(
+    parts: Vec<Type>,
+    resolve: fn(Type, &SourceSpan, &Environment) -> Result<Type, SourceError>,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Vec<Type>, SourceError> {
+    parts
+        .into_iter()
+        .map(|value| resolve(value, span, environment))
+        .collect()
 }

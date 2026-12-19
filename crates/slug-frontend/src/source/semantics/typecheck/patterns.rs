@@ -65,6 +65,7 @@ pub(super) fn is_closed_coverage_type(value_type: &Type) -> bool {
         | Type::List(_)
         | Type::Map(_)
         | Type::Function(Some(_))
+        | Type::Poly { .. }
         | Type::Task(Some(_))
         | Type::Sink(Some(_))
         | Type::Source(Some(_))
@@ -680,6 +681,7 @@ pub(super) fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
                 | Type::List(_)
                 | Type::Tuple(_)
                 | Type::Function(_)
+                | Type::Poly { .. }
                 | Type::Task(_)
                 | Type::Sink(_)
                 | Type::Source(_)
@@ -696,6 +698,7 @@ pub(super) fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
                 | Type::Record { .. }
                 | Type::Struct(..)
                 | Type::Function(_)
+                | Type::Poly { .. }
                 | Type::Task(_)
                 | Type::Sink(_)
                 | Type::Source(_)

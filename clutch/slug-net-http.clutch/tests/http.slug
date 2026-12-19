@@ -313,7 +313,7 @@ val skipsWhatIsLeftOfAPart = fn() {
 
 @test
 val refusesWhatIsNotAMultipartForm = fn() {
-    val status = fn(work:fn<any|nil>):any|nil {
+    val status = fn(work:fn():any|nil):any|nil {
         defer onerror(err) {
             return match err {
                 {data: {status: status}} => status

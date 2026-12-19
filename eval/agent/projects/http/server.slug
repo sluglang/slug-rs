@@ -46,7 +46,7 @@ val repeat = fn(text:str, times:num):str {
     if (times == 0) { text } else { recur(text + text, times - 1) }
 }
 
-val routes:list<[str, str, fn<any|nil, any|nil>]> = [
+val routes:list<[str, str, fn(any|nil):any|nil]> = [
     ["GET", "/hello", fn(request:any|nil):any|nil { "hello" }],
     ["GET", "/users/me", fn(request:any|nil):any|nil { "me" }],
     ["GET", "/users/:id", echo],

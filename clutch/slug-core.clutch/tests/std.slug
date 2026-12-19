@@ -20,7 +20,7 @@ val rangeFeedsMap = fn() {
 @test
 val anyAndAllStopEarly = fn() {
     var calls = 0
-    val count = fn(pass:bool):fn<bool, num> { fn(n:num):bool { calls = calls + 1; pass } }
+    val count = fn(pass:bool):fn(num):bool { fn(n:num):bool { calls = calls + 1; pass } }
     assertEqual(any([1, 2, 3], count(true)), true)
     assertEqual(calls, 1)
     assertEqual(all([1, 2, 3], count(false)), false)

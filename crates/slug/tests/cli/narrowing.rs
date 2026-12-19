@@ -365,7 +365,7 @@ fn type_check_reports_closed_match_coverage_without_changing_dynamic_matches() {
 #[test]
 fn rejects_non_reifiable_match_type_constraints() {
     let path = fixture_path("invalid-match-type-constraint");
-    fs::write(&path, "match value { _: fn<num, num> => true }\n")
+    fs::write(&path, "match value { _: fn(num):num => true }\n")
         .expect("write invalid match type constraint source");
     let output = slug()
         .arg(&path)

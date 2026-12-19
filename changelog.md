@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+- A generic function literal inside another generic function can name the
+  outer function's type parameters: `fn<A>(a:A) { fn<B>(b:B):A { a } }` was
+  "unknown type `A`". Inside the inner literal the outer parameter is a fixed
+  type, as in the outer body, so `B` is not `A` and a call that gives it a
+  `num` is refused, and an inner parameter of the same name shadows the outer
+  one. The outer function's bounds hold there too.
+- **Breaking:** a function type is written `fn(params):result`, as a function
+  literal is, not `fn<result, params>`: `fn(num, num):num`, `fn():nil`, and
+  `fn(fn(num):num, num):num`. The result is required, `:nil` for a function
+  that gives nothing back, and it takes the rest of a union, so
+  `fn(num):num|nil` returns `num|nil`; a function or `nil` is
+  `(fn(num):num)|nil`. A type may now be grouped in parentheses anywhere, and
+  types print this way in diagnostics. The old spelling is a compile error
+  that names the replacement and carries the edit that makes it. Move code
+  over by rewriting each `fn<R, P1, P2>` to `fn(P1, P2):R`, and any
+  `fn<..>|nil` to `(fn(..):..)|nil`. Archives published before this release
+  hold the old spelling and no longer compile, so re-pin to a release made
+  after it. Compiled `.cslug` files are unaffected.
+- A function type may have type parameters of its own, `fn<T>(list<T>):T`,
+  written wherever a type is. A call through a value of one infers them
+  afresh, so a record of generic functions, `{pick: fn<T>(list<T>):T}`, keeps
+  them: `g.pick([1, 2])` is a `num` and `g.pick(["a"])` a `str`. A parameter
+  of the type may itself be polymorphic, and a parameter may not be named
+  like a builtin type or repeated. A function generic in its own parameters
+  is stored where one is expected if it is at least as general, so
+  `fn<T>(xs:T):T` is stored where `fn<U>(list<U>):list<U>` is. A polymorphic
+  value serves where a function of one type is, at the types that one asks of
+  it: `mymap(lists, g.pick)` takes `g.pick` at the element type of `lists`.
+  `as` cannot convert to a polymorphic type. A type parameter may have a
+  bound, `fn<T:{x: num}>(T):T`, with the rules of a function's: the type
+  argument of a call meets it, and a function that asks more of a type
+  parameter than the type does is refused. A declared function with a bound
+  is a polymorphic value of such a type, so it is no longer stored where a
+  type promises it none: before, that compiled and failed at run time. A
+  function literal with no parameter types, where a polymorphic type is
+  expected, takes its parameters from it: `{pick: fn(xs) { xs[0] }}` for a
+  `pick:fn<T>(list<T>):T` has `xs:list<T>`, with `T` opaque in the body.
+- `slug.random`'s `pick` and `shuffle` keep the list's element type:
+  `rng.pick(items)` is an `Item` and `rng.shuffle(items)` a `list<Item>` for a
+  `list<Item>`, where they gave `any|nil` and a bare list and every use
+  needed a conversion. `Generator` is a record of polymorphic functions. A
+  program that converted their results still compiles. A call whose list is
+  `[]` needs the type from somewhere, as `val none:list<str> = r.shuffle([])`.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a

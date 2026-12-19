@@ -1,0 +1,28 @@
+type Tools = {
+    pick: fn<T>(list<T>):T,
+    rotate: fn<T>(list<T>):list<T>,
+    shift: fn<T:{x: num}>(T):T,
+}
+
+val tools:Tools = {
+    pick: fn(xs) { xs[len(xs) - 1] },
+    rotate: fn(xs) { xs[1:] + [xs[0]] },
+    shift: fn(p) { p + {x: p.x + 1} },
+}
+
+val step = fn(
+    remaining:num,
+    numbers:list<num>,
+    names:list<str>,
+    point:{x: num, y: num},
+    total:num,
+):num {
+    if (remaining == 0) { total } else {
+        val moved = tools.shift(point)
+        val gained = tools.pick(numbers) + len(tools.pick(names)) + moved.x + moved.y
+        recur(remaining - 1, tools.rotate(numbers), tools.rotate(names), moved, total + gained % 1_000)
+    }
+}
+val main = fn() {
+    println(step(400_000, [3, 1, 4, 1, 5, 9, 2, 6], ["ant", "bee", "cicada", "dragonfly"], {x: 0, y: 7}, 0))
+}

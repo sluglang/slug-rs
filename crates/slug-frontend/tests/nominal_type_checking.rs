@@ -146,7 +146,7 @@ fn callable_paths_preserve_nominal_assignability() {
          val overload = fn(file:File):File { file }\n\
          val overload = fn(socket:Socket):Socket { socket }\n\
          val fileCallback = fn(file:File):File { file }\n\
-         val invoke = fn(callback:fn<File, File>, file:File) { callback(file) }\n\
+         val invoke = fn(callback:fn(File):File, file:File) { callback(file) }\n\
          val outer = fn(file:File) { overload(file); invoke(fileCallback, file) }\n",
     );
 
@@ -160,7 +160,7 @@ fn callable_paths_preserve_nominal_assignability() {
             "expected File, got Socket",
         ),
         (
-            "resource File\nresource Socket\nval invoke = fn(callback:fn<File, File>, file:File) { callback(file) }\nval outer = fn(file:File) { val socketCallback = fn(socket:Socket):Socket { socket }; invoke(socketCallback, file) }\n",
+            "resource File\nresource Socket\nval invoke = fn(callback:fn(File):File, file:File) { callback(file) }\nval outer = fn(file:File) { val socketCallback = fn(socket:Socket):Socket { socket }; invoke(socketCallback, file) }\n",
             "expected File, got Socket",
         ),
         (

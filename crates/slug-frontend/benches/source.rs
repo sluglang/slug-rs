@@ -112,6 +112,12 @@ const WORKLOADS: &[Workload] = &[
         python: true,
     },
     Workload {
+        name: "polymorphic-record",
+        held_out: true,
+        expected_stdout: "200650000\n",
+        python: true,
+    },
+    Workload {
         name: "invaders-game",
         held_out: false,
         expected_stdout: "1180 2 1 252475 4116782444\n",

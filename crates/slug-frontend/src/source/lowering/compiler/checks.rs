@@ -60,7 +60,7 @@ pub(super) fn lower_check_type_in(
             .rev()
             .position(|enclosing| enclosing == name)
             .map(MatchType::Recur),
-        Type::Function(_) => Some(MatchType::Function),
+        Type::Function(_) | Type::Poly { .. } => Some(MatchType::Function),
         Type::Task(_) => Some(MatchType::Task),
         Type::Sink(_) => Some(MatchType::Sink),
         Type::Source(_) => Some(MatchType::Source),

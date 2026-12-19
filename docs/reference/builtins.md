@@ -13,7 +13,7 @@ Parameter names are also named-argument labels. Defaults, variadic markers,
 generic parameters, and return annotations are preserved. When a declaration
 has no return annotation, the notes explain its behavior.
 
-`fn<R, P1, ...>` puts the result type first. `T|nil` can be absent; `any`
+A function type is `fn(P1, ...):R`: its parameters, then its result. `T|nil` can be absent; `any`
 excludes `nil`, while `any|nil` accepts every value. Annotations do not convert
 values. Resource and exported type names are local to their module; qualify
 them through an imported module binding when needed.
@@ -89,7 +89,7 @@ Installed source: `lib/slug/test/runner.slug` in the Slug home.
 ```text
 type Declaration = {name: str, value: any|nil, tags: list<Tag>}
 type Tag = {name: str, arguments: list<any|nil>}
-run = fn(modules:list<str>, discover:fn<list, str>, verbose:bool = false):num
+run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = false):num
 ```
 
 Pass module names and an application-defined callback

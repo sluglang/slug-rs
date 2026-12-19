@@ -100,6 +100,47 @@ impl Type {
         self.assignable_to(expected)
     }
 
+    /// Whether this type is assignable to `expected` where either is
+    /// polymorphic, and `None` where neither is. A function is stored where
+    /// a polymorphic type is expected if it is at least as general. A
+    /// polymorphic function serves where a function of one type is, at the
+    /// types that one asks of it, and where a bare `fn` is, if a function of
+    /// its parameters would.
+    fn poly_assignable(&self, expected: &Self) -> Option<bool> {
+        match (self, expected) {
+            // A function is stored where a polymorphic type is if it is at
+            // least as general. A union, `any`, and the rest take their
+            // ordinary arms.
+            (Self::Function(Some(_)) | Self::Poly { .. }, Self::Poly { .. }) => {
+                Some(crate::source::typecheck::generalises(self, expected))
+            }
+            (Self::Poly { signature, .. }, Self::Function(None)) => {
+                Some(function_assignable(Some(signature), None))
+            }
+            (Self::Poly { .. }, Self::Function(Some(wanted))) => Some(
+                crate::source::typecheck::instantiate_poly(self, wanted)
+                    .is_some_and(|instance| instance.is_assignable_to(expected)),
+            ),
+            (_, Self::Poly { .. }) if !self.is_open_ended() => Some(false),
+            _ => None,
+        }
+    }
+
+    /// Whether another arm of assignability decides this type: a union is
+    /// assignable if its members are, and `unknown`, `never`, a type
+    /// parameter and a recursive type are not a function.
+    fn is_open_ended(&self) -> bool {
+        matches!(
+            self,
+            Self::Union(_)
+                | Self::Unknown
+                | Self::Never
+                | Self::Generic(_)
+                | Self::Recursive { .. }
+                | Self::RecursionVar(_)
+        )
+    }
+
     pub(super) fn assignable_to(&self, expected: &Self) -> bool {
         // A bounded type parameter serves where its bound does.
         if let Self::Generic(index) = self
@@ -119,6 +160,9 @@ impl Type {
         }
         if matches!(self, Self::Unknown) {
             return !proving();
+        }
+        if let Some(decided) = self.poly_assignable(expected) {
+            return decided;
         }
         if matches!(self, Self::Recursive { .. }) || matches!(expected, Self::Recursive { .. }) {
             let pair = (self.clone(), expected.clone());
@@ -443,7 +487,8 @@ pub(in crate::source) fn entry_cannot_establish(value_type: &Type) -> bool {
 fn entry_cannot_establish_in(value_type: &Type, entered: &mut Vec<Type>) -> bool {
     let mut holds = |value_type: &Type| entry_cannot_establish_in(value_type, entered);
     match value_type {
-        Type::Function(Some(_)) | Type::Sink(Some(_)) => true,
+        // A polymorphic function is a promise about later too.
+        Type::Function(Some(_)) | Type::Poly { .. } | Type::Sink(Some(_)) => true,
         Type::Task(Some(given)) | Type::Source(Some(given)) => !holds_everything(given),
         Type::List(Some(value)) => holds(value),
         Type::Map(Some((key, value))) => holds(key) || holds(value),
@@ -481,6 +526,28 @@ fn entry_cannot_establish_in(value_type: &Type, entered: &mut Vec<Type>) -> bool
 /// Whether a function of signature `actual` serves where one of `expected`
 /// is. A typed function whose parameter no check can establish cannot be
 /// called through a bare `fn`, so it does not serve where one is expected.
+/// The type parameters of the generic function whose signature is `given`
+/// that are its own, in the order it declares them: those the functions
+/// around it do not fix, and no polymorphic type inside it binds.
+pub(in crate::source) fn own_generics(given: &[Type]) -> Vec<usize> {
+    let fixed = super::type_parameters_in_scope();
+    let found = std::cell::RefCell::new(Vec::new());
+    for part in given {
+        part.contains_part(&|part| {
+            if let Type::Generic(index) = part
+                && (fixed..super::POLY_BASE).contains(index)
+                && !found.borrow().contains(index)
+            {
+                found.borrow_mut().push(*index);
+            }
+            false
+        });
+    }
+    let mut own = found.into_inner();
+    own.sort_unstable();
+    own
+}
+
 fn function_assignable(actual: Option<&[Type]>, expected: Option<&[Type]>) -> bool {
     optional_signature_assignable(actual, expected)
         && !(expected.is_none()

@@ -55,6 +55,11 @@ pub(super) fn instantiate_candidate(
     } else {
         HashMap::new()
     };
+    // The parameters of the functions a generic literal is written in are
+    // fixed types in it: each stands for itself, which an argument must be.
+    for index in 0..signature.generic_base {
+        substitutions.insert(index, Type::Generic(index));
+    }
     if let Some(explicit) = explicit {
         if explicit.len() != signature.generic_arity {
             if report_mismatch {
@@ -68,7 +73,7 @@ pub(super) fn instantiate_candidate(
         }
         for (index, value) in explicit.iter().enumerate() {
             let value = resolve_static_annotation(value, type_parameters, span, environment)?;
-            substitutions.insert(index, value);
+            substitutions.insert(signature.generic_base + index, value);
         }
     }
     let Some(bound) = bind_arguments(&signature.parameters, arguments, actuals) else {
@@ -85,6 +90,7 @@ pub(super) fn instantiate_candidate(
         ) {
             if report_mismatch {
                 if let Some(index) = first_generic_parameter(&parameter.value_type)
+                    && index >= signature.generic_base
                     && let Some(inferred) = substitutions.get(&index)
                 {
                     let name = signature
@@ -125,7 +131,12 @@ pub(super) fn instantiate_candidate(
     }
     // A bounded type argument is its literal's type widened, and must meet
     // its bound.
-    for (index, bound) in signature.bounds.iter().enumerate() {
+    for (index, bound) in signature
+        .bounds
+        .iter()
+        .enumerate()
+        .skip(signature.generic_base)
+    {
         let (Some(bound), Some(argument)) = (bound, substitutions.get(&index)) else {
             continue;
         };
@@ -156,7 +167,7 @@ pub(super) fn instantiate_candidate(
         .iter()
         .map(|(_, parameter, _)| substitute(&parameter.value_type, &substitutions).widen_unknown())
         .collect();
-    let undetermined = (0..signature.generic_arity)
+    let undetermined = (signature.generic_base..signature.generic_base + signature.generic_arity)
         .find(|index| {
             !substitutions.contains_key(index)
                 && signature
@@ -194,6 +205,11 @@ pub(super) fn first_generic_parameter(value_type: &Type) -> Option<usize> {
         Type::Map(Some((key, value))) => {
             first_generic_parameter(key).or_else(|| first_generic_parameter(value))
         }
+        // A polymorphic type's own parameters are not the caller's.
+        Type::Poly { signature, .. } => signature.iter().find_map(|part| {
+            first_generic_parameter(part)
+                .filter(|index| *index < crate::source::semantic::POLY_BASE)
+        }),
         Type::Function(Some(values))
         | Type::Tuple(values)
         | Type::Union(values)
@@ -384,21 +400,19 @@ pub(super) fn infer(
     if matches!(expected, Type::Map(_)) && matches!(actual, Type::Record { map: true, .. }) {
         return infer(expected, &actual.as_map(), substitutions, span);
     }
-    if let Type::Record {
-        fields: expected_fields,
-        map: false,
-    } = expected
-        && let Type::Record { .. } = actual
+    if matches!(expected, Type::Record { map: false, .. }) && matches!(actual, Type::Record { .. })
     {
-        // A field that does not conform is reported with the whole record.
-        for (name, expected) in expected_fields.iter() {
-            if let Some(actual) = actual.record_field(name) {
-                let _ = infer(expected, actual, substitutions, span);
-            }
-        }
-        return require_substituted(expected, substitutions, actual, span);
+        return infer_record(expected, actual, substitutions, span);
     }
     match (expected, actual) {
+        (Type::Poly { .. }, Type::Function(Some(_)) | Type::Poly { .. }) => {
+            infer_poly(expected, actual, substitutions, span)
+        }
+        // A polymorphic function where a function of one type is: it is at
+        // the types the parameters known so far give it.
+        (Type::Function(Some(wanted)), Type::Poly { .. }) => {
+            infer_instance(expected, wanted, actual, substitutions, span)
+        }
         (Type::Union(expected), actual) => infer_union(expected, actual, substitutions, span),
         (Type::List(Some(expected)), Type::List(Some(actual))) => {
             infer(expected, actual, substitutions, span)
@@ -467,6 +481,283 @@ pub(super) fn infer(
         }
         _ => require_substituted(expected, substitutions, actual, span),
     }
+}
+
+/// Infers from the fields `actual` has of the record type `expected`. A
+/// field that does not conform is reported with the whole record.
+fn infer_record(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    if let Type::Record { fields, .. } = expected {
+        for (name, expected) in fields.iter() {
+            if let Some(actual) = actual.record_field(name) {
+                let _ = infer(expected, actual, substitutions, span);
+            }
+        }
+    }
+    require_substituted(expected, substitutions, actual, span)
+}
+
+/// `poly`, a polymorphic function type, as the function of the type
+/// `expected`, a signature, asks of it: its own type parameters are the ones
+/// the parameters `expected` gives it, and its result, fix. `None` where a
+/// parameter is left open, or `expected` is not of its shape.
+pub(in crate::source) fn instantiate_poly(poly: &Type, expected: &[Type]) -> Option<Type> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+        bounds,
+    } = poly
+    else {
+        return None;
+    };
+    if signature.len() != expected.len() {
+        return None;
+    }
+    let span = SourceSpan::new("<internal>", 1, 1);
+    let mut bound = HashMap::new();
+    pin_other_generics(signature, *first..*first + names.0.len(), &mut bound);
+    for (parameter, given) in signature.iter().zip(expected).skip(1) {
+        infer(parameter, given, &mut bound, &span).ok()?;
+    }
+    // What the parameters leave open, the result fixes.
+    let mut from_result = HashMap::new();
+    let _ = infer(&signature[0], &expected[0], &mut from_result, &span);
+    for index in *first..*first + names.0.len() {
+        if let std::collections::hash_map::Entry::Vacant(slot) = bound.entry(index) {
+            slot.insert(from_result.get(&index)?.clone());
+        }
+    }
+    if !meets_bounds(bounds, *first, &bound) {
+        return None;
+    }
+    Some(Type::Function(Some(
+        signature
+            .iter()
+            .map(|part| substitute(part, &bound))
+            .collect(),
+    )))
+}
+
+/// Whether `given`, a function generic in its own parameters or a
+/// polymorphic type, is at least as general as the polymorphic type
+/// `expected`: the expected type's parameters are held opaque, and the
+/// given function's own are inferred from them, as a call infers them.
+pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
+    let Type::Poly {
+        first: wanted_first,
+        signature: wanted,
+        bounds: wanted_bounds,
+        ..
+    } = expected
+    else {
+        return false;
+    };
+    // The given type's own parameters, apart from the expected type's, which
+    // may be numbered alike.
+    let apart = crate::source::semantic::POLY_BASE / 2;
+    let (parts, own, own_bounds) = match given {
+        Type::Function(Some(parts)) => (
+            parts.clone(),
+            crate::source::semantic::own_generics(parts),
+            Vec::new(),
+        ),
+        Type::Poly {
+            first,
+            names,
+            signature,
+            bounds,
+        } => {
+            let renamed = (0..names.0.len())
+                .map(|offset| (first + offset, Type::Generic(apart + offset)))
+                .collect();
+            (
+                signature
+                    .iter()
+                    .map(|part| crate::source::semantic::substitute_known(part, &renamed))
+                    .collect(),
+                (apart..apart + names.0.len()).collect(),
+                bounds.clone(),
+            )
+        }
+        _ => return false,
+    };
+    if parts.len() != wanted.len() {
+        return false;
+    }
+    let span = SourceSpan::new("<internal>", 1, 1);
+    let mut bound = HashMap::new();
+    pin_other_generics(&parts, own.iter().copied(), &mut bound);
+    for (parameter, rigid) in parts.iter().zip(wanted).skip(1) {
+        if infer(parameter, rigid, &mut bound, &span).is_err() {
+            return false;
+        }
+    }
+    let mut from_result = HashMap::new();
+    let _ = infer(&parts[0], &wanted[0], &mut from_result, &span);
+    for index in own {
+        if let std::collections::hash_map::Entry::Vacant(slot) = bound.entry(index) {
+            let Some(value) = from_result.get(&index) else {
+                return false;
+            };
+            slot.insert(value.clone());
+        }
+    }
+    // The given function's bounds must hold of what its parameters are at,
+    // where each of the expected type's parameters is its bound: all that is
+    // known of it. One with no bound is a type of which nothing is known.
+    let rigid = wanted_bounds
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, bound)| bound.clone().map(|bound| (wanted_first + offset, bound)))
+        .collect::<HashMap<_, _>>();
+    let held = bound
+        .iter()
+        .map(|(index, value)| (*index, substitute_kept(value, &rigid)))
+        .collect::<HashMap<_, _>>();
+    if !meets_bounds(&own_bounds, apart, &held) {
+        return false;
+    }
+    let instance = parts
+        .iter()
+        .map(|part| substitute(part, &bound))
+        .collect::<Vec<_>>();
+    // The function it is at those types takes what the type takes, and gives
+    // what it gives.
+    Type::Function(Some(instance)).is_assignable_to(&Type::Function(Some(wanted.clone())))
+}
+
+/// `value` with the type parameters in `with` replaced and the rest kept.
+fn substitute_kept(value: &Type, with: &HashMap<usize, Type>) -> Type {
+    crate::source::semantic::substitute_known(value, with)
+}
+
+/// Whether each type parameter that has a bound, those of a polymorphic type
+/// from `first`, is at a type that meets it, as a bounded call's argument
+/// must: widened as a literal's type is, and having each field of the bound
+/// at exactly its type. A type of which nothing is known meets none.
+fn meets_bounds(bounds: &[Option<Type>], first: usize, values: &HashMap<usize, Type>) -> bool {
+    bounds.iter().enumerate().all(|(offset, bound)| {
+        let Some(bound) = bound else {
+            return true;
+        };
+        let Some(value) = values.get(&(first + offset)) else {
+            return false;
+        };
+        let value = value.widen_literal_record();
+        // A type parameter of the function around is as its own bound says.
+        let nothing_known = matches!(value, Type::Generic(index)
+            if index >= crate::source::semantic::type_parameters_in_scope());
+        !nothing_known && (holds_unknown(&value) || value.meets_bound(bound))
+    })
+}
+
+/// Pins to itself each type parameter in `parts` that is not among `own`, so
+/// that inference leaves it alone: the function it is in is fixed there.
+fn pin_other_generics(
+    parts: &[Type],
+    own: impl IntoIterator<Item = usize>,
+    bound: &mut HashMap<usize, Type>,
+) {
+    let own = own.into_iter().collect::<Vec<_>>();
+    let found = std::cell::RefCell::new(Vec::new());
+    for part in parts {
+        part.contains_part(&|part| {
+            if let Type::Generic(index) = part {
+                found.borrow_mut().push(*index);
+            }
+            false
+        });
+    }
+    for index in found.into_inner() {
+        if !own.contains(&index) {
+            bound.insert(index, Type::Generic(index));
+        }
+    }
+}
+
+/// Infers from the polymorphic function `actual` where the function type
+/// `expected`, of signature `wanted`, is: it is at the types the parameters
+/// known so far give it.
+fn infer_instance(
+    expected: &Type,
+    wanted: &[Type],
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    let known = wanted
+        .iter()
+        .map(|part| substitute(part, substitutions))
+        .collect::<Vec<_>>();
+    match instantiate_poly(actual, &known) {
+        Some(instance) => infer(expected, &instance, substitutions, span),
+        None => require_substituted(expected, substitutions, actual, span),
+    }
+}
+
+/// Infers from a function generic in its own parameters, `actual`, where the
+/// polymorphic type `expected` is: what its parts say of the type parameters
+/// around it, as `A` in `fn<T>(T, A):T`. Its own parameters stand for
+/// themselves, so they are fixed while its parts are matched, and none is
+/// inferred; whether it is of the type is for the assignability check.
+fn infer_poly(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+        ..
+    } = expected
+    else {
+        return require_substituted(expected, substitutions, actual, span);
+    };
+    let given = match actual {
+        Type::Poly { signature, .. } => signature.clone(),
+        Type::Function(Some(given)) => {
+            let own = crate::source::semantic::own_generics(given);
+            if own.len() != names.0.len() {
+                return require_substituted(expected, substitutions, actual, span);
+            }
+            let renamed = own
+                .iter()
+                .enumerate()
+                .map(|(offset, index)| (*index, Type::Generic(first + offset)))
+                .collect();
+            given
+                .iter()
+                .map(|part| crate::source::semantic::substitute_known(part, &renamed))
+                .collect()
+        }
+        _ => return require_substituted(expected, substitutions, actual, span),
+    };
+    if given.len() == signature.len() {
+        let mut local = substitutions.clone();
+        for index in *first..*first + names.0.len() {
+            local.insert(index, Type::Generic(index));
+        }
+        let mut pairs = signature.iter().zip(&given);
+        if let Some((expected, actual)) = pairs.next() {
+            let _ = infer(expected, actual, &mut local, span);
+        }
+        for (expected, actual) in pairs {
+            let _ = infer_parameter(expected, actual, &mut local, span);
+        }
+        for (index, value) in local {
+            if index < crate::source::semantic::POLY_BASE {
+                substitutions.insert(index, value);
+            }
+        }
+    }
+    require_substituted(expected, substitutions, actual, span)
 }
 
 /// Infers from a function argument's parameter type `actual` at a position

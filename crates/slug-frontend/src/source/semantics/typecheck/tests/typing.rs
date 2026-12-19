@@ -63,7 +63,7 @@ fn a_function_is_checked_when_first_needed() {
     // parameter, not a call of the function.
     assert_eq!(
         check_count(
-            "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
+            "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A match {\n\
                [[], ...] => v\n\
                [[h, ...t], ...] => recur(t, f(v, h), f)\n\
              }\n\
@@ -251,8 +251,8 @@ fn a_computed_import_names_the_exports_it_uses() {
     );
     // Its value is of the interface's type.
     refuses(
-        "val name = \"slug.\" + \"std\"\nval std = import<{len: fn<num, str>}>(name)\nval z:bool = std\n",
-        "got {len: fn<num, str>}",
+        "val name = \"slug.\" + \"std\"\nval std = import<{len: fn(str):num}>(name)\nval z:bool = std\n",
+        "got {len: fn(str):num}",
     );
     refuses("val std = import<{x: num}>(1)\n", "expected str, got num");
     refuses(
@@ -286,15 +286,15 @@ fn an_alias_cycle_through_a_list_is_contractive() {
 
 #[test]
 fn a_function_serves_with_a_narrower_result_or_wider_parameters() {
-    compile_with_builtins("val f:fn<any|nil, num> = fn(x:num):str { \"s\" }\n\
-         val g:fn<num, num> = fn(x:any|nil):num { 1 }\n\
-         val handlers:list<[str, fn<any|nil, num>]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
+    compile_with_builtins("val f:fn(num):any|nil = fn(x:num):str { \"s\" }\n\
+         val g:fn(num):num = fn(x:any|nil):num { 1 }\n\
+         val handlers:list<[str, fn(num):any|nil]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
     )
     .unwrap_or_else(|error| panic!("{}", error.message));
-    let error = compile_with_builtins("val h:fn<num, any|nil> = fn(x:num):num { x }\n")
+    let error = compile_with_builtins("val h:fn(any|nil):num = fn(x:num):num { x }\n")
         .expect_err("a function taking only nums cannot take any value");
     assert!(
-        error.message.contains("expected fn<num, any|nil>"),
+        error.message.contains("expected fn(any|nil):num"),
         "{}",
         error.message
     );
@@ -310,7 +310,7 @@ fn a_return_leaves_where_it_is_written() {
 
 #[test]
 fn a_call_of_a_function_valued_field_is_of_its_result() {
-    let error = compile_with_builtins("type G = {state: fn<num>}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
+    let error = compile_with_builtins("type G = {state: fn():num}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
     )
     .expect_err("state gives a num");
     assert!(
@@ -461,7 +461,7 @@ fn a_merge_into_a_union_of_records_sets_each_members_field() {
 fn a_val_of_a_vars_value_ranges_over_its_keys() {
     // A `val` holding a `var`'s map is no `var`: its keys read values.
     compile_with_builtins(
-        "val filter = fn<T>(vs:list<T>, f:fn<bool, T>, acc:list<T> = []):list<T> match {\n\
+        "val filter = fn<T>(vs:list<T>, f:fn(T):bool, acc:list<T> = []):list<T> match {\n\
            [[], ...] => acc\n\
            [[h, ...t], ...] if h /> f() => recur(t, f, acc :+ h)\n\
            [[h, ...t], ...] => recur(t, f, acc)\n\
@@ -500,7 +500,7 @@ fn unprovable_spreads_do_not_bypass_argument_binding() {
 #[test]
 fn a_function_with_an_unprovable_parameter_does_not_become_a_bare_fn() {
     let prelude = concat!(
-        "type Next = fn<num, num>\n",
+        "type Next = fn(num):num\n",
         "type Request = {method: str, next: Next}\n",
         "val serve = fn(r:Request):str { r.method }\n",
     );
@@ -524,11 +524,576 @@ fn a_function_with_an_unprovable_parameter_does_not_become_a_bare_fn() {
     // Where it is received with its type, or its parameters can be checked,
     // it is accepted.
     compiles(&format!(
-        "{prelude}val get = fn(handle:fn<str, Request>):num {{ 1 }}\nget(serve)\n"
+        "{prelude}val get = fn(handle:fn(Request):str):num {{ 1 }}\nget(serve)\n"
     ));
     compiles(concat!(
         "val shout = fn(s:str):str { s }\n",
         "val get = fn(handle:fn):num { 1 }\n",
         "get(shout)\n",
     ));
+}
+
+#[test]
+fn a_function_type_is_written_with_its_parameters_first() {
+    compiles(concat!(
+        "val inc:fn(num):num = fn(x:num):num { x + 1 }\n",
+        "val now:fn():num = fn():num { 1 }\n",
+        "val twice:fn(fn(num):num, num):num = fn(f:fn(num):num, x:num):num { f(f(x)) }\n",
+        "val a:num = twice(inc, 1)\n",
+        "val b:num = now()\n",
+        "val any_function:fn = inc\n",
+    ));
+    // A function type prints as it is written.
+    refuses("val f:fn(num):num = 1\n", "expected fn(num):num");
+    refuses("val f:fn():str = 1\n", "expected fn():str");
+}
+
+#[test]
+fn a_function_types_result_takes_the_rest_of_a_union() {
+    // `fn(num):num|nil` returns `num|nil`; it is not a function or nil.
+    compiles(concat!(
+        "val maybe:fn(num):num|nil = fn(x:num):num|nil { nil }\n",
+        "val r:num|nil = maybe(1)\n",
+    ));
+    refuses("val f:fn(num):num|nil = nil\n", "expected fn(num):num|nil");
+    // A group makes it the function that is nilable, and prints grouped.
+    compiles(concat!(
+        "val f:(fn(num):num)|nil = nil\n",
+        "val g:(fn(num):num)|nil = fn(x:num):num { x }\n",
+    ));
+    refuses(
+        "val f:(fn(num):num)|nil = 1\n",
+        "expected (fn(num):num)|nil",
+    );
+    // A group is a type wherever one is written.
+    compiles("val xs:list<(fn(num):num)|nil> = [nil]\n");
+}
+
+#[test]
+fn a_function_type_gives_its_result() {
+    refuses("val f:fn(num) = 1\n", "a function type gives its result");
+    refuses("val f:fn(num) = 1\n", "`:nil`");
+}
+
+#[test]
+fn the_result_first_spelling_names_its_replacement() {
+    for (old, new) in [
+        ("fn<num, num>", "fn(num):num"),
+        ("fn<num>", "fn():num"),
+        ("fn<str, num, bool>", "fn(num, bool):str"),
+        ("fn<any|nil, {x: num}>", "fn({x: num}):any|nil"),
+    ] {
+        let error = compile_with_builtins(&format!("val f:{old} = 1\n"))
+            .expect_err("the old spelling is removed");
+        assert!(
+            error
+                .message
+                .contains(&format!("`{old}` is written `{new}` now")),
+            "{}",
+            error.message
+        );
+        // It carries the edit that writes it.
+        let [fix] = error.fixes() else {
+            panic!("one fix: {}", error.message);
+        };
+        assert_eq!(fix.edits.len(), 1);
+        assert_eq!(fix.edits[0].text, new, "{old}");
+    }
+    // One inside another is reported innermost first, as each fix is applied
+    // and the program checked again.
+    refuses(
+        "val f:fn<fn<num>, num> = 1\n",
+        "`fn<num>` is written `fn():num` now",
+    );
+    // Where it is the type of a conversion, too.
+    refuses(
+        "val x = 1 as fn<num, num>\n",
+        "`fn<num, num>` is written `fn(num):num` now",
+    );
+    refuses("val f:fn<> = 1\n", "`fn<>` is removed");
+}
+
+#[test]
+fn a_function_type_may_have_type_parameters_of_its_own() {
+    // A record of generic functions: each call infers its own afresh.
+    compiles(concat!(
+        "type Generator = {pick: fn<T>(list<T>):T, shuffle: fn<T>(list<T>):list<T>}\n",
+        "val make = fn():Generator {\n",
+        "    {pick: fn<T>(xs:list<T>):T { xs[0] }, shuffle: fn<T>(xs:list<T>):list<T> { xs }}\n",
+        "}\n",
+        "val g = make()\n",
+        "val n:num = g.pick([1, 2])\n",
+        "val s:str = g.pick([\"a\"])\n",
+        "val ys:list<str> = g.shuffle([\"a\"])\n",
+    ));
+    refuses(
+        concat!(
+            "type H = {id: fn<T>(T):T}\n",
+            "val h:H = {id: fn<T>(x:T):T { x }}\n",
+            "val r:str = h.id(1)\n",
+        ),
+        "expected str, got num",
+    );
+    // A parameter of the type, used at two types: the ADR's example.
+    compiles(concat!(
+        "val both = fn(f: fn<T>(list<T>):T, a:list<num>, b:list<str>):[num, str] { [f(a), f(b)] }\n",
+        "val first = fn<T>(xs:list<T>):T { xs[0] }\n",
+        "val r:[num, str] = both(first, [1], [\"a\"])\n",
+    ));
+    // Written wherever a type is, and a group around it.
+    compiles(concat!(
+        "type Table = {pickers: list<fn<T>(list<T>):T>}\n",
+        "val maybe:(fn<T>(T):T)|nil = nil\n",
+    ));
+}
+
+#[test]
+fn a_polymorphic_type_inside_a_generic_function_keeps_the_functions_parameters() {
+    compiles(concat!(
+        "val call = fn<A>(g:fn<T>(T):T, a:A):A { g(a) }\n",
+        "val r:num = call(fn<Q>(q:Q):Q { q }, 5)\n",
+    ));
+    // Its body may name a parameter of the function around it.
+    compiles(concat!(
+        "val keep = fn<A>(a:A, g:fn<T>(T, A):T):A {\n",
+        "    val n:num = g(1, a)\n",
+        "    a\n",
+        "}\n",
+    ));
+    refuses(
+        concat!(
+            "val keep = fn<A>(a:A, g:fn<T>(T, A):T):A {\n",
+            "    g(1, 2)\n",
+            "    a\n",
+            "}\n",
+        ),
+        "expected A, got num",
+    );
+}
+
+#[test]
+fn a_polymorphic_type_accepts_only_a_function_of_its_shape() {
+    // Not a function of one type, or one whose result is not its parameter.
+    for stored in ["fn(x:num):num { x }", "fn<T>(x:T):num { 1 }"] {
+        refuses(
+            &format!("type H = {{id: fn<T>(T):T}}\nval h:H = {{id: {stored}}}\n"),
+            "but must be fn<T>(T):T",
+        );
+    }
+    // A function of a type parameter of the function around it is not
+    // generic in its own.
+    refuses(
+        concat!(
+            "val f = fn<A>(a:A):A {\n",
+            "    val r:{id: fn<T>(T):T} = {id: fn(x:A):A { a }}\n",
+            "    a\n",
+            "}\n",
+        ),
+        "must be fn<T>(T):T",
+    );
+    // A different name for the same type is the same type.
+    compiles(concat!(
+        "type A = {f: fn<T>(T):T}\n",
+        "type B = {f: fn<U>(U):U}\n",
+        "val a:A = {f: fn<V>(v:V):V { v }}\n",
+        "val b:B = a\n",
+    ));
+}
+
+#[test]
+fn a_polymorphic_type_may_contain_another() {
+    compiles(concat!(
+        "type H = {outer: fn<T>(fn<U>(U):U, T):T}\n",
+        "val h:H = {outer: fn<T>(f:fn<U>(U):U, t:T):T { f(t) }}\n",
+        "val r:num = h.outer(fn<Q>(q:Q):Q { q }, 4)\n",
+        "val s:str = h.outer(fn<Q>(q:Q):Q { q }, \"a\")\n",
+    ));
+}
+
+#[test]
+fn a_polymorphic_function_is_a_bare_fn_as_a_declared_one_is() {
+    compiles(concat!(
+        "type H = {take: fn<T>(list<T>):T}\n",
+        "val h:H = {take: fn<T>(x:list<T>):T { x[0] }}\n",
+        "val b:fn = h.take\n",
+    ));
+    // A parameter no check can establish keeps it out, as for any function.
+    refuses(
+        concat!(
+            "type H = {run: fn<T>(fn(num):num, T):T}\n",
+            "val h:H = {run: fn<T>(f:fn(num):num, t:T):T { t }}\n",
+            "val b:fn = h.run\n",
+        ),
+        "expected fn, got fn<T>(fn(num):num, T):T",
+    );
+}
+
+#[test]
+fn a_function_types_type_parameters_are_checked() {
+    refuses(
+        "val f:fn<num>(list<num>):num = 1\n",
+        "a type parameter cannot be named `num`",
+    );
+    refuses(
+        "val f:fn<T, T>(T):T = 1\n",
+        "type parameter `T` is repeated",
+    );
+    refuses(
+        "val f:fn<T:num>(T):T = 1\n",
+        "a type parameter's bound must be a record type, not num",
+    );
+    // The names are the function's own: one may shadow an enclosing one.
+    compiles("val f = fn<T>(t:T, g:fn<T>(T):T):T { t }\n");
+}
+
+#[test]
+fn a_polymorphic_type_prints_as_it_is_written() {
+    refuses("val f:fn<T>(list<T>):T = 1\n", "expected fn<T>(list<T>):T");
+    refuses("val f:(fn<T>(T):T)|nil = 1\n", "expected (fn<T>(T):T)|nil");
+    refuses(
+        "val f:{outer: fn<T>(fn<U>(U):U, T):T} = 1\n",
+        "expected {outer: fn<T>(fn<U>(U):U, T):T}",
+    );
+}
+
+#[test]
+fn a_polymorphic_type_in_a_recursive_type_or_a_conversion() {
+    // A recursive alias may name itself inside one, and a function that is
+    // generic in its own parameter is stored where it is.
+    compiles(concat!(
+        "type Tree = {value: num, apply: fn<X>(X, Tree):X}\n",
+        "val leaf:Tree = {value: 1, apply: fn<X>(x:X, t:Tree):X { x }}\n",
+        "val shown:str = leaf.apply(\"s\", leaf)\n",
+        "type Forest = {apply: fn<X>(X, list<Forest>):X}\n",
+        "val grove:Forest = {apply: fn<X>(x:X, f:list<Forest>):X { x }}\n",
+    ));
+    // `as` cannot check one: it holds a type parameter.
+    refuses(
+        "val x = 1 as fn<T>(T):T\n",
+        "`as` cannot convert to `fn<T>(T):T`: it holds a type parameter",
+    );
+}
+
+#[test]
+fn a_record_of_generic_functions_made_in_a_generic_function() {
+    // The function it gives is of the enclosing type parameter, not generic
+    // in its own, whatever the declared result says.
+    refuses(
+        "val f = fn<A>(a:A):{id: fn<T>(T):T} { {id: fn(x:A):A { a }} }\n",
+        "field `id` is fn(A):A, but must be fn<T>(T):T",
+    );
+    compiles(concat!(
+        "val f = fn<A>(a:A):{id: fn<T>(T):T} { {id: fn<T>(x:T):T { x }} }\n",
+        "val s:str = f(1).id(\"s\")\n",
+    ));
+    // One polymorphic type returns another, each call at its own types.
+    compiles(concat!(
+        "type K = {mk: fn<T>(T):{get: fn<U>(U):[T, U]}}\n",
+        "val k:K = {mk: fn<T>(t:T):{get: fn<U>(U):[T, U]} {\n",
+        "    {get: fn<U>(u:U):[T, U] { [t, u] }}\n",
+        "}}\n",
+        "val r:[num, str] = k.mk(1).get(\"s\")\n",
+    ));
+}
+
+#[test]
+fn a_polymorphic_argument_fixes_the_type_parameters_around_it() {
+    // `A` is given by the argument after the polymorphic one.
+    compiles(concat!(
+        "val keep = fn<A>(g:fn<T>(T, A):T, a:A):A { a }\n",
+        "val r:num = keep(fn<Q>(q:Q, a:num):Q { q }, 5)\n",
+    ));
+    refuses(
+        concat!(
+            "val keep = fn<A>(g:fn<T>(T, A):T, a:A):A { a }\n",
+            "keep(fn<Q>(q:Q, a:str):Q { q }, 5)\n",
+        ),
+        "expected",
+    );
+}
+
+#[test]
+fn a_call_through_a_polymorphic_type_takes_explicit_type_arguments() {
+    compiles(concat!(
+        "type H = {pick: fn<T>(list<T>):T}\n",
+        "val h:H = {pick: fn<T>(xs:list<T>):T { xs[0] }}\n",
+        "val n:num = h.pick<num>([1])\n",
+        "val m:num = [1] /> h.pick\n",
+    ));
+    refuses(
+        concat!(
+            "type H = {pick: fn<T>(list<T>):T}\n",
+            "val h:H = {pick: fn<T>(xs:list<T>):T { xs[0] }}\n",
+            "h.pick<str>([1])\n",
+        ),
+        "expected str, got num (generic T was inferred as str)",
+    );
+}
+
+#[test]
+fn a_declared_generic_function_is_refused_where_a_polymorphic_type_is_inside_a_generic_one() {
+    // A limitation: the type of a declared generic function does not say
+    // which of its type parameters are its own, so inside a generic
+    // function, whose own are fixed, it cannot be told from one that uses
+    // them. It is refused, never accepted wrongly.
+    refuses(
+        concat!(
+            "val first = fn<T>(xs:list<T>):T { xs[0] }\n",
+            "val build = fn<A>(a:A):{pick: fn<T>(list<T>):T} { {pick: first} }\n",
+        ),
+        "must be fn<T>(list<T>):T",
+    );
+    // Outside one, it is stored as itself.
+    compiles(concat!(
+        "val first = fn<T>(xs:list<T>):T { xs[0] }\n",
+        "val g:{pick: fn<T>(list<T>):T} = {pick: first}\n",
+    ));
+}
+
+#[test]
+fn a_function_at_least_as_general_is_stored_where_a_polymorphic_type_is() {
+    // The expected type's parameters are held opaque, and the function's own
+    // are inferred from them.
+    compiles(concat!(
+        "type R = {rev: fn<U>(list<U>):list<U>}\n",
+        "val r:R = {rev: fn<T>(xs:T):T { xs }}\n",
+        "val ys:list<num> = r.rev([1, 2])\n",
+    ));
+    // One with another parameter it does not use is as general.
+    compiles(concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<U, V>(x:U):U { x }}\n",
+    ));
+    // A polymorphic value is stored where one of its own type is.
+    compiles(concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<T>(x:T):T { x }}\n",
+        "val also:G = {id: g.id}\n",
+    ));
+    // Less general is not: a function of one type, or of the enclosing
+    // function's parameter, which is a type like any other.
+    refuses(
+        "type G = {id: fn<T>(T):T}\nval g:G = {id: fn<T>(x:T):num { 1 }}\n",
+        "but must be fn<T>(T):T",
+    );
+    refuses(
+        "val f = fn<A>(a:A):{id: fn<T>(T):T} { {id: fn(x:A):A { a }} }\n",
+        "field `id` is fn(A):A, but must be fn<T>(T):T",
+    );
+}
+
+#[test]
+fn a_polymorphic_value_serves_where_a_function_of_one_type_is() {
+    compiles(concat!(
+        "type Gen = {pick: fn<T>(list<T>):T}\n",
+        "val g:Gen = {pick: fn<T>(xs:list<T>):T { xs[0] }}\n",
+        "val f:fn(list<str>):str = g.pick\n",
+        "val r:{pick: fn(list<num>):num} = g\n",
+    ));
+    refuses(
+        "type G = {id: fn<T>(T):T}\nval g:G = {id: fn<T>(x:T):T { x }}\nval f:fn(num):str = g.id\n",
+        "expected fn(num):str, got fn<T>(T):T",
+    );
+    // As an argument, at the types the arguments before it give: the
+    // parameter's, and so the result's.
+    compiles(concat!(
+        "val mymap = fn<T, U>(vs:list<T>, f:fn(T):U):list<U> { [f(vs[0])] }\n",
+        "type Gen = {pick: fn<T>(list<T>):T}\n",
+        "val g:Gen = {pick: fn<T>(xs:list<T>):T { xs[0] }}\n",
+        "val lists:list<list<num>> = [[1, 2], [3]]\n",
+        "val words:list<list<str>> = [[\"a\"], [\"b\"]]\n",
+        "val a:list<num> = mymap(lists, g.pick)\n",
+        "val b:list<str> = words /> mymap(g.pick)\n",
+    ));
+}
+
+#[test]
+fn a_polymorphic_value_is_a_function_among_the_types_a_function_is() {
+    compiles(concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<T>(x:T):T { x }}\n",
+        "val maybe:(fn<T>(T):T)|nil = g.id\n",
+        "val anything:any = g.id\n",
+        "val list_of:list<fn<T>(T):T> = [g.id]\n",
+    ));
+    // Its result is a type parameter, which may be nil, so it does not give
+    // what `any` excludes.
+    refuses(
+        concat!(
+            "type H = {f: fn<T>(T):any}\n",
+            "val h:H = {f: fn<U>(x:U):U { x }}\n",
+        ),
+        "must be fn<T>(T):any",
+    );
+}
+
+#[test]
+fn a_polymorphic_argument_is_at_the_types_the_other_arguments_and_the_result_give() {
+    let prelude = concat!(
+        "type G = {id: fn<T>(T):T}\n",
+        "val g:G = {id: fn<T>(x:T):T { x }}\n",
+    );
+    // Before or after the argument that fixes its types.
+    compiles(&format!(
+        "{prelude}val apply = fn<T, U>(f:fn(T):U, v:T):U {{ f(v) }}\nval r:num = apply(g.id, 1)\n"
+    ));
+    compiles(&format!(
+        "{prelude}val apply = fn<T, U>(v:T, f:fn(T):U):U {{ f(v) }}\nval r:num = apply(1, g.id)\n"
+    ));
+    // And what it gives is what those types say.
+    refuses(
+        &format!(
+            "{prelude}val apply = fn<T, U>(f:fn(T):U, v:T):U {{ f(v) }}\nval r:str = apply(g.id, 1)\n"
+        ),
+        "expected str, got num",
+    );
+}
+
+const SHIFT: &str = concat!(
+    "type S = {shift: fn<T:{x: num}>(T):T}\n",
+    "val s:S = {shift: fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }}\n",
+);
+
+#[test]
+fn a_polymorphic_type_may_bound_its_type_parameters() {
+    // A call keeps the caller's type, and the argument must meet the bound.
+    compiles(&format!(
+        "{SHIFT}val r:{{x: num, y: num}} = s.shift({{x: 1, y: 2}})\n"
+    ));
+    refuses(
+        &format!("{SHIFT}val r = s.shift(5)\n"),
+        "does not meet T's bound {x: num}",
+    );
+    // As one function of one type, at a type that meets it.
+    compiles(&format!(
+        "{SHIFT}val f:fn({{x: num, y: num}}):{{x: num, y: num}} = s.shift\n"
+    ));
+    refuses(
+        &format!("{SHIFT}val f:fn(num):num = s.shift\n"),
+        "expected fn(num):num, got fn<T:{x: num}>(T):T",
+    );
+    // A bound is part of the type, and a bound that is not a record is not
+    // one.
+    refuses(
+        "type S = {id: fn<T:num>(T):T}\nval s:S = {id: fn<T>(x:T):T { x }}\n",
+        "a type parameter's bound must be a record type, not num",
+    );
+}
+
+#[test]
+fn a_function_is_stored_where_a_bounded_type_is_if_it_needs_no_more() {
+    // Less asked of the type parameter, or nothing, is as general.
+    compiles(concat!(
+        "type S = {shift: fn<T:{x: num, y: num}>(T):T}\n",
+        "val s:S = {shift: fn<T:{x: num}>(p:T):T { p }}\n",
+        "val t:S = {shift: fn<T>(p:T):T { p }}\n",
+    ));
+    // More asked is not, and fields are invariant: `x` of `num|nil` is not
+    // `x` of `num`, either way.
+    refuses(
+        concat!(
+            "type S = {shift: fn<T:{x: num}>(T):T}\n",
+            "val s:S = {shift: fn<T:{x: num, y: num}>(p:T):T { p }}\n",
+        ),
+        "must be fn<T:{x: num}>(T):T",
+    );
+    refuses(
+        concat!(
+            "type S = {shift: fn<T:{x: num}>(T):T}\n",
+            "val s:S = {shift: fn<T:{x: num|nil}>(p:T):T { p }}\n",
+        ),
+        "must be fn<T:{x: num}>(T):T",
+    );
+    refuses(
+        concat!(
+            "type S = {shift: fn<T:{x: num|nil}>(T):T}\n",
+            "val s:S = {shift: fn<T:{x: num}>(p:T):T { p }}\n",
+        ),
+        "must be fn<T:{x: num|nil}>(T):T",
+    );
+}
+
+#[test]
+fn a_declared_bounded_function_is_a_polymorphic_value() {
+    // It cannot be stored where a type promises it less.
+    refuses(
+        concat!(
+            "val shift = fn<T:{x: num}>(p:T):T { p }\n",
+            "type G = {id: fn<T>(T):T}\n",
+            "val g:G = {id: shift}\n",
+        ),
+        "must be fn<T>(T):T",
+    );
+    // It can be an argument, at the type its other arguments give.
+    let prelude = concat!(
+        "val mymap = fn<T, U>(vs:list<T>, f:fn(T):U):list<U> { [f(vs[0])] }\n",
+        "val bump = fn<T:{n: num}>(p:T):T { p + {n: p.n + 1} }\n",
+    );
+    compiles(&format!(
+        "{prelude}val ps:list<{{n: num, tag: str}}> = [{{n: 1, tag: \"a\"}}]\nval out:list<{{n: num, tag: str}}> = mymap(ps, bump)\n"
+    ));
+    refuses(
+        &format!(
+            "{prelude}val ps:list<{{tag: str}}> = [{{tag: \"a\"}}]\nval out = mymap(ps, bump)\n"
+        ),
+        "expected",
+    );
+    // A recursive one still gives its result from its body.
+    compiles(concat!(
+        "val count = fn<T:{n: num}>(p:T, k:num) match {\n",
+        "    [_, 0] => p\n",
+        "    [_, _] => recur(p + {n: p.n + 1}, k - 1)\n",
+        "}\n",
+        "val r:{n: num, tag: str} = count({n: 0, tag: \"a\"}, 3)\n",
+    ));
+    // Inside a generic function, the one around keeps its parameter fixed.
+    compiles(concat!(
+        "val outer = fn<A>(a:A):A {\n",
+        "    val inner = fn<T:{n: num}>(p:T, extra:A):T { p }\n",
+        "    val r:{n: num} = inner({n: 1}, a)\n",
+        "    a\n",
+        "}\n",
+    ));
+}
+
+#[test]
+fn an_unannotated_literal_takes_its_parameters_from_a_polymorphic_type() {
+    // In a record field, with the type parameter opaque in the body.
+    compiles(concat!(
+        "type Gen = {pick: fn<T>(list<T>):T}\n",
+        "val g:Gen = {pick: fn(xs) { xs[0] }}\n",
+        "val a:num = g.pick([1])\n",
+        "val b:str = g.pick([\"a\"])\n",
+    ));
+    // As an argument, as a result, in a list, and inside a generic function.
+    compiles(concat!(
+        "val apply = fn(f:fn<T>(list<T>):T, a:list<num>):num { f(a) }\n",
+        "val r:num = apply(fn(l) { l[0] }, [7])\n",
+        "val mk = fn():fn<T>(list<T>):T { fn(xs) { xs[0] } }\n",
+        "val many:list<fn<T>(list<T>):T> = [fn(xs) { xs[0] }]\n",
+        "val outer = fn<A>(a:A, xs:list<A>):A {\n",
+        "    val h:{pick: fn<T>(list<T>):T} = {pick: fn(ys) { ys[0] }}\n",
+        "    h.pick(xs)\n",
+        "}\n",
+    ));
+    // A bound says what the parameter has.
+    compiles(concat!(
+        "type S = {shift: fn<T:{x: num}>(T):T}\n",
+        "val s:S = {shift: fn(p) { p + {x: p.x + 1} }}\n",
+        "val r:{x: num, y: num} = s.shift({x: 1, y: 2})\n",
+    ));
+    // The parameter is opaque: its body can do nothing with it that holds of
+    // no type, and what it gives must be of the type's result.
+    refuses(
+        "type Gen = {pick: fn<T>(list<T>):T}\nval g:Gen = {pick: fn(xs) { xs[0] + 1 }}\n",
+        "operator `+` does not accept T and num",
+    );
+    refuses(
+        "type Gen = {pick: fn<T>(list<T>):T}\nval g:Gen = {pick: fn(xs) { 1 }}\n",
+        "must be fn<T>(list<T>):T",
+    );
+    refuses(
+        "type Gen = {pick: fn<T>(list<T>):T}\nval g:Gen = {pick: fn(xs) { xs }}\n",
+        "must be fn<T>(list<T>):T",
+    );
 }

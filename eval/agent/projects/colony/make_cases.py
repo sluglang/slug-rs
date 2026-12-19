@@ -45,7 +45,7 @@ val same = fn(label:str, wanted:str) {
     })
 }
 // What `body` throws for a bad `forks`: its data, or what went wrong.
-val forksError = fn(body:fn<any|nil>):any|nil {
+val forksError = fn(body:fn():any|nil):any|nil {
     defer onerror(err) {
         return match err {
             {type: "colony.forks", data: data} => data

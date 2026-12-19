@@ -262,7 +262,7 @@ fn compiled_reads_of_globals_captures_and_collections_match_the_interpreter() {
          }\n\
          val invert = fn(value:num):list<bool|num> { [!value, -value] }\n\
          val choose = fn(flag:num):str { if (!(flag > 2)) { \"small\" } else { \"large\" } }\n\
-         val pick = fn():fn<num, num> { fn(value:num):num { value * 3 } }\n\
+         val pick = fn():fn(num):num { fn(value:num):num { value * 3 } }\n\
          val main = fn() {\n\
              println(look(\"a\"), look(\"b\"), local([4, 5, 6], 1), localText(\"text\", 2))\n\
              println(peek()); bump(); bump(); println(peek())\n\
@@ -309,7 +309,7 @@ fn compiled_closures_and_captured_locals_match_the_interpreter() {
              count = count + 10\n\
              [bump(), count, bump(), count * 2]\n\
          }\n\
-         val loop = fn(n:num, total:num, keep:fn<num>):list<num> {\n\
+         val loop = fn(n:num, total:num, keep:fn():num):list<num> {\n\
              if (n == 0) { [total, keep()] } else {\n\
                  val items = [n, n * 2]\n\
                  val first = fn() { items[0] + n }\n\
@@ -687,7 +687,7 @@ fn compiled_int_bit_not_variable_writes_and_map_updates_match_the_interpreter() 
         same_with_and_without_native_code(
             kind,
             &format!(
-                "val apply = fn(f:fn<any|nil>):any|nil {{ f() }}\n\
+                "val apply = fn(f:fn():any|nil):any|nil {{ f() }}\n\
                  val main = fn() {{ println(apply(fn() {{ {body} }})) }}\n"
             ),
         );

@@ -1,6 +1,7 @@
 val random = import("slug.random")
 val string = import("slug.string")
 val {assertEqual, assertTrue, assertThrows} = import("slug.test")
+val {map} = import("slug.std")
 
 @test
 val nextIsXorshift32 = fn() {
@@ -47,16 +48,31 @@ val floatIsAtLeastZeroAndBelowOne = fn() {
 @test
 val shuffleKeepsTheElements = fn() {
     val r = random.generator(5)
-    val shuffled = r.shuffle(["a", "b", "c", "d", "e", "f"]) as list<str>
+    val shuffled = r.shuffle(["a", "b", "c", "d", "e", "f"])
     assertEqual(string.sort(shuffled), ["a", "b", "c", "d", "e", "f"])
     assertEqual(random.generator(5).shuffle(["a", "b", "c", "d", "e", "f"]), shuffled)
-    assertEqual(r.shuffle([]), [])
+    val none:list<str> = r.shuffle([])
+    assertEqual(none, [])
 }
 
 @test
 val pickChoosesAnElement = fn() {
     val r = random.generator(11)
-    assertTrue((r.pick([10, 20, 30]) as num) % 10 == 0)
+    assertTrue(r.pick([10, 20, 30]) % 10 == 0)
+}
+
+@test
+val pickAndShuffleKeepTheirListsType = fn() {
+    val r = random.generator(13)
+    val names:list<str> = r.shuffle(["a", "b", "c"])
+    val one:str = r.pick(names)
+    val lists:list<list<num>> = [[1, 2], [3], [4, 5, 6]]
+    val firsts:list<num> = lists /> map(fn(l) { r.pick(l) })
+    val more:list<list<num>> = r.shuffle(lists)
+    assertEqual(len(names), 3)
+    assertTrue(one != "")
+    assertEqual(len(firsts), 3)
+    assertEqual(len(more), 3)
 }
 
 @test
@@ -79,3 +95,17 @@ val stateContinuesTheSequence = fn() {
     assertEqual(random.generator(5).state(), 5)
     assertEqual(random.generator(0).state(), 0x9E3779B9)
 }
+
+// The case from the Engineering Adventure feedback: a shuffled catalogue is
+// still a list of its entries, so the next step has the entries' types.
+@test
+val aShuffledCatalogueKeepsItsEntries = fn() {
+    val r = random.generator(21)
+    val catalogue:list<{name:str, weight:num}> = [{name: "sword", weight: 3}, {name: "shield", weight: 5}]
+    val names = r.shuffle(catalogue) /> map(fn(c) { c.name })
+    assertEqual(len(names), 2)
+    assertEqual(string.sort(names), ["shield", "sword"])
+    val chosen = r.pick(catalogue)
+    assertTrue(chosen.weight > 0)
+}
+

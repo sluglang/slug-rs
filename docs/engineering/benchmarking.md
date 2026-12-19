@@ -160,6 +160,12 @@ another:
   map, growing visited and distance maps as it goes.
 - `text-wrap` wraps a generated paragraph to a fixed width with indexing,
   interpolation, and concatenation.
+- `polymorphic-record` calls a record of polymorphic functions, `pick`,
+  `rotate`, and a bounded `shift`, at three types in a loop. A call through a
+  polymorphic field is never proven, so each pays its entry checks: it
+  measures that path, and the checker's cost for the literals checked against
+  the record's type. It has no old-spelling form, so `make bench-ab` against a
+  base from before polymorphic types cannot run it.
 
 A third group is real programs, copied from the agent evaluation projects'
 reference solutions, or from an agent's solution, so that edits there do not

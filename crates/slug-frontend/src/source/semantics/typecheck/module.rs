@@ -470,6 +470,11 @@ pub(super) fn exported_schemas(
                     collect(value, identities);
                 }
             }
+            Type::Poly { signature, .. } => {
+                for value in signature {
+                    collect(value, identities);
+                }
+            }
             Type::Record { fields, .. } => {
                 for (_, value) in fields.iter() {
                     collect(value, identities);

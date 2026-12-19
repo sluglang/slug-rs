@@ -192,6 +192,7 @@ pub(super) fn candidate(bound_types: Vec<Type>) -> InstantiatedCandidate {
         result: Type::Unknown,
         identity: CallableSignature {
             generic_arity: 0,
+            generic_base: 0,
             type_parameter_names: Vec::new(),
             parameters: Vec::new(),
             result: Type::Unknown,

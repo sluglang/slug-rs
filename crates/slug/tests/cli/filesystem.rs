@@ -302,7 +302,7 @@ type Setup = fn(&std::path::Path);
 
 #[test]
 fn filesystem_failures_throw_error_values_with_native_types() {
-    let report = "val report = fn(action:fn<any|nil>) {\n\
+    let report = "val report = fn(action:fn():any|nil) {\n\
                   defer onerror(err) { val e = err as {type: str, msg: str}\n println(e.type + \": \" + e.msg) }\n\
                   action()\n\
                   }\n";

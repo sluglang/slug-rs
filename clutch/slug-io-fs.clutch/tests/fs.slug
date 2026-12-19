@@ -3,7 +3,7 @@ val time = import("slug.time")
 val {assertEqual, assertTrue, assertThrows, attempt} = import("slug.test")
 
 // Runs `work` with a fresh temporary directory, removed afterwards.
-val inDirectory = fn(work:fn<any|nil, str>) {
+val inDirectory = fn(work:fn(str):any|nil) {
     val root = fs.temporaryDirectory("slug-fs-test-")
     defer fs.removeAll(root)
     work(root)
@@ -235,7 +235,7 @@ val pathsLongerThanWindowsOldLimitWork = fn() {
 }
 
 // Only the checked unsupported result is skipped on hosts without a backend.
-val withWatch = fn(root:str, recursive:bool, exclude:list<str>, work:fn<any|nil, fs.Watcher>) {
+val withWatch = fn(root:str, recursive:bool, exclude:list<str>, work:fn(fs.Watcher):any|nil) {
     defer onerror(err) {
         match err {
             {type: "native.io", data: {code: "unsupported"}} => return nil

@@ -1,4 +1,4 @@
-val build = fn(remaining:num, values:list<fn<num, num>>):list<fn<num, num>> {
+val build = fn(remaining:num, values:list<fn(num):num>):list<fn(num):num> {
     if (remaining == 0) {
         values
     } else {

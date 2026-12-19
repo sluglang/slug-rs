@@ -458,7 +458,7 @@ fn selected_defaulted_pipeline_rejects_a_replaced_live_binding() {
     assert!(
         error
             .message
-            .contains("expected fn<str, str, str>, got fn<num, num, num>")
+            .contains("expected fn(str, str):str, got fn(num, num):num")
     );
     fs::remove_dir_all(root).expect("remove module test directory");
 }
@@ -486,7 +486,7 @@ fn selected_inferred_alternative_rejects_a_replaced_live_binding() {
         .run_named(&program, "main")
         .expect_err("changed live inferred alternative rejects stale selection");
     assert_eq!(error.kind, RuntimeErrorKind::Module);
-    // The replacement's wider parameters serve where `fn<num, num, num>` is
+    // The replacement's wider parameters serve where `fn(num, num):num` is
     // expected, but the later `val` shadows the `var`, so it cannot be
     // assigned at all.
     assert!(
@@ -531,7 +531,7 @@ fn selected_signatures_guard_live_overload_bindings() {
     assert!(
         error
             .message
-            .contains("expected fn<str, str>, got fn<num, num>")
+            .contains("expected fn(str):str, got fn(num):num")
     );
     fs::remove_dir_all(root).expect("remove module test directory");
 }
