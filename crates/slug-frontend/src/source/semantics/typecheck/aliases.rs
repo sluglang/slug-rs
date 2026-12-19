@@ -237,6 +237,11 @@ pub(super) fn expand_alias_body(
             Type::Function(signature) => {
                 Type::Function(signature.map(|types| inside_all(types, path)).transpose()?)
             }
+            Type::Poly {
+                first,
+                names,
+                signature,
+            } => Type::poly(first, names, inside_all(signature, path)?),
             Type::Task(result) => Type::Task(
                 result
                     .map(|result| inside(*result, path).map(Box::new))

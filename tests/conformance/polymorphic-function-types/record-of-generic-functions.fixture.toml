@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "3\nb\n[\"z\", \"x\", \"y\"]\n[5, \"q\"]\n8\n"
+stderr = ""

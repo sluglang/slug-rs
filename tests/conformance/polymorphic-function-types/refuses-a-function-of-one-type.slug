@@ -1,0 +1,8 @@
+// A function of the enclosing function's type parameter is not generic in
+// its own, so it is not stored where a polymorphic type is expected.
+type Id = {id: fn<T>(T):T}
+
+val build = fn<A>(a:A):Id {
+    {id: fn(x:A):A { a }}
+}
+println(build(1).id("s"))

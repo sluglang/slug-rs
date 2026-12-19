@@ -19,9 +19,16 @@
   over by rewriting each `fn<R, P1, P2>` to `fn(P1, P2):R`, and any
   `fn<..>|nil` to `(fn(..):..)|nil`. Archives published before this release
   hold the old spelling and no longer compile, so re-pin to a release made
-  after it. Compiled `.cslug` files are unaffected. This makes room for
-  function types with type parameters, `fn<T>(list<T>):T`, which are refused
-  for now.
+  after it. Compiled `.cslug` files are unaffected.
+- A function type may have type parameters of its own, `fn<T>(list<T>):T`,
+  written wherever a type is. A call through a value of one infers them
+  afresh, so a record of generic functions, `{pick: fn<T>(list<T>):T}`, keeps
+  them: `g.pick([1, 2])` is a `num` and `g.pick(["a"])` a `str`. A parameter
+  of the type may itself be polymorphic, and a parameter may not be named
+  like a builtin type or repeated. A function generic in its own parameters
+  is stored where one is expected; a polymorphic value does not yet serve
+  where a function of one type is, `as` cannot convert to one, and bounds on
+  its parameters are not supported yet.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a

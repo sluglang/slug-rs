@@ -806,6 +806,16 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
         }
         ast::TypeAnnotation::Apply { name, arguments } => format!("{name}<{}>", join(arguments)),
         ast::TypeAnnotation::Tuple(elements) => format!("({})", join(elements)),
+        ast::TypeAnnotation::Poly {
+            names,
+            parameters,
+            result,
+        } => format!(
+            "fn<{}>({}):{}",
+            names.join(","),
+            join(parameters),
+            annotation_text(result)
+        ),
         ast::TypeAnnotation::Record(fields) => {
             let mut fields = fields
                 .iter()

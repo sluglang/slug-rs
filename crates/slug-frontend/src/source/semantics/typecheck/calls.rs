@@ -28,6 +28,46 @@ use crate::source::{
     semantic::{Type, holds_everything},
 };
 
+/// The signature of a call through the polymorphic function type `poly`: its
+/// own type parameters numbered after those in `scope`, which are fixed, as
+/// a generic function literal's are, so each call infers them afresh.
+fn poly_signature(poly: &Type, scope: &[String]) -> Option<CallableSignature> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+    } = poly
+    else {
+        return None;
+    };
+    let renumber = (0..names.0.len())
+        .map(|offset| (first + offset, Type::Generic(scope.len() + offset)))
+        .collect::<HashMap<_, _>>();
+    let types = signature
+        .iter()
+        .map(|part| crate::source::semantic::substitute_known(part, &renumber))
+        .collect::<Vec<_>>();
+    let (result, parameters) = types.split_first()?;
+    Some(CallableSignature {
+        generic_arity: names.0.len(),
+        generic_base: scope.len(),
+        type_parameter_names: scope.iter().chain(names.0.iter()).cloned().collect(),
+        parameters: parameters
+            .iter()
+            .map(|value_type| crate::source::environment::CallableParameter {
+                label: None,
+                value_type: value_type.clone(),
+                has_default: false,
+                variadic: false,
+                inferred: false,
+            })
+            .collect(),
+        result: result.clone(),
+        result_unproven: false,
+        bounds: Vec::new(),
+    })
+}
+
 pub(super) fn callable_result_type(value_type: &Type) -> Type {
     match value_type {
         Type::Function(Some(signature)) => signature.first().cloned().unwrap_or(Type::Unknown),
@@ -192,7 +232,12 @@ pub(super) fn check_call(
         let (name, binding, explicit) = match &callee.kind {
             ExprKind::Name(name) => (name.clone(), environment.lookup(name).cloned(), None),
             ExprKind::TypeApply { callee, arguments } => {
-                let Some(binding) = expression_binding(callee, environment) else {
+                // A callee with no binding of its own, as a record's field,
+                // is a function of the polymorphic type it has, if it has one.
+                let Some(binding) = expression_binding(callee, environment).or_else(|| {
+                    matches!(callee_type.unfolded(), Type::Poly { .. })
+                        .then(|| SemanticBinding::value(callee_type.clone()))
+                }) else {
                     return Ok(Type::Unknown);
                 };
                 (callable_name(callee), Some(binding), Some(arguments))
@@ -207,12 +252,26 @@ pub(super) fn check_call(
         // a call's result, or a conversion to `fn`, is a function value of
         // the type it has.
         let binding = binding.or_else(|| {
-            matches!(callee_type.unfolded(), Type::Function(_))
-                .then(|| SemanticBinding::value(callee_type.clone()))
+            matches!(
+                callee_type.unfolded(),
+                Type::Function(_) | Type::Poly { .. }
+            )
+            .then(|| SemanticBinding::value(callee_type.clone()))
         });
-        let Some(binding) = binding else {
+        let Some(mut binding) = binding else {
             return Ok(Type::Unknown);
         };
+        // A function generic in its own parameters, as a record's field or a
+        // parameter of that type, is called as a generic function is: each
+        // call infers them afresh. What it is called through is not known,
+        // so no call is recorded as one of a known function.
+        let through_poly = binding.callables.is_empty()
+            && matches!(binding.value_type.unfolded(), Type::Poly { .. });
+        if through_poly
+            && let Some(signature) = poly_signature(&binding.value_type.unfolded(), type_parameters)
+        {
+            binding = SemanticBinding::callable(signature);
+        }
         if binding.callables.is_empty() {
             // A bare `fn` says nothing of what it takes: the call's values
             // are checked only on entry.
@@ -344,6 +403,7 @@ pub(super) fn check_call(
             }),
         );
         if let ([signature], 0) = (callables.as_slice(), piped_count)
+            && !through_poly
             && names_function(callee, environment)
             && binding.declared.is_none()
             && binding.function_kind != crate::source::environment::FunctionKind::Foreign

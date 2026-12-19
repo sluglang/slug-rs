@@ -31,7 +31,9 @@ line.
 
 Common annotations are `num`, `str`, `bool`, `bytes`, `nil`, `list<T>`,
 `map<K, V>`, and unions such as `str|nil`. `any` excludes `nil`; `any|nil`
-includes every value. A function type is `fn(P1, ...):R`: its parameters, then its result. A
+includes every value. A function type is `fn(P1, ...):R`: its parameters, then its result; with type
+parameters of its own, `fn<T>(list<T>):T`, a call through it infers them afresh,
+so a record of generic functions keeps their generics. A
 function that always throws returns `never`, `fn(msg:str):never`, and a call
 to it ends its block as `throw` does.
 Annotations do not coerce values. A `var`'s inferred type constrains later

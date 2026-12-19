@@ -785,6 +785,7 @@ fn unknownish(value_type: &Type) -> bool {
         Type::Function(Some(types)) | Type::Tuple(types) | Type::Union(types) => {
             types.iter().any(unknownish)
         }
+        Type::Poly { signature, .. } => signature.iter().any(unknownish),
         Type::Record { fields, .. } => fields.iter().any(|(_, field)| unknownish(field)),
         _ => false,
     }
@@ -816,6 +817,12 @@ fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
         | TypeAnnotation::Tuple(arguments)
         | TypeAnnotation::Union(arguments) => arguments.iter().find_map(bare_name),
         TypeAnnotation::Record(fields) => fields.iter().find_map(|(_, field)| bare_name(field)),
+        TypeAnnotation::Poly {
+            parameters, result, ..
+        } => parameters
+            .iter()
+            .chain([result.as_ref()])
+            .find_map(bare_name),
         TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => None,
     }
 }

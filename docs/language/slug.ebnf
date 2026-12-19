@@ -273,7 +273,11 @@ type_term = function_type
    required and takes the rest of a union: `fn(num):num|nil` returns
    `num|nil`, and `(fn(num):num)|nil` is a function or nil. A bare `fn` is
    any function. *)
-function_type = "fn" , "(" , [ type_annotation , { "," , type_annotation } ] , ")" , ":" , type_annotation ;
+function_type = "fn" , [ "<" , identifier , { "," , identifier } , ">" ] , "(" ,
+                [ type_annotation , { "," , type_annotation } ] , ")" , ":" , type_annotation ;
+(* With type parameters, `fn<T>(list<T>):T`, a function type is polymorphic:
+   each call through a value of it infers them afresh. A parameter may not be
+   named like a builtin type or repeated; a bound is not supported yet. *)
 type_constructor = type_path | "fn" | "[" , [ type_annotation , { "," , type_annotation } ] , "]"
                  | record_type
                  | string

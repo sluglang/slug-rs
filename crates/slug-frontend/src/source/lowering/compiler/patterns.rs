@@ -321,6 +321,7 @@ pub(super) fn lower_match_type(
         Type::Never
         | Type::Unknown
         | Type::Function(Some(_))
+        | Type::Poly { .. }
         | Type::Task(Some(_))
         | Type::Sink(Some(_))
         | Type::Source(Some(_))

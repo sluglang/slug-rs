@@ -268,21 +268,23 @@ pub(super) fn check_function_body(
     // Diagnostics in the body name its type parameters as written, and its
     // own parameters' bounds say what their values have.
     crate::source::semantic::with_type_parameter_names(type_parameters, || {
-        crate::source::semantic::with_type_parameter_bounds(
-            signature.generic_arity > 0,
-            &signature.bounds,
-            || {
-                check_function_body_in_scope(
-                    span,
-                    parameters,
-                    signature,
-                    return_annotation,
-                    body,
-                    environment,
-                    type_parameters,
-                )
-            },
-        )
+        crate::source::semantic::with_fixed_type_parameters(type_parameters.len(), || {
+            crate::source::semantic::with_type_parameter_bounds(
+                signature.generic_arity > 0,
+                &signature.bounds,
+                || {
+                    check_function_body_in_scope(
+                        span,
+                        parameters,
+                        signature,
+                        return_annotation,
+                        body,
+                        environment,
+                        type_parameters,
+                    )
+                },
+            )
+        })
     })
 }
 

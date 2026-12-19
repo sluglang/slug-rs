@@ -495,6 +495,13 @@ pub(super) enum TypeAnnotation {
     },
     Tuple(Vec<TypeAnnotation>),
     Union(Vec<TypeAnnotation>),
+    /// A function type with type parameters of its own, `fn<T>(list<T>):T`:
+    /// their names, its parameters, and its result.
+    Poly {
+        names: Vec<String>,
+        parameters: Vec<TypeAnnotation>,
+        result: Box<TypeAnnotation>,
+    },
     /// `{name: str, hp: num}`: fields in source order.
     Record(Vec<(String, TypeAnnotation)>),
     /// `"potion"`: the type of the one string `potion`.
@@ -527,6 +534,20 @@ impl TypeAnnotation {
                     .map(Self::text)
                     .collect::<Vec<_>>()
                     .join(", ")
+            ),
+            Self::Poly {
+                names,
+                parameters,
+                result,
+            } => format!(
+                "fn<{}>({}):{}",
+                names.join(", "),
+                parameters
+                    .iter()
+                    .map(Self::text)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                result.text()
             ),
             Self::Tuple(elements) => format!(
                 "[{}]",
@@ -565,7 +586,8 @@ impl TypeAnnotation {
     }
 
     fn is_function_type(&self) -> bool {
-        matches!(self, Self::Apply { name, arguments } if name == "fn" && !arguments.is_empty())
+        matches!(self, Self::Poly { .. })
+            || matches!(self, Self::Apply { name, arguments } if name == "fn" && !arguments.is_empty())
     }
 }
 #[derive(Clone, Debug)]

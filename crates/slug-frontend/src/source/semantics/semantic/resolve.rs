@@ -8,6 +8,73 @@ use super::super::environment::Environment;
 use super::super::{SourceError, SourceErrorCode};
 use super::{ResourceIdentity, SchemaIdentity, Type, substitute};
 
+/// A polymorphic function type, `fn<T>(list<T>):T`, resolved. Its type
+/// parameters are numbered after the function's around it while its parts
+/// are, then from `POLY_BASE`, past those of the polymorphic types inside it,
+/// so that the number depends on the type alone: the same type is equal to
+/// itself wherever it is written, and one inside another has its own.
+fn resolve_poly(
+    names: &[String],
+    parameters: &[TypeAnnotation],
+    result: &TypeAnnotation,
+    type_parameters: &[String],
+    span: &SourceSpan,
+) -> Result<Type, SourceError> {
+    for (index, name) in names.iter().enumerate() {
+        // A name that already means a type, and not one a program declares.
+        if !matches!(resolve_name(name, &[]), Type::Resource(_)) {
+            return Err(SourceError::semantic(
+                SourceErrorCode::InvalidTypeArguments,
+                format!("a type parameter cannot be named `{name}`, which is a type"),
+                span.clone(),
+            ));
+        }
+        if names[..index].contains(name) {
+            return Err(SourceError::semantic(
+                SourceErrorCode::InvalidTypeArguments,
+                format!("type parameter `{name}` is repeated"),
+                span.clone(),
+            ));
+        }
+    }
+    let scope = type_parameters
+        .iter()
+        .chain(names)
+        .cloned()
+        .collect::<Vec<_>>();
+    let signature = std::iter::once(result)
+        .chain(parameters)
+        .map(|part| resolve_annotation(part, &scope, span))
+        .collect::<Result<Vec<_>, _>>()?;
+    // One past the highest parameter a polymorphic type inside binds.
+    let inside = std::cell::Cell::new(super::POLY_BASE);
+    for part in &signature {
+        part.contains_part(&|part| {
+            if let Type::Poly { first, names, .. } = part {
+                inside.set(inside.get().max(first + names.0.len()));
+            }
+            false
+        });
+    }
+    let first = inside.get();
+    let own = (0..names.len())
+        .map(|offset| {
+            (
+                type_parameters.len() + offset,
+                Type::Generic(first + offset),
+            )
+        })
+        .collect();
+    Ok(Type::Poly {
+        first,
+        names: super::BinderNames(names.iter().cloned().collect()),
+        signature: signature
+            .iter()
+            .map(|part| super::substitute_known(part, &own))
+            .collect(),
+    })
+}
+
 pub(in super::super) fn resolve_annotation(
     annotation: &TypeAnnotation,
     type_parameters: &[String],
@@ -20,6 +87,11 @@ pub(in super::super) fn resolve_annotation(
         TypeAnnotation::Apply { name, arguments } => {
             resolve_application(name, arguments, type_parameters, span)
         }
+        TypeAnnotation::Poly {
+            names,
+            parameters,
+            result,
+        } => resolve_poly(names, parameters, result, type_parameters, span),
         TypeAnnotation::Tuple(elements) => elements
             .iter()
             .map(|element| resolve_annotation(element, type_parameters, span))
@@ -91,6 +163,13 @@ pub(super) fn reject_alias_applications(
                     reject_alias_applications(annotation, span, environment)?;
                 }
             }
+            TypeAnnotation::Poly {
+                parameters, result, ..
+            } => {
+                for annotation in parameters.iter().chain([result.as_ref()]) {
+                    reject_alias_applications(annotation, span, environment)?;
+                }
+            }
             TypeAnnotation::Name(_) | TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => {}
         }
         Ok(())
@@ -145,14 +224,15 @@ pub(in super::super) fn resolve_resource_references(
             )
         }
         Type::Function(signature) => signature
-            .map(|types| {
-                types
-                    .into_iter()
-                    .map(|value| resolve_resource_references(value, span, environment))
-                    .collect()
-            })
+            .map(|types| map_parts(types, resolve_resource_references, span, environment))
             .transpose()
             .map(Type::Function),
+        Type::Poly {
+            first,
+            names,
+            signature,
+        } => map_parts(signature, resolve_resource_references, span, environment)
+            .map(|signature| Type::poly(first, names, signature)),
         Type::Task(result) => result
             .map(|result| resolve_resource_references(*result, span, environment).map(Box::new))
             .transpose()
@@ -343,14 +423,15 @@ pub(in super::super) fn resolve_schema_references(
             .transpose()
             .map(Type::Map),
         Type::Function(signature) => signature
-            .map(|types| {
-                types
-                    .into_iter()
-                    .map(|value| resolve_schema_references(value, span, environment))
-                    .collect()
-            })
+            .map(|types| map_parts(types, resolve_schema_references, span, environment))
             .transpose()
             .map(Type::Function),
+        Type::Poly {
+            first,
+            names,
+            signature,
+        } => map_parts(signature, resolve_schema_references, span, environment)
+            .map(|signature| Type::poly(first, names, signature)),
         Type::Task(result) => result
             .map(|result| resolve_schema_references(*result, span, environment).map(Box::new))
             .transpose()
@@ -603,4 +684,17 @@ pub(super) fn wrong_type_arity(name: &str, expected: &str, span: &SourceSpan) ->
         format!("type `{name}` expects {expected} argument(s)"),
         span.clone(),
     )
+}
+
+/// `parts` with `resolve` applied to each.
+fn map_parts(
+    parts: Vec<Type>,
+    resolve: fn(Type, &SourceSpan, &Environment) -> Result<Type, SourceError>,
+    span: &SourceSpan,
+    environment: &Environment,
+) -> Result<Vec<Type>, SourceError> {
+    parts
+        .into_iter()
+        .map(|value| resolve(value, span, environment))
+        .collect()
 }

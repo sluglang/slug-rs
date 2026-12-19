@@ -205,6 +205,11 @@ pub(super) fn first_generic_parameter(value_type: &Type) -> Option<usize> {
         Type::Map(Some((key, value))) => {
             first_generic_parameter(key).or_else(|| first_generic_parameter(value))
         }
+        // A polymorphic type's own parameters are not the caller's.
+        Type::Poly { signature, .. } => signature.iter().find_map(|part| {
+            first_generic_parameter(part)
+                .filter(|index| *index < crate::source::semantic::POLY_BASE)
+        }),
         Type::Function(Some(values))
         | Type::Tuple(values)
         | Type::Union(values)
@@ -395,21 +400,14 @@ pub(super) fn infer(
     if matches!(expected, Type::Map(_)) && matches!(actual, Type::Record { map: true, .. }) {
         return infer(expected, &actual.as_map(), substitutions, span);
     }
-    if let Type::Record {
-        fields: expected_fields,
-        map: false,
-    } = expected
-        && let Type::Record { .. } = actual
+    if matches!(expected, Type::Record { map: false, .. }) && matches!(actual, Type::Record { .. })
     {
-        // A field that does not conform is reported with the whole record.
-        for (name, expected) in expected_fields.iter() {
-            if let Some(actual) = actual.record_field(name) {
-                let _ = infer(expected, actual, substitutions, span);
-            }
-        }
-        return require_substituted(expected, substitutions, actual, span);
+        return infer_record(expected, actual, substitutions, span);
     }
     match (expected, actual) {
+        (Type::Poly { .. }, Type::Function(Some(_)) | Type::Poly { .. }) => {
+            infer_poly(expected, actual, substitutions, span)
+        }
         (Type::Union(expected), actual) => infer_union(expected, actual, substitutions, span),
         (Type::List(Some(expected)), Type::List(Some(actual))) => {
             infer(expected, actual, substitutions, span)
@@ -478,6 +476,83 @@ pub(super) fn infer(
         }
         _ => require_substituted(expected, substitutions, actual, span),
     }
+}
+
+/// Infers from the fields `actual` has of the record type `expected`. A
+/// field that does not conform is reported with the whole record.
+fn infer_record(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    if let Type::Record { fields, .. } = expected {
+        for (name, expected) in fields.iter() {
+            if let Some(actual) = actual.record_field(name) {
+                let _ = infer(expected, actual, substitutions, span);
+            }
+        }
+    }
+    require_substituted(expected, substitutions, actual, span)
+}
+
+/// Infers from a function generic in its own parameters, `actual`, where the
+/// polymorphic type `expected` is: what its parts say of the type parameters
+/// around it, as `A` in `fn<T>(T, A):T`. Its own parameters stand for
+/// themselves, so they are fixed while its parts are matched, and none is
+/// inferred; whether it is of the type is for the assignability check.
+fn infer_poly(
+    expected: &Type,
+    actual: &Type,
+    substitutions: &mut HashMap<usize, Type>,
+    span: &SourceSpan,
+) -> Result<(), SourceError> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+    } = expected
+    else {
+        return require_substituted(expected, substitutions, actual, span);
+    };
+    let given = match actual {
+        Type::Poly { signature, .. } => signature.clone(),
+        Type::Function(Some(given)) => {
+            let own = crate::source::semantic::own_generics(given);
+            if own.len() != names.0.len() {
+                return require_substituted(expected, substitutions, actual, span);
+            }
+            let renamed = own
+                .iter()
+                .enumerate()
+                .map(|(offset, index)| (*index, Type::Generic(first + offset)))
+                .collect();
+            given
+                .iter()
+                .map(|part| crate::source::semantic::substitute_known(part, &renamed))
+                .collect()
+        }
+        _ => return require_substituted(expected, substitutions, actual, span),
+    };
+    if given.len() == signature.len() {
+        let mut local = substitutions.clone();
+        for index in *first..*first + names.0.len() {
+            local.insert(index, Type::Generic(index));
+        }
+        let mut pairs = signature.iter().zip(&given);
+        if let Some((expected, actual)) = pairs.next() {
+            let _ = infer(expected, actual, &mut local, span);
+        }
+        for (expected, actual) in pairs {
+            let _ = infer_parameter(expected, actual, &mut local, span);
+        }
+        for (index, value) in local {
+            if index < crate::source::semantic::POLY_BASE {
+                substitutions.insert(index, value);
+            }
+        }
+    }
+    require_substituted(expected, substitutions, actual, span)
 }
 
 /// Infers from a function argument's parameter type `actual` at a position

@@ -1615,7 +1615,22 @@ back, and it takes the rest of a union: `fn(num):num|nil` returns `num|nil`,
 and `(fn(num):num)|nil` is a function or `nil`. A type may be grouped in
 parentheses anywhere.
 The spelling `fn<R, P1, ...>`, which put the result first, is an error that
-names the replacement. A function type has no
+names the replacement.
+
+A function type may have type parameters of its own, written in angle brackets
+before its parameters: `fn<T>(list<T>):T`. It is polymorphic, and may be written
+wherever a type is, as a record's field type, a parameter's, or a result's. A
+call through a value of it infers its parameters afresh, as a call of a
+declared generic function does, so two calls of one `g.pick` may be at `num`
+and at `str`. Its parameters are its own: `fn<T>(fn<U>(U):U, T):T` has a
+parameter that is itself polymorphic, and a function that has one of the
+enclosing function's type parameters in its type does not have it of its own.
+A type parameter may not be named like a builtin type, or be repeated. A
+value stored where a polymorphic type is expected must be a function of that
+shape, generic in its own parameters; a polymorphic value does not yet serve
+where a function of one type is expected, `as` cannot convert to one, and a
+bound on its type parameters is not supported yet. At run time nothing
+changes: type parameters are erased, and the value is a function. A function type has no
 parameter names, defaults, or rest parameter, so a call through a value of
 one gives exactly its parameters, positionally: one with another number of
 arguments, or with a named argument, is a compile error, whatever the

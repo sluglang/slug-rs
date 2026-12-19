@@ -100,6 +100,38 @@ impl Type {
         self.assignable_to(expected)
     }
 
+    /// Whether this type is assignable to `expected` where either is
+    /// polymorphic, and `None` where neither is. A function that is generic
+    /// in its own parameters is stored only where one of the same shape is
+    /// expected; and, as the function it is, serves where a bare `fn` is, if
+    /// a function of its parameters would. It does not yet serve where a
+    /// function of one type is.
+    fn poly_assignable(&self, expected: &Self) -> Option<bool> {
+        if matches!(expected, Self::Poly { .. }) {
+            return Some(match (self, expected) {
+                (
+                    Self::Poly {
+                        first, signature, ..
+                    },
+                    Self::Poly {
+                        first: wanted,
+                        signature: wanted_signature,
+                        ..
+                    },
+                ) => first == wanted && same_signature(signature, wanted_signature),
+                (Self::Function(Some(given)), _) => same_shape(given, expected),
+                _ => false,
+            });
+        }
+        if let Self::Poly { signature, .. } = self {
+            return Some(
+                matches!(expected, Self::Function(None))
+                    && function_assignable(Some(signature), None),
+            );
+        }
+        None
+    }
+
     pub(super) fn assignable_to(&self, expected: &Self) -> bool {
         // A bounded type parameter serves where its bound does.
         if let Self::Generic(index) = self
@@ -119,6 +151,9 @@ impl Type {
         }
         if matches!(self, Self::Unknown) {
             return !proving();
+        }
+        if let Some(decided) = self.poly_assignable(expected) {
+            return decided;
         }
         if matches!(self, Self::Recursive { .. }) || matches!(expected, Self::Recursive { .. }) {
             let pair = (self.clone(), expected.clone());
@@ -443,7 +478,8 @@ pub(in crate::source) fn entry_cannot_establish(value_type: &Type) -> bool {
 fn entry_cannot_establish_in(value_type: &Type, entered: &mut Vec<Type>) -> bool {
     let mut holds = |value_type: &Type| entry_cannot_establish_in(value_type, entered);
     match value_type {
-        Type::Function(Some(_)) | Type::Sink(Some(_)) => true,
+        // A polymorphic function is a promise about later too.
+        Type::Function(Some(_)) | Type::Poly { .. } | Type::Sink(Some(_)) => true,
         Type::Task(Some(given)) | Type::Source(Some(given)) => !holds_everything(given),
         Type::List(Some(value)) => holds(value),
         Type::Map(Some((key, value))) => holds(key) || holds(value),
@@ -481,6 +517,67 @@ fn entry_cannot_establish_in(value_type: &Type, entered: &mut Vec<Type>) -> bool
 /// Whether a function of signature `actual` serves where one of `expected`
 /// is. A typed function whose parameter no check can establish cannot be
 /// called through a bare `fn`, so it does not serve where one is expected.
+/// Whether the signature of a generic function, `given`, is that of the
+/// polymorphic type `expected`: the same, with its own type parameters, in
+/// the order it declares them, as the type's. Those of the functions around
+/// it are fixed, and are not its own, so it is not accepted for them.
+fn same_shape(given: &[Type], expected: &Type) -> bool {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+    } = expected
+    else {
+        return false;
+    };
+    let own = own_generics(given);
+    if own.len() != names.0.len() || given.len() != signature.len() {
+        return false;
+    }
+    let renamed = own
+        .iter()
+        .enumerate()
+        .map(|(offset, index)| (*index, Type::Generic(first + offset)))
+        .collect();
+    let given = given
+        .iter()
+        .map(|part| super::substitute_known(part, &renamed))
+        .collect::<Vec<_>>();
+    same_signature(&given, signature)
+}
+
+/// The type parameters of the generic function whose signature is `given`
+/// that are its own, in the order it declares them: those the functions
+/// around it do not fix, and no polymorphic type inside it binds.
+pub(in crate::source) fn own_generics(given: &[Type]) -> Vec<usize> {
+    let fixed = super::type_parameters_in_scope();
+    let found = std::cell::RefCell::new(Vec::new());
+    for part in given {
+        part.contains_part(&|part| {
+            if let Type::Generic(index) = part
+                && (fixed..super::POLY_BASE).contains(index)
+                && !found.borrow().contains(index)
+            {
+                found.borrow_mut().push(*index);
+            }
+            false
+        });
+    }
+    let mut own = found.into_inner();
+    own.sort_unstable();
+    own
+}
+
+/// Whether two signatures are the same types, part by part: a recursive
+/// type is the same as its unfolding.
+fn same_signature(left: &[Type], right: &[Type]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(left, right)| {
+            left == right
+                || (left.is_exactly_assignable_to(right) && right.is_exactly_assignable_to(left))
+        })
+}
+
 fn function_assignable(actual: Option<&[Type]>, expected: Option<&[Type]>) -> bool {
     optional_signature_assignable(actual, expected)
         && !(expected.is_none()

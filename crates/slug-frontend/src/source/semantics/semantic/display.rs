@@ -4,6 +4,13 @@ use std::fmt;
 
 use super::{TYPE_PARAMETER_NAMES, Type};
 
+std::thread_local! {
+    /// The type parameters of the polymorphic function types being written,
+    /// by index and name, innermost last.
+    static POLY_NAMES: std::cell::RefCell<Vec<(usize, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl fmt::Display for Type {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -45,6 +52,11 @@ impl fmt::Display for Type {
                     formatter.write_str("fn")
                 }
             }
+            Self::Poly {
+                first,
+                names,
+                signature,
+            } => write_poly(formatter, *first, names, signature),
             Self::Task(argument) => display_application(formatter, "task", argument.as_deref()),
             Self::Sink(argument) => display_application(formatter, "sink", argument.as_deref()),
             Self::Source(argument) => display_application(formatter, "source", argument.as_deref()),
@@ -78,12 +90,7 @@ impl fmt::Display for Type {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Generic(index) => {
-                TYPE_PARAMETER_NAMES.with(|names| match names.borrow().get(*index) {
-                    Some(name) => formatter.write_str(name),
-                    None => write!(formatter, "T{index}"),
-                })
-            }
+            Self::Generic(index) => write_generic(formatter, *index),
             Self::Recursive { name, .. } | Self::RecursionVar(name) => formatter.write_str(name),
             Self::AliasApplication(name, arguments) => write!(
                 formatter,
@@ -155,7 +162,7 @@ fn write_union(formatter: &mut fmt::Formatter<'_>, members: &[Type]) -> fmt::Res
         .iter()
         .enumerate()
         .map(|(index, member)| {
-            if index < last && matches!(member, Type::Function(Some(_))) {
+            if index < last && matches!(member, Type::Function(Some(_)) | Type::Poly { .. }) {
                 format!("({member})")
             } else {
                 member.to_string()
@@ -164,4 +171,62 @@ fn write_union(formatter: &mut fmt::Formatter<'_>, members: &[Type]) -> fmt::Res
         .collect::<Vec<_>>()
         .join("|");
     write!(formatter, "{shown}")
+}
+
+/// `fn<T>(list<T>):T`: the type parameters, then the parameters and the
+/// result, as a function literal is written.
+fn write_poly(
+    formatter: &mut fmt::Formatter<'_>,
+    first: usize,
+    names: &super::BinderNames,
+    signature: &[Type],
+) -> fmt::Result {
+    let depth = POLY_NAMES.with(|stack| {
+        let mut stack = stack.borrow_mut();
+        let depth = stack.len();
+        stack.extend(
+            names
+                .0
+                .iter()
+                .enumerate()
+                .map(|(offset, name)| (first + offset, name.clone())),
+        );
+        depth
+    });
+    let written = if let [result, parameters @ ..] = signature {
+        write!(
+            formatter,
+            "fn<{}>({}):{result}",
+            names.0.join(", "),
+            parameters
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    } else {
+        formatter.write_str("fn")
+    };
+    POLY_NAMES.with(|stack| stack.borrow_mut().truncate(depth));
+    written
+}
+
+/// A type parameter by the name it was written with: a polymorphic type's
+/// own, or one in scope, or `T` and its index where neither is known.
+fn write_generic(formatter: &mut fmt::Formatter<'_>, index: usize) -> fmt::Result {
+    let polymorphic = POLY_NAMES.with(|stack| {
+        stack
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(bound, _)| *bound == index)
+            .map(|(_, name)| name.clone())
+    });
+    if let Some(name) = polymorphic {
+        return formatter.write_str(&name);
+    }
+    TYPE_PARAMETER_NAMES.with(|names| match names.borrow().get(index) {
+        Some(name) => formatter.write_str(name),
+        None => write!(formatter, "T{index}"),
+    })
 }

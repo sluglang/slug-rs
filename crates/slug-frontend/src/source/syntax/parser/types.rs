@@ -191,16 +191,31 @@ impl Parser {
     /// parameters.
     fn function_type(&mut self, keyword: &Token) -> Result<TypeAnnotation, SourceError> {
         if self.matches(&TokenKind::Less) {
-            return self.removed_function_type(keyword);
+            return if self.type_arguments_precede_paren() {
+                self.polymorphic_function_type(keyword)
+            } else {
+                self.removed_function_type(keyword)
+            };
         }
         if !self.matches(&TokenKind::LParen) {
             return Ok(TypeAnnotation::Name("fn".into()));
         }
+        let (parameters, result) = self.function_signature()?;
+        let mut arguments = parameters;
+        arguments.insert(0, result);
+        Ok(TypeAnnotation::Apply {
+            name: "fn".into(),
+            arguments,
+        })
+    }
+
+    /// A function type's `(params):result`, from its `(`.
+    fn function_signature(&mut self) -> Result<(Vec<TypeAnnotation>, TypeAnnotation), SourceError> {
         self.next();
-        let mut arguments = Vec::new();
+        let mut parameters = Vec::new();
         if !self.matches(&TokenKind::RParen) {
             loop {
-                arguments.push(self.type_annotation()?);
+                parameters.push(self.type_annotation()?);
                 if !self.matches(&TokenKind::Comma) {
                     break;
                 }
@@ -218,17 +233,60 @@ impl Parser {
         }
         self.next();
         let result = self.type_annotation()?;
-        arguments.insert(0, result);
-        Ok(TypeAnnotation::Apply {
-            name: "fn".into(),
-            arguments,
+        Ok((parameters, result))
+    }
+
+    /// A function type with type parameters of its own, `fn<T>(list<T>):T`,
+    /// from its `<`. The names are checked where types are resolved.
+    fn polymorphic_function_type(
+        &mut self,
+        keyword: &Token,
+    ) -> Result<TypeAnnotation, SourceError> {
+        self.next();
+        let mut names = Vec::new();
+        loop {
+            let token = self.next();
+            let TokenKind::Name(name) = token.kind else {
+                return Err(SourceError::at(
+                    SourceErrorCode::ExpectedSyntax,
+                    "expected a type parameter name in a function type",
+                    token.span,
+                )
+                .with_end(token.end));
+            };
+            if self.matches(&TokenKind::Colon) {
+                return Err(SourceError::at_token(
+                    SourceErrorCode::ExpectedSyntax,
+                    "a bound on a function type's type parameter is not supported yet",
+                    self.peek(),
+                ));
+            }
+            names.push(name);
+            if !self.matches(&TokenKind::Comma) {
+                break;
+            }
+            self.next();
+        }
+        self.consume_type_close("expected > after a function type's type parameters")?;
+        if !self.matches(&TokenKind::LParen) {
+            return Err(SourceError::at(
+                SourceErrorCode::ExpectedSyntax,
+                "a function type with type parameters gives its parameters and result: \
+                 `fn<T>(list<T>):T`",
+                keyword.span.clone(),
+            ));
+        }
+        let (parameters, result) = self.function_signature()?;
+        Ok(TypeAnnotation::Poly {
+            names,
+            parameters,
+            result: Box::new(result),
         })
     }
 
     /// The error for `fn<result, params>`, the spelling a function type had
     /// before `fn(params):result`, with the edit that writes it.
     fn removed_function_type(&mut self, keyword: &Token) -> Result<TypeAnnotation, SourceError> {
-        let with_parameters = self.type_arguments_precede_paren();
         self.next();
         let mut arguments = Vec::new();
         if !self.matches(&TokenKind::Greater) {
@@ -241,14 +299,6 @@ impl Parser {
             }
         }
         let close = self.consume_type_close("expected > in type annotation")?;
-        if with_parameters {
-            return Err(SourceError::at(
-                SourceErrorCode::ExpectedSyntax,
-                "a function type with type parameters is not supported yet",
-                keyword.span.clone(),
-            )
-            .with_end(close.end));
-        }
         let old = format!(
             "fn<{}>",
             arguments
