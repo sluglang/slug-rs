@@ -275,7 +275,7 @@ fn imports_with_no_safe_point_between_them_are_all_in_the_profile() {
     // Nothing here calls or loops, so no sample can be taken in it: what the
     // profile has of it is what the end of the run accounts for.
     let source = "val a = import(\"slug.fmt.json\")\n\
-val b = import(\"slug.db.sqlite\")\n\
+val b = import(\"slug.fmt.toml\")\n\
 val c = import(\"slug.string\")\n\
 println(\"loaded\")\n";
     let program = fixture_path("profile-startup");
@@ -299,7 +299,7 @@ println(\"loaded\")\n";
     assert!(imports * 10 >= total * 8, "{imports} of {total} us: {text}");
     // Named, each of its own: not all charged to the last.
     assert!(
-        text.contains("[import] slug.fmt.json") || text.contains("[import] slug.db.sqlite"),
+        text.contains("[import] slug.fmt.json") && text.contains("[import] slug.fmt.toml"),
         "{text}"
     );
 }
