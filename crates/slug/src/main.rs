@@ -1419,12 +1419,21 @@ fn execute(
         }
         vm.enable_profile(config);
     }
+    #[cfg(feature = "threads")]
+    let signalled = profile
+        .clone()
+        .zip(vm.profile_snapshot())
+        .map(|(request, snapshot)| write_profile_on_signal(request, snapshot));
     let outcome = vm.run_program(&program);
     // Counting builds report the VM's internal counters, documented in
     // docs/engineering/benchmarking.md.
     #[cfg(feature = "metrics")]
     if std::env::var_os("SLUG_DUMP_METRICS").is_some() {
         eprintln!("{:#?}", vm.metrics());
+    }
+    #[cfg(feature = "threads")]
+    if let Some(done) = signalled {
+        done.store(true, Ordering::Release);
     }
     #[cfg(feature = "threads")]
     if let (Some(request), Some(report)) = (profile, vm.take_profile()) {
@@ -1462,7 +1471,7 @@ fn profile_command(
 
 /// What a run is asked to write of its profile.
 #[cfg(feature = "threads")]
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct ProfileRequest {
     /// Folded stacks, for flame-graph tools (`SLUG_PROFILE`).
     folded: Option<std::ffi::OsString>,
@@ -1500,6 +1509,33 @@ fn profile_request() -> Option<ProfileRequest> {
             .filter(|micros| *micros > 0)
             .map(std::time::Duration::from_micros),
     })
+}
+
+/// Writes the profile when the process is signalled to stop, as a server is,
+/// and then ends it as the signal would have: the program is not asked to
+/// stop, so what it does when it is killed is unchanged. Not available where
+/// there are no signals. The returned flag is set when the run has ended and
+/// wrote its own.
+#[cfg(feature = "threads")]
+fn write_profile_on_signal(
+    request: ProfileRequest,
+    snapshot: slug_vm::ProfileSnapshot,
+) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    watch::signals::listen();
+    let finished = done.clone();
+    std::thread::spawn(move || {
+        while !finished.load(Ordering::Acquire) {
+            if let Some(number) = watch::signals::received() {
+                write_profile(&request, &snapshot.report());
+                watch::signals::die_by(number);
+                // Where nothing can end it, the run is left to.
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    });
+    done
 }
 
 /// Writes the files a profile was asked for, and prints its summary.

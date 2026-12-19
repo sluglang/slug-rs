@@ -96,6 +96,15 @@ builds always include profiling):**
 - Blocking and contention profiles, and sampling by native stack, which
   would see inside compiled code. Neither is needed for the first version.
 
+**The end of a run, and signals.** Work with no safe point in it can be the
+last thing a run does, or all of it, so the run's end takes the sample that no
+safe point came for: what ran outside any check keeps its own stretches, in
+order, and the rest is unattributed. A process stopped by `SIGINT` or
+`SIGTERM` writes its profile from a snapshot that any thread can read, which
+counts a wait in progress as idle, and then ends as the signal would have,
+without asking the program to stop: a graceful stop would be a new semantic,
+for `defer` blocks and exit codes, and is not decided here.
+
 **Forks.** A fork is an island on a thread of its own, so it is sampled on
 its own thread: one timer asks every island for a sample, each fork keeps its
 own stacks, and when it ends they are merged into the spawner's profile, with

@@ -12,6 +12,11 @@
   tools. It replaces the instruction sampler that needed a `metrics` build and
   could not see compiled code
   ([decision](docs/decisions/2026-12-17-timer-sampled-profiler.md)).
+- A profile accounts for the whole run: imports and host calls with no safe
+  point between them each keep their own time, and what runs after the last
+  one is reported as unattributed, not dropped. A program that is stopped by
+  `SIGINT` or `SIGTERM` writes its profile first, with the wait it was in as
+  idle, then ends as the signal ends it (not on Windows).
 - Forks are profiled with the rest of a program: their stacks are marked
   `[fork]` (and labelled `thread: fork` in pprof), and the summary takes its
   shares of busy time, with waiting told apart.
