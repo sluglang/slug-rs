@@ -93,9 +93,20 @@ stays as the low-level output, folded stacks for flame-graph tools.
 **Left for the implementation to settle (the feature question is closed: desktop
 builds always include profiling):**
 
-- Forks, which need a timer for each island; blocking and contention
-  profiles; and sampling by native stack, which would see inside compiled
-  code. None is needed for the first version.
+- Blocking and contention profiles, and sampling by native stack, which
+  would see inside compiled code. Neither is needed for the first version.
+
+**Forks.** A fork is an island on a thread of its own, so it is sampled on
+its own thread: one timer asks every island for a sample, each fork keeps its
+own stacks, and when it ends they are merged into the spawner's profile, with
+equal stacks summed, within the same limit on distinct stacks. A fork's stacks
+are marked `forked`, so they read apart from the spawner's; they are not
+told apart one fork from another, which keeps the profile bounded however
+many forks run. This is how Go, async-profiler, and py-spy treat threads, and
+unlike Node, which gives each worker a profile of its own. Samples are by the
+clock, so every thread's waiting is idle time and the busy time of all
+threads adds up past the time the run took. The summary takes its shares of
+busy time, with waiting told apart.
 
 ## Consequences
 

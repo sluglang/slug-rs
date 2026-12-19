@@ -12,6 +12,9 @@
   tools. It replaces the instruction sampler that needed a `metrics` build and
   could not see compiled code
   ([decision](docs/decisions/2026-12-17-timer-sampled-profiler.md)).
+- Forks are profiled with the rest of a program: their stacks are marked
+  `[fork]` (and labelled `thread: fork` in pprof), and the summary takes its
+  shares of busy time, with waiting told apart.
 - A function a `val` names is named in error traces and profiles:
   `in divide`, not `in <fn #3>`. A function nothing names stays `<fn #N>`, and
   one that takes a name an earlier function has, an overload or a local of

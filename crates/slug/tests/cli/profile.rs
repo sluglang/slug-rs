@@ -222,3 +222,50 @@ fn the_profile_command_refuses_what_it_cannot_run() {
         assert!(stderr.contains(message), "{arguments:?}: {stderr}");
     }
 }
+
+#[test]
+fn forks_are_sampled_and_marked_and_leave_the_output_alone() {
+    let source = "val work = fn(n:num, acc:num):num {\n\
+    if (n == 0) { acc } else { recur(n - 1, acc + n % 7) }\n\
+}\n\
+val main = fn() {\n\
+    val a = fork { work(1500000, 0) }\n\
+    val b = fork { work(1500000, 0) }\n\
+    val c = fork { work(100, 0) }\n\
+    select { await a }\n\
+    select { await b }\n\
+    select { await c }\n\
+    println(\"done\")\n\
+}\n";
+    let program = fixture_path("profile-forks");
+    fs::write(&program, source).expect("write fixture");
+    let plain = slug()
+        .env("SLUG_NATIVE", "off")
+        .arg(&program)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&program).expect("remove fixture");
+    let (output, profile) = run_profiled("forks", source, "off");
+
+    assert!(output.status.success());
+    assert_eq!(output.stdout, plain.stdout);
+    let busy = micros(&profile, |line| !line.contains("(idle)"));
+    let forked = micros(&profile, |line| {
+        line.starts_with("[fork];") && !line.contains("(idle)")
+    });
+    let in_work = micros(&profile, |line| {
+        line.starts_with("[fork];") && line.contains(".work:")
+    });
+    // What the forks did is in the profile, as theirs, and nearly all of
+    // the busy time: the spawner only waited.
+    assert!(forked * 10 >= busy * 8, "{forked} of {busy} us: {profile}");
+    assert!(
+        in_work * 10 >= forked * 8,
+        "{in_work} of {forked} us: {profile}"
+    );
+    // The spawner's wait is idle, not a share of the busy time.
+    assert!(
+        micros(&profile, |line| line.starts_with("(idle)")) > 0,
+        "{profile}"
+    );
+}

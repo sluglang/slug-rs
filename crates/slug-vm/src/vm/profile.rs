@@ -33,7 +33,12 @@ mod timed {
         sync::atomic::{AtomicBool, AtomicU64, Ordering},
         time::Duration,
     };
-    use std::{collections::HashMap, thread, time::Instant};
+    use std::{
+        collections::HashMap,
+        sync::{Mutex, PoisonError},
+        thread,
+        time::Instant,
+    };
 
     /// Nanoseconds on the clock the profile reads.
     pub type ProfileClock = Arc<dyn Fn() -> u64 + Send + Sync>;
@@ -89,7 +94,7 @@ mod timed {
     /// A function of a profile: its module and name, and the line its code
     /// starts on. A function nothing names is `<fn #N>`, `N` its place in the
     /// module.
-    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
     pub struct ProfileFrame {
         pub module: String,
         pub function: String,
@@ -108,6 +113,8 @@ mod timed {
         pub state: ProfileState,
         /// What the state is in: an index into [`ProfileReport::names`].
         pub name: Option<u32>,
+        /// Whether a fork, on a thread of its own, was running it.
+        pub forked: bool,
         pub samples: u64,
         pub nanos: u64,
     }
@@ -123,6 +130,121 @@ mod timed {
         /// Samples and time beyond the limit on distinct stacks.
         pub overflow_samples: u64,
         pub overflow_nanos: u64,
+    }
+
+    fn sort_stacks(stacks: &mut [ProfileStack]) {
+        stacks.sort_by(|a, b| {
+            (&a.frames, a.truncated, a.line, a.state, a.name, a.forked).cmp(&(
+                &b.frames,
+                b.truncated,
+                b.line,
+                b.state,
+                b.name,
+                b.forked,
+            ))
+        });
+    }
+
+    /// What tells one stack of a report from another.
+    type StackKey = (Vec<u32>, bool, Option<u32>, ProfileState, Option<u32>, bool);
+
+    impl ProfileReport {
+        /// Adds what `other` found: its functions and names are matched by
+        /// value, and its stacks sum with the equal ones here, up to
+        /// `max_stacks`, beyond which they join the overflow.
+        fn merge(&mut self, other: &ProfileReport, max_stacks: usize) {
+            if self.period.is_zero() {
+                self.period = other.period;
+            }
+            let mut frames: HashMap<ProfileFrame, u32> = self
+                .frames
+                .iter()
+                .enumerate()
+                .map(|(index, frame)| (frame.clone(), u32::try_from(index).unwrap_or(u32::MAX)))
+                .collect();
+            let mut names: HashMap<String, u32> = self
+                .names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| (name.clone(), u32::try_from(index).unwrap_or(u32::MAX)))
+                .collect();
+            let frame_map: Vec<u32> = other
+                .frames
+                .iter()
+                .map(|frame| {
+                    *frames.entry(frame.clone()).or_insert_with(|| {
+                        self.frames.push(frame.clone());
+                        u32::try_from(self.frames.len() - 1).unwrap_or(u32::MAX)
+                    })
+                })
+                .collect();
+            let name_map: Vec<u32> = other
+                .names
+                .iter()
+                .map(|name| {
+                    *names.entry(name.clone()).or_insert_with(|| {
+                        self.names.push(name.clone());
+                        u32::try_from(self.names.len() - 1).unwrap_or(u32::MAX)
+                    })
+                })
+                .collect();
+            let mut at: HashMap<StackKey, usize> = self
+                .stacks
+                .iter()
+                .enumerate()
+                .map(|(index, stack)| {
+                    (
+                        (
+                            stack.frames.clone(),
+                            stack.truncated,
+                            stack.line,
+                            stack.state,
+                            stack.name,
+                            stack.forked,
+                        ),
+                        index,
+                    )
+                })
+                .collect();
+            for stack in &other.stacks {
+                let mapped: Vec<u32> = stack
+                    .frames
+                    .iter()
+                    .map(|&i| frame_map[i as usize])
+                    .collect();
+                let name = stack.name.map(|i| name_map[i as usize]);
+                let key = (
+                    mapped,
+                    stack.truncated,
+                    stack.line,
+                    stack.state,
+                    name,
+                    stack.forked,
+                );
+                if let Some(&index) = at.get(&key) {
+                    self.stacks[index].samples += stack.samples;
+                    self.stacks[index].nanos += stack.nanos;
+                } else if self.stacks.len() >= max_stacks {
+                    self.overflow_samples += stack.samples;
+                    self.overflow_nanos += stack.nanos;
+                } else {
+                    at.insert(key.clone(), self.stacks.len());
+                    self.stacks.push(ProfileStack {
+                        frames: key.0,
+                        truncated: stack.truncated,
+                        line: stack.line,
+                        state: stack.state,
+                        name,
+                        forked: stack.forked,
+                        samples: stack.samples,
+                        nanos: stack.nanos,
+                    });
+                }
+            }
+            self.overflow_samples += other.overflow_samples;
+            self.overflow_nanos += other.overflow_nanos;
+            sort_stacks(&mut self.stacks);
+        }
     }
 
     /// No sample is requested.
@@ -142,6 +264,55 @@ mod timed {
         line: Option<u32>,
         state: ProfileState,
         name: Option<u32>,
+        forked: bool,
+    }
+
+    /// An island a profile samples: where its requests go.
+    struct Target {
+        shared: Arc<Shared>,
+        inbox: Arc<Inbox>,
+    }
+
+    /// What a profile's islands share: one timer for all of them, the clock
+    /// they read, and what the forks that have ended found.
+    pub(in crate::vm) struct Registry {
+        config: ProfileConfig,
+        clock: ProfileClock,
+        targets: Mutex<Vec<Target>>,
+        /// The forks that have ended, merged as each does.
+        ended: Mutex<ProfileReport>,
+    }
+
+    impl Registry {
+        fn register(&self, target: Target) {
+            self.targets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(target);
+        }
+
+        fn deregister(&self, shared: &Arc<Shared>) {
+            self.targets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|target| !Arc::ptr_eq(&target.shared, shared));
+        }
+
+        /// Asks every island for a sample.
+        fn request_all(&self) {
+            let at = (self.clock)();
+            for target in self
+                .targets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .iter()
+            {
+                target.shared.request(at);
+                // Not a wake-up: an island that sleeps has nothing to
+                // sample, and waking it would change what runs.
+                target.inbox.raise_sample();
+            }
+        }
     }
 
     #[derive(Default)]
@@ -164,6 +335,9 @@ mod timed {
     pub(in crate::vm) struct Profile {
         config: ProfileConfig,
         clock: ProfileClock,
+        registry: Arc<Registry>,
+        /// Whether this is a fork's: its stacks are marked.
+        forked: bool,
         shared: Arc<Shared>,
         timer: RefCell<Option<thread::JoinHandle<()>>>,
         data: RefCell<Data>,
@@ -228,31 +402,51 @@ mod timed {
                 let start = Instant::now();
                 Arc::new(move || u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX))
             });
+            let (period, timer_on) = (config.period, config.timer);
+            let registry = Arc::new(Registry {
+                config,
+                clock,
+                targets: Mutex::new(Vec::new()),
+                ended: Mutex::new(ProfileReport::default()),
+            });
+            let profile = Self::island(&registry, attention, false);
+            let timer = timer_on.then(|| {
+                let registry = registry.clone();
+                let stop = profile.shared.clone();
+                thread::spawn(move || {
+                    loop {
+                        thread::park_timeout(period);
+                        if stop.stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        registry.request_all();
+                    }
+                })
+            });
+            *profile.timer.borrow_mut() = timer;
+            profile
+        }
+
+        /// A profile of one island, sampled with the others by the
+        /// registry's timer.
+        fn island(registry: &Arc<Registry>, attention: Arc<Inbox>, forked: bool) -> Self {
             let shared = Arc::new(Shared {
                 requested: AtomicU64::new(NONE),
                 stop: AtomicBool::new(false),
             });
-            let timer = config.timer.then(|| {
-                let (shared, clock, period) = (shared.clone(), clock.clone(), config.period);
-                thread::spawn(move || {
-                    loop {
-                        thread::park_timeout(period);
-                        if shared.stop.load(Ordering::Acquire) {
-                            break;
-                        }
-                        shared.request(clock());
-                        // Not a wake-up: a thread that sleeps has nothing to
-                        // sample, and waking it would change what runs.
-                        attention.raise_sample();
-                    }
-                })
+            registry.register(Target {
+                shared: shared.clone(),
+                inbox: attention,
             });
+            let clock = registry.clock.clone();
             let last = clock();
             Self {
-                config,
+                config: registry.config.clone(),
                 clock,
+                registry: registry.clone(),
+                forked,
                 shared,
-                timer: RefCell::new(timer),
+                timer: RefCell::new(None),
                 data: RefCell::new(Data {
                     last,
                     frames: Vec::new(),
@@ -268,8 +462,21 @@ mod timed {
             }
         }
 
+        /// A fork's island ends: what it sampled joins what the forks before
+        /// it found, and it is sampled no more.
+        pub(in crate::vm) fn end_fork(&self) {
+            self.registry.deregister(&self.shared);
+            let report = self.report_own();
+            self.registry
+                .ended
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .merge(&report, self.config.max_stacks);
+        }
+
         /// Stops the timer thread.
         pub(in crate::vm) fn stop(&self) {
+            self.registry.deregister(&self.shared);
             self.shared.stop.store(true, Ordering::Release);
             if let Some(timer) = self.timer.borrow_mut().take() {
                 timer.thread().unpark();
@@ -283,7 +490,21 @@ mod timed {
             self.native_exit.set(true);
         }
 
+        /// What this island sampled, and what the forks that have ended did.
         pub(in crate::vm) fn report(&self) -> ProfileReport {
+            let mut report = self.report_own();
+            report.merge(
+                &self
+                    .registry
+                    .ended
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+                self.config.max_stacks,
+            );
+            report
+        }
+
+        fn report_own(&self) -> ProfileReport {
             let data = self.data.borrow();
             let mut stacks: Vec<ProfileStack> = data
                 .stacks
@@ -294,19 +515,12 @@ mod timed {
                     line: key.line,
                     state: key.state,
                     name: key.name,
+                    forked: key.forked,
                     samples: totals.samples,
                     nanos: totals.nanos,
                 })
                 .collect();
-            stacks.sort_by(|a, b| {
-                (&a.frames, a.truncated, a.line, a.state, a.name).cmp(&(
-                    &b.frames,
-                    b.truncated,
-                    b.line,
-                    b.state,
-                    b.name,
-                ))
-            });
+            sort_stacks(&mut stacks);
             ProfileReport {
                 period: self.config.period,
                 frames: data.frames.clone(),
@@ -418,6 +632,7 @@ mod timed {
                     line,
                     state,
                     name,
+                    forked: self.forked,
                 };
                 let at_limit = data.stacks.len() >= self.config.max_stacks;
                 let totals = if at_limit && !data.stacks.contains_key(&key) {
@@ -493,9 +708,35 @@ mod timed {
         }
     }
 
+    /// What a fork takes from its spawner to be sampled with it: the
+    /// profile's registry, when the spawner is profiled.
+    pub(in crate::vm) struct Link(Option<Arc<Registry>>);
+
+    /// The link a fork started from `vm` takes.
+    pub(in crate::vm) fn fork_link(vm: &Vm) -> Link {
+        Link(vm.profile.as_ref().map(|profile| profile.registry.clone()))
+    }
+
+    /// The profile of a fork's island, which runs on the calling thread.
+    pub(in crate::vm) fn fork_handle(link: &Link, inbox: &Arc<Inbox>) -> Handle {
+        let registry = link.0.as_ref()?;
+        let profile = Rc::new(Profile::island(registry, inbox.clone(), true));
+        CURRENT.with(|current| *current.borrow_mut() = Some(Rc::downgrade(&profile)));
+        Some(profile)
+    }
+
     impl Vm {
+        /// A fork's island has finished: its profile joins the spawner's.
+        pub(in crate::vm) fn end_fork_profile(&mut self) {
+            if let Some(profile) = self.profile.take() {
+                CURRENT.with(|current| *current.borrow_mut() = None);
+                profile.end_fork();
+            }
+        }
+
         /// Starts sampling Slug call stacks; [`Vm::take_profile`] returns
-        /// them. Tasks the VM runs are sampled; forks are not yet.
+        /// them. Tasks the VM runs are sampled, and so are the forks it
+        /// starts, which have the stacks of their own, marked `forked`.
         pub fn enable_profile(&mut self, config: ProfileConfig) {
             if let Some(old) = self.profile.take() {
                 old.stop();
@@ -709,6 +950,88 @@ mod timed {
             profile.stop();
         }
 
+        fn report_of(
+            frames: &[(&str, &str, u32)],
+            stacks: Vec<(Vec<u32>, bool, u64)>,
+        ) -> ProfileReport {
+            ProfileReport {
+                period: Duration::from_millis(1),
+                frames: frames
+                    .iter()
+                    .map(|&(module, function, line)| ProfileFrame {
+                        module: module.into(),
+                        function: function.into(),
+                        line: Some(line),
+                    })
+                    .collect(),
+                names: Vec::new(),
+                stacks: stacks
+                    .into_iter()
+                    .map(|(frames, forked, nanos)| ProfileStack {
+                        frames,
+                        truncated: false,
+                        line: None,
+                        state: ProfileState::Interpreted,
+                        name: None,
+                        forked,
+                        samples: nanos / MS,
+                        nanos,
+                    })
+                    .collect(),
+                ..ProfileReport::default()
+            }
+        }
+
+        #[test]
+        fn merging_matches_functions_by_value_and_sums_equal_stacks() {
+            let mut main = report_of(
+                &[("m", "a", 1), ("m", "b", 2)],
+                vec![(vec![0, 1], false, 4 * MS)],
+            );
+            // The fork numbers its functions in its own order, and runs `b`
+            // under `a` as the main does, once as a fork and once not.
+            let fork = report_of(
+                &[("m", "b", 2), ("m", "a", 1), ("m", "c", 3)],
+                vec![
+                    (vec![1, 0], true, 3 * MS),
+                    (vec![1, 0], true, 2 * MS),
+                    (vec![1, 2], true, MS),
+                ],
+            );
+            main.merge(&fork, 100);
+            assert_eq!(main.frames.len(), 3, "{main:?}");
+            let total: u64 = main.stacks.iter().map(|stack| stack.nanos).sum();
+            assert_eq!(total, 10 * MS);
+            // The fork's `a, b` is the main's, told apart only by being forked.
+            let forked_ab: Vec<_> = main
+                .stacks
+                .iter()
+                .filter(|stack| stack.forked && stack.frames == [0, 1])
+                .collect();
+            assert_eq!(forked_ab.len(), 1, "{main:?}");
+            assert_eq!(forked_ab[0].nanos, 5 * MS);
+            assert!(main.stacks.iter().any(|s| !s.forked && s.nanos == 4 * MS));
+        }
+
+        #[test]
+        fn merging_keeps_to_the_limit_on_stacks() {
+            let mut main = report_of(&[("m", "a", 1)], vec![(vec![0], false, MS)]);
+            let fork = report_of(
+                &[("m", "b", 2), ("m", "c", 3)],
+                vec![
+                    (vec![0], true, 2 * MS),
+                    (vec![1], true, 3 * MS),
+                    (vec![0], false, 4 * MS),
+                ],
+            );
+            main.merge(&fork, 2);
+            assert_eq!(main.stacks.len(), 2, "{main:?}");
+            // A stack beyond the limit is not lost: it is the overflow.
+            let kept: u64 = main.stacks.iter().map(|stack| stack.nanos).sum();
+            assert_eq!(kept + main.overflow_nanos, 10 * MS);
+            assert!(main.overflow_nanos > 0);
+        }
+
         #[test]
         fn frames_are_interned_by_module_and_line() {
             let mut data = Data {
@@ -731,7 +1054,7 @@ mod timed {
 }
 
 #[cfg(all(feature = "threads", not(target_os = "none")))]
-pub(super) use timed::Handle;
+pub(super) use timed::{Handle, Link, fork_handle, fork_link};
 #[cfg(all(feature = "threads", not(target_os = "none")))]
 pub use timed::{
     ProfileClock, ProfileConfig, ProfileFrame, ProfileReport, ProfileStack, ProfileState,

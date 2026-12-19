@@ -66,8 +66,18 @@ line is where the `recur` sends control, not where the work was. A call into
 the host that a native-tier function makes is charged to the stack where the
 VM next looks, which is usually that function. The time an `import` spends
 compiling a module for the first time, before its code runs, is not
-explained, and shows as `(unattributed)`. Forks are not sampled yet, and a
-program that is killed, as by a signal, writes nothing.
+explained, and shows as `(unattributed)`. A program that is killed, as by a
+signal, writes nothing.
+
+Forks run on threads of their own and are sampled with the rest, by the same
+timer. Their stacks are marked: `[fork]` is their first frame in folded
+stacks and the summary, and pprof gives each sample a `thread` label, `main`
+or `fork`. A fork's stacks begin where the fork does, and the stacks of all
+forks that run the same code are summed. Samples are by the clock, so a
+thread that waits is `(idle)`, and the time of every thread adds up: with
+four forks busy, the run's busy time is about four times the time it took.
+The summary tells waiting apart and takes its shares of busy time, so a
+spawner that only waits on its forks does not dilute what they do.
 The design is in `docs/decisions/2026-12-17-timer-sampled-profiler.md`.
 
 `make bench-source` builds the profile-guided `slug` executable (see
