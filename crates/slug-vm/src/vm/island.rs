@@ -549,6 +549,8 @@ struct ForkInputs {
     /// The host's arguments, read on the spawner's thread, which owns the
     /// host; `None` without a host.
     configuration: Option<(Vec<String>, Value)>,
+    /// What the spawner's profile shares with the island, if it has one.
+    profile: super::profile::Link,
 }
 
 /// What stays the spawner's while its fork runs: the island touches these
@@ -596,6 +598,7 @@ impl ForkInputs {
             domain: vm.domain,
             variables: vm.variables.island_copy(),
             configuration,
+            profile: super::profile::fork_link(vm),
         };
         let link = ParentLink {
             host: vm.host.clone(),
@@ -623,6 +626,7 @@ impl ForkInputs {
             domain,
             variables,
             configuration,
+            profile,
         } = self;
         let progress = Rc::new(ProgressDriver::island(
             link.control.clone(),
@@ -659,7 +663,7 @@ impl ForkInputs {
                 native_resources: NativeResourceRegistry::new(),
                 #[cfg(feature = "metrics")]
                 metrics,
-                profile: None,
+                profile: super::profile::fork_handle(&profile, inbox),
             },
             closure,
             Vec::new(),
@@ -726,6 +730,8 @@ fn run(inputs: ForkInputs, link: ParentLink) {
     // it sees the fork settle.
     #[cfg(feature = "metrics")]
     counts.merge_from(&vm, &parent);
+    // Likewise: the spawner reports after the forks it started have ended.
+    vm.end_fork_profile();
     drop(vm);
     ISLAND.with(|island| *island.borrow_mut() = previous);
     #[cfg(all(debug_assertions, feature = "threads", not(target_os = "none")))]

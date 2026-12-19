@@ -338,7 +338,7 @@ fn wait_or_kill(child: &mut Child) {
 /// Noticing `SIGINT` and `SIGTERM`, and sending `SIGTERM`.
 #[cfg(unix)]
 #[allow(unsafe_code)]
-mod signals {
+pub(crate) mod signals {
     use std::{
         process::Child,
         sync::atomic::{AtomicI32, Ordering},
@@ -349,9 +349,15 @@ mod signals {
 
     static RECEIVED: AtomicI32 = AtomicI32::new(0);
 
+    /// The default action of a signal.
+    #[cfg(feature = "threads")]
+    const DEFAULT: usize = 0;
+
     unsafe extern "C" {
-        fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
+        fn signal(number: i32, handler: usize) -> usize;
         fn kill(process: i32, number: i32) -> i32;
+        #[cfg(feature = "threads")]
+        fn raise(number: i32) -> i32;
     }
 
     extern "C" fn note(number: i32) {
@@ -362,8 +368,19 @@ mod signals {
         // SAFETY: the handler only stores to an atomic, which is allowed in
         // a signal handler.
         unsafe {
-            signal(INTERRUPT, note);
-            signal(TERMINATE, note);
+            signal(INTERRUPT, note as extern "C" fn(i32) as usize);
+            signal(TERMINATE, note as extern "C" fn(i32) as usize);
+        }
+    }
+
+    /// Ends this process as `number` would have, had it not been noticed.
+    #[cfg(feature = "threads")]
+    pub fn die_by(number: i32) {
+        // SAFETY: restoring a signal's default action and raising it take no
+        // pointers.
+        unsafe {
+            signal(number, DEFAULT);
+            raise(number);
         }
     }
 
@@ -389,12 +406,15 @@ mod signals {
 /// Without signals, an interrupt ends this process and the child alike, and a
 /// restart can only kill.
 #[cfg(not(unix))]
-mod signals {
+pub(crate) mod signals {
     use std::process::Child;
 
     pub const INTERRUPT: i32 = 2;
 
     pub fn listen() {}
+
+    #[cfg(feature = "threads")]
+    pub fn die_by(_number: i32) {}
 
     pub fn received() -> Option<i32> {
         None

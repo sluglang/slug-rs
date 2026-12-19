@@ -26,6 +26,9 @@ struct Entry {
 /// was spent in when that is not a function.
 fn path(report: &ProfileReport, stack: &ProfileStack) -> Vec<Entry> {
     let mut path = Vec::with_capacity(stack.frames.len() + 2);
+    if stack.forked {
+        path.push(synthetic("[fork]".into()));
+    }
     if stack.truncated {
         path.push(synthetic("(truncated)".into()));
     }
@@ -107,17 +110,25 @@ pub fn folded(report: &ProfileReport) -> String {
 
 /// A few lines for a reader who wants to know where the time went: how it
 /// divides by state, and the functions it was spent in, by their own time
-/// and with what they called.
+/// and with what they called. Time spent waiting is told apart and left out
+/// of the shares: a program that waits on its forks is not slow in the
+/// waiting, and every thread waits on its own clock.
 #[must_use]
 #[allow(clippy::cast_precision_loss)] // Percentages and seconds to show.
 pub fn summary(report: &ProfileReport) -> String {
     const TOP: usize = 8;
-    let total: u64 = report
-        .stacks
-        .iter()
-        .map(|stack| stack.nanos)
-        .sum::<u64>()
-        .saturating_add(report.overflow_nanos);
+    let sum = |keep: &dyn Fn(&ProfileStack) -> bool| -> u64 {
+        report
+            .stacks
+            .iter()
+            .filter(|stack| keep(stack))
+            .map(|stack| stack.nanos)
+            .sum()
+    };
+    let idle = sum(&|stack| stack.state == ProfileState::Idle);
+    let forked = sum(&|stack| stack.forked && stack.state != ProfileState::Idle);
+    let busy =
+        sum(&|stack| stack.state != ProfileState::Idle).saturating_add(report.overflow_nanos);
     let samples: u64 = report
         .stacks
         .iter()
@@ -125,25 +136,38 @@ pub fn summary(report: &ProfileReport) -> String {
         .sum::<u64>()
         .saturating_add(report.overflow_samples);
     let percent = |nanos: u64| {
-        if total == 0 {
+        if busy == 0 {
             0.0
         } else {
-            nanos as f64 * 100.0 / total as f64
+            nanos as f64 * 100.0 / busy as f64
         }
     };
     let mut text = format!(
-        "profile: {:.3}s in {samples} samples of {:?}\n",
-        total as f64 / 1e9,
+        "profile: {:.3}s busy, {:.3}s idle, in {samples} samples of {:?}\n",
+        busy as f64 / 1e9,
+        idle as f64 / 1e9,
         report.period
     );
-    if total == 0 {
-        text.push_str("  nothing was sampled: the run was shorter than a period\n");
+    if busy == 0 {
+        text.push_str("  nothing ran: the sampled time was all waiting, or too short to sample\n");
         return text;
+    }
+    // Shares are of the busy time, summed over threads: with forks it can
+    // exceed the time the run took.
+    if forked > 0 {
+        let _ = writeln!(
+            text,
+            "  in forks {:.1}% of busy time, which adds the time of every thread",
+            percent(forked)
+        );
     }
     let mut states: Vec<(&str, u64)> = Vec::new();
     let mut own: HashMap<String, u64> = HashMap::new();
     let mut with_callees: HashMap<String, u64> = HashMap::new();
     for stack in &report.stacks {
+        if stack.state == ProfileState::Idle {
+            continue;
+        }
         match states
             .iter_mut()
             .find(|(name, _)| *name == state_name(stack.state))
@@ -213,6 +237,9 @@ pub fn pprof(report: &ProfileReport) -> Vec<u8> {
     let time = builder.string("time");
     let nanoseconds = builder.string("nanoseconds");
     let state_key = builder.string("state");
+    let thread_key = builder.string("thread");
+    let main_thread = builder.string("main");
+    let fork_thread = builder.string("fork");
     let mut out = Vec::new();
     for (kind, unit) in [(samples, count), (time, nanoseconds)] {
         message(&mut out, 1, |value| {
@@ -228,7 +255,12 @@ pub fn pprof(report: &ProfileReport) -> Vec<u8> {
             .map(|entry| builder.location(entry))
             .collect();
         let state = builder.string(state_name(stack.state));
-        sample_messages.push((locations, stack.samples, stack.nanos, state));
+        let thread = if stack.forked {
+            fork_thread
+        } else {
+            main_thread
+        };
+        sample_messages.push((locations, stack.samples, stack.nanos, state, thread));
     }
     if report.overflow_nanos > 0 {
         let entry = synthetic("(other stacks)".into());
@@ -238,15 +270,20 @@ pub fn pprof(report: &ProfileReport) -> Vec<u8> {
             report.overflow_samples,
             report.overflow_nanos,
             other,
+            main_thread,
         ));
     }
-    for (locations, count, nanos, state) in sample_messages {
+    for (locations, count, nanos, state, thread) in sample_messages {
         message(&mut out, 2, |sample| {
             packed(sample, 1, &locations);
             packed(sample, 2, &[count, nanos]);
             message(sample, 3, |label| {
                 varint_field(label, 1, state_key);
                 varint_field(label, 2, state);
+            });
+            message(sample, 3, |label| {
+                varint_field(label, 1, thread_key);
+                varint_field(label, 2, thread);
             });
         });
     }
@@ -386,6 +423,7 @@ mod tests {
             line,
             state,
             name,
+            forked: false,
             samples,
             nanos,
         };
@@ -459,22 +497,90 @@ mod tests {
     #[test]
     fn the_summary_says_where_the_time_went() {
         let text = summary(&report());
-        assert!(text.contains("0.100s in 100 samples"), "{text}");
-        assert!(text.contains("native tier 60.0%"), "{text}");
-        assert!(text.contains("idle 10.0%"), "{text}");
-        // The host call is its own, and what called it has it in its total.
-        assert!(text.contains("30.0%  [host] slug.string.split"), "{text}");
-        assert!(text.contains("90.0%  app.work (line 4)"), "{text}");
+        // Shares are of the busy 90 ms; the waiting is told apart.
         assert!(
-            text.contains("60.0%  app.work (line 4, running line 6)"),
+            text.contains("0.090s busy, 0.010s idle, in 100 samples"),
             "{text}"
         );
+        assert!(text.contains("native tier 66.7%"), "{text}");
+        assert!(!text.contains("idle 1"), "{text}");
+        // The host call is its own, and what called it has it in its total.
+        assert!(text.contains("33.3%  [host] slug.string.split"), "{text}");
+        assert!(text.contains("100.0%  app.work (line 4)"), "{text}");
+        assert!(
+            text.contains("66.7%  app.work (line 4, running line 6)"),
+            "{text}"
+        );
+    }
+
+    /// The report with a fork that ran 90 ms in `work`, and waited 40 ms.
+    fn with_a_fork() -> ProfileReport {
+        let mut report = report();
+        let fork = |frames: Vec<u32>, state, line, nanos| ProfileStack {
+            frames,
+            truncated: false,
+            line,
+            state,
+            name: None,
+            forked: true,
+            samples: nanos / 1_000_000,
+            nanos,
+        };
+        report.stacks.push(fork(
+            vec![1],
+            ProfileState::Interpreted,
+            Some(5),
+            90_000_000,
+        ));
+        report
+            .stacks
+            .push(fork(vec![], ProfileState::Idle, None, 40_000_000));
+        report
+    }
+
+    #[test]
+    fn a_fork_is_marked_in_every_output() {
+        let report = with_a_fork();
+        let folded = folded(&report);
+        assert!(folded.contains("[fork];app.work:5 90000\n"), "{folded}");
+        assert!(folded.contains("[fork];(idle) 40000\n"), "{folded}");
+        let summary = summary(&report);
+        // 90 of the 180 busy ms, and its own waiting is not busy.
+        assert!(summary.contains("0.180s busy, 0.050s idle"), "{summary}");
+        assert!(summary.contains("in forks 50.0% of busy time"), "{summary}");
+        assert!(summary.contains("50.0%  [fork]"), "{summary}");
+        let bytes = pprof(&report);
+        let strings: Vec<String> = fields(&bytes)
+            .iter()
+            .filter(|(field, _)| *field == 6)
+            .map(|(_, value)| String::from_utf8(value.clone().unwrap_err()).unwrap())
+            .collect();
+        for wanted in ["thread", "main", "fork", "[fork]"] {
+            assert!(strings.iter().any(|string| string == wanted), "{wanted}");
+        }
+    }
+
+    #[test]
+    fn a_run_that_only_waited_has_no_shares() {
+        let mut report = ProfileReport::default();
+        report.stacks.push(ProfileStack {
+            frames: vec![],
+            truncated: false,
+            line: None,
+            state: ProfileState::Idle,
+            name: None,
+            forked: false,
+            samples: 5,
+            nanos: 5_000_000,
+        });
+        let text = summary(&report);
+        assert!(text.contains("nothing ran"), "{text}");
     }
 
     #[test]
     fn a_run_with_no_samples_says_so() {
         let text = summary(&ProfileReport::default());
-        assert!(text.contains("nothing was sampled"), "{text}");
+        assert!(text.contains("nothing ran"), "{text}");
     }
 
     #[test]

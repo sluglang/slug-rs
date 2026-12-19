@@ -104,7 +104,8 @@ pub use vm::VmMetrics;
 pub use vm::island::{fork_limit, set_fork_limit};
 #[cfg(all(feature = "threads", not(target_os = "none")))]
 pub use vm::profile::{
-    ProfileClock, ProfileConfig, ProfileFrame, ProfileReport, ProfileStack, ProfileState,
+    ProfileClock, ProfileConfig, ProfileFrame, ProfileReport, ProfileSnapshot, ProfileStack,
+    ProfileState,
 };
 pub use vm::{
     CallFrame, ImportFailure, InitializationFailure, InstalledProgram, InteractiveEnvironment,
