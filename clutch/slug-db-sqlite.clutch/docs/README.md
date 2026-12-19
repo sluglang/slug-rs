@@ -115,7 +115,7 @@ after opening. Closed handles cannot be reused.
 begin = fn(db:sqlite.Database):num
 commit = fn(db:sqlite.Database):num
 rollback = fn(db:sqlite.Database):num
-transaction = fn<T>(db:sqlite.Database, work:fn<T, sqlite.Database>):T
+transaction = fn<T>(db:sqlite.Database, work:fn(sqlite.Database):T):T
 ```
 
 `transaction` begins, calls `work(db)`, commits, and returns its result. On a

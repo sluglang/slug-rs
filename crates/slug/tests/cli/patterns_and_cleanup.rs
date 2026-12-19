@@ -89,7 +89,7 @@ fn recur_preserves_values_captured_by_earlier_iterations() {
     let path = fixture_path("recur-capture");
     fs::write(
         &path,
-        "val retain = fn(n:num, saved:fn<any|nil>):any|nil {\n\
+        "val retain = fn(n:num, saved:fn():any|nil):any|nil {\n\
            val current = n\n\
            if (n == 0) { saved() } else { recur(n - 1, fn() { current }) }\n\
          }\n\
@@ -192,7 +192,7 @@ fn separates_match_cases_in_a_callback_passed_to_a_call() {
     fs::write(
         &path,
         "@testWith(1,)\n\
-         val apply = fn(callback:fn<str, num>):str { callback(1) }\n\
+         val apply = fn(callback:fn(num):str):str { callback(1) }\n\
          println(apply(fn(value) {\n\
            match value {\n\
              1 => \"one\"\n\

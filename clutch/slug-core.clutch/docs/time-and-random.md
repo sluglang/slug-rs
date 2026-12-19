@@ -36,9 +36,9 @@ parks only the task that calls it, while the program's other tasks run.
 ```text
 generator = fn(seed:num):Generator
 type Generator = {
-    next: fn<num>, below: fn<num, num>, between: fn<num, num, num>,
-    float: fn<num>, pick: fn<any|nil, list>, shuffle: fn<list, list>,
-    state: fn<num>
+    next: fn():num, below: fn(num):num, between: fn(num, num):num,
+    float: fn():num, pick: fn(list):any|nil, shuffle: fn(list):list,
+    state: fn():num
 }
 ```
 

@@ -917,7 +917,7 @@ fn bracketed_expressions_continue_across_lines_inside_blocks() {
         // while a callback block inside the call still separates its own
         // statements. An exact map pattern closes like any brace.
         "val add = fn(a:num, b:num):num { a + b }\n\
-         val apply = fn(f:fn<num>):num { f() }\n\
+         val apply = fn(f:fn():num):num { f() }\n\
          val body = fn() {\n\
            val xs = [\n\
              1,\n\

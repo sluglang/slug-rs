@@ -1116,7 +1116,7 @@ fn higher_order_generic_calls_relate_input_callback_and_result_types() {
     let path = fixture_path("higher-order-generics");
     fs::write(
         &path,
-        "val apply = fn<T,R>(value:T, transform:fn<R,T>):R { transform(value) }\n\
+        "val apply = fn<T,R>(value:T, transform:fn(T):R):R { transform(value) }\n\
          val size = fn(value:str):num { len(value) }\n\
          val result = apply(\"Slug\", size)\n\
          val invalid:str = result\n",
@@ -1179,8 +1179,8 @@ fn infers_precise_function_values_and_return_results() {
     let path = fixture_path("function-value-inference");
     fs::write(
         &path,
-        "val increment:fn<num, num> = fn(value:num) { value + 1 }\n\
-         val callbacks:list<fn<num, num> > = [increment, fn(value:num) { value * 2 }]\n\
+        "val increment:fn(num):num = fn(value:num) { value + 1 }\n\
+         val callbacks:list<fn(num):num > = [increment, fn(value:num) { value * 2 }]\n\
          val answer:num = increment(41)\n\
          println(answer, callbacks)\n",
     )
@@ -1203,8 +1203,8 @@ fn infers_precise_function_values_and_return_results() {
     for (_kind, source, expected) in [
         (
             "function-value-parameter-mismatch",
-            "val invalid:fn<str, num> = fn(value:str):str { value }\n",
-            "expected fn<str, num>, got fn<str, str>",
+            "val invalid:fn(num):str = fn(value:str):str { value }\n",
+            "expected fn(num):str, got fn(str):str",
         ),
         (
             "inferred-function-return-mismatch",
@@ -1234,7 +1234,7 @@ fn checks_positional_calls_through_precise_function_values() {
     fs::write(
         &path,
         "val ready = true\n\
-         val choose:fn<str, str> = if (ready) {\n\
+         val choose:fn(str):str = if (ready) {\n\
            fn(value:str):str { value }\n\
          } else {\n\
            fn(value:str):str { \"fallback\" }\n\
@@ -1255,7 +1255,7 @@ fn checks_positional_calls_through_precise_function_values() {
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "value\n");
 
-    let source = "val choose:fn<str, str> = if (true) { fn(value:str):str { value } } else { fn(value:str):str { value } }\nchoose(1)\n";
+    let source = "val choose:fn(str):str = if (true) { fn(value:str):str { value } } else { fn(value:str):str { value } }\nchoose(1)\n";
     fs::write(&path, source).expect("write invalid function value call source");
     let output = slug()
         .arg(&path)
@@ -1361,7 +1361,7 @@ fn resolves_statically_known_calls_through_lexical_callable_scopes() {
         &path,
         "val render = fn(value:str):str { \"outer:\" + value }\n\
          val alias = render\n\
-         val invoke = fn(render:fn<num, num>):num { render(2) }\n\
+         val invoke = fn(render:fn(num):num):num { render(2) }\n\
          val inner = {\n\
            val render = fn(value:num):num { value + 1 }\n\
            render(2)\n\

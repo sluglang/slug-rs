@@ -86,7 +86,7 @@ val setAt = fn(x:num, y:num, c:str) {
 
 // Runs `body` as the ant with `id`, which it reads and changes as `me`,
 // and saves it back after.
-val asAnt = fn<T>(id:str, body:fn<T>):T {
+val asAnt = fn<T>(id:str, body:fn():T):T {
     acting = id
     me = must(ants[id])
     val result = body()
@@ -97,7 +97,7 @@ val asAnt = fn<T>(id:str, body:fn<T>):T {
 
 // Runs `body` as the ant with `id` to read it, saving nothing back, so a
 // fork can.
-val peek = fn<T>(id:str, body:fn<T>):T {
+val peek = fn<T>(id:str, body:fn():T):T {
     acting = id
     me = must(ants[id])
     defer { acting = nil }

@@ -750,7 +750,7 @@ val lowerDocument = fn(document:Document, o:Settings):markup.Raw {
  * Replaces each original node once, children first. Validates the input and
  * result; replacement children are not visited and callback errors propagate.
  */
-export val transform = fn(document:Document, rewrite:fn<Node, Node>, options:DocumentOptions = {}):Document {
+export val transform = fn(document:Document, rewrite:fn(Node):Node, options:DocumentOptions = {}):Document {
     val o = documentSettings(options.maxBytes, options.maxDepth, options.maxNodes)
     lowerDocument(document, o)
     val visit = fn(node:Node):Node {

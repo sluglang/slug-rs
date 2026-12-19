@@ -21,7 +21,7 @@ val shell = fn(script:str):process.Output {
 // Runs `work` with a directory holding stand-ins for `curl`, one per name,
 // each a shell script that is the text given for it; the directory is removed
 // afterwards.
-val withStandIns = fn(scripts:map<str, str>, work:fn<any|nil, str>) {
+val withStandIns = fn(scripts:map<str, str>, work:fn(str):any|nil) {
     val directory = trim(fromBytes(shell("mktemp -d").stdout))
     defer shell("rm -rf '" + directory + "'")
     val names = keys(scripts)

@@ -18,8 +18,8 @@ val input = fn(inputs:any|nil, name:str):any|nil { (inputs as map<str, any|nil>)
 val number = fn(inputs:any|nil, name:str):num { input(inputs, name) as num }
 val text = fn(inputs:any|nil, name:str):str { input(inputs, name) as str }
 val sleep = fn(ms:num) { select { after ms } }
-val value = fn(v:any|nil):fn<any|nil, any|nil> { fn(inputs:any|nil):any|nil { v } }
-val fails = fn(message:str):fn<any|nil, any|nil> {
+val value = fn(v:any|nil):fn(any|nil):any|nil { fn(inputs:any|nil):any|nil { v } }
+val fails = fn(message:str):fn(any|nil):any|nil {
     fn(inputs:any|nil):any|nil { throw Error { type: "test", msg: message } }
 }
 var problems:list<list<any|nil>> = []
@@ -48,7 +48,7 @@ val outcome = fn(results:any|nil, name:str, status:Status, result:any|nil, attem
         }
     }
 }
-val invalidData = fn(body:fn<any|nil>):map<str, any|nil> {
+val invalidData = fn(body:fn():any|nil):map<str, any|nil> {
     defer onerror(err) {
         return match err {
             {type: "jobs.invalid", data: data} => data as map<str, any|nil>
@@ -61,7 +61,7 @@ val invalidData = fn(body:fn<any|nil>):map<str, any|nil> {
 var active = 0
 var peak = 0
 var events:list<[str, str]> = []
-val tracked = fn(name:str, ms:num, result:any|nil):fn<any|nil, any|nil> {
+val tracked = fn(name:str, ms:num, result:any|nil):fn(any|nil):any|nil {
     fn(inputs:any|nil):any|nil {
         events = events :+ ["start", name]
         active = active + 1

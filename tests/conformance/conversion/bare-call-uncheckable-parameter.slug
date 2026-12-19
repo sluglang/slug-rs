@@ -4,7 +4,7 @@
 // parameters are all checkable, a type parameter's included, it may.
 val ident = fn<T>(x:T, xs:list<T>):list<T> { xs :+ x }
 println((ident as fn)(3, [1, 2]))
-val apply = fn(f:fn<num, num>, x:num):num { f(x) }
+val apply = fn(f:fn(num):num, x:num):num { f(x) }
 val wrong = fn():str {
     defer onerror(e) { return match e { {type: t:str, msg: m:str} => "$t: $m"; _ => throw e } }
     (apply as fn)(fn(y:str):str { y }, 1)

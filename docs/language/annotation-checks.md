@@ -47,7 +47,7 @@ exceptions, where the runtime checks it at the value's source instead:
 | A value host code sends into a `sink<T>` a `foreign` function is given | Host code is not typed | The value, against `T`, before it enters the channel |
 
 Every other value is proven, and nothing checks it again. A function, task,
-or channel end of a type such as `fn<num, str>` was made with that type, as
+or channel end of a type such as `fn(str):num` was made with that type, as
 no conversion or host result can give one: a call through it checks no
 result, a receive checks no value, an `await` no result. A value at a type
 parameter is one the generic function was given or made from them: a
@@ -114,7 +114,7 @@ the start, checks included.
 **A call through a bare `fn`, or with a spread argument, enters at the
 start.** Its values are not proven, and the function checks them on entry.
 An entry check cannot establish a parameter of a type that holds a
-`fn<...>`, `sink<T>`, `source<T>`, or `task<T>`, or of a generic struct or
+`fn(...):R`, `sink<T>`, `source<T>`, or `task<T>`, or of a generic struct or
 enum whose fields do, so such a call first checks that the function has no
 such parameter, and fails with `annotation_mismatch`, naming it, if it does.
 
@@ -159,7 +159,7 @@ constraints cannot yet go.
 - **Functions, tasks, and channels:** the value's tag is checked, as
   `function`, `task`, `sink`, or `source`. What it returns, completes with,
   or carries no check can see, so `as` converts only to the bare kinds, and
-  a value of a type such as `fn<num, str>` is always proven.
+  a value of a type such as `fn(str):num` is always proven.
 - **Type parameters** are not checked. In `fn<T>(x:T):T`, `T` checks
   nothing, and `as` cannot convert to one: what a generic function gives
   at a type parameter is proven.

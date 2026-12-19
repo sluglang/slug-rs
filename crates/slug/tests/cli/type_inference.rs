@@ -56,10 +56,10 @@ fn standard_results_read_through_the_pipeline() {
 #[test]
 fn function_literals_take_parameter_types_from_where_they_are_used() {
     let path = fixture_path("expected-function-literals");
-    let prelude = "val mapped = fn<T, U>(xs:list<T>, f:fn<U, T>, i:num = 0, acc:list<U> = []):list<U> {\n\
+    let prelude = "val mapped = fn<T, U>(xs:list<T>, f:fn(T):U, i:num = 0, acc:list<U> = []):list<U> {\n\
                      if (i == len(xs)) { acc } else { recur(xs, f, i + 1, acc :+ f(xs[i])) }\n\
                    }\n\
-                   val apply = fn(f:fn<num, num>):num { f(3) }\n";
+                   val apply = fn(f:fn(num):num):num { f(3) }\n";
     fs::write(
         &path,
         format!(
@@ -67,7 +67,7 @@ fn function_literals_take_parameter_types_from_where_they_are_used() {
              val names = mapped([1, 2, 3], fn(n) {{ \"#\" + n }})\n\
              val lengths:list<num> = mapped(names, fn(s) {{ len(s) }})\n\
              val doubled = [1, 2] /> mapped(fn(n) {{ n * 2 }})\n\
-             val inc:fn<num, num> = fn(x) {{ x + 1 }}\n\
+             val inc:fn(num):num = fn(x) {{ x + 1 }}\n\
              println(names, lengths, doubled, apply(fn(x) {{ x + 1 }}), inc(2))\n"
         ),
     )
@@ -95,7 +95,7 @@ fn function_literals_take_parameter_types_from_where_they_are_used() {
             "operator `+` does not accept num and str",
         ),
         (
-            "val inc:fn<num, num> = fn(x) { x + 1 }\ninc(\"s\")",
+            "val inc:fn(num):num = fn(x) { x + 1 }\ninc(\"s\")",
             "expected num, got str",
         ),
     ] {
@@ -111,7 +111,7 @@ fn function_literals_take_parameter_types_from_where_they_are_used() {
 #[test]
 fn a_match_body_binds_its_arguments_with_their_types() {
     let path = fixture_path("typed-match-body");
-    let prelude = "val mapped = fn<T, U>(xs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U> match {\n\
+    let prelude = "val mapped = fn<T, U>(xs:list<T>, f:fn(T):U, acc:list<U> = []):list<U> match {\n\
                      [[], ...] => acc\n\
                      [[h, ...t], ...] => recur(t, f, acc :+ f(h))\n\
                    }\n";
@@ -381,7 +381,7 @@ fn recursive_function_variables_accept_reassignment() {
     fs::remove_file(&path).expect("remove recursive function variable source");
     assert_eq!(code, Some(1));
     assert!(
-        stderr.contains("expected fn<num, num>, found fn<str, num>"),
+        stderr.contains("expected fn(num):num, found fn(num):str"),
         "{stderr}"
     );
 }
@@ -609,7 +609,7 @@ fn an_error_handlers_value_joins_the_function_result() {
             String::from_utf8_lossy(&output.stderr).into_owned(),
         )
     };
-    let (code, stdout, stderr) = run("val errorOf = fn(f:fn<any|nil>):any|nil {\n\
+    let (code, stdout, stderr) = run("val errorOf = fn(f:fn():any|nil):any|nil {\n\
            defer onerror(e) { e }\n\
            f()\n\
            nil\n\
@@ -731,7 +731,7 @@ fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
            fn() { unbox(dynamic(Box { value: \"s\" }) as struct<Box<num>>) },\n\
            fn() { take(dynamic(Result.Ok { value: \"no\" }) as Result<num, str>) },\n\
          ]\n\
-         val failed = fn(attempt:fn<any|nil>):bool {\n\
+         val failed = fn(attempt:fn():any|nil):bool {\n\
            defer onerror(e) { return true }\n\
            attempt()\n\
            false\n\
@@ -953,7 +953,7 @@ fn a_function_passed_as_a_bare_fn_that_could_not_be_called_is_refused_where_it_i
     let path = fixture_path("bare-fn-unprovable");
     fs::write(
         &path,
-        "type Request = {method: str, next: fn<num, num>}\n\
+        "type Request = {method: str, next: fn(num):num}\n\
          val serve = fn(r:Request):str { r.method }\n\
          val get = fn(handle:fn, path:str):str {\n\
              val reply = handle({method: \"GET\", next: fn(n:num):num { n }})\n\

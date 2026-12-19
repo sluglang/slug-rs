@@ -244,7 +244,7 @@ fn check_expression(
 }
 
 /// A declared function named where a function type is expected, as `ident`
-/// in `val h: fn<num, num> = ident`, has that type when one of its
+/// in `val h: fn(num):num = ident`, has that type when one of its
 /// signatures fits it: instantiated, its trailing defaults left out.
 fn fitted_declared_function(
     expression: &Expr,

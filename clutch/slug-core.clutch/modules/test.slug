@@ -75,7 +75,7 @@ export val assertNear = fn(actual:num, expected:num, tolerance:num, message:str 
  * Checks that calling `work` throws, and returns what it threw. With `type`,
  * the thrown value must be an error of that type, such as `"math.range"`.
  */
-export val assertThrows = fn(work:fn<any|nil>, type:str|nil = nil):any|nil {
+export val assertThrows = fn(work:fn():any|nil, type:str|nil = nil):any|nil {
     val outcome = attempt(work)
     if (outcome.threw == false) {
         fail("expected an error", type ?? "an error", outcome.value)
@@ -95,7 +95,7 @@ export val assertThrows = fn(work:fn<any|nil>, type:str|nil = nil):any|nil {
  * Calls `work` and returns `{threw: false, value}` with its result, or
  * `{threw: true, value}` with what it threw.
  */
-export val attempt = fn(work:fn<any|nil>):{threw: bool, value: any|nil} {
+export val attempt = fn(work:fn():any|nil):{threw: bool, value: any|nil} {
     defer onerror(error) {
         return {threw: true, value: error}
     }

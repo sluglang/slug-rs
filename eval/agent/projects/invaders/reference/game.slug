@@ -51,7 +51,7 @@ val write = fn(writes:list<[num, num]>) {
 }
 
 // Writes one byte per row from `a`, computed by `f(i, old)`.
-val rows = fn(a:num, n:num, f:fn<num, num, num>) {
+val rows = fn(a:num, n:num, f:fn(num, num):num) {
     val go = fn(i:num, ws:list<[num, num]>):list<[num, num]> {
         if (i == n) { ws } else {
             val at = a + 32 * i
@@ -83,7 +83,7 @@ val eraseSimple = fn(a:num, n:num) {
 }
 
 // The shifted sprite routines: `op(old, new)` combines each byte.
-val shifted = fn(yr:num, xr:num, pic:bytes, op:fn<num, num, num>) {
+val shifted = fn(yr:num, xr:num, pic:bytes, op:fn(num, num):num) {
     val a = offsetOf(yr, xr)
     val s = yr & 7
     val go = fn(i:num, ws:list<[num, num]>):list<[num, num]> {

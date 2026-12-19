@@ -266,7 +266,14 @@ nil = "nil" ;
 
 (* Type annotations are parsed as type text. These are the supported structural forms. *)
 type_annotation = type_term , { "|" , type_term } ;
-type_term = type_constructor , [ "<" , type_annotation , { "," , type_annotation } , ">" ] ;
+type_term = function_type
+          | "(" , type_annotation , ")"
+          | type_constructor , [ "<" , type_annotation , { "," , type_annotation } , ">" ] ;
+(* A function type is its parameters' types, then its result, which is
+   required and takes the rest of a union: `fn(num):num|nil` returns
+   `num|nil`, and `(fn(num):num)|nil` is a function or nil. A bare `fn` is
+   any function. *)
+function_type = "fn" , "(" , [ type_annotation , { "," , type_annotation } ] , ")" , ":" , type_annotation ;
 type_constructor = type_path | "fn" | "[" , [ type_annotation , { "," , type_annotation } ] , "]"
                  | record_type
                  | string

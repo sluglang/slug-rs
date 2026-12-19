@@ -265,7 +265,7 @@ val push = fn(present:list<str>) {
 // joined: with `forks` above one, that many forks each find it for a share,
 // every nth player, as players near each other cost alike. `find` must
 // change nothing.
-val inForks = fn<T>(ids:list<str>, find:fn<list<T>, list<str>>):list<T> {
+val inForks = fn<T>(ids:list<str>, find:fn(list<str>):list<T>):list<T> {
     val n = math.min(forks, len(ids))
     if (n <= 1) { return find(ids) }
     val tasks = map(range(n), fn(w) {
@@ -715,7 +715,7 @@ val cookieId = fn(request:http.Request):str|nil {
 
 // Answers `request` with `respond(id)` for the browser's player: the one its
 // cookie names, or a new player, whose cookie the response sets.
-val asPlayer = fn(request:http.Request, respond:fn<http.Answer, str>):http.Answer {
+val asPlayer = fn(request:http.Request, respond:fn(str):http.Answer):http.Answer {
     val known = match cookieId(request) {
         id: str => if (game.playing(id)) { id } else { nil }
         _ => nil
@@ -780,7 +780,7 @@ val onUse = fn(request:http.Request):http.Answer {
 // as the page is open, and with it what the caches held, about a thousand
 // squares for each page in a crowded town. A key needs none of that, and
 // each task started costs a turn in the scheduler's queue behind the tick.
-val apart = fn(work:fn<http.Answer>):http.Answer { await(spawn { work() }) }
+val apart = fn(work:fn():http.Answer):http.Answer { await(spawn { work() }) }
 
 // A number from the query, held between `low` and `high`, or `fallback`.
 val bounded = fn(text:str|nil, low:num, high:num, fallback:num):num {

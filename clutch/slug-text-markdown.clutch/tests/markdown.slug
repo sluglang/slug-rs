@@ -315,7 +315,7 @@ export val emptyInput = fn() {
 
 // --- Limits and options --------------------------------------------------------
 
-val limitOf = fn(work:fn<any|nil>):{limit: str, max: num} {
+val limitOf = fn(work:fn():any|nil):{limit: str, max: num} {
     val error = assertThrows(work, "markdown.limit") as {data: {limit: str, max: num}}
     error.data
 }

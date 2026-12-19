@@ -334,7 +334,7 @@ val standingIn = fn(key:str, x:num, y:num):list<str> { keys(standing[squareKey(k
 // Runs `body` as the player with `id`: the engine's rules all act on
 // `player`, which holds them meanwhile and is saved back after. Nests, as
 // when a monster attacks another player during someone's turn.
-val actAs = fn<T>(id:str, body:fn<T>):T {
+val actAs = fn<T>(id:str, body:fn():T):T {
     val outer = acting
     if (outer != nil) { savePlayer(outer, player) }
     acting = id
@@ -350,7 +350,7 @@ val actAs = fn<T>(id:str, body:fn<T>):T {
 // Runs `body` as the player with `id` to look, not act: as `actAs` does,
 // but saving nothing back, so a fork can draw what players see. `body`
 // must not change the player. Inside a turn it is `actAs`.
-val lookAs = fn<T>(id:str, body:fn<T>):T {
+val lookAs = fn<T>(id:str, body:fn():T):T {
     if (acting != nil) { return actAs(id, body) }
     acting = id
     player = recordOf(id)
@@ -454,7 +454,7 @@ task var crowds:map<str, map<num, list<[str, Player]>>>|nil = nil
  * only once meanwhile: for drawing what players see, while no one moves.
  * `body` must not change the game.
  */
-export val steady = fn<T>(body:fn<T>):T {
+export val steady = fn<T>(body:fn():T):T {
     val outer = companies
     val outerCrowds = crowds
     companies = companies ?? {}
@@ -792,7 +792,7 @@ val canSee = fn(x:num, y:num):bool { seer()(x, y) }
 // Whether the acting player, as they are now, can see (x, y): a function of
 // (x, y) that holds what it needs, so testing many squares looks once at
 // what the player sees from where they stand.
-val seer = fn():fn<bool, num, num> {
+val seer = fn():fn(num, num):bool {
     val p = player
     if (p.blind > 0) { return fn(x:num, y:num):bool { false } }
     val near = fn(x:num, y:num):bool {
@@ -859,7 +859,7 @@ val inSight = fn(dx:num, dy:num):bool { dx * dx + 4 * dy * dy <= SIGHT * SIGHT }
 // The terrain around player `p` outdoors, as a function of (x, y) in their
 // chunk's coordinates, which run on into the chunks beside it: those chunks
 // are generated if need be, and beyond the world's bounds is blank.
-val around = fn(p:Player):fn<str, num, num> {
+val around = fn(p:Player):fn(num, num):str {
     val box = sightBox(p)
     val ox0 = floorDiv(box.left, level.WIDTH)
     val oy0 = floorDiv(box.top, level.HEIGHT)
@@ -1455,7 +1455,7 @@ val chunk = fn(cx:num, cy:num, depth:num):level.Chunk {
 
 // Puts the player in the chunk at (cx, cy) on `depth`, at the spot `place`
 // gives for that chunk, and looks around.
-val enter = fn(cx:num, cy:num, depth:num, place:fn<level.Spot, level.Chunk>) {
+val enter = fn(cx:num, cy:num, depth:num, place:fn(level.Chunk):level.Spot) {
     val lv = chunk(cx, cy, depth)
     val spot = place(lv)
     val arriving = player.cx != cx || player.cy != cy || player.depth != depth
@@ -3247,7 +3247,7 @@ export type Action = {id: str, key: str, shift: bool|nil, text: str|nil}
  */
 export val tick = fn(actions:list<Action>, present:list<str>, monsterEvery:num = 4, look:bool = true) {
     ticking = true
-    val each = fn(ids:list<str>, body:fn<any|nil>) {
+    val each = fn(ids:list<str>, body:fn():any|nil) {
         val go = fn(i:num) {
             if (i < len(ids)) {
                 if (players[ids[i]] != nil) { actAs(ids[i], body) }
@@ -3407,7 +3407,7 @@ export val visible = fn(id:str, x:num, y:num):bool { lookAs(id, fn() { canSee(x,
  * of (x, y) that says what `visible` would: for testing many squares, it
  * looks once.
  */
-export val seeing = fn(id:str):fn<bool, num, num> { lookAs(id, seer) }
+export val seeing = fn(id:str):fn(num, num):bool { lookAs(id, seer) }
 
 /**
  * The other living players in the chunk the player with `id` is in whom

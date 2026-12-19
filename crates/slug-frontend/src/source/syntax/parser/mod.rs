@@ -626,7 +626,10 @@ impl Parser {
                 | TokenKind::Minus
                 | TokenKind::Fn
                 | TokenKind::Struct
-                | TokenKind::Nil => {}
+                | TokenKind::Nil
+                // A function type's parameters, `fn(str):num`, and a group.
+                | TokenKind::LParen
+                | TokenKind::RParen => {}
                 _ => return false,
             }
         }

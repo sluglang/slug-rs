@@ -6,13 +6,19 @@
 Packs `clutch/slug-games-crawl.clutch` with `SLUG pack` into a scratch
 directory, runs the archive's default program from another scratch
 directory with a fresh database and a free port, fetches its first page,
-and stops it. The clutches Crawl pins are fetched from their release into a
-scratch store, so this needs the network. `--home` is the `$SLUG_HOME` to run with, by default this
-checkout, whose installed Crawl the archive runs in place of.
+and stops it. The clutches Crawl pins are this checkout's own, packed first
+and pinned by path and hash in a scratch copy of the manifests, not the
+releases the committed pins name, which are written for an earlier language.
+`--home` is the `$SLUG_HOME` to run with, by default this checkout, whose
+installed Crawl the archive runs in place of.
 """
 
 import argparse
+import hashlib
+import importlib.util
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +27,70 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLUTCH = os.path.join(ROOT, "clutch", "slug-games-crawl.clutch")
+
+
+def publisher():
+    """`publish-clutches.py`, whose packing rules a release follows."""
+    path = os.path.join(ROOT, "scripts", "publish-clutches.py")
+    spec = importlib.util.spec_from_file_location("publish_clutches", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def dependencies(manifest):
+    return re.findall(r"^\[dependencies\.([^\]]+)\]$", manifest, re.MULTILINE)
+
+
+def pack_local(slug, environment, name, scratch, packed, done):
+    """Pack this checkout's clutch `name` after the ones it names, each pinned
+    to the archive just packed, and return that archive's path."""
+    if name in done:
+        return done[name]
+    source = os.path.join(ROOT, "clutch", f"{name}.clutch")
+    copy = os.path.join(scratch, "sources", f"{name}.clutch")
+    shutil.copytree(source, copy)
+    path = os.path.join(copy, "clutch.toml")
+    with open(path, encoding="utf-8") as file:
+        manifest = file.read()
+    for dependency in dependencies(manifest):
+        archive = pack_local(slug, environment, dependency, scratch, packed, done)
+        with open(archive, "rb") as file:
+            digest = hashlib.sha256(file.read()).hexdigest()
+        header = f"[dependencies.{dependency}]"
+        # The header and any pin it already has: both are replaced.
+        manifest = re.sub(
+            rf"^{re.escape(header)}\n(?:(?:url|sha256) = .*\n)*",
+            f'{header}\nurl = "{archive}"\nsha256 = "{digest}"\n',
+            manifest,
+            flags=re.MULTILINE,
+        )
+    # Only the native libraries staged for this machine are packed.
+    release = publisher()
+    libraries = {
+        platform: value.strip('"')
+        for platform, value in release.table(manifest, "[native.libraries]").items()
+    }
+    manifest = release.without_platforms(
+        manifest, release.choose_platforms(name, copy, libraries, None)
+    )
+    with open(path, "w", encoding="utf-8", newline="\n") as file:
+        file.write(manifest)
+    done[name] = pack(slug, environment, copy, packed)
+    return done[name]
+
+
+def pack(slug, environment, clutch, packed):
+    result = subprocess.run(
+        [slug, "pack", clutch, packed],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if result.returncode != 0:
+        sys.exit(f"slug pack failed:\n{result.stderr}")
+    return result.stdout.strip()
 
 
 def main():
@@ -37,16 +107,7 @@ def main():
         os.makedirs(packed)
         os.makedirs(work)
         environment["SLUG_ROOT"] = os.path.join(scratch, "store")
-        result = subprocess.run(
-            [slug, "pack", CLUTCH, packed],
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        if result.returncode != 0:
-            sys.exit(f"slug pack failed:\n{result.stderr}")
-        archive = result.stdout.strip()
+        archive = pack_local(slug, environment, "slug-games-crawl", scratch, packed, {})
         print(f"packed {os.path.basename(archive)}, {os.path.getsize(archive)} bytes")
 
         server = subprocess.Popen(

@@ -41,8 +41,8 @@ type Options = {idleTimeout: num|nil, headerTimeout: num|nil, maxHeaderBytes: nu
 
 // What a connection's requests are read from, as `reader` gives it.
 type Input = {
-    line: fn<str, num, num>, take: fn<bytes, num>, taken: fn<num>, restart: fn<nil>,
-    awaitRequest: fn<nil>, startHead: fn<nil>, endHead: fn<nil>,
+    line: fn(num, num):str, take: fn(num):bytes, taken: fn():num, restart: fn():nil,
+    awaitRequest: fn():nil, startHead: fn():nil, endHead: fn():nil,
 }
 
 // A request's head: its method, target, version, and headers.
@@ -53,7 +53,7 @@ type Request = {method: str, path: str, query: map<str, str>, headers: map<str, 
 
 // What a handler answers with, which `normalize` checks: anything, so that
 // one that is not a response is answered with `500`.
-type Handler = fn<any|nil, Request>
+type Handler = fn(Request):any|nil
 
 // A handler's answer as `normalize` makes it.
 type Answer = {status: num, headers: map<str, any|nil>|nil, body: str|bytes|nil}
@@ -383,7 +383,7 @@ val readRequest = fn(connection:tcp.Connection, input:Input, options:Options):[R
     [request, closing]
 }
 
-val mapList = fn<T, U>(values:list<T>, f:fn<U, T>):list<U> {
+val mapList = fn<T, U>(values:list<T>, f:fn(T):U):list<U> {
     val go = fn(i:num, out:list<U>):list<U> { if (i == len(values)) { out } else { recur(i + 1, out :+ f(values[i])) } }
     go(0, [])
 }

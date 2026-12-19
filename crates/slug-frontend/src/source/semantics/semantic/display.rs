@@ -29,12 +29,13 @@ impl fmt::Display for Type {
                     formatter.write_str("map")
                 }
             }
+            // `fn(params):result`; the signature lists the result first.
             Self::Function(signature) => {
-                if let Some(signature) = signature {
+                if let Some([result, parameters @ ..]) = signature.as_deref() {
                     write!(
                         formatter,
-                        "fn<{}>",
-                        signature
+                        "fn({}):{result}",
+                        parameters
                             .iter()
                             .map(ToString::to_string)
                             .collect::<Vec<_>>()
@@ -93,15 +94,7 @@ impl fmt::Display for Type {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Union(members) => write!(
-                formatter,
-                "{}",
-                members
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("|")
-            ),
+            Self::Union(members) => write_union(formatter, members),
         }
     }
 }
@@ -152,4 +145,23 @@ pub(super) fn display_application(
     } else {
         formatter.write_str(name)
     }
+}
+
+/// A union's members joined by `|`. A function type's result takes the rest
+/// of a union, so one that is not last is grouped.
+fn write_union(formatter: &mut fmt::Formatter<'_>, members: &[Type]) -> fmt::Result {
+    let last = members.len().saturating_sub(1);
+    let shown = members
+        .iter()
+        .enumerate()
+        .map(|(index, member)| {
+            if index < last && matches!(member, Type::Function(Some(_))) {
+                format!("({member})")
+            } else {
+                member.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("|");
+    write!(formatter, "{shown}")
 }

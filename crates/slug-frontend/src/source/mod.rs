@@ -797,6 +797,13 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
         ast::TypeAnnotation::Name(name) => name.clone(),
         ast::TypeAnnotation::Literal(text) => format!("{text:?}"),
         ast::TypeAnnotation::Number(value) => value.to_string(),
+        ast::TypeAnnotation::Apply { name, arguments } if name == "fn" && !arguments.is_empty() => {
+            format!(
+                "fn({}):{}",
+                join(&arguments[1..]),
+                annotation_text(&arguments[0])
+            )
+        }
         ast::TypeAnnotation::Apply { name, arguments } => format!("{name}<{}>", join(arguments)),
         ast::TypeAnnotation::Tuple(elements) => format!("({})", join(elements)),
         ast::TypeAnnotation::Record(fields) => {

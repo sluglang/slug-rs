@@ -63,7 +63,7 @@ fn a_function_is_checked_when_first_needed() {
     // parameter, not a call of the function.
     assert_eq!(
         check_count(
-            "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A match {\n\
+            "val reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A match {\n\
                [[], ...] => v\n\
                [[h, ...t], ...] => recur(t, f(v, h), f)\n\
              }\n\
@@ -251,8 +251,8 @@ fn a_computed_import_names_the_exports_it_uses() {
     );
     // Its value is of the interface's type.
     refuses(
-        "val name = \"slug.\" + \"std\"\nval std = import<{len: fn<num, str>}>(name)\nval z:bool = std\n",
-        "got {len: fn<num, str>}",
+        "val name = \"slug.\" + \"std\"\nval std = import<{len: fn(str):num}>(name)\nval z:bool = std\n",
+        "got {len: fn(str):num}",
     );
     refuses("val std = import<{x: num}>(1)\n", "expected str, got num");
     refuses(
@@ -286,15 +286,15 @@ fn an_alias_cycle_through_a_list_is_contractive() {
 
 #[test]
 fn a_function_serves_with_a_narrower_result_or_wider_parameters() {
-    compile_with_builtins("val f:fn<any|nil, num> = fn(x:num):str { \"s\" }\n\
-         val g:fn<num, num> = fn(x:any|nil):num { 1 }\n\
-         val handlers:list<[str, fn<any|nil, num>]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
+    compile_with_builtins("val f:fn(num):any|nil = fn(x:num):str { \"s\" }\n\
+         val g:fn(num):num = fn(x:any|nil):num { 1 }\n\
+         val handlers:list<[str, fn(num):any|nil]> = [[\"a\", fn(q) { \"s\" }], [\"b\", fn(q) { 1 }]]\n",
     )
     .unwrap_or_else(|error| panic!("{}", error.message));
-    let error = compile_with_builtins("val h:fn<num, any|nil> = fn(x:num):num { x }\n")
+    let error = compile_with_builtins("val h:fn(any|nil):num = fn(x:num):num { x }\n")
         .expect_err("a function taking only nums cannot take any value");
     assert!(
-        error.message.contains("expected fn<num, any|nil>"),
+        error.message.contains("expected fn(any|nil):num"),
         "{}",
         error.message
     );
@@ -310,7 +310,7 @@ fn a_return_leaves_where_it_is_written() {
 
 #[test]
 fn a_call_of_a_function_valued_field_is_of_its_result() {
-    let error = compile_with_builtins("type G = {state: fn<num>}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
+    let error = compile_with_builtins("type G = {state: fn():num}\nval g:G = {state: fn() { 1 }}\nval mk = fn():G { g }\nval a:str = mk().state()\n",
     )
     .expect_err("state gives a num");
     assert!(
@@ -461,7 +461,7 @@ fn a_merge_into_a_union_of_records_sets_each_members_field() {
 fn a_val_of_a_vars_value_ranges_over_its_keys() {
     // A `val` holding a `var`'s map is no `var`: its keys read values.
     compile_with_builtins(
-        "val filter = fn<T>(vs:list<T>, f:fn<bool, T>, acc:list<T> = []):list<T> match {\n\
+        "val filter = fn<T>(vs:list<T>, f:fn(T):bool, acc:list<T> = []):list<T> match {\n\
            [[], ...] => acc\n\
            [[h, ...t], ...] if h /> f() => recur(t, f, acc :+ h)\n\
            [[h, ...t], ...] => recur(t, f, acc)\n\
@@ -500,7 +500,7 @@ fn unprovable_spreads_do_not_bypass_argument_binding() {
 #[test]
 fn a_function_with_an_unprovable_parameter_does_not_become_a_bare_fn() {
     let prelude = concat!(
-        "type Next = fn<num, num>\n",
+        "type Next = fn(num):num\n",
         "type Request = {method: str, next: Next}\n",
         "val serve = fn(r:Request):str { r.method }\n",
     );
@@ -524,11 +524,99 @@ fn a_function_with_an_unprovable_parameter_does_not_become_a_bare_fn() {
     // Where it is received with its type, or its parameters can be checked,
     // it is accepted.
     compiles(&format!(
-        "{prelude}val get = fn(handle:fn<str, Request>):num {{ 1 }}\nget(serve)\n"
+        "{prelude}val get = fn(handle:fn(Request):str):num {{ 1 }}\nget(serve)\n"
     ));
     compiles(concat!(
         "val shout = fn(s:str):str { s }\n",
         "val get = fn(handle:fn):num { 1 }\n",
         "get(shout)\n",
     ));
+}
+
+#[test]
+fn a_function_type_is_written_with_its_parameters_first() {
+    compiles(concat!(
+        "val inc:fn(num):num = fn(x:num):num { x + 1 }\n",
+        "val now:fn():num = fn():num { 1 }\n",
+        "val twice:fn(fn(num):num, num):num = fn(f:fn(num):num, x:num):num { f(f(x)) }\n",
+        "val a:num = twice(inc, 1)\n",
+        "val b:num = now()\n",
+        "val any_function:fn = inc\n",
+    ));
+    // A function type prints as it is written.
+    refuses("val f:fn(num):num = 1\n", "expected fn(num):num");
+    refuses("val f:fn():str = 1\n", "expected fn():str");
+}
+
+#[test]
+fn a_function_types_result_takes_the_rest_of_a_union() {
+    // `fn(num):num|nil` returns `num|nil`; it is not a function or nil.
+    compiles(concat!(
+        "val maybe:fn(num):num|nil = fn(x:num):num|nil { nil }\n",
+        "val r:num|nil = maybe(1)\n",
+    ));
+    refuses("val f:fn(num):num|nil = nil\n", "expected fn(num):num|nil");
+    // A group makes it the function that is nilable, and prints grouped.
+    compiles(concat!(
+        "val f:(fn(num):num)|nil = nil\n",
+        "val g:(fn(num):num)|nil = fn(x:num):num { x }\n",
+    ));
+    refuses(
+        "val f:(fn(num):num)|nil = 1\n",
+        "expected (fn(num):num)|nil",
+    );
+    // A group is a type wherever one is written.
+    compiles("val xs:list<(fn(num):num)|nil> = [nil]\n");
+}
+
+#[test]
+fn a_function_type_gives_its_result() {
+    refuses("val f:fn(num) = 1\n", "a function type gives its result");
+    refuses("val f:fn(num) = 1\n", "`:nil`");
+}
+
+#[test]
+fn the_result_first_spelling_names_its_replacement() {
+    for (old, new) in [
+        ("fn<num, num>", "fn(num):num"),
+        ("fn<num>", "fn():num"),
+        ("fn<str, num, bool>", "fn(num, bool):str"),
+        ("fn<any|nil, {x: num}>", "fn({x: num}):any|nil"),
+    ] {
+        let error = compile_with_builtins(&format!("val f:{old} = 1\n"))
+            .expect_err("the old spelling is removed");
+        assert!(
+            error
+                .message
+                .contains(&format!("`{old}` is written `{new}` now")),
+            "{}",
+            error.message
+        );
+        // It carries the edit that writes it.
+        let [fix] = error.fixes() else {
+            panic!("one fix: {}", error.message);
+        };
+        assert_eq!(fix.edits.len(), 1);
+        assert_eq!(fix.edits[0].text, new, "{old}");
+    }
+    // One inside another is reported innermost first, as each fix is applied
+    // and the program checked again.
+    refuses(
+        "val f:fn<fn<num>, num> = 1\n",
+        "`fn<num>` is written `fn():num` now",
+    );
+    // Where it is the type of a conversion, too.
+    refuses(
+        "val x = 1 as fn<num, num>\n",
+        "`fn<num, num>` is written `fn(num):num` now",
+    );
+    refuses("val f:fn<> = 1\n", "`fn<>` is removed");
+}
+
+#[test]
+fn a_function_type_with_type_parameters_is_not_supported_yet() {
+    refuses(
+        "val f:fn<T>(list<T>):T = 1\n",
+        "a function type with type parameters is not supported yet",
+    );
 }

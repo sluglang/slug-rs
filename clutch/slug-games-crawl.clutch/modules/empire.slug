@@ -567,7 +567,7 @@ val byPlayer = fn(e:Event):bool { e.kind == "death" || e.kind == "deed" }
 
 // The annals `annals` with only the latest `n` of the events `kept` picks
 // out.
-val latest = fn(annals:list<Event>, kept:fn<bool, Event>, n:num):list<Event> {
+val latest = fn(annals:list<Event>, kept:fn(Event):bool, n:num):list<Event> {
     if (len(filter(annals, kept)) <= n) { return annals }
     val first = filter(range(len(annals)), fn(k) { kept(annals[k]) })[0]
     annals[:first] + annals[first + 1:]

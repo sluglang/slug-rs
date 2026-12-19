@@ -286,7 +286,7 @@ export val generate = fn(depth:num):Level {
     // Reservoir choice among the cells adjacent to r that pass `ok`, in cell
     // order: the j-th such cell replaces the choice when below(j) is 0.
     // Returns [count, choice].
-    val choose = fn(r:num, ok:fn<bool, num>):[num, num] {
+    val choose = fn(r:num, ok:fn(num):bool):[num, num] {
         val go = fn(i:num, j:num, choice:num):[num, num] {
             if (i == CELLS) {
                 [j, choice]

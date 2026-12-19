@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Breaking:** a function type is written `fn(params):result`, as a function
+  literal is, not `fn<result, params>`: `fn(num, num):num`, `fn():nil`, and
+  `fn(fn(num):num, num):num`. The result is required, `:nil` for a function
+  that gives nothing back, and it takes the rest of a union, so
+  `fn(num):num|nil` returns `num|nil`; a function or `nil` is
+  `(fn(num):num)|nil`. A type may now be grouped in parentheses anywhere, and
+  types print this way in diagnostics. The old spelling is a compile error
+  that names the replacement and carries the edit that makes it. Move code
+  over by rewriting each `fn<R, P1, P2>` to `fn(P1, P2):R`, and any
+  `fn<..>|nil` to `(fn(..):..)|nil`. Archives published before this release
+  hold the old spelling and no longer compile, so re-pin to a release made
+  after it. Compiled `.cslug` files are unaffected. This makes room for
+  function types with type parameters, `fn<T>(list<T>):T`, which are refused
+  for now.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a

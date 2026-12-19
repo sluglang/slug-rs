@@ -95,7 +95,7 @@ val deathsIn = fn(annals:list<empire.Event>):list<empire.Death> {
 
 // One of `xs`, drawn as `weigh` weighs them, or nil when none weighs
 // anything.
-val draw = fn<T>(xs:list<T>, weigh:fn<num, T>):T|nil {
+val draw = fn<T>(xs:list<T>, weigh:fn(T):num):T|nil {
     val weights = map(xs, weigh)
     val total = reduce(weights, 0, fn(sum, w) { sum + w })
     if (total == 0) { return nil }

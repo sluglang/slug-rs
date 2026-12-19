@@ -13,7 +13,7 @@ type DocumentOptions = {maxBytes: num|nil, maxDepth: num|nil, maxNodes: num|nil}
 type RenderOptions = {links, images, rel, maxBytes, maxDepth, maxNodes, maxOutputBytes: each optional}
 toHtml = fn(source:str, options:HtmlOptions = {}):str
 parse = fn(source:str, options:DocumentOptions = {}):Document
-transform = fn(document:Document, rewrite:fn<Node, Node>, options:DocumentOptions = {}):Document
+transform = fn(document:Document, rewrite:fn(Node):Node, options:DocumentOptions = {}):Document
 render = fn(document:Document, options:RenderOptions = {}):str
 toText = fn(document:Document, options:DocumentOptions = {}):str
 ```

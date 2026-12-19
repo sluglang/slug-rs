@@ -1412,7 +1412,7 @@ fn a_dynamic_import_of_slug_builtin_explains_the_builtins() {
     let path = root.join("main.slug");
     fs::write(
         &path,
-        "val name = \"slug.\" + \"builtin\"\nval main = fn() { import<{println: fn<nil, str>}>(name) }\n",
+        "val name = \"slug.\" + \"builtin\"\nval main = fn() { import<{println: fn(str):nil}>(name) }\n",
     )
     .expect("write program");
     let output = slug().arg(&path).output().expect("run program");
@@ -1454,7 +1454,7 @@ fn bytes_variables_updated_in_place_keep_value_semantics() {
              join()\n\
              println(before)\n\
              println([g, c])\n\
-             val fail = fn(change:fn<nil>) {\n\
+             val fail = fn(change:fn():nil) {\n\
                  defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
                  change()\n\
              }\n\
@@ -1515,7 +1515,7 @@ fn a_captured_variable_updated_in_place_keeps_value_semantics() {
              update()\n\
              println(before)\n\
              println(read())\n\
-             val fail = fn(change:fn<nil>) {\n\
+             val fail = fn(change:fn():nil) {\n\
                  defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
                  change()\n\
              }\n\
@@ -1575,7 +1575,7 @@ fn a_module_variable_updated_in_place_keeps_value_semantics() {
              c = c + {hp: c.hp - 1}\n\
              println(before)\n\
              println(m, l, s, r, c)\n\
-             val fail = fn(update:fn<nil>) {\n\
+             val fail = fn(update:fn():nil) {\n\
                  defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
                  update()\n\
              }\n\
@@ -1633,7 +1633,7 @@ fn a_module_variable_field_updated_in_place_keeps_value_semantics() {
              val keepD = d\n\
              d = d + {levels: d.levels + {\"0,0\": 1}}\n\
              println(keepD, d)\n\
-             val fail = fn(update:fn<nil>) {\n\
+             val fail = fn(update:fn():nil) {\n\
                  defer onerror(e) { match e { {msg: m:str} => println(m); _ => throw e } }\n\
                  update()\n\
              }\n\
@@ -1835,7 +1835,7 @@ fn run_with_plugins(kind: &str, main: &str) -> (Option<i32>, String, String) {
     output_text(&output)
 }
 
-const PLUGIN: &str = "type Plugin = {transform: fn<list<num>, list<num>>, name: str}\n";
+const PLUGIN: &str = "type Plugin = {transform: fn(list<num>):list<num>, name: str}\n";
 
 #[test]
 fn a_computed_interface_import_holds_the_exports_it_names() {
@@ -1865,7 +1865,7 @@ fn a_computed_interface_import_is_checked_before_its_modules_run() {
     assert_eq!((code, stdout.as_str()), (Some(1), ""));
     assert!(
         stderr.contains(
-            "expected fn<list<num>, list<num>>, got fn<str, str>: the export `transform` of `bad`"
+            "expected fn(list<num>):list<num>, got fn(str):str: the export `transform` of `bad`"
         ),
         "{stderr}"
     );

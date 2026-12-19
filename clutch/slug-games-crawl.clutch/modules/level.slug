@@ -318,8 +318,8 @@ val floorDiv = fn(a:num, b:num):num {
 // blended between the four points around each square. `grid(x0, y0)`
 // returns a function of world (x, y) for squares of the chunk whose top left
 // is (x0, y0); it draws the chunk's lattice points once.
-val noise = fn(world:num, layer:num, sx:num, sy:num):fn<fn<num, num, num>, num, num> {
-    fn(x0:num, y0:num):fn<num, num, num> {
+val noise = fn(world:num, layer:num, sx:num, sy:num):fn(num, num):fn(num, num):num {
+    fn(x0:num, y0:num):fn(num, num):num {
         val ix0 = floorDiv(x0, sx)
         val iy0 = floorDiv(y0, sy)
         val nx = floorDiv(x0 + WIDTH - 1, sx) - ix0 + 2
@@ -369,7 +369,7 @@ export val landShare = fn(world:num, cx:num, cy:num, size:num):num {
 
 // The squares (as y * WIDTH + x) of each group of passable squares joined
 // by the step rule, largest first.
-val regions = fn(rows:list<str>, passable:fn<bool, str>):list<list<num>> {
+val regions = fn(rows:list<str>, passable:fn(str):bool):list<list<num>> {
     val ok = fn(x:num, y:num):bool { x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT && passable(rows[y][x]) }
     val steps = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]
     var seen:map<num, bool> = {}
@@ -752,7 +752,7 @@ val build = fn(world:num, cx:num, cy:num, depth:num, size:num):Chunk {
     // Reservoir choice among the cells adjacent to r that pass `ok`, in cell
     // order: the j-th such cell replaces the choice when below(j) is 0.
     // Returns [count, choice].
-    val choose = fn(r:num, ok:fn<bool, num>):[num, num] {
+    val choose = fn(r:num, ok:fn(num):bool):[num, num] {
         val go = fn(i:num, j:num, choice:num):[num, num] {
             if (i == CELLS) {
                 [j, choice]

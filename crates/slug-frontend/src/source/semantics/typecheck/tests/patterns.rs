@@ -295,7 +295,7 @@ fn only_std_filter_narrows_by_its_predicate() {
     // A function of `filter`'s type may give what its predicate fails, as
     // this one does, so a local `filter` narrows nothing.
     let error = compile_with_builtins(
-        "val filter = fn<T>(xs:list<T>, keep:fn<bool, T>):list<T> { xs }\n\
+        "val filter = fn<T>(xs:list<T>, keep:fn(T):bool):list<T> { xs }\n\
          val events:list<{kind: \"war\"}|{kind: \"rose\"}> = [{kind: \"rose\"}]\n\
          val wars:list<{kind: \"war\"}> = filter(events, fn(a) { a.kind == \"war\" })\n",
     )

@@ -154,7 +154,7 @@ fn strict_message(finding: &Finding) -> (SourceErrorCode, String) {
             let name = detail.split_whitespace().next().unwrap_or(detail);
             let example = match name {
                 "map" => "map<str, num>",
-                "fn" => "fn<num, str>, its result first",
+                "fn" => "fn(str):num",
                 "struct" => "struct<Point>",
                 "task" => "task<num>",
                 "source" => "source<str>",

@@ -182,7 +182,7 @@ const PRELUDE: &str = "val tcp = import(\"slug.net.tcp\")\n\
          val repeat = fn(text:str, times:num):str {\n\
              if (times == 0) { text } else { recur(text + text, times - 1) }\n\
          }\n\
-         val failure = fn(work:fn<any|nil>):str {\n\
+         val failure = fn(work:fn():any|nil):str {\n\
              defer onerror(error) { return match error { {type: t:str} => t; _ => throw error } }\n\
              work()\n\
              \"no error\"\n\

@@ -11,13 +11,13 @@ val RANGE = 4294967296
  * A generator's functions, as `generator` returns them.
  */
 export type Generator = {
-    next: fn<num>,
-    below: fn<num, num>,
-    between: fn<num, num, num>,
-    float: fn<num>,
-    pick: fn<any|nil, list<any|nil>>,
-    shuffle: fn<list<any|nil>, list<any|nil>>,
-    state: fn<num>,
+    next: fn():num,
+    below: fn(num):num,
+    between: fn(num, num):num,
+    float: fn():num,
+    pick: fn(list<any|nil>):any|nil,
+    shuffle: fn(list<any|nil>):list<any|nil>,
+    state: fn():num,
 }
 
 /**

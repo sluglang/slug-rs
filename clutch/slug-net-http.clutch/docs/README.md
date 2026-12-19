@@ -12,7 +12,7 @@ type Request = {
 }
 type Answer = {status: num, headers: map<str, str>|nil, body: str|bytes|source<str|bytes>|nil}
 type Response = str|Answer
-type Handler = fn<Response, Request>
+type Handler = fn(Request):Response
 type Route = [str, str, Handler]
 type Options = {
     idleTimeout: num|nil, headerTimeout: num|nil,

@@ -71,7 +71,7 @@ pub(super) fn check_call(
         {
             return Err(SourceError::semantic(
                 SourceErrorCode::UntypedImport,
-                "this import's modules are computed, so their exports have no type: name the exports it uses as a record type, as `import<{map: fn<list<num>, list<num>, fn<num, num>>}>(name)`",
+                "this import's modules are computed, so their exports have no type: name the exports it uses as a record type, as `import<{map: fn(list<num>, fn(num):num):list<num>}>(name)`",
                 expression.span.clone(),
             )
             .with_extent(expression));
@@ -674,7 +674,7 @@ pub(super) fn accumulator_seed(
         .any(|value| matches!(value.kind, ExprKind::Function { .. }));
     let start = empty_start.filter(|_| literal)?;
     // What the function literal given a parameter that returns the
-    // accumulator, `fn<A, ...>`, returns, checked with `seed` for it.
+    // accumulator, `fn(...):A`, returns, checked with `seed` for it.
     let result_with = |seed: &Type| -> Option<Type> {
         let mut trial = environment.trial(HashMap::new());
         let mut actuals = piped.into_iter().cloned().collect::<Vec<_>>();

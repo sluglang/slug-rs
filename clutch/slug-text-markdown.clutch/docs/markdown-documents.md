@@ -62,7 +62,7 @@ A field update with `+` retains it unless the application replaces or clears it.
 ## Operations and limits
 
 - `parse(source:str, options:DocumentOptions = {}):Document` parses without I/O.
-- `transform(document:Document, rewrite:fn<Node, Node>, options:DocumentOptions = {}):Document`
+- `transform(document:Document, rewrite:fn(Node):Node, options:DocumentOptions = {}):Document`
   visits nodes in source/tree order, children before parents. The document
   wrapper is not visited. Each original node is replaced by exactly one node;
   replacements are validated but not revisited. The input is unchanged and

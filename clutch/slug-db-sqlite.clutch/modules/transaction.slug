@@ -35,7 +35,7 @@ export val rollback = fn(db:sqlite.Database):num {
  * If `work` raises an error, the transaction is rolled back and that error is
  * rethrown unchanged.
  */
-export val transaction = fn<T>(db:sqlite.Database, work:fn<T, sqlite.Database>):T {
+export val transaction = fn<T>(db:sqlite.Database, work:fn(sqlite.Database):T):T {
     begin(db)
 
     defer onerror(err) {

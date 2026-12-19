@@ -10,20 +10,20 @@ hasKey = fn<K, V>(m:map<K, V>, k:K):bool
 must = fn<T>(value:T|nil, message:str = "expected a value, got nil"):T
 put = fn<K, V>(m:map<K, V>, k:K, v:V):map<K, V>
 remove = fn<K, V>(m:map<K, V>, k:K):map<K, V>
-map = fn<T, U>(vs:list<T>, f:fn<U, T>, acc:list<U> = []):list<U>
-each = fn<T>(vs:list<T>, f:fn<any|nil, T>):nil
-filter = fn<T>(vs:list<T>, f:fn<bool, T>, acc:list<T> = []):list<T>
-reduce = fn<T, A>(vs:list<T>, v:A, f:fn<A, A, T>):A
-flatMap = fn<T>(vs:list<T>, f:fn<any|nil, T>):list<any|nil>
+map = fn<T, U>(vs:list<T>, f:fn(T):U, acc:list<U> = []):list<U>
+each = fn<T>(vs:list<T>, f:fn(T):any|nil):nil
+filter = fn<T>(vs:list<T>, f:fn(T):bool, acc:list<T> = []):list<T>
+reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A
+flatMap = fn<T>(vs:list<T>, f:fn(T):any|nil):list<any|nil>
 compact = fn<T>(xs:list<T|nil>, acc:list<T> = []):list<T>
-find = fn<T>(xs:list<T>, f:fn<bool, T>):T|nil
+find = fn<T>(xs:list<T>, f:fn(T):bool):T|nil
 contains = fn(xs:list<any|nil>, v:any|nil):bool
-sort = fn<T>(xs:list<T>, less:fn<bool, T, T>):list<T>
-any = fn<T>(xs:list<T>, f:fn<bool, T>):bool
-all = fn<T>(xs:list<T>, f:fn<bool, T>):bool
+sort = fn<T>(xs:list<T>, less:fn(T, T):bool):list<T>
+any = fn<T>(xs:list<T>, f:fn(T):bool):bool
+all = fn<T>(xs:list<T>, f:fn(T):bool):bool
 range = fn(start:num, end:num):list<num>
 range = fn(end:num):list<num>
-times = fn(n:num, f:fn<any|nil, num>):nil
+times = fn(n:num, f:fn(num):any|nil):nil
 ```
 
 Collection changes produce new values. `map` collects callback results; `each`
@@ -49,8 +49,8 @@ The module also exports a result enum and extraction helpers:
 ```text
 enum Result<T, E> { Ok { value: T }; Error { error: E } }
 or = fn<T, E>(result:Result<T, E>, fallback:T):T
-orElse = fn<T, E>(result:Result<T, E>, recover:fn<T, E>):T
-orThrow = fn<T, E>(result:Result<T, E>, toError:fn<any, E>):T
+orElse = fn<T, E>(result:Result<T, E>, recover:fn(E):T):T
+orThrow = fn<T, E>(result:Result<T, E>, toError:fn(E):any):T
 ```
 
 `or` uses an already-evaluated fallback on error; `orElse` calls its recovery
