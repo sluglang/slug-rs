@@ -300,7 +300,9 @@ fn deferred_import_value(
             }
         }
         ExprKind::Return { value } => return environment.deferred_import_value(value),
-        ExprKind::Function { body, .. } if matches!(value_type, Type::Function(Some(types)) if types.first() == Some(&Type::Unknown)) =>
+        ExprKind::Function { body, .. }
+            if super::environment::function_value_parts(value_type, 0)
+                .is_some_and(|types| types.first() == Some(&Type::Unknown)) =>
         {
             return environment.deferred_import_value(result_expression(body));
         }

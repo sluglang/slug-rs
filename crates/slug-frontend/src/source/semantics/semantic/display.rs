@@ -56,7 +56,8 @@ impl fmt::Display for Type {
                 first,
                 names,
                 signature,
-            } => write_poly(formatter, *first, names, signature),
+                bounds,
+            } => write_poly(formatter, *first, names, signature, bounds),
             Self::Task(argument) => display_application(formatter, "task", argument.as_deref()),
             Self::Sink(argument) => display_application(formatter, "sink", argument.as_deref()),
             Self::Source(argument) => display_application(formatter, "source", argument.as_deref()),
@@ -180,6 +181,7 @@ fn write_poly(
     first: usize,
     names: &super::BinderNames,
     signature: &[Type],
+    bounds: &[Option<Type>],
 ) -> fmt::Result {
     let depth = POLY_NAMES.with(|stack| {
         let mut stack = stack.borrow_mut();
@@ -197,7 +199,16 @@ fn write_poly(
         write!(
             formatter,
             "fn<{}>({}):{result}",
-            names.0.join(", "),
+            names
+                .0
+                .iter()
+                .enumerate()
+                .map(|(index, name)| match bounds.get(index) {
+                    Some(Some(bound)) => format!("{name}:{bound}"),
+                    _ => name.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
             parameters
                 .iter()
                 .map(ToString::to_string)

@@ -162,6 +162,36 @@ pub(super) fn expand_alias(
     })
 }
 
+/// A polymorphic type with the module's aliases in its parts and bounds
+/// expanded.
+fn expand_poly(
+    poly: Type,
+    aliases: &AliasDeclarations<'_>,
+    environment: &Environment,
+    path: &mut Vec<AliasExpansion>,
+    span: &SourceSpan,
+) -> Result<Type, SourceError> {
+    let Type::Poly {
+        first,
+        names,
+        signature,
+        bounds,
+    } = poly
+    else {
+        return Ok(poly);
+    };
+    let mut inside = |value: Type| expand_alias_body(value, aliases, environment, path, true, span);
+    let signature = signature
+        .into_iter()
+        .map(&mut inside)
+        .collect::<Result<Vec<_>, _>>()?;
+    let bounds = bounds
+        .into_iter()
+        .map(|bound| bound.map(&mut inside).transpose())
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Type::poly(first, names, signature, bounds))
+}
+
 /// `value` with the module's aliases in it expanded. `guarded` says whether
 /// it lies inside a type constructor, where a reference back to an alias on
 /// the path may be.
@@ -237,11 +267,7 @@ pub(super) fn expand_alias_body(
             Type::Function(signature) => {
                 Type::Function(signature.map(|types| inside_all(types, path)).transpose()?)
             }
-            Type::Poly {
-                first,
-                names,
-                signature,
-            } => Type::poly(first, names, inside_all(signature, path)?),
+            poly @ Type::Poly { .. } => expand_poly(poly, aliases, environment, path, span)?,
             Type::Task(result) => Type::Task(
                 result
                     .map(|result| inside(*result, path).map(Box::new))

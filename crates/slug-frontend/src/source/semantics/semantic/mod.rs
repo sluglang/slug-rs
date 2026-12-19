@@ -219,6 +219,9 @@ pub(super) enum Type {
         first: usize,
         names: BinderNames,
         signature: Vec<Type>,
+        /// Each own parameter's bound, a record type it must meet, or none.
+        /// A bound is part of the type: two that differ in one are different.
+        bounds: Vec<Option<Type>>,
     },
     Union(Vec<Type>),
     /// A generic alias applied to type arguments, as `Optional<num>`, until
@@ -353,7 +356,9 @@ fn uses_type_parameter(value_type: &Type) -> bool {
         Type::Record { fields, .. } => fields.iter().any(|(_, field)| uses_type_parameter(field)),
         Type::Recursive { body, .. } => uses_type_parameter(body),
         // Its own parameters are bound by it, so only another's counts.
-        Type::Poly { signature, .. } => signature.iter().any(|part| {
+        Type::Poly {
+            signature, bounds, ..
+        } => signature.iter().chain(bounds.iter().flatten()).any(|part| {
             part.contains_part(&|part| matches!(part, Type::Generic(index) if *index < POLY_BASE))
         }),
         _ => false,
@@ -401,10 +406,12 @@ impl Clone for Type {
                 first,
                 names,
                 signature,
+                bounds,
             } => Self::Poly {
                 first: *first,
                 names: names.clone(),
                 signature: signature.clone(),
+                bounds: bounds.clone(),
             },
             Self::Task(result) => Self::Task(result.clone()),
             Self::Sink(value) => Self::Sink(value.clone()),
@@ -642,11 +649,24 @@ fn replaced(body: &Type, name: &str, replacement: &Type) -> Option<Type> {
             first,
             names,
             signature,
-        } => all(signature).map(|signature| Type::Poly {
-            first: *first,
-            names: names.clone(),
-            signature,
-        }),
+            bounds,
+        } => {
+            let present = bounds.iter().flatten().cloned().collect::<Vec<_>>();
+            let (new_signature, new_present) = (all(signature), all(&present));
+            if new_signature.is_none() && new_present.is_none() {
+                return None;
+            }
+            let mut replaced = new_present.unwrap_or(present).into_iter();
+            Some(Type::Poly {
+                first: *first,
+                names: names.clone(),
+                signature: new_signature.unwrap_or_else(|| signature.clone()),
+                bounds: bounds
+                    .iter()
+                    .map(|bound| bound.as_ref().and_then(|_| replaced.next()))
+                    .collect(),
+            })
+        }
         Type::Task(Some(result)) => boxed(result).map(|result| Type::Task(Some(result))),
         Type::Sink(Some(value)) => boxed(value).map(|value| Type::Sink(Some(value))),
         Type::Source(Some(value)) => boxed(value).map(|value| Type::Source(Some(value))),
@@ -683,11 +703,17 @@ fn replaced(body: &Type, name: &str, replacement: &Type) -> Option<Type> {
 impl Type {
     /// A polymorphic function type: `signature`, its result then its
     /// parameters, with its own type parameters from `first`.
-    pub(super) fn poly(first: usize, names: BinderNames, signature: Vec<Type>) -> Self {
+    pub(super) fn poly(
+        first: usize,
+        names: BinderNames,
+        signature: Vec<Type>,
+        bounds: Vec<Option<Type>>,
+    ) -> Self {
         Self::Poly {
             first,
             names,
             signature,
+            bounds,
         }
     }
 
@@ -971,7 +997,12 @@ impl Type {
             | Self::Sink(Some(inner))
             | Self::Source(Some(inner)) => inner.contains_part(test),
             Self::Recursive { body, .. } => body.contains_part(test),
-            Self::Poly { signature, .. } => signature.iter().any(|part| part.contains_part(test)),
+            Self::Poly {
+                signature, bounds, ..
+            } => {
+                signature.iter().any(|part| part.contains_part(test))
+                    || bounds.iter().flatten().any(|part| part.contains_part(test))
+            }
             Self::Map(Some((key, value))) => key.contains_part(test) || value.contains_part(test),
             Self::Function(Some(types))
             | Self::Tuple(types)
@@ -1005,10 +1036,15 @@ impl Type {
                 first,
                 names,
                 signature,
+                bounds,
             } => Self::Poly {
                 first,
                 names,
                 signature: signature.into_iter().map(Self::widen_unknown).collect(),
+                bounds: bounds
+                    .into_iter()
+                    .map(|bound| bound.map(Self::widen_unknown))
+                    .collect(),
             },
             Self::Task(result) => Self::Task(result.map(|result| Box::new(result.widen_unknown()))),
             Self::Sink(value) => Self::Sink(value.map(|value| Box::new(value.widen_unknown()))),
@@ -1117,6 +1153,7 @@ fn substitute_poly(
     first: usize,
     names: &BinderNames,
     signature: &[Type],
+    bounds: &[Option<Type>],
     substitutions: &HashMap<usize, Type>,
 ) -> Type {
     let mut inner = substitutions.clone();
@@ -1129,6 +1166,10 @@ fn substitute_poly(
         signature: signature
             .iter()
             .map(|value| substitute(value, &inner))
+            .collect(),
+        bounds: bounds
+            .iter()
+            .map(|bound| bound.as_ref().map(|bound| substitute(bound, &inner)))
             .collect(),
     }
 }
@@ -1165,7 +1206,8 @@ pub(super) fn substitute(value_type: &Type, substitutions: &HashMap<usize, Type>
             first,
             names,
             signature,
-        } => substitute_poly(*first, names, signature, substitutions),
+            bounds,
+        } => substitute_poly(*first, names, signature, bounds, substitutions),
         Type::Task(result) => Type::Task(
             result
                 .as_ref()

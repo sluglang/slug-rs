@@ -60,10 +60,11 @@ pub(super) fn recursive_result(
         trial
             .declare_callable(name.to_string(), assuming, span)
             .ok()?;
-        let Ok(Type::Function(Some(types))) = check_expression(value, &mut trial, type_parameters)
-        else {
-            return None;
-        };
+        let types = check_expression(value, &mut trial, type_parameters)
+            .ok()
+            .and_then(|checked| {
+                crate::source::environment::function_value_parts(&checked, signature.generic_base)
+            })?;
         let found = types.first()?.clone();
         if found == Type::Never || found.clone().widen_unknown() != found {
             return None;

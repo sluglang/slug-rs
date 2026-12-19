@@ -254,14 +254,13 @@ impl Parser {
                 )
                 .with_end(token.end));
             };
-            if self.matches(&TokenKind::Colon) {
-                return Err(SourceError::at_token(
-                    SourceErrorCode::ExpectedSyntax,
-                    "a bound on a function type's type parameter is not supported yet",
-                    self.peek(),
-                ));
-            }
-            names.push(name);
+            let bound = if self.matches(&TokenKind::Colon) {
+                self.next();
+                Some(self.type_annotation()?)
+            } else {
+                None
+            };
+            names.push((name, bound));
             if !self.matches(&TokenKind::Comma) {
                 break;
             }

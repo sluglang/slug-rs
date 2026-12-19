@@ -812,7 +812,14 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
             result,
         } => format!(
             "fn<{}>({}):{}",
-            names.join(","),
+            names
+                .iter()
+                .map(|(name, bound)| match bound {
+                    Some(bound) => format!("{name}:{}", annotation_text(bound)),
+                    None => name.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(","),
             join(parameters),
             annotation_text(result)
         ),

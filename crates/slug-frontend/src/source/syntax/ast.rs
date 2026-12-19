@@ -496,9 +496,10 @@ pub(super) enum TypeAnnotation {
     Tuple(Vec<TypeAnnotation>),
     Union(Vec<TypeAnnotation>),
     /// A function type with type parameters of its own, `fn<T>(list<T>):T`:
-    /// their names, its parameters, and its result.
+    /// their names, each one's bound if it has one, `fn<T:{x: num}>(T):T`,
+    /// its parameters, and its result.
     Poly {
-        names: Vec<String>,
+        names: Vec<(String, Option<TypeAnnotation>)>,
         parameters: Vec<TypeAnnotation>,
         result: Box<TypeAnnotation>,
     },
@@ -541,7 +542,14 @@ impl TypeAnnotation {
                 result,
             } => format!(
                 "fn<{}>({}):{}",
-                names.join(", "),
+                names
+                    .iter()
+                    .map(|(name, bound)| match bound {
+                        Some(bound) => format!("{name}:{}", bound.text()),
+                        None => name.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 parameters
                     .iter()
                     .map(Self::text)

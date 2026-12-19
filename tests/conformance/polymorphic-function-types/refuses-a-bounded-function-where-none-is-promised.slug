@@ -1,0 +1,5 @@
+// A function that needs its type parameter to be a record with an `x` cannot
+// be stored where the type promises it works on any type.
+type Anything = {id: fn<T>(T):T}
+val needs_x = fn<T:{x: num}>(p:T):T { p }
+val anything:Anything = {id: needs_x}

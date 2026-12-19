@@ -490,7 +490,8 @@ pub(super) fn check_declaration(
     }
     let actual = check_expression(value, environment, type_parameters)?;
     if let Some((name, signature)) = &callable
-        && let Type::Function(Some(types)) = &actual
+        && let Some(types) =
+            crate::source::environment::function_value_parts(&actual, signature.generic_base)
         && let Some(result) = types.first()
     {
         environment.update_callable_result(name, &signature.identity(), result.clone());

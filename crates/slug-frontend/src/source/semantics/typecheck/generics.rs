@@ -510,6 +510,7 @@ pub(in crate::source) fn instantiate_poly(poly: &Type, expected: &[Type]) -> Opt
         first,
         names,
         signature,
+        bounds,
     } = poly
     else {
         return None;
@@ -531,6 +532,9 @@ pub(in crate::source) fn instantiate_poly(poly: &Type, expected: &[Type]) -> Opt
             slot.insert(from_result.get(&index)?.clone());
         }
     }
+    if !meets_bounds(bounds, *first, &bound) {
+        return None;
+    }
     Some(Type::Function(Some(
         signature
             .iter()
@@ -545,7 +549,10 @@ pub(in crate::source) fn instantiate_poly(poly: &Type, expected: &[Type]) -> Opt
 /// given function's own are inferred from them, as a call infers them.
 pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
     let Type::Poly {
-        signature: wanted, ..
+        first: wanted_first,
+        signature: wanted,
+        bounds: wanted_bounds,
+        ..
     } = expected
     else {
         return false;
@@ -553,14 +560,17 @@ pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
     // The given type's own parameters, apart from the expected type's, which
     // may be numbered alike.
     let apart = crate::source::semantic::POLY_BASE / 2;
-    let (parts, own) = match given {
-        Type::Function(Some(parts)) => {
-            (parts.clone(), crate::source::semantic::own_generics(parts))
-        }
+    let (parts, own, own_bounds) = match given {
+        Type::Function(Some(parts)) => (
+            parts.clone(),
+            crate::source::semantic::own_generics(parts),
+            Vec::new(),
+        ),
         Type::Poly {
             first,
             names,
             signature,
+            bounds,
         } => {
             let renamed = (0..names.0.len())
                 .map(|offset| (first + offset, Type::Generic(apart + offset)))
@@ -571,6 +581,7 @@ pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
                     .map(|part| crate::source::semantic::substitute_known(part, &renamed))
                     .collect(),
                 (apart..apart + names.0.len()).collect(),
+                bounds.clone(),
             )
         }
         _ => return false,
@@ -596,6 +607,21 @@ pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
             slot.insert(value.clone());
         }
     }
+    // The given function's bounds must hold of what its parameters are at,
+    // where each of the expected type's parameters is its bound: all that is
+    // known of it. One with no bound is a type of which nothing is known.
+    let rigid = wanted_bounds
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, bound)| bound.clone().map(|bound| (wanted_first + offset, bound)))
+        .collect::<HashMap<_, _>>();
+    let held = bound
+        .iter()
+        .map(|(index, value)| (*index, substitute_kept(value, &rigid)))
+        .collect::<HashMap<_, _>>();
+    if !meets_bounds(&own_bounds, apart, &held) {
+        return false;
+    }
     let instance = parts
         .iter()
         .map(|part| substitute(part, &bound))
@@ -603,6 +629,31 @@ pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
     // The function it is at those types takes what the type takes, and gives
     // what it gives.
     Type::Function(Some(instance)).is_assignable_to(&Type::Function(Some(wanted.clone())))
+}
+
+/// `value` with the type parameters in `with` replaced and the rest kept.
+fn substitute_kept(value: &Type, with: &HashMap<usize, Type>) -> Type {
+    crate::source::semantic::substitute_known(value, with)
+}
+
+/// Whether each type parameter that has a bound, those of a polymorphic type
+/// from `first`, is at a type that meets it, as a bounded call's argument
+/// must: widened as a literal's type is, and having each field of the bound
+/// at exactly its type. A type of which nothing is known meets none.
+fn meets_bounds(bounds: &[Option<Type>], first: usize, values: &HashMap<usize, Type>) -> bool {
+    bounds.iter().enumerate().all(|(offset, bound)| {
+        let Some(bound) = bound else {
+            return true;
+        };
+        let Some(value) = values.get(&(first + offset)) else {
+            return false;
+        };
+        let value = value.widen_literal_record();
+        // A type parameter of the function around is as its own bound says.
+        let nothing_known = matches!(value, Type::Generic(index)
+            if index >= crate::source::semantic::type_parameters_in_scope());
+        !nothing_known && (holds_unknown(&value) || value.meets_bound(bound))
+    })
 }
 
 /// Pins to itself each type parameter in `parts` that is not among `own`, so
@@ -664,6 +715,7 @@ fn infer_poly(
         first,
         names,
         signature,
+        ..
     } = expected
     else {
         return require_substituted(expected, substitutions, actual, span);

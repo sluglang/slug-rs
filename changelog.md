@@ -30,8 +30,12 @@
   `fn<T>(xs:T):T` is stored where `fn<U>(list<U>):list<U>` is. A polymorphic
   value serves where a function of one type is, at the types that one asks of
   it: `mymap(lists, g.pick)` takes `g.pick` at the element type of `lists`.
-  `as` cannot convert to a polymorphic type, and bounds on its parameters are
-  not supported yet.
+  `as` cannot convert to a polymorphic type. A type parameter may have a
+  bound, `fn<T:{x: num}>(T):T`, with the rules of a function's: the type
+  argument of a call meets it, and a function that asks more of a type
+  parameter than the type does is refused. A declared function with a bound
+  is a polymorphic value of such a type, so it is no longer stored where a
+  type promises it none: before, that compiled and failed at run time.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a

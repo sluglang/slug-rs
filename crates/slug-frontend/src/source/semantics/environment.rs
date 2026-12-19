@@ -331,17 +331,87 @@ impl SemanticBinding {
     }
 }
 
-pub(super) fn function_value_type(signature: &CallableSignature) -> Type {
-    Type::Function(Some(
-        std::iter::once(signature.result.clone())
-            .chain(
+/// A function value's types, result then parameters, as `signature` numbers
+/// its type parameters: a polymorphic value's own, which it numbers apart,
+/// are renumbered to follow the `generic_base` around them.
+pub(super) fn function_value_parts(value: &Type, generic_base: usize) -> Option<Vec<Type>> {
+    match value {
+        Type::Function(Some(types)) => Some(types.clone()),
+        Type::Poly {
+            first,
+            names,
+            signature,
+            ..
+        } => {
+            let renumber = (0..names.0.len())
+                .map(|offset| (first + offset, Type::Generic(generic_base + offset)))
+                .collect();
+            Some(
                 signature
-                    .parameters
                     .iter()
-                    .map(|parameter| parameter.value_type.clone()),
+                    .map(|part| crate::source::semantic::substitute_known(part, &renumber))
+                    .collect(),
             )
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn function_value_type(signature: &CallableSignature) -> Type {
+    let types = std::iter::once(signature.result.clone())
+        .chain(
+            signature
+                .parameters
+                .iter()
+                .map(|parameter| parameter.value_type.clone()),
+        )
+        .collect::<Vec<_>>();
+    let own = signature.generic_base..signature.generic_base + signature.generic_arity;
+    let own_bounds = signature
+        .bounds
+        .iter()
+        .skip(signature.generic_base)
+        .take(signature.generic_arity)
+        .cloned()
+        .collect::<Vec<_>>();
+    // A function with a bound on a type parameter of its own is a value of a
+    // polymorphic type, which says what each must meet; any other, whose type
+    // parameters nothing limits, is the plain function type.
+    if own_bounds.iter().all(Option::is_none) {
+        return Type::Function(Some(types));
+    }
+    let inside = std::cell::Cell::new(crate::source::semantic::POLY_BASE);
+    for part in &types {
+        part.contains_part(&|part| {
+            if let Type::Poly { first, names, .. } = part {
+                inside.set(inside.get().max(first + names.0.len()));
+            }
+            false
+        });
+    }
+    let first = inside.get();
+    let renumber = own
+        .clone()
+        .enumerate()
+        .map(|(offset, index)| (index, Type::Generic(first + offset)))
+        .collect();
+    Type::poly(
+        first,
+        crate::source::semantic::BinderNames(
+            signature
+                .type_parameter_names
+                .iter()
+                .skip(signature.generic_base)
+                .take(signature.generic_arity)
+                .cloned()
+                .collect(),
+        ),
+        types
+            .iter()
+            .map(|part| crate::source::semantic::substitute_known(part, &renumber))
             .collect(),
-    ))
+        own_bounds,
+    )
 }
 
 #[derive(Clone, Debug, Default)]

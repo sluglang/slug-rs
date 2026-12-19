@@ -739,8 +739,8 @@ fn a_function_types_type_parameters_are_checked() {
         "type parameter `T` is repeated",
     );
     refuses(
-        "val f:fn<T:{x: num}>(T):T = 1\n",
-        "a bound on a function type's type parameter is not supported yet",
+        "val f:fn<T:num>(T):T = 1\n",
+        "a type parameter's bound must be a record type, not num",
     );
     // The names are the function's own: one may shadow an enclosing one.
     compiles("val f = fn<T>(t:T, g:fn<T>(T):T):T { t }\n");
@@ -947,4 +947,111 @@ fn a_polymorphic_argument_is_at_the_types_the_other_arguments_and_the_result_giv
         ),
         "expected str, got num",
     );
+}
+
+const SHIFT: &str = concat!(
+    "type S = {shift: fn<T:{x: num}>(T):T}\n",
+    "val s:S = {shift: fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }}\n",
+);
+
+#[test]
+fn a_polymorphic_type_may_bound_its_type_parameters() {
+    // A call keeps the caller's type, and the argument must meet the bound.
+    compiles(&format!(
+        "{SHIFT}val r:{{x: num, y: num}} = s.shift({{x: 1, y: 2}})\n"
+    ));
+    refuses(
+        &format!("{SHIFT}val r = s.shift(5)\n"),
+        "does not meet T's bound {x: num}",
+    );
+    // As one function of one type, at a type that meets it.
+    compiles(&format!(
+        "{SHIFT}val f:fn({{x: num, y: num}}):{{x: num, y: num}} = s.shift\n"
+    ));
+    refuses(
+        &format!("{SHIFT}val f:fn(num):num = s.shift\n"),
+        "expected fn(num):num, got fn<T:{x: num}>(T):T",
+    );
+    // A bound is part of the type, and a bound that is not a record is not
+    // one.
+    refuses(
+        "type S = {id: fn<T:num>(T):T}\nval s:S = {id: fn<T>(x:T):T { x }}\n",
+        "a type parameter's bound must be a record type, not num",
+    );
+}
+
+#[test]
+fn a_function_is_stored_where_a_bounded_type_is_if_it_needs_no_more() {
+    // Less asked of the type parameter, or nothing, is as general.
+    compiles(concat!(
+        "type S = {shift: fn<T:{x: num, y: num}>(T):T}\n",
+        "val s:S = {shift: fn<T:{x: num}>(p:T):T { p }}\n",
+        "val t:S = {shift: fn<T>(p:T):T { p }}\n",
+    ));
+    // More asked is not, and fields are invariant: `x` of `num|nil` is not
+    // `x` of `num`, either way.
+    refuses(
+        concat!(
+            "type S = {shift: fn<T:{x: num}>(T):T}\n",
+            "val s:S = {shift: fn<T:{x: num, y: num}>(p:T):T { p }}\n",
+        ),
+        "must be fn<T:{x: num}>(T):T",
+    );
+    refuses(
+        concat!(
+            "type S = {shift: fn<T:{x: num}>(T):T}\n",
+            "val s:S = {shift: fn<T:{x: num|nil}>(p:T):T { p }}\n",
+        ),
+        "must be fn<T:{x: num}>(T):T",
+    );
+    refuses(
+        concat!(
+            "type S = {shift: fn<T:{x: num|nil}>(T):T}\n",
+            "val s:S = {shift: fn<T:{x: num}>(p:T):T { p }}\n",
+        ),
+        "must be fn<T:{x: num|nil}>(T):T",
+    );
+}
+
+#[test]
+fn a_declared_bounded_function_is_a_polymorphic_value() {
+    // It cannot be stored where a type promises it less.
+    refuses(
+        concat!(
+            "val shift = fn<T:{x: num}>(p:T):T { p }\n",
+            "type G = {id: fn<T>(T):T}\n",
+            "val g:G = {id: shift}\n",
+        ),
+        "must be fn<T>(T):T",
+    );
+    // It can be an argument, at the type its other arguments give.
+    let prelude = concat!(
+        "val mymap = fn<T, U>(vs:list<T>, f:fn(T):U):list<U> { [f(vs[0])] }\n",
+        "val bump = fn<T:{n: num}>(p:T):T { p + {n: p.n + 1} }\n",
+    );
+    compiles(&format!(
+        "{prelude}val ps:list<{{n: num, tag: str}}> = [{{n: 1, tag: \"a\"}}]\nval out:list<{{n: num, tag: str}}> = mymap(ps, bump)\n"
+    ));
+    refuses(
+        &format!(
+            "{prelude}val ps:list<{{tag: str}}> = [{{tag: \"a\"}}]\nval out = mymap(ps, bump)\n"
+        ),
+        "expected",
+    );
+    // A recursive one still gives its result from its body.
+    compiles(concat!(
+        "val count = fn<T:{n: num}>(p:T, k:num) match {\n",
+        "    [_, 0] => p\n",
+        "    [_, _] => recur(p + {n: p.n + 1}, k - 1)\n",
+        "}\n",
+        "val r:{n: num, tag: str} = count({n: 0, tag: \"a\"}, 3)\n",
+    ));
+    // Inside a generic function, the one around keeps its parameter fixed.
+    compiles(concat!(
+        "val outer = fn<A>(a:A):A {\n",
+        "    val inner = fn<T:{n: num}>(p:T, extra:A):T { p }\n",
+        "    val r:{n: num} = inner({n: 1}, a)\n",
+        "    a\n",
+        "}\n",
+    ));
 }

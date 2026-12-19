@@ -36,6 +36,7 @@ fn poly_signature(poly: &Type, scope: &[String]) -> Option<CallableSignature> {
         first,
         names,
         signature,
+        bounds,
     } = poly
     else {
         return None;
@@ -64,7 +65,9 @@ fn poly_signature(poly: &Type, scope: &[String]) -> Option<CallableSignature> {
             .collect(),
         result: result.clone(),
         result_unproven: false,
-        bounds: Vec::new(),
+        bounds: std::iter::repeat_n(None, scope.len())
+            .chain(bounds.iter().cloned())
+            .collect(),
     })
 }
 

@@ -1635,9 +1635,15 @@ a function of one type is expected, at the types that one asks of it: as an
 argument of a generic function, at the types the function's other arguments
 and its expected result give: given `lists`, `mymap(lists, g.pick)` takes
 `g.pick` at the element type of `lists`. `as` cannot convert to a
-polymorphic type, and a bound on its type parameters is not supported yet. At
-run time nothing changes: type parameters are erased, and the value is a
-function. A function type has no
+polymorphic type. A type parameter of one may have a bound, as a function's
+may, `fn<T:{x: num}>(T):T`: a record type that names no type parameter, which
+the type argument of a call meets by having each field it lists at exactly its
+type, so `s.shift({x: 1, y: 2})` keeps its argument's type. A function that
+asks more of a type parameter than the type does, a bound with a field the
+type's lacks, or one of another type, is not stored where it is expected, and
+a declared function with a bound is a polymorphic value of such a type, so it
+is not stored where a type promises it none. At run time nothing changes: type
+parameters are erased, and the value is a function. A function type has no
 parameter names, defaults, or rest parameter, so a call through a value of
 one gives exactly its parameters, positionally: one with another number of
 arguments, or with a named argument, is a compile error, whatever the

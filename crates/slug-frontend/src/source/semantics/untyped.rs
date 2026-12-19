@@ -818,9 +818,13 @@ fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
         | TypeAnnotation::Union(arguments) => arguments.iter().find_map(bare_name),
         TypeAnnotation::Record(fields) => fields.iter().find_map(|(_, field)| bare_name(field)),
         TypeAnnotation::Poly {
-            parameters, result, ..
-        } => parameters
+            names,
+            parameters,
+            result,
+        } => names
             .iter()
+            .filter_map(|(_, bound)| bound.as_ref())
+            .chain(parameters)
             .chain([result.as_ref()])
             .find_map(bare_name),
         TypeAnnotation::Literal(_) | TypeAnnotation::Number(_) => None,
