@@ -627,6 +627,9 @@ struct SemanticRecords {
     /// call's types determine it, which its last value is refined to, as a
     /// list literal to the tuple it makes.
     expected_literal_results: HashMap<SourceSpan, Type>,
+    /// For a function literal where a polymorphic type is expected, that
+    /// type, whose type parameters the literal takes as its own.
+    expected_polys: HashMap<SourceSpan, Type>,
     selected_calls: HashMap<SourceSpan, CallableIdentity>,
     undetermined_calls: HashMap<SourceSpan, (String, String, usize)>,
     /// Whether each call that may skip its callee's entry checks was found
@@ -1539,6 +1542,17 @@ impl Environment {
             .borrow_mut()
             .expected_parameters
             .insert(span, types);
+    }
+
+    /// Records the polymorphic type expected of the function literal at
+    /// `span`.
+    pub(super) fn expect_poly(&self, span: SourceSpan, poly: Type) {
+        self.records.borrow_mut().expected_polys.insert(span, poly);
+    }
+
+    /// The polymorphic type expected of the function literal at `span`.
+    pub(super) fn expected_poly(&self, span: &SourceSpan) -> Option<Type> {
+        self.records.borrow().expected_polys.get(span).cloned()
     }
 
     /// Records the result expected of the function literal at `span`.

@@ -35,7 +35,10 @@
   argument of a call meets it, and a function that asks more of a type
   parameter than the type does is refused. A declared function with a bound
   is a polymorphic value of such a type, so it is no longer stored where a
-  type promises it none: before, that compiled and failed at run time.
+  type promises it none: before, that compiled and failed at run time. A
+  function literal with no parameter types, where a polymorphic type is
+  expected, takes its parameters from it: `{pick: fn(xs) { xs[0] }}` for a
+  `pick:fn<T>(list<T>):T` has `xs:list<T>`, with `T` opaque in the body.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a

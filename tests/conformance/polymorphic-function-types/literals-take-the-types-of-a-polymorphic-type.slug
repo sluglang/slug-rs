@@ -1,0 +1,25 @@
+// A function literal with no parameter types, where a polymorphic type is
+// expected, takes its parameters from it, with the type parameters opaque.
+type Generator = {
+    pick: fn<T>(list<T>):T,
+    shuffle: fn<T>(list<T>):list<T>
+}
+
+val make = fn<A>(seed:A):Generator {
+    {
+        pick: fn(xs) { xs[0] },
+        shuffle: fn(xs) { xs }
+    }
+}
+
+val g = make(0)
+val first_number:num = g.pick([4, 5])
+val first_name:str = g.pick(["a", "b"])
+println(first_number)
+println(first_name)
+println(g.shuffle([1, 2]))
+
+val both = fn(f:fn<T>(list<T>):T, a:list<num>, b:list<str>):[num, str] {
+    [f(a), f(b)]
+}
+println(both(fn(xs) { xs[0] }, [1], ["z"]))

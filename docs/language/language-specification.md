@@ -1642,8 +1642,13 @@ type, so `s.shift({x: 1, y: 2})` keeps its argument's type. A function that
 asks more of a type parameter than the type does, a bound with a field the
 type's lacks, or one of another type, is not stored where it is expected, and
 a declared function with a bound is a polymorphic value of such a type, so it
-is not stored where a type promises it none. At run time nothing changes: type
-parameters are erased, and the value is a function. A function type has no
+is not stored where a type promises it none. A function literal with no
+parameter types, where a polymorphic type is expected, as a record field, an
+argument, or a result, takes its parameters from it and is generic in its type
+parameters, as if it had been written `fn<T>(xs:list<T>) {..}`: `{pick: fn(xs)
+{ xs[0] }}` for a `pick:fn<T>(list<T>):T` has `xs:list<T>`, and the body can do
+with a `T` only what holds of any type, or what the bound says. At run time
+nothing changes: type parameters are erased, and the value is a function. A function type has no
 parameter names, defaults, or rest parameter, so a call through a value of
 one gives exactly its parameters, positionally: one with another number of
 arguments, or with a named argument, is a compile error, whatever the

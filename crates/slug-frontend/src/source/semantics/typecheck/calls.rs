@@ -676,6 +676,9 @@ pub(super) fn expect_function_argument(
         );
     }
     let expected = crate::source::semantic::substitute(&parameter.value_type, &substitutions);
+    if matches!(expected, Type::Poly { .. }) {
+        environment.expect_poly(value.span.clone(), expected.clone());
+    }
     if let Type::Function(Some(types)) = expected
         && let Some((result, parameters)) = types.split_first()
     {

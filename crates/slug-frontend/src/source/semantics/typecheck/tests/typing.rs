@@ -1055,3 +1055,45 @@ fn a_declared_bounded_function_is_a_polymorphic_value() {
         "}\n",
     ));
 }
+
+#[test]
+fn an_unannotated_literal_takes_its_parameters_from_a_polymorphic_type() {
+    // In a record field, with the type parameter opaque in the body.
+    compiles(concat!(
+        "type Gen = {pick: fn<T>(list<T>):T}\n",
+        "val g:Gen = {pick: fn(xs) { xs[0] }}\n",
+        "val a:num = g.pick([1])\n",
+        "val b:str = g.pick([\"a\"])\n",
+    ));
+    // As an argument, as a result, in a list, and inside a generic function.
+    compiles(concat!(
+        "val apply = fn(f:fn<T>(list<T>):T, a:list<num>):num { f(a) }\n",
+        "val r:num = apply(fn(l) { l[0] }, [7])\n",
+        "val mk = fn():fn<T>(list<T>):T { fn(xs) { xs[0] } }\n",
+        "val many:list<fn<T>(list<T>):T> = [fn(xs) { xs[0] }]\n",
+        "val outer = fn<A>(a:A, xs:list<A>):A {\n",
+        "    val h:{pick: fn<T>(list<T>):T} = {pick: fn(ys) { ys[0] }}\n",
+        "    h.pick(xs)\n",
+        "}\n",
+    ));
+    // A bound says what the parameter has.
+    compiles(concat!(
+        "type S = {shift: fn<T:{x: num}>(T):T}\n",
+        "val s:S = {shift: fn(p) { p + {x: p.x + 1} }}\n",
+        "val r:{x: num, y: num} = s.shift({x: 1, y: 2})\n",
+    ));
+    // The parameter is opaque: its body can do nothing with it that holds of
+    // no type, and what it gives must be of the type's result.
+    refuses(
+        "type Gen = {pick: fn<T>(list<T>):T}\nval g:Gen = {pick: fn(xs) { xs[0] + 1 }}\n",
+        "operator `+` does not accept T and num",
+    );
+    refuses(
+        "type Gen = {pick: fn<T>(list<T>):T}\nval g:Gen = {pick: fn(xs) { 1 }}\n",
+        "must be fn<T>(list<T>):T",
+    );
+    refuses(
+        "type Gen = {pick: fn<T>(list<T>):T}\nval g:Gen = {pick: fn(xs) { xs }}\n",
+        "must be fn<T>(list<T>):T",
+    );
+}

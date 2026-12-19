@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "4\na\n[1, 2]\n[1, \"z\"]\n"
+stderr = ""
