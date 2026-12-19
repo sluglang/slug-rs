@@ -15,8 +15,8 @@ export type Generator = {
     below: fn(num):num,
     between: fn(num, num):num,
     float: fn():num,
-    pick: fn(list<any|nil>):any|nil,
-    shuffle: fn(list<any|nil>):list<any|nil>,
+    pick: fn<T>(list<T>):T,
+    shuffle: fn<T>(list<T>):list<T>,
     state: fn():num,
 }
 
@@ -29,8 +29,10 @@ export type Generator = {
  *   from 1 to 2^32.
  * - `between(low, high)`: an integer from `low` to `high` inclusive.
  * - `float()`: a number at least 0 and below 1.
- * - `pick(items)`: one element of a non-empty list.
- * - `shuffle(items)`: a new list with the elements in random order.
+ * - `pick(items)`: one element of a non-empty list, of the list's element
+ *   type.
+ * - `shuffle(items)`: a new list with the elements in random order, of the
+ *   list's type.
  * - `state()`: where the sequence has reached, an integer from 1 to
  *   2^32 - 1. `generator(state)` continues the sequence from there, so a
  *   saved game can store it and pick up exactly where it left off.
@@ -75,7 +77,7 @@ export val generator = fn(seed:num):Generator {
         next() / 4294967296.0
     }
 
-    val pick = fn(items:list<any|nil>):any|nil {
+    val pick = fn<T>(items:list<T>):T {
         if (len(items) == 0) {
             throw Error {type: "random.range", msg: "pick needs a non-empty list"}
         }
@@ -83,8 +85,8 @@ export val generator = fn(seed:num):Generator {
     }
 
     // Fisher-Yates, from the end.
-    val shuffle = fn(items:list<any|nil>):list<any|nil> {
-        val go = fn(i:num, xs:list<any|nil>):list<any|nil> {
+    val shuffle = fn<T>(items:list<T>):list<T> {
+        val go = fn(i:num, xs:list<T>):list<T> {
             if (i < 1) { xs } else {
                 val j = below(i + 1)
                 val swapped = if (i == j) { xs } else {

@@ -39,6 +39,12 @@
   function literal with no parameter types, where a polymorphic type is
   expected, takes its parameters from it: `{pick: fn(xs) { xs[0] }}` for a
   `pick:fn<T>(list<T>):T` has `xs:list<T>`, with `T` opaque in the body.
+- `slug.random`'s `pick` and `shuffle` keep the list's element type:
+  `rng.pick(items)` is an `Item` and `rng.shuffle(items)` a `list<Item>` for a
+  `list<Item>`, where they gave `any|nil` and a bare list and every use
+  needed a conversion. `Generator` is a record of polymorphic functions. A
+  program that converted their results still compiles. A call whose list is
+  `[]` needs the type from somewhere, as `val none:list<str> = r.shuffle([])`.
 - **Breaking:** a module that declares, at its top level, a name one of its
   own `import`s bound is refused, as `duplicate_name` at the second
   declaration: `val people = import(..)` then `export val people = fn..`, or a
