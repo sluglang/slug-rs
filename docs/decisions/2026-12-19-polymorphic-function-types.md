@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted on 2026-12-19; not implemented. The design follows a throwaway
+Accepted on 2026-12-19; stages 0 to 4 are implemented on one branch, not yet
+merged, and the notes under "As implemented" record where the work refined
+this. The design follows a throwaway
 spike, not merged: it showed the approach works, and listed what a real
 version needs, which is what the staging below is. It builds on
 [bounded generics](2026-12-01-bounded-generics.md) and
@@ -66,7 +68,10 @@ in front: `fn<T>(list<T>):T`. A bare `fn`, any function, is unchanged.
   function type change which functions are assignable to which, so they are
   a decision of their own; this one adds none.
 - **The result is required.** `fn(num)` alone is an error that says to add
-  `:type`; a function that gives nothing back is `fn(num):nil`.
+  `:type`; a function that gives nothing back is `fn(num):nil`. The result
+  takes the rest of a union, so `fn(num):num|nil` is a function giving
+  `num|nil`, and a function or nil is `(fn(num):num)|nil`: parentheses group
+  any type.
 - **A type parameter may not be named like a builtin type** (`num`, `str`,
   `list`, and the rest) **or repeated**: `fn<num>(list<num>):num` and
   `fn<T, T>(T):T` are errors.
@@ -87,6 +92,9 @@ failure is a one-line fix:
 `fn<num, num>` is written `fn(num):num` now
 ```
 
+Archives published before the release, which spell types the old way, no
+longer compile; they are re-pinned after it, and the check that builds the
+Crawl archive packs this checkout's clutches instead of the published ones.
 A `fn<T>` with no parenthesis after it is the same error, and says `fn():T`
 for a function returning `T`, or `fn<T>(...)` if a type parameter was meant.
 These errors are there to move programs over and can be removed once they
@@ -193,6 +201,41 @@ here wrong comes back to this record.
 - `Generator`'s annotations in existing programs are unchanged in meaning; the
   type of `pick` and `shuffle` becomes more precise, so a program that cast
   their results still compiles.
+
+## As implemented
+
+What stages 0 to 4 settled that the text above left open, or changed.
+
+- **Numbering.** A generic function literal's type parameters are numbered
+  after those of the functions around it, which are fixed types inside it, and
+  a parameter keeps one index in every scope. A polymorphic type's own
+  parameters are numbered from a base that is one past the highest of any
+  polymorphic type inside it, so a type means the same wherever it is written
+  and two alpha-equivalent types are equal. Names are not part of a type's
+  identity; bounds are.
+- **At least as general** infers the value's parameters from the expected
+  type's, held opaque, with every other type parameter pinned to itself: left
+  free, a function of the enclosing `A` would be taken at `T` and stored.
+  Where a monotype is expected, a polymorphic argument is taken at the types
+  the other arguments and the expected result give, so one that comes before
+  the argument fixing its types is still resolved.
+- **Bounds** are part of a polymorphic type. A bound mentions no type
+  parameter, and a function that asks more of a type parameter than the type
+  does, a field it lacks or one of another type, is refused; fields are
+  invariant, as in bounded generics.
+- **A declared function with a bound is a polymorphic value.** This reverses
+  "never inferred, only written" for that case: its type records its bounds,
+  because otherwise it could be stored where a type promises none and fail at
+  run time. A declared function with none keeps its plain type.
+- **A polymorphic value is a function** everywhere one is: `any`, a union
+  with `nil`, a list's element.
+
+Known limits: a declared generic function stored into a polymorphic field
+from inside another generic function is refused, conservatively; a declared
+generic with no bound still fails where a generic parameter takes it as an
+argument (`map(lists, first)`), as it did before, though the same function
+held in a polymorphic field works; and a function that is less general is a
+plain mismatch, not yet one that names the parameter it lacks.
 
 ## Not decided
 
