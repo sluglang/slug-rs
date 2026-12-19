@@ -59,6 +59,46 @@ pub(in crate::source) fn is_import_callee(callee: &Expr) -> bool {
     matches!(&callee.kind, ExprKind::Name(name) if name == "import")
 }
 
+/// Refuses a top-level declaration of a name an earlier `import` of the
+/// module bound, whether `val people = import(..)` or `val {find} =
+/// import(..)`. The later declaration would replace the import for every use
+/// in the module, or, of a function, join it as an overload that the earlier
+/// uses did not select, and the errors that follow are far from the cause.
+/// `export val word = word` is let be: it binds the name to what it already
+/// is, to export it.
+fn reject_rebound_imports(expressions: &[Expr]) -> Result<(), SourceError> {
+    let mut imported: HashSet<&str> = HashSet::new();
+    for expression in expressions {
+        let ExprKind::Declare { pattern, value, .. } = &expression.kind else {
+            continue;
+        };
+        let mut names = Vec::new();
+        pattern_binding_names(pattern, &mut names);
+        if matches!((pattern, &value.kind), (Pattern::Binding(name), ExprKind::Name(read)) if name == read)
+        {
+            continue;
+        }
+        for name in &names {
+            if imported.contains(name.as_str()) {
+                return Err(SourceError::semantic(
+                    SourceErrorCode::DuplicateName,
+                    format!(
+                        "`{name}` is already bound by an import in this module: a second \
+                         declaration of it would replace the import where the module uses \
+                         it, so rename one of them"
+                    ),
+                    expression.span.clone(),
+                )
+                .with_extent(expression));
+            }
+        }
+        if matches!(&value.kind, ExprKind::Call { callee, .. } if is_import_callee(callee)) {
+            imported.extend(names.iter().map(|name| name.as_str()));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn analyze_expressions(
     expressions: &[Expr],
     imports: ImportSnapshots,
@@ -66,6 +106,7 @@ pub(super) fn analyze_expressions(
     module_name: Option<&str>,
     interface: bool,
 ) -> Result<SemanticAnalysis, SourceError> {
+    reject_rebound_imports(expressions)?;
     // A module's own resource and enum types carry the name it is imported
     // by, as its native resources and enum values do at runtime, so its
     // matches on them agree with an importer's.

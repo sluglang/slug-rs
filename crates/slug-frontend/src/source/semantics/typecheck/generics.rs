@@ -2,6 +2,7 @@
 //! arguments, and inferring its type parameters.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use slug_vm::{CallableIdentity, SourceSpan};
 
@@ -91,11 +92,26 @@ pub(super) fn instantiate_candidate(
                         .get(index)
                         .cloned()
                         .unwrap_or_else(|| format!("T{index}"));
-                    let message = format!(
+                    let mut message = format!(
                         "{} (generic {name} was inferred as {})",
                         error.message,
                         inferred.diagnostic_display()
                     );
+                    // A record written as a value and a record type written
+                    // in an annotation print alike, and are not the same.
+                    if error.expected.is_some()
+                        && error.expected == error.actual
+                        && matches!(inferred, Type::Record { .. })
+                    {
+                        let shown = inferred.diagnostic_display();
+                        let _ = write!(
+                            message,
+                            "; a record written as a value is not the record type an \
+                             annotation writes, though both print as {shown}: give the value \
+                             that type, as `val start:{shown} = ...` or `... as {shown}`, or \
+                             leave the function's result unannotated"
+                        );
+                    }
                     return Err(SourceError {
                         expected: error.expected,
                         actual: error.actual,

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Breaking:** a module that declares, at its top level, a name one of its
+  own `import`s bound is refused, as `duplicate_name` at the second
+  declaration: `val people = import(..)` then `export val people = fn..`, or a
+  destructured `find` and the module's own `find`. Before, it compiled and
+  the earlier uses failed far away, at a use in another file or at run time
+  with no location. Nothing in the repository or in Engineering Adventure did
+  this. A declaration inside a function still shadows an import, and
+  `export val word = word`, which exports an import as it is, is still
+  accepted.
+- A generic call whose starting value is a record literal and whose callback's
+  result is an annotated record type, as `reduce({ok: true}, fn(..):Chain ..)`,
+  says why the two types, which print alike, differ, and how to fix it: give
+  the starting value the type, `val start:Chain = ..`.
 - `slug profile program.slug` profiles a program, in any desktop build, by
   time: a timer samples the call stack, native-tier code included. It writes a
   pprof file (`-o`, `profile.pprof` by default) for `go tool pprof` and the
