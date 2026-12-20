@@ -1,21 +1,23 @@
-# Cryptographic primitives with no system dependencies: an incremental
-# SHA-256, for naming data by what it holds, and BIP-340 Schnorr signature
-# verification over secp256k1, by bitcoin-core's libsecp256k1, vendored in
-# native/vendor (see VENDOR.md).
+# Cryptographic primitives: an incremental SHA-256, for naming data by what it
+# holds; BIP-340 Schnorr signature verification over secp256k1, by
+# bitcoin-core's libsecp256k1, vendored in native/vendor (see VENDOR.md); and
+# Argon2id password hashing, by RustCrypto's argon2 crate in native/argon2-rs,
+# whose own lockfile `cargo deny` reads.
 name = "slug-crypto"
 version = "0.9.0"
 
 [modules]
 "slug.crypto.hash" = { source = "modules/hash.slug" }
 "slug.crypto.schnorr" = { source = "modules/schnorr.slug" }
+"slug.crypto.argon2" = { source = "modules/argon2.slug" }
 
 [tests]
-files = ["tests/hash.slug", "tests/schnorr.slug"]
+files = ["tests/hash.slug", "tests/schnorr.slug", "tests/argon2.slug"]
 
 [native]
-profile = "core"
-headers = ["native/source/slug_crypto_hash.h", "native/source/slug_crypto_schnorr.h"]
-sources = ["native/source/hash.c", "native/source/schnorr.c"]
+profile = "events"
+headers = ["native/source/slug_crypto_hash.h", "native/source/slug_crypto_schnorr.h", "native/source/slug_crypto_argon2.h"]
+sources = ["native/source/hash.c", "native/source/schnorr.c", "native/source/argon2.c"]
 
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_crypto.dylib"
@@ -23,6 +25,13 @@ sources = ["native/source/hash.c", "native/source/schnorr.c"]
 "linux-aarch64" = "native/linux-aarch64/libslug_crypto.so"
 "linux-x86_64" = "native/linux-x86_64/libslug_crypto.so"
 "windows-x86_64" = "native/windows-x86_64/slug_crypto.dll"
+
+[native.link_args]
+"macos-aarch64" = ["native/macos-aarch64/libslug_argon2_rs.a"]
+"macos-x86_64" = ["native/macos-x86_64/libslug_argon2_rs.a"]
+"linux-aarch64" = ["native/linux-aarch64/libslug_argon2_rs.a", "-lpthread", "-ldl"]
+"linux-x86_64" = ["native/linux-x86_64/libslug_argon2_rs.a", "-lpthread", "-ldl"]
+"windows-x86_64" = ["native/windows-x86_64/slug_argon2_rs.lib", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lkernel32", "-ldbghelp"]
 
 [native.resources."slug.crypto.hash".Sha256]
 type = "slug_hash_sha256"
@@ -38,4 +47,10 @@ ofRaw = { symbol = "slug_hash_sha256_of", signature = "(bytes data, out bytes di
 [native.functions."slug.crypto.schnorr"]
 verifyRaw = { symbol = "slug_schnorr_verify", signature = "(bytes publicKey, bytes message, bytes signature) -> bool", thread_safe = true }
 
+[native.functions."slug.crypto.argon2"]
+hashRaw = { symbol = "slug_argon2_hash_start", signature = "(bytes password, bytes salt, bytes secret, i64 memory_kib, i64 passes, i64 lanes, producer reply) -> i32" }
+verifyRaw = { symbol = "slug_argon2_verify_start", signature = "(bytes password, bytes encoded, bytes secret, producer reply) -> i32" }
+
 [dependencies.slug-core]
+
+[dependencies.slug-random-secure]

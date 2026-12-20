@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed.
+Accepted (2026-12-20), implemented. The Argon2 comes from a Rust crate, not vendored C.
 
 ## Context
 
@@ -96,37 +96,50 @@ and `slug.net.tcp` do.
   `profile = "events"`, where `slug-crypto` is `core`: no firmware build uses
   `slug-crypto`, and producers are unavailable on embedded targets.
 - **Concurrency is bounded.** Each call holds its memory, so a pool of worker
-  threads, one for each processor (at least one), serves a queue: a server taking
+  threads, one for each processor (at least one and at most eight), serves a queue: a server taking
   many logins at once does not hold `memory × logins`. A call waits its turn
   without holding memory.
 - **A cancelled call finishes and is discarded.** Argon2 cannot be interrupted
   part way; the worker completes the call, drops the result, and frees its
   memory.
-- **The Argon2 reference implementation is vendored,** from
-  `P-H-C/phc-winner-argon2` (CC0 and Apache 2.0), as libsecp256k1 is: its
-  portable `ref.c`, `core.c`, `argon2.c`, `encoding.c` and BLAKE2b, built as one
-  translation unit with `ARGON2_NO_THREADS`, unchanged and with a `VENDOR.md`. The
-  PHC encoding and the constant-time verify are its own. It is chosen over a Rust
-  crate because it is the competition's reference, widely reviewed and packaged,
-  and a Rust clutch needs a build path no clutch has.
-- **Vendored code is watched, not remembered.** Each `VENDOR.md` gives its
-  upstream, tag and commit in a form a script reads. A scheduled CI job compares
-  each pin with the upstream's newest release and its newest commit on the
-  default branch, and with GitHub's security advisories for that repository, and
-  opens an issue naming the difference. It covers libsecp256k1 as well, and later
-  raylib and miniaudio, which `deny.toml` says nothing watches. An issue is a
-  prompt, not an update: a person reads the change and updates the copy. A new
-  vendored library is added to the job when it is vendored.
-- **The native functions** are two: `hashRaw(password, salt, memory, passes,
-  lanes, reply)` and `verifyRaw(password, encoded, reply)`. Each replies a list
-  into the sink: a status first, then the encoded string or the match.
+- **The Argon2 is RustCrypto's `argon2` crate, not vendored C.** The reference C
+  implementation has had no commit since June 2021 and no release since July 2019,
+  so a security fix would not arrive, and a monitor of its pins would have nothing
+  to report. A maintained crate is watched by the tool the repository already
+  runs: `cargo deny` reads its lockfile and checks the RustSec advisories, and a
+  dependency bot proposes the update. Both are wanted here, since fixes to
+  cryptographic code are found, and must be applied, faster than they were.
+- **It is built as a static library and linked into the clutch's C shim,** by the
+  `native/stage-prerequisites.sh` hook that `slug-arcade` and `slug-db-sqlite`
+  already use to build raylib and SQLite first. A small crate under the clutch,
+  `native/argon2-rs`, depends on `argon2` with default features off and exports
+  two `extern "C"` functions; its `Cargo.lock` is committed. The crate does the
+  hash, the PHC string, the constant-time comparison, and the worker pool, in
+  Rust's standard library, so no thread code is written for each platform. It
+  hands each result to a callback, and the C shim, which is the only C, sends it
+  through the producer.
+- **The lockfile is watched.** `deny.toml`, which reads both existing lockfiles,
+  reads this one too, and the dependency bot is pointed at the crate's directory.
+  Its advisories fail CI as the others do. The vendored C libraries that no
+  lockfile names (libsecp256k1, raylib, miniaudio) are not covered by this; a
+  separate monitor of their pins is its own work.
+- **A pinned version is not a current one.** A lockfile holds a version until
+  someone updates it, so the update proposals are reviewed on a schedule, not
+  left open; and a release that fixes an advisory is cut to take it, with the
+  clutch's version raised so a project that pins it can move.
+- **The native functions** are two: `hashRaw(password, salt, secret, memory,
+  passes, lanes, reply)` and `verifyRaw(password, encoded, secret, reply)`. Each
+  replies a list into the sink: a status first, then the encoded string or the
+  match.
 
 ## Consequences
 
-- `slug-crypto` gains a module, a vendored library, a dependency on
-  `slug-random-secure`, and the `events` profile. The publish script lists
-  `slug-random-secure` before it, the five platform libraries are rebuilt, and the
-  archive grows by the library's size, tens of kilobytes.
+- `slug-crypto` gains a module, a Rust crate built into its library, a dependency
+  on `slug-random-secure`, and the `events` profile. The publish script lists
+  `slug-random-secure` before it, the five platform libraries are rebuilt with
+  `cargo` on every platform that stages them, and the archive grows by the crate's
+  size. This is the first clutch whose native code is partly Rust; the hook is
+  the same one the C-library clutches use.
 - A server must not call `hash` in a place that cannot park, such as a `defer`
   during cancellation. The README says so.
 - `hash` and `verify` cost what their parameters say; `verify` of a hostile
@@ -147,6 +160,16 @@ took the same time as one. Eight at once took 225 ms and 32 at once 789 ms, abou
 where a pool of 8 holds 512 MiB. A small server is likely 2 to 3 times slower.
 The defaults stay.
 
+## Implementation
+
+Built in `clutch/slug-crypto.clutch`: `modules/argon2.slug`, `native/source/argon2.c`
+and `slug_crypto_argon2.h`, and the crate in `native/argon2-rs`, which builds the
+static library `native/stage-prerequisites.sh` leaves for the shim. It matches the
+RFC 9106 test vector (with a secret and associated data) in the crate's own tests;
+the clutch's tests check passwords against hashes made by OpenSSL's Argon2id, with
+and without a secret; the `cargo deny` advisories and sources checks pass on the
+lockfile. The Windows build is the one platform not run locally.
+
 ## Migration
 
 None. A program that kept a shared key can hash each password on its next login.
@@ -156,13 +179,15 @@ None. A program that kept a shared key can hash each password on its next login.
 - **The bounds,** and whether the defaults should move to OWASP's lighter 19 MiB
   and 2 passes; they are set from the RFC, to be checked against the measured
   cost on a small server before release.
-- **The upstream's pace.** The reference repository tags releases rarely, so the
-  job watches its commits and advisories too. Whether that is enough to catch a
-  fix is judged after the first months of issues.
+- **Windows.** The clutches' C compiler there is clang, which links for MSVC, so
+  the crate is built for the host's MSVC target and linked as a `.lib`. A first
+  attempt at the GNU target did not link; the system libraries the MSVC link needs
+  are found in CI.
+- **The crate's audit state.** Not confirmed. Its source has 14 `unsafe` uses, in
+  the code that lets parallel lanes share one buffer, with undocumented blocks
+  linted against; the default of one lane does not use them in parallel. Its
+  tree is 14 crates, all MIT or Apache-2.0, none of them a system library.
 - **Post-quantum primitives** (ML-KEM, ML-DSA, SLH-DSA) are not part of this
   record. Nothing needs them yet; they get their own record when a program does.
-- **A pool, or a thread for each call,** is the simpler of the two; the pool is
-  chosen here for its bound on memory, and the spike may show a queue is not
-  worth its code.
 - **Cancellation,** if a program hashes in a task it often cancels, a
   chunked implementation could stop sooner. Not built.

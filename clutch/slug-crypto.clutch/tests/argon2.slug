@@ -1,0 +1,105 @@
+val argon2 = import("slug.crypto.argon2")
+val {startsWith, toBytes} = import("slug.string")
+val {assertEqual, assertTrue, assertFalse, assertThrows} = import("slug.test")
+val {map, range} = import("slug.std")
+val {await} = import("slug.channel")
+
+// A small, fast setting for the tests; the defaults are 64 MiB.
+val FAST = {memoryKiB: 8192, passes: 2}
+
+// Made by OpenSSL's Argon2id, an independent implementation: the password
+// "password", the salt "somesalt", 4096 KiB, 2 passes, 1 lane, and with the
+// secret "pepper".
+val OPENSSL = "\$argon2id\$v=19\$m=4096,t=2,p=1\$c29tZXNhbHQ\$jacJHQ+PoBstB/ZoVNk8re3s1yzVABZujceGiwVNJnk"
+val OPENSSL_PEPPERED = "\$argon2id\$v=19\$m=4096,t=2,p=1\$c29tZXNhbHQ\$/+7kNiqFfR/7BYnsfSmIcx6cSaox1eGAyCLj2TRaZz4"
+
+@test
+val aHashIsAPhcStringThatVerifies = fn() {
+    val stored = argon2.hash("hunter2", FAST)
+    assertTrue(startsWith(stored, "\$argon2id\$v=19\$m=8192,t=2,p=1\$"))
+    assertTrue(argon2.verify("hunter2", stored))
+    assertFalse(argon2.verify("hunter3", stored))
+    assertFalse(argon2.verify("", stored))
+}
+
+@test
+val eachHashHasItsOwnSalt = fn() {
+    assertTrue(argon2.hash("same", FAST) != argon2.hash("same", FAST))
+}
+
+@test
+val itAgreesWithAnIndependentImplementation = fn() {
+    assertTrue(argon2.verify("password", OPENSSL))
+    assertFalse(argon2.verify("Password", OPENSSL))
+    assertTrue(argon2.verify("password", OPENSSL_PEPPERED, {secret: "pepper"}))
+    assertFalse(argon2.verify("password", OPENSSL_PEPPERED))
+    assertFalse(argon2.verify("password", OPENSSL_PEPPERED, {secret: "other"}))
+}
+
+@test
+val aSecretIsAPepperThatMustMatch = fn() {
+    val stored = argon2.hash("pw", {memoryKiB: 8192, passes: 2, secret: "pepper"})
+    assertTrue(argon2.verify("pw", stored, {secret: "pepper"}))
+    assertTrue(argon2.verify("pw", stored, {secret: toBytes("pepper")}))
+    assertFalse(argon2.verify("pw", stored))
+    assertFalse(argon2.verify("pw", stored, {secret: "other"}))
+}
+
+@test
+val bytesAndTextAreTheSamePassword = fn() {
+    val stored = argon2.hash("héllo", FAST)
+    assertTrue(argon2.verify(toBytes("héllo"), stored))
+    val withNul = argon2.hash(0x"610062", FAST)
+    assertTrue(argon2.verify(0x"610062", withNul))
+    assertFalse(argon2.verify(0x"61", withNul))
+}
+
+@test
+val parametersOutOfRangeAreRefused = fn() {
+    assertThrows(fn() { argon2.hash("pw", {memoryKiB: 7}) })
+    assertThrows(fn() { argon2.hash("pw", {memoryKiB: 1048577}) })
+    assertThrows(fn() { argon2.hash("pw", {passes: 0}) })
+    assertThrows(fn() { argon2.hash("pw", {passes: 101}) })
+    assertThrows(fn() { argon2.hash("pw", {lanes: 17}) })
+    assertThrows(fn() { argon2.hash("pw", {memoryKiB: 8, lanes: 2}) })
+    assertThrows(fn() { argon2.hash("pw", {passes: 1.5}) })
+    assertThrows(fn() { argon2.hash("pw", {secret: "this secret is longer than thirty-two bytes"}) })
+}
+
+@test
+val aStoredValueThatIsNotArgon2idOrAsksForTooMuchIsLoud = fn() {
+    assertThrows(fn() { argon2.verify("pw", "not a hash") })
+    assertThrows(fn() { argon2.verify("pw", "") })
+    assertThrows(fn() { argon2.verify("pw", "\$argon2i\$v=19\$m=4096,t=2,p=1\$c29tZXNhbHQ\$jacJHQ+PoBstB/ZoVNk8re3s1yzVABZujceGiwVNJnk") })
+    // 4 GiB: over the bound, and refused before any memory is asked for.
+    assertThrows(fn() { argon2.verify("pw", "\$argon2id\$v=19\$m=4194304,t=2,p=1\$c29tZXNhbHQ\$jacJHQ+PoBstB/ZoVNk8re3s1yzVABZujceGiwVNJnk") })
+}
+
+@test
+val needsRehashComparesWithWhatIsAskedFor = fn() {
+    val stored = argon2.hash("pw", FAST)
+    assertFalse(argon2.needsRehash(stored, FAST))
+    assertFalse(argon2.needsRehash(stored, {memoryKiB: 4096, passes: 1}))
+    assertTrue(argon2.needsRehash(stored, {memoryKiB: 16384, passes: 2}))
+    assertTrue(argon2.needsRehash(stored, {memoryKiB: 8192, passes: 3}))
+    assertTrue(argon2.needsRehash(stored, {memoryKiB: 8192, passes: 2, lanes: 2}))
+    // The defaults are stronger than FAST.
+    assertTrue(argon2.needsRehash(stored))
+    assertThrows(fn() { argon2.needsRehash("garbage") })
+}
+
+@test
+val manyHashesAtOnceAllAnswerWithoutBlockingOtherTasks = fn() {
+    val results = nursery {
+        val hashOne = fn(i:num):str { argon2.hash("password${i}", FAST) }
+        val tasks = map(range(12), fn(i) {
+            val task = spawn { hashOne(i) }
+            task
+        })
+        map(tasks, fn(task) { await(task) })
+    }
+    assertEqual(len(results), 12)
+    assertTrue(results[3] != results[4])
+    assertTrue(argon2.verify("password3", results[3]))
+    assertFalse(argon2.verify("password3", results[4]))
+}
