@@ -23,7 +23,7 @@ export val hasKey = fn<K, V>(m:map<K, V>, k:K):bool {
  */
 @testWith([1], 1, [[1, 2]], [1, 2])
 export val must = fn<T>(value:T|nil, message:str = "expected a value, got nil"):T {
-    if (value == nil) { throw Error {type: "must", msg: message} }
+    if (value == nil) { throw Error(type = "must", msg = message) }
     value
 }
 
@@ -295,7 +295,7 @@ export val orElse = fn<T, E>(result:Result<T, E>, recover:fn(E):T):T {
  * the value of `result` when it is `Ok`; when it is `Error`, throws what
  * `toError` returns, given the error, usually an `Error`.
  *
- *     val db = store.open(path) /> orThrow(fn(e) { Error {type: "store", msg: describe(e)} })
+ *     val db = store.open(path) /> orThrow(fn(e) { Error(type = "store", msg = describe(e)) })
  */
 export val orThrow = fn<T, E>(result:Result<T, E>, toError:fn(E):any):T {
 	match result {

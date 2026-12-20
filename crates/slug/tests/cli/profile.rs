@@ -97,7 +97,7 @@ fn a_profile_accounts_for_the_run_and_leaves_the_output_alone() {
 fn an_uncaught_error_still_leaves_a_profile() {
     let source = "val work = fn(n:num):num {\n\
         if (n == 0) {\n\
-            throw Error {type: \"boom\", msg: \"late\"}\n\
+            throw Error(type = \"boom\", msg = \"late\")\n\
         } else {\n\
             work(n - 1)\n\
         }\n\

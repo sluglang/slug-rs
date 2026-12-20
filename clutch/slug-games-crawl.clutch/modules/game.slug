@@ -323,7 +323,7 @@ val savePlayer = fn(id:str, p:Player) {
 // The record of the player with `id`, who has joined.
 val recordOf = fn(id:str):Player {
     val p = players[id]
-    if (p == nil) { throw Error {type: "crawl.player", msg: "no player " + id} }
+    if (p == nil) { throw Error(type = "crawl.player", msg = "no player " + id) }
     p
 }
 
@@ -373,7 +373,7 @@ val floorDiv = fn(a:num, b:num):num {
 // The chunk the acting player is in.
 val site = fn():level.Chunk {
     val lv = levels[playerKey()]
-    if (lv == nil) { throw Error {type: "crawl.unmade", msg: "chunk " + playerKey() + " is not made yet"} }
+    if (lv == nil) { throw Error(type = "crawl.unmade", msg = "chunk " + playerKey() + " is not made yet") }
     lv
 }
 
@@ -1434,7 +1434,7 @@ val chunk = fn(cx:num, cy:num, depth:num):level.Chunk {
         {
             // A fork cannot add to the world: `sightsOf` leaves the looking
             // to the world's task, which can.
-            if (noted != nil) { throw Error {type: "crawl.unmade", msg: "chunk " + key + " is not made yet"} }
+            if (noted != nil) { throw Error(type = "crawl.unmade", msg = "chunk " + key + " is not made yet") }
             val plain = level.generate(world.seed, cx, cy, depth, world.size ?? 0)
             val s = settlementAt(cx, cy, depth)
             val built = if (s != nil) { town.build(world.seed, plain, s) } else { underRuin(plain, cx, cy, depth) }
@@ -2879,7 +2879,7 @@ val deal = fn(c:level.Character, act:Act) {
 // what choosing it does as `act`, with the menu's title.
 val menuOf = fn():Shown {
     val m = player.menu
-    if (m == nil) { throw Error {type: "crawl.menu", msg: "no menu is open"} }
+    if (m == nil) { throw Error(type = "crawl.menu", msg = "no menu is open") }
     val at = m.character
     if (at != nil) { return characterMenu((site().characters ?? [])[at], m.page) }
     val name = recordOf(m.with ?? "").name

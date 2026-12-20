@@ -21,7 +21,7 @@ foreign fromHexRaw = fn(text:str):[num, bytes|nil]
 // search, so that finding something costs one comparison.
 val missing = fn(at:num, name:str):nil {
     if (at == -1) { return nil }
-    throw Error {type: "bytes.range", msg: name + " requires from between 0 and the length of the bytes"}
+    throw Error(type = "bytes.range", msg = name + " requires from between 0 and the length of the bytes")
 }
 
 /**
@@ -72,7 +72,7 @@ val HEX_NO_MEMORY = -2
 val HEX_ODD = -3
 
 val outOfMemory = fn(work:str) {
-    throw Error {type: "native.alloc", msg: "cannot $work: out of memory"}
+    throw Error(type = "native.alloc", msg = "cannot $work: out of memory")
 }
 
 /**
@@ -106,7 +106,7 @@ export val fromHex = fn(text:str):bytes {
     match fromHexRaw(text) {
         [status, data] if status == HEX_OK => data ?? 0x""
         [status, _] if status == HEX_NO_MEMORY => outOfMemory("read hexadecimal")
-        [status, _] if status == HEX_ODD => throw Error {type: "bytes.hex", msg: "fromHex needs two digits a byte, not an odd number"}
-        [at, _] => throw Error {type: "bytes.hex", msg: "fromHex found a character that is not a hexadecimal digit at byte $at"}
+        [status, _] if status == HEX_ODD => throw Error(type = "bytes.hex", msg = "fromHex needs two digits a byte, not an odd number")
+        [at, _] => throw Error(type = "bytes.hex", msg = "fromHex found a character that is not a hexadecimal digit at byte $at")
     }
 }

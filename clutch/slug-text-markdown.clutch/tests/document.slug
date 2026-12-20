@@ -3,7 +3,7 @@ val {assertEqual, assertThrows, assertTrue} = import("slug.test")
 val {map, range, times} = import("slug.std")
 
 val sourceOf = fn(source:str, span:md.Span|nil):str {
-    if (span == nil) { throw Error {type: "test.failure", msg: "missing source span"} }
+    if (span == nil) { throw Error(type = "test.failure", msg = "missing source span") }
     source[span.start.offset:span.end.offset]
 }
 
@@ -104,7 +104,7 @@ export val postOrderDoesNotRevisitReplacements = fn() {
     assertEqual(seen, ["one", "paragraph"])
     assertEqual(md.render(updated), "<p><strong>two</strong></p>\n")
     assertEqual(md.toText(original), "one")
-    assertThrows(fn() { md.transform(original, fn(n:md.Node):md.Node { throw Error {type: "rewrite.failed", msg: "no"} }) }, "rewrite.failed")
+    assertThrows(fn() { md.transform(original, fn(n:md.Node):md.Node { throw Error(type = "rewrite.failed", msg = "no") }) }, "rewrite.failed")
 }
 
 @test

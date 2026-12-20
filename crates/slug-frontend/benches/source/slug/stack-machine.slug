@@ -81,7 +81,7 @@ val arithmetic = fn(op:str, a:num, b:num):num {
         "lt" => if (a < b) { 1 } else { 0 }
         "eq" => if (a == b) { 1 } else { 0 }
         "ne" => if (a == b) { 0 } else { 1 }
-        _ => throw Error { type: "machine", msg: "unknown operation $op" }
+        _ => throw Error( type = "machine", msg = "unknown operation $op" )
     }
 }
 

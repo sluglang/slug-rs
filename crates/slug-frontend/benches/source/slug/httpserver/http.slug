@@ -63,13 +63,13 @@ type Answer = {status: num, headers: map<str, any|nil>|nil, body: str|bytes|nil}
 // Ends the request with a `status` response, after which the connection
 // closes.
 val reject = fn(status:num) {
-    throw Error {type: "http.reject", msg: "the request is rejected", data: {status: status}}
+    throw Error(type = "http.reject", msg = "the request is rejected", data = {status: status})
 }
 
 // Ends the connection without a response: the client went away, or stayed
 // idle too long.
 val gone = fn() {
-    throw Error {type: "http.closed", msg: "the connection is closed"}
+    throw Error(type = "http.closed", msg = "the connection is closed")
 }
 
 // --- Text ----------------------------------------------------------------------

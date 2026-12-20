@@ -4,7 +4,8 @@
 use slug_frontend::builtin_contract_mismatches;
 use slug_vm::{NativeArity, NativeCall, NativeFunction, NativeModule, NativeStatus};
 
-const ERROR: &str = "export type Error = {| type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil |}\n";
+const ERROR: &str =
+    "export type Error = {| type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil |}\n";
 
 fn returns_nil(call: &mut NativeCall<'_>) -> NativeStatus {
     call.return_value(slug_vm::NativeOwnedValue::nil())

@@ -61,7 +61,6 @@ impl StructSchema {
     pub(crate) fn same(a: &Rc<Self>, b: &Rc<Self>) -> bool {
         Rc::ptr_eq(a, b)
     }
-
 }
 
 #[derive(Clone, Debug)]

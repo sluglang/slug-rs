@@ -20,7 +20,7 @@ val text = fn(inputs:any|nil, name:str):str { input(inputs, name) as str }
 val sleep = fn(ms:num) { select { after ms } }
 val value = fn(v:any|nil):fn(any|nil):any|nil { fn(inputs:any|nil):any|nil { v } }
 val fails = fn(message:str):fn(any|nil):any|nil {
-    fn(inputs:any|nil):any|nil { throw Error { type: "test", msg: message } }
+    fn(inputs:any|nil):any|nil { throw Error(type = "test", msg = message) }
 }
 var problems:list<list<any|nil>> = []
 val expect = fn(label:str, actual:any|nil, wanted:any|nil) {
@@ -362,7 +362,7 @@ case("run-retries-succeed", '''
 var calls = 0
 val flaky = fn(inputs:any|nil):any|nil {
     calls = calls + 1
-    if (calls < 3) { throw Error { type: "test", msg: "attempt $calls" } }
+    if (calls < 3) { throw Error(type = "test", msg = "attempt $calls") }
     "steady"
 }
 val results = jobs.run([J { name: "flaky", action: flaky, retries: 5 }])
@@ -374,7 +374,7 @@ case("run-retries-exhausted", '''
 var calls = 0
 val broken = fn(inputs:any|nil):any|nil {
     calls = calls + 1
-    throw Error { type: "test", msg: "attempt $calls" }
+    throw Error(type = "test", msg = "attempt $calls")
 }
 val list = [J { name: "broken", action: broken, retries: 2 }, J { name: "next", deps: ["broken"], action: value(1) }]
 val results = jobs.run(list)
@@ -391,7 +391,7 @@ val list = [
     J { name: "use", deps: ["src"], retries: 1, action: fn(inputs:any|nil):any|nil {
         seen = seen :+ inputs
         calls = calls + 1
-        if (calls == 1) { throw Error { type: "test", msg: "first" } }
+        if (calls == 1) { throw Error(type = "test", msg = "first") }
         number(inputs, "src")
     } },
 ]
@@ -447,7 +447,7 @@ finish()
 ''', seconds=10)
 case("run-timeout-abandoned-failure-is-contained", '''
 val list = [
-    J { name: "slow-fail", timeout: 30, action: fn(inputs:any|nil):any|nil { sleep(150); throw Error { type: "test", msg: "late" } } },
+    J { name: "slow-fail", timeout: 30, action: fn(inputs:any|nil):any|nil { sleep(150); throw Error(type = "test", msg = "late") } },
     J { name: "neighbour", action: tracked("neighbour", 250, "fine") },
 ]
 val results = jobs.run(list)

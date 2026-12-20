@@ -87,7 +87,7 @@ val sortHandlesNilElements = fn() {
 
 @test
 val sortSkipsUnnecessaryCallbacksAndPropagatesErrors = fn() {
-    val fail = fn(a:num, b:num):never { throw Error {type: "test.sort", msg: "comparator failed"} }
+    val fail = fn(a:num, b:num):never { throw Error(type = "test.sort", msg = "comparator failed") }
     assertEqual(sort([], fail), [])
     assertEqual(sort([1], fail), [1])
     assertThrows(fn() { sort([2, 1], fail) }, "test.sort")
@@ -123,7 +123,7 @@ val orElseRecoversOnlyFromAnError = fn() {
 
 @test
 val orThrowThrowsWhatTheErrorBecomes = fn() {
-    val toError = fn(error:str) { Error {type: "test.result", msg: error} }
+    val toError = fn(error:str) { Error(type = "test.result", msg = error) }
     assertEqual(parsed /> orThrow(toError), 3)
     assertThrows(fn() { failed /> orThrow(toError) }, "test.result")
 }

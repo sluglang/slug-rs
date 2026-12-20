@@ -14,7 +14,7 @@ val onWindows = match process.run(["cmd.exe", "/c", "exit 0"]) {
 val shell = fn(script:str):process.Output {
     match process.run(["sh", "-c", script]) {
         {value}: Result.Ok => value
-        {error}: Result.Error => throw Error {type: "test", msg: "the script failed: ${error}"}
+        {error}: Result.Error => throw Error(type = "test", msg = "the script failed: ${error}")
     }
 }
 
@@ -37,7 +37,7 @@ val withStandIns = fn(scripts:map<str, str>, work:fn(str):any|nil) {
 
 val failure = fn(result:Result<bytes, fetch.FetchError>):fetch.FetchError {
     match result {
-        {value}: Result.Ok => throw Error {type: "test", msg: "the fetch gave ${value}"}
+        {value}: Result.Ok => throw Error(type = "test", msg = "the fetch gave ${value}")
         {error}: Result.Error => error
     }
 }
@@ -45,7 +45,7 @@ val failure = fn(result:Result<bytes, fetch.FetchError>):fetch.FetchError {
 val body = fn(result:Result<bytes, fetch.FetchError>):bytes {
     match result {
         {value}: Result.Ok => value
-        {error}: Result.Error => throw Error {type: "test", msg: "the fetch failed: ${error}"}
+        {error}: Result.Error => throw Error(type = "test", msg = "the fetch failed: ${error}")
     }
 }
 
@@ -144,9 +144,9 @@ val aRefusedConnectionIsAFailure = fn() {
         {error}: Result.Error => match error {
             {exit}: fetch.FetchError.Failed => assertEqual(exit, 7)
             fetch.FetchError.TimedOut => nil
-            other => throw Error {type: "test", msg: "unexpected ${other}"}
+            other => throw Error(type = "test", msg = "unexpected ${other}")
         }
-        _ => throw Error {type: "test", msg: "the fetch succeeded"}
+        _ => throw Error(type = "test", msg = "the fetch succeeded")
     }
 }
 
@@ -160,7 +160,7 @@ val theRealCurlFetchesFromALocalServer = fn() {
             val made = python("import tempfile,sys;d=tempfile.mkdtemp();open(d+'/hello.txt','w').write('hello');print(d)")
             val directory = match made {
                 {value}: Result.Ok => trim(fromBytes(value.stdout))
-                {error}: Result.Error => throw Error {type: "test", msg: "no directory: ${error}"}
+                {error}: Result.Error => throw Error(type = "test", msg = "no directory: ${error}")
             }
             defer python("import shutil,sys;shutil.rmtree(sys.argv[1])", [directory])
             val url = "http://127.0.0.1:" + port

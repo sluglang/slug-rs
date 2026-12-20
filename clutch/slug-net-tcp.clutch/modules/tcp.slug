@@ -53,7 +53,7 @@ val fail = fn(status:num, detail:num) {
         3 => "net.timeout"
         _ => "net.error"
     }
-    throw Error {type: type, msg: messageRaw(status, detail)}
+    throw Error(type = type, msg = messageRaw(status, detail))
 }
 
 // A connection over `handle`, with a reader filling its chunk channel and a
@@ -83,7 +83,7 @@ val made = fn<H>(status:num, handle:H|nil, detail:num):H {
 
 val requirePort = fn(port:num) {
     if (int(port) != port || port < 0 || port > 65535) {
-        throw Error {type: "net.address", msg: "a port is an integer from 0 to 65535"}
+        throw Error(type = "net.address", msg = "a port is an integer from 0 to 65535")
     }
 }
 
@@ -146,7 +146,7 @@ export val accept = fn(listener:Listener, timeout:num|nil = nil):Connection|nil 
         // A fatal accept error, as -errno; the channel closes after it.
         code:num => fail(4, -code)
         // The timer's "timeout".
-        _ => throw Error {type: "net.timeout", msg: "no connection arrived in time"}
+        _ => throw Error(type = "net.timeout", msg = "no connection arrived in time")
     }
 }
 
@@ -188,7 +188,7 @@ export val read = fn(connection:Connection, timeout:num|nil = nil):bytes|nil {
         // A failed receive, as its errno; the channel closes after it.
         error:num => fail(4, error)
         // The timer's "timeout".
-        _ => throw Error {type: "net.timeout", msg: "nothing arrived in time"}
+        _ => throw Error(type = "net.timeout", msg = "nothing arrived in time")
     }
 }
 
@@ -208,7 +208,7 @@ val waitForSpace = fn(connection:Connection) {
     match waitWritableRaw(connection.handle) {
         [0, queued, _] => if (queued > writeLimit) {
             if (select { recv connection.writable } == 1) {
-                throw Error {type: "net.timeout", msg: "the peer took nothing in time"}
+                throw Error(type = "net.timeout", msg = "the peer took nothing in time")
             }
             recur(connection)
         }
@@ -241,7 +241,7 @@ export val write = fn(connection:Connection, data:bytes|str):nil {
  */
 export val setWriteTimeout = fn(connection:Connection, milliseconds:num):nil {
     if (int(milliseconds) != milliseconds || milliseconds < 0) {
-        throw Error {type: "net.error", msg: "a timeout is a non-negative integer of milliseconds"}
+        throw Error(type = "net.error", msg = "a timeout is a non-negative integer of milliseconds")
     }
     setWriteTimeoutRaw(connection.handle, milliseconds)
 }

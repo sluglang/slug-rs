@@ -17,8 +17,8 @@ fn standard_results_read_through_the_pipeline() {
          val main = fn() {\n\
            println(parse(\"abc\") /> or(0), parse(\"\") /> or(0), maybe, held /> or(\"none\"))\n\
            println(parse(\"\") /> orElse(fn(e:str):num { len(e) }))\n\
-           println(parse(\"ab\") /> orThrow(fn(e) { Error {type: \"parse\", msg: e} }))\n\
-           parse(\"\") /> orThrow(fn(e) { Error {type: \"parse\", msg: e} })\n\
+           println(parse(\"ab\") /> orThrow(fn(e) { Error(type = \"parse\", msg = e) }))\n\
+           parse(\"\") /> orThrow(fn(e) { Error(type = \"parse\", msg = e) })\n\
          }\n",
     )
     .expect("write standard results");
@@ -408,7 +408,7 @@ fn early_returns_join_and_check_a_functions_result() {
          val pick = fn(x:num):str { match x { 0 => { return \"zero\" }\n _ => \"other\" } }\n\
          val rescue = fn():str {\n\
            defer onerror(e) { return match e { {msg: m:str} => m; _ => throw e } }\n\
-           throw Error { type: \"t\", msg: \"caught\" }\n\
+           throw Error(type = \"t\", msg = \"caught\")\n\
          }\n\
          println(peel(3, [])[0], pick(0), rescue())\n");
     assert_eq!(code, Some(0), "{stderr}");
@@ -614,7 +614,7 @@ fn an_error_handlers_value_joins_the_function_result() {
            f()\n\
            nil\n\
          }\n\
-         val caught = errorOf(fn() { throw Error { type: \"t\", msg: \"m\" } })\n\
+         val caught = errorOf(fn() { throw Error(type = \"t\", msg = \"m\") })\n\
          println(match caught { {type: t} => t; _ => nil }, errorOf(fn() { 1 }))\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "t nil\n");
@@ -686,28 +686,24 @@ fn a_type_parameter_reaches_a_parameter_of_any_value() {
 #[test]
 fn a_converted_function_is_called_and_the_builtin_error_converts() {
     // A call of a converted function checks its result against the
-    // function's result type, not the function type; the builtin `Error`,
-    // which the runtime defines, converts to `struct<Error>`, and another
-    // schema of the same fields does not.
+    // function's result type, not the function type; an error converts to
+    // `Error`, and a closed record of other fields does not.
     let path = fixture_path("conversion-calls");
     fs::write(
         &path,
         "val f = fn(a:num, b:num):num { a + b }\n\
          val v:any|nil = f\n\
-         val e:any|nil = Error {msg: \"m\"}\n\
-         val Mine = struct { msg:str }\n\
-         println((v as fn)(1, 2), (e as struct<Error>).msg)\n\
-         e as struct<Mine>\n",
+         val e:any|nil = Error(msg = \"m\")\n\
+         type Mine = {| msg: str |}\n\
+         println((v as fn)(1, 2), (e as Error).msg)\n\
+         e as Mine\n",
     )
     .expect("write conversion calls");
     let output = slug().arg(&path).output().expect("run conversion calls");
     fs::remove_file(&path).expect("remove conversion calls");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3 m\n");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("expected struct<Mine>, got struct"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("expected {| msg: str |}"), "{stderr}");
 }
 
 #[test]

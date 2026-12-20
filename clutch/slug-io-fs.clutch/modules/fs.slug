@@ -60,26 +60,26 @@ type Failure = [2, num, str, str]|[3]|[5]|[6]|[7]
 // reply type it expects.
 val wait = fn(queued:num, reply:source<list<any|nil>>):list<any|nil> {
     if (queued != 0) {
-        throw Error {type: "native.alloc", msg: "cannot queue file work: out of memory"}
+        throw Error(type = "native.alloc", msg = "cannot queue file work: out of memory")
     }
     match select { recv reply } {
         result:list => result
-        _ => throw Error {type: "native.io", msg: "the file I/O thread did not reply"}
+        _ => throw Error(type = "native.io", msg = "the file I/O thread did not reply")
     }
 }
 
 // Throws the failure in `reply` for `action`, such as "open notes.txt".
 val fail = fn(action:str, reply:Failure) {
     match reply {
-        [2, errno, code, message] => throw Error {
-            type: "native.io",
-            msg: "cannot " + action + ": " + message,
-            data: {code: code, errno: errno},
-        }
-        [5] => throw Error {type: "native.io", msg: "file line exceeds 16 MiB limit"}
-        [6] => throw Error {type: "native.io", msg: "file line contains a NUL byte"}
-        [7] => throw Error {type: "native.io", msg: "file line is not UTF-8"}
-        [3] => throw Error {type: "native.alloc", msg: "cannot " + action + ": out of memory"}
+        [2, errno, code, message] => throw Error(
+            type = "native.io",
+            msg = "cannot " + action + ": " + message,
+            data = {code: code, errno: errno},
+        )
+        [5] => throw Error(type = "native.io", msg = "file line exceeds 16 MiB limit")
+        [6] => throw Error(type = "native.io", msg = "file line contains a NUL byte")
+        [7] => throw Error(type = "native.io", msg = "file line is not UTF-8")
+        [3] => throw Error(type = "native.alloc", msg = "cannot " + action + ": out of memory")
     }
 }
 
@@ -104,7 +104,7 @@ val opened = fn(path:str, mode:num):File {
             check("open " + path, (wait(queued, replied) as [0]|Failure))
             handle
         }
-        _ => throw Error {type: "native.alloc", msg: "cannot open " + path + ": out of memory"}
+        _ => throw Error(type = "native.alloc", msg = "cannot open " + path + ": out of memory")
     }
 }
 
@@ -340,7 +340,7 @@ export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> =
             recur(j + 1, component + path[j])
         }
         if (!valid(0, "")) {
-            throw Error {type: "native.io", msg: "invalid watch exclusion: " + path, data: {code: "invalid", errno: 0}}
+            throw Error(type = "native.io", msg = "invalid watch exclusion: " + path, data = {code: "invalid", errno: 0})
         }
         recur(i + 1)
     }
@@ -349,7 +349,7 @@ export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> =
     val flag = if (recursive) { 1 } else { 0 }
     val [status, value] = watchCreateRaw(directory, flag, wake)
     if (status == 8) {
-        throw Error {type: "native.io", msg: "filesystem watching is unsupported on this platform", data: {code: "unsupported", errno: 0}}
+        throw Error(type = "native.io", msg = "filesystem watching is unsupported on this platform", data = {code: "unsupported", errno: 0})
     }
     match value {
         handle:WatchHandle => {
@@ -357,7 +357,7 @@ export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> =
             val add = fn(i:num) {
                 if (i == len(exclude)) { return nil }
                 if (watchExcludeRaw(handle, exclude[i]) != 0) {
-                    throw Error {type: "native.alloc", msg: "watch exclusions exceed available storage"}
+                    throw Error(type = "native.alloc", msg = "watch exclusions exceed available storage")
                 }
                 recur(i + 1)
             }
@@ -366,7 +366,7 @@ export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> =
             check("watch " + directory, (wait(watchStartRaw(handle, reply), replied) as [0]|Failure))
             WatcherSchema {handle: handle, ready: ready}
         }
-        _ => throw Error {type: "native.alloc", msg: "cannot create filesystem watch"}
+        _ => throw Error(type = "native.alloc", msg = "cannot create filesystem watch")
     }
 }
 

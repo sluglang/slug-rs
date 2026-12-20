@@ -11,7 +11,7 @@ val PUBLIC_KEY_LENGTH = 32
 val SIGNATURE_LENGTH = 64
 
 val wrongLength = fn(what:str, wanted:num, data:bytes) {
-    throw Error {type: "schnorr.length", msg: "$what must be $wanted bytes, not ${len(data)}"}
+    throw Error(type = "schnorr.length", msg = "$what must be $wanted bytes, not ${len(data)}")
 }
 
 /**

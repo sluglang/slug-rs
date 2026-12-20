@@ -256,6 +256,33 @@ fn a_copy_is_rewritten_as_plus_parenthesized_where_plus_would_regroup() {
 }
 
 #[test]
+fn an_error_construction_is_fixed_by_naming_each_argument() {
+    for (source, fixed) in [
+        (
+            "val e = Error {type: \"t\", msg: \"m\"}\ne.msg",
+            "val e = Error(type = \"t\", msg = \"m\")\ne.msg",
+        ),
+        (
+            "val e = Error{msg: \"m: n\",\n  data: {a: [1, 2], b: {c: 3}}}\ne.msg",
+            "val e = Error(msg = \"m: n\",\n  data = {a: [1, 2], b: {c: 3}})\ne.msg",
+        ),
+    ] {
+        let error = compile("fixes.slug", source).expect_err(source);
+        assert!(
+            error.message.contains("`Error {...}` is removed"),
+            "{}",
+            error.message
+        );
+        assert_eq!(only_fix(source).as_deref(), Some(fixed), "{source}");
+        assert_eq!(
+            run(fixed),
+            slug_vm::Value::string(if fixed.contains("m: n") { "m: n" } else { "m" }),
+            "{fixed}"
+        );
+    }
+}
+
+#[test]
 fn a_prefix_copy_is_fixed_by_writing_plus_after_the_value() {
     for (source, fixed) in [
         (

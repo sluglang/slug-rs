@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Breaking:** `Error` is a closed record type and a function, not a struct.
+  The type is `{| type: str, msg: str, code: any|nil, data: any|nil, cause:
+  any|nil |}`, so a thrown error is a plain map of those five keys, as the
+  runtime's own errors already were, and `e as map<str, any|nil>` converts it.
+  The function is `Error(msg, type = "Error", code = nil, data = nil, cause =
+  nil)`, a VM builtin: `Error(type = "app.input", msg = "name is required")`. A
+  call may name arguments to skip a default. `Error {type: ..., msg: ...}` is a
+  compile error with a fix that rewrites it as named arguments, and `struct<Error>`
+  and `x: struct<Error>` patterns no longer apply: write `Error`, as in `x: Error
+  => ...`. A module that declares its own `type Error` shadows the type.
 - A closed record type, `{| name: str, version: str |}`, lists every key a
   value of it has. A typed record such as `type Dep = {name: str, ...}` is not
   `json.Json` or a `map<str, V>`, since a value of it may hold keys that are

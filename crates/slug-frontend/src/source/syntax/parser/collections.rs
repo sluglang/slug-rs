@@ -103,7 +103,11 @@ impl Parser {
         span: SourceSpan,
     ) -> Result<Expr, SourceError> {
         super::super::stack::grow(|| {
+            let opening = self.index - 1;
             let fields = self.struct_fields(&span)?;
+            if matches!(&schema.kind, ExprKind::Name(name) if name == "Error") {
+                return Err(self.error_construction(&schema, opening));
+            }
             Ok(Expr::new(
                 ExprKind::StructInit {
                     schema: Box::new(schema),
@@ -113,6 +117,67 @@ impl Parser {
                 self.previous_end(),
             ))
         })
+    }
+
+    /// An error for `Error {...}`, which `Error(...)` replaced, with a fix
+    /// that rewrites it: the braces become parentheses and each field's `:`
+    /// an `=`, so every argument is named. `opening` is the index of the
+    /// `{`; the parser has consumed through the matching `}`.
+    fn error_construction(&self, schema: &Expr, opening: usize) -> SourceError {
+        let tokens = &self.tokens[opening..self.index];
+        let at = |token: &Token| SourcePosition {
+            line: token.span.line,
+            column: token.span.column,
+        };
+        let replace = |token: &Token, text: &str| SourceEdit {
+            range: SourceRange {
+                start: at(token),
+                end: token.end,
+            },
+            text: text.into(),
+        };
+        let mut edits = vec![SourceEdit {
+            range: SourceRange {
+                start: schema.end,
+                end: at(&tokens[0]),
+            },
+            text: String::new(),
+        }];
+        let mut depth = 0usize;
+        for token in tokens {
+            match token.kind {
+                TokenKind::LBrace
+                | TokenKind::LParen
+                | TokenKind::LBracket
+                | TokenKind::LExactMap => {
+                    if depth == 0 {
+                        edits.push(replace(token, "("));
+                    }
+                    depth += 1;
+                }
+                TokenKind::RBrace
+                | TokenKind::RParen
+                | TokenKind::RBracket
+                | TokenKind::RExactMap => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        edits.push(replace(token, ")"));
+                    }
+                }
+                TokenKind::Colon if depth == 1 => edits.push(replace(token, " =")),
+                _ => {}
+            }
+        }
+        SourceError::at(
+            SourceErrorCode::RemovedSyntax,
+            "`Error {...}` is removed; `Error(msg = ..., type = ...)` builds the standard error",
+            schema.span.clone(),
+        )
+        .with_end(self.previous_end())
+        .with_fix_edits(
+            "write `Error(...)` with each field as a named argument",
+            edits,
+        )
     }
 
     /// An error for `copy` written before the value it copies, as in other

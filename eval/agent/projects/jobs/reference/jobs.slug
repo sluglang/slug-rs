@@ -10,7 +10,7 @@ export val Job = struct { name:str, action:fn(map<str, any|nil>):any|nil, deps:l
 export val Outcome = struct { status:Status, value:any|nil = nil, attempts:num = 0, error:str|nil = nil }
 
 val invalid = fn(data:{reason: str}):never {
-    throw Error { type: "jobs.invalid", msg: "invalid jobs: " + data.reason, data: data }
+    throw Error( type = "jobs.invalid", msg = "invalid jobs: " + data.reason, data = data )
 }
 
 val statusText = fn(status:Status):str {

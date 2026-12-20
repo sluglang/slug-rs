@@ -1043,7 +1043,10 @@ impl Vm {
             if index < 2 && !matches!(value, Value::Str(_)) {
                 return Err(self.error(
                     RuntimeErrorKind::Type,
-                    format!("`Error` expects `{name}` to be str, got {}", value.type_name()),
+                    format!(
+                        "`Error` expects `{name}` to be str, got {}",
+                        value.type_name()
+                    ),
                     span,
                 ));
             }

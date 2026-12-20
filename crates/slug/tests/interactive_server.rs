@@ -249,7 +249,7 @@ fn configured_server_provides_builtins_and_rejects_importing_them() {
         &mut server,
         7,
         &session,
-        "val kind = fn(v) { match v { x: struct<Error> => x.msg; _ => \"other\" } }\nkind(Error{msg: \"m\"})",
+        "val kind = fn(v) { match v { x: Error => x.msg; _ => \"other\" } }\nkind(Error(msg = \"m\"))",
     );
     assert!(error.ok, "{error:?}");
     assert_eq!(error.result, completed(serde_json::json!("m"), "idle"));

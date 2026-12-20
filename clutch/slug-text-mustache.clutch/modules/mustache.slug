@@ -37,7 +37,7 @@ val lineAt = fn(text:str, position:num):num {
 }
 
 val fail = fn(message:str, text:str, position:num) {
-    throw Error {type: "mustache.syntax", msg: message, data: {line: lineAt(text, position)}}
+    throw Error(type = "mustache.syntax", msg = message, data = {line: lineAt(text, position)})
 }
 
 val startsAt = fn(text:str, pattern:str, i:num):bool { text[i:i + len(pattern)] == pattern }

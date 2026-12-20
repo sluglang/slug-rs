@@ -230,7 +230,7 @@ fn an_unknown_name_is_a_compile_error_with_suggestions() {
     // a `{*}` over a map whose entries are known only when it runs leaves
     // other names to be looked up then.
     let (code, stdout, stderr) = run(
-        "val e = Error {msg: \"x\"}\n\
+        "val e = Error(msg = \"x\")\n\
          val later = fn() { soon() }\n\
          val soon = fn() { 1 }\n\
          val {*} = {answer: 42}\n\
@@ -1473,12 +1473,12 @@ fn strict_typing_types_what_onerror_catches_as_any_value() {
     // A read of the caught value is narrowed first, with a hint to match it.
     let (code, error) = run_strict(
         "onerror-read",
-        "val f = fn():str {\n    defer onerror(e) { return e.type }\n    throw Error {type: \"x\", msg: \"m\"}\n}\nprintln(f())\n",
+        "val f = fn():str {\n    defer onerror(e) { return e.type }\n    throw Error(type = \"x\", msg = \"m\")\n}\nprintln(f())\n",
     );
     assert_eq!((code, error.as_str()), (Some(1), "unnarrowed_any"));
     // A match by its shape narrows it, for a thrown error and a runtime one.
     for body in [
-        "throw Error {type: \"x\", msg: \"m\"}",
+        "throw Error(type = \"x\", msg = \"m\")",
         "val n = 1 / 0\n    \"none\"",
     ] {
         let (code, error) = run_strict(
@@ -1547,7 +1547,7 @@ fn a_match_of_an_empty_list_a_typed_list_and_a_throw_is_typed() {
     // `list<any|nil>`, rather than the union keeping its bare `list`.
     let (code, error) = run_strict(
         "empty-list-union",
-        "val fail = fn(kind:str) {\n    throw Error {type: kind, msg: kind}\n}\n\
+        "val fail = fn(kind:str) {\n    throw Error(type = kind, msg = kind)\n}\n\
          val f = fn(k:str, xs:list<any|nil>):list {\n    match k {\n        \"a\" => { println(1); [] }\n        \"b\" => xs\n        _ => fail(\"x\")\n    }\n}\nprintln(f(\"a\", []))\n",
     );
     assert_eq!((code, error.as_str()), (Some(0), ""));

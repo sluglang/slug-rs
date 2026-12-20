@@ -28,11 +28,11 @@ type Json = nil|bool|num|str|list<Json>|map<str, Json>
 // Errors
 
 val fail = fn(offset:num) {
-    throw Error {type: "json.parse", msg: "invalid JSON at offset $offset", data: {offset: offset}}
+    throw Error(type = "json.parse", msg = "invalid JSON at offset $offset", data = {offset: offset})
 }
 
 val typeFail = fn(what:str) {
-    throw Error {type: "json.type", msg: "$what has no JSON form"}
+    throw Error(type = "json.type", msg = "$what has no JSON form")
 }
 
 // ---------------------------------------------------------------------------

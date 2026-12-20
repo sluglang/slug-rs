@@ -64,7 +64,7 @@ val joined = fn(strings:list<str>, what:str):bytes {
         if (i == len(strings)) { return acc }
         val data = toBytes(strings[i])
         if (find(data, NUL) != nil) {
-            throw Error {type: "process.argument", msg: what + " holds a NUL byte"}
+            throw Error(type = "process.argument", msg = what + " holds a NUL byte")
         }
         recur(i + 1, acc + data + NUL)
     }
@@ -80,11 +80,11 @@ val environment = fn(env:map<str, any|nil>):list<str> {
         match value {
             text:str => {
                 if (len(name) == 0 || find(toBytes(name), 0x"3d") != nil) {
-                    throw Error {type: "process.argument", msg: "an environment name cannot be empty or hold ="}
+                    throw Error(type = "process.argument", msg = "an environment name cannot be empty or hold =")
                 }
                 recur(i + 1, acc + [name + "=" + text])
             }
-            _ => throw Error {type: "process.argument", msg: "environment variable " + name + " is not a string"}
+            _ => throw Error(type = "process.argument", msg = "environment variable " + name + " is not a string")
         }
     }
     pair(0, [])
@@ -121,7 +121,7 @@ val text = fn(data:bytes|str|nil):bytes {
  */
 export val run = fn(argv:list<str>, options:Options = {}):Result<Output, RunError> {
     if (len(argv) == 0) {
-        throw Error {type: "process.argument", msg: "run needs a program to run"}
+        throw Error(type = "process.argument", msg = "run needs a program to run")
     }
     val timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
     val limit = options.maxBytes ?? DEFAULT_MAX_BYTES
@@ -142,11 +142,11 @@ export val run = fn(argv:list<str>, options:Options = {}):Result<Output, RunErro
             // cancelled, is killed; one that has ended is not touched.
             defer killRaw(started)
             if (queued != 0) {
-                throw Error {type: "native.alloc", msg: "cannot start a program: out of memory"}
+                throw Error(type = "native.alloc", msg = "cannot start a program: out of memory")
             }
             val received = match select { recv replied } {
                 result:list => result
-                _ => throw Error {type: "native.io", msg: "the program's thread did not reply"}
+                _ => throw Error(type = "native.io", msg = "the program's thread did not reply")
             }
             match (received as Reply) {
                 [0, status, signal, stdout, stderr] => Result.Ok {value: {status: status, signal: signal, stdout: stdout, stderr: stderr}}
@@ -154,9 +154,9 @@ export val run = fn(argv:list<str>, options:Options = {}):Result<Output, RunErro
                 [2] => Result.Error {error: RunError.TooLarge {limit: limit}}
                 [3] => Result.Error {error: RunError.NotFound {program: argv[0]}}
                 [4, _, message] => Result.Error {error: RunError.Failed {message: message}}
-                _ => throw Error {type: "native.alloc", msg: "cannot run a program: out of memory"}
+                _ => throw Error(type = "native.alloc", msg = "cannot run a program: out of memory")
             }
         }
-        _ => throw Error {type: "native.alloc", msg: "cannot start a program: out of memory"}
+        _ => throw Error(type = "native.alloc", msg = "cannot start a program: out of memory")
     }
 }

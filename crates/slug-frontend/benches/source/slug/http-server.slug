@@ -79,7 +79,7 @@ val REQUESTS = [
 // The next chunk the server sent; it must not close the connection.
 val next = fn(connection:tcp.Connection):bytes {
     match tcp.read(connection) {
-        nil => throw Error {type: "bench.closed", msg: "the server closed the connection"}
+        nil => throw Error(type = "bench.closed", msg = "the server closed the connection")
         chunk => chunk
     }
 }

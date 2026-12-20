@@ -38,7 +38,7 @@ export val parse = fn(text:str):map<str, Toml> {
                 recur(j + 1, line, column + 1)
             }
         }
-        throw Error {type: "toml.parse", msg: message, data: locate(0, 1, 1)}
+        throw Error(type = "toml.parse", msg = message, data = locate(0, 1, 1))
     }
 
     val at = fn(i:num):str { if (i < n) { text[i] } else { "" } }

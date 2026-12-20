@@ -195,8 +195,8 @@ text is not standalone.
 
 ## Errors
 
-A malformed template throws `Error {type: "mustache.syntax", msg, data:
-{line: n}}`, where `n` is the line the fault is on: one more than the number
+A malformed template throws `Error(type = "mustache.syntax", msg = ..., data =
+{line: n})`, where `n` is the line the fault is on: one more than the number
 of line feeds before the opening delimiter of the offending tag, counted in
 the template or partial being parsed. `msg` is up to you. Each of these is a
 syntax error, reported at the tag named:

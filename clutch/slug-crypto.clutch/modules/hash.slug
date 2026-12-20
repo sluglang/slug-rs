@@ -19,7 +19,7 @@ foreign finishRaw = fn(hash:Sha256):[num, bytes|nil]
 foreign ofRaw = fn(data:bytes):[bytes|nil]
 
 val finished = fn() {
-    throw Error {type: "hash.finished", msg: "this hash is already finished"}
+    throw Error(type = "hash.finished", msg = "this hash is already finished")
 }
 
 /**
@@ -28,7 +28,7 @@ val finished = fn() {
  */
 export val sha256 = fn():Sha256 {
     match newRaw() {
-        nil => throw Error {type: "native.alloc", msg: "cannot start a hash: out of memory"}
+        nil => throw Error(type = "native.alloc", msg = "cannot start a hash: out of memory")
         hash => hash
     }
 }

@@ -46,7 +46,7 @@ val main = fn() {
         // A saved game is a JSON object.
         match json.parse(text) {
             snapshot: map => game.load(snapshot)
-            _ => throw Error {type: "crawl.save", msg: "a saved game must be a JSON object"}
+            _ => throw Error(type = "crawl.save", msg = "a saved game must be a JSON object")
         }
     }
     arcade.open("Crawl", screen.WIDTH, screen.HEIGHT, {scale: 2})

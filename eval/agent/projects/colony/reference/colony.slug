@@ -286,7 +286,7 @@ val decideAll = fn(forks:num):map<str, [num, num]> {
  */
 export val tick = fn(forks:num = 1):nil {
     if (forks < 1 || forks != int(forks)) {
-        throw Error {type: "colony.forks", msg: "forks must be an integer from 1", data: {forks: forks}}
+        throw Error(type = "colony.forks", msg = "forks must be an integer from 1", data = {forks: forks})
     }
     // The forks start from this task's cache, so it must be this world's.
     currentCache()

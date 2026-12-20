@@ -43,7 +43,7 @@ val SQLITE_TEXT = 3
 val SQLITE_BLOB = 4
 
 val fail = fn(statement:Statement) {
-    throw Error {type: "sqlite.error", msg: errorRaw(statement)}
+    throw Error(type = "sqlite.error", msg = errorRaw(statement))
 }
 
 /**
@@ -62,7 +62,7 @@ val bindValue = fn(statement:Statement, index:num, value:any|nil):num {
                 bindFloatRaw(statement, index, number)
             }
         }
-        _ => throw Error {type: "sqlite.bind", msg: "unsupported SQL parameter"}
+        _ => throw Error(type = "sqlite.bind", msg = "unsupported SQL parameter")
     }
 }
 
@@ -130,11 +130,11 @@ export val prepare = fn(database:sqlite.Database, sql:str):Statement {
         handle:Statement => if (status == 0) { handle } else {
             val message = databaseErrorRaw(database)
             closeRaw(handle)
-            throw Error {type: "sqlite.error", msg: message}
+            throw Error(type = "sqlite.error", msg = message)
         }
         // SQLite prepares nothing, and reports no error, for SQL that holds
         // only whitespace or comments.
-        _ => throw Error {type: "sqlite.error", msg: if (status == 0) { "the SQL holds no statement" } else { databaseErrorRaw(database) }}
+        _ => throw Error(type = "sqlite.error", msg = if (status == 0) { "the SQL holds no statement" } else { databaseErrorRaw(database) })
     }
 }
 
@@ -166,7 +166,7 @@ export val exec = fn(statement:Statement, ...parameters:any|nil):num {
     // Refused before the first step, which would already apply a change: the
     // caller can then run it with `query` without applying it twice.
     if (columnCountRaw(statement) > 0) {
-        throw Error {type: "sqlite.error", msg: "the statement returns rows; run it with query"}
+        throw Error(type = "sqlite.error", msg = "the statement returns rows; run it with query")
     }
     bindAll(statement, parameters, 1)
     if (stepRaw(statement) == SQLITE_DONE) {

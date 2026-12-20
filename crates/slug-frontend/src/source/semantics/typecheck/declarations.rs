@@ -187,18 +187,6 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
             ],
             Type::List(Some(Box::new(declaration))),
         ),
-        // `Error(msg, type = "Error", code = nil, data = nil, cause = nil)`.
-        (
-            "Error",
-            vec![
-                parameter("msg", Type::Str, false),
-                parameter("type", Type::Str, true),
-                parameter("code", Type::universal(), true),
-                parameter("data", Type::universal(), true),
-                parameter("cause", Type::universal(), true),
-            ],
-            Type::standard_error(),
-        ),
     ] {
         if environment.lookup(name).is_none() {
             let mut binding = SemanticBinding::callable(CallableSignature {
@@ -214,13 +202,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
             environment.declare(name.into(), binding);
         }
     }
-    // `Error` is a type as well as a function, unless the module declares one.
-    if environment.type_member("Error").is_none() {
-        environment.declare_type(
-            "Error".into(),
-            crate::source::environment::TypeMember::Alias(Type::standard_error()),
-        );
-    }
+    declare_error(environment);
     // `value as Type`, which the parser makes `as<Type>(value)`: its result
     // is unproven, so each call checks it against the type, or, where the
     // type names its function's type parameters, its caller does.
@@ -788,4 +770,44 @@ pub(super) fn check_assignment(
         }
     }
     Ok(actual)
+}
+
+/// `Error`, a function `Error(msg, type = "Error", code = nil, data = nil,
+/// cause = nil)` and, unless the module declares a type of that name, the
+/// closed record type it returns.
+fn declare_error(environment: &mut Environment) {
+    let parameter = |label: &str, value_type: Type, has_default: bool| {
+        crate::source::environment::CallableParameter {
+            label: Some(label.into()),
+            value_type,
+            has_default,
+            variadic: false,
+            inferred: false,
+        }
+    };
+    if environment.lookup("Error").is_none() {
+        let mut binding = SemanticBinding::callable(CallableSignature {
+            generic_arity: 0,
+            generic_base: 0,
+            type_parameter_names: Vec::new(),
+            parameters: vec![
+                parameter("msg", Type::Str, false),
+                parameter("type", Type::Str, true),
+                parameter("code", Type::universal(), true),
+                parameter("data", Type::universal(), true),
+                parameter("cause", Type::universal(), true),
+            ],
+            result: Type::standard_error(),
+            result_unproven: false,
+            bounds: Vec::new(),
+        });
+        binding.implicit = true;
+        environment.declare("Error".into(), binding);
+    }
+    if environment.type_member("Error").is_none() {
+        environment.declare_type(
+            "Error".into(),
+            crate::source::environment::TypeMember::Alias(Type::standard_error()),
+        );
+    }
 }

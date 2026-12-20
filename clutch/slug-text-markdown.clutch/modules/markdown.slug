@@ -52,7 +52,7 @@ val DEFAULTS = {
 val NEVER = {javascript: true, vbscript: true, data: true, file: true}
 
 val optionsError = fn(message:str) {
-    throw Error {type: "markdown.options", msg: message}
+    throw Error(type = "markdown.options", msg = message)
 }
 
 val isScheme = fn(name:str):bool {
@@ -220,7 +220,7 @@ val renderHtml = fn(document:markup.Raw, refs:map<str, markup.Reference>, o:Poli
             if (maxOutputBytes != nil) {
                 outputBytes = outputBytes + len(toBytes(text))
                 if (outputBytes > maxOutputBytes) {
-                    throw Error {type: "markdown.limit", msg: "rendered HTML exceeds output limit", data: {limit: "outputBytes", max: maxOutputBytes}}
+                    throw Error(type = "markdown.limit", msg = "rendered HTML exceeds output limit", data = {limit: "outputBytes", max: maxOutputBytes})
                 }
             }
             out = out :+ text
@@ -398,11 +398,11 @@ export val toHtml = fn(source:str, options:HtmlOptions = {}):str {
     val o = checkOptions(options)
     val bytes = len(toBytes(source))
     if (bytes > o.maxBytes) {
-        throw Error {
-            type: "markdown.limit",
-            msg: "the source is $bytes bytes, over the limit of ${o.maxBytes}",
-            data: {limit: "bytes", max: o.maxBytes},
-        }
+        throw Error(
+            type = "markdown.limit",
+            msg = "the source is $bytes bytes, over the limit of ${o.maxBytes}",
+            data = {limit: "bytes", max: o.maxBytes},
+        )
     }
     val parsed = parseBlocks(normalize(source), o.maxDepth)
     renderHtml(parsed.document, parsed.refs, o)
@@ -449,9 +449,9 @@ export enum Node {
 
 export val Document = struct {children:list<Node>, span:Span|nil = nil}
 
-val fail = fn(message:str):never { throw Error {type: "markdown.document", msg: message} }
+val fail = fn(message:str):never { throw Error(type = "markdown.document", msg = message) }
 val limit = fn(kind:str, max:num):never {
-    throw Error {type: "markdown.limit", msg: "document exceeds $kind limit $max", data: {limit: kind, max: max}}
+    throw Error(type = "markdown.limit", msg = "document exceeds $kind limit $max", data = {limit: kind, max: max})
 }
 val whole = fn(n:num):bool { n >= 0 && n <= 9223372036854775807 && int(n) == n }
 
@@ -461,7 +461,7 @@ val documentSettings = fn(maxBytes:num|nil, maxDepth:num|nil, maxNodes:num|nil, 
     val count = fn(name:str, value:num|nil, fallback:num):num {
         match value {
             nil => fallback
-            n => if (whole(n) && n > 0) { n } else { throw Error {type: "markdown.options", msg: "`$name` must be a positive integer"} }
+            n => if (whole(n) && n > 0) { n } else { throw Error(type = "markdown.options", msg = "`$name` must be a positive integer") }
         }
     }
     {

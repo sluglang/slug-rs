@@ -76,7 +76,7 @@ val routes:list<[str, str, fn(any|nil):any|nil]> = [
         {status: 200, headers: {"X-One": "1", "X-Two": "two"}, body: "h"}
     }],
     ["GET", "/big", fn(request:any|nil):any|nil { repeat("0123456789abcdef", 16) }],
-    ["GET", "/throw", fn(request:any|nil):any|nil { throw Error {type: "app.failure", msg: "on purpose"} }],
+    ["GET", "/throw", fn(request:any|nil):any|nil { throw Error(type = "app.failure", msg = "on purpose") }],
     ["GET", "/slow", fn(request:any|nil):any|nil {
         select { after 300 /> fn(_) { nil } }
         "slow"

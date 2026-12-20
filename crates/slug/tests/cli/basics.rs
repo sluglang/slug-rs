@@ -318,7 +318,7 @@ fn builtins_are_predeclared_and_not_importable() {
     let path = fixture_path("builtin-module");
     fs::write(
         &path,
-        "val [implicit, _] = chan<num>(1)\nclose(implicit)\nprint(len([1, 2]))\nprintln(Error { msg: \"ready\" }.type)\nprintln(implicit == chan<num>(1)[0])\n",
+        "val [implicit, _] = chan<num>(1)\nclose(implicit)\nprint(len([1, 2]))\nprintln(Error(msg = \"ready\").type)\nprintln(implicit == chan<num>(1)[0])\n",
     )
     .expect("write builtin source");
     let output = slug().arg(&path).output().expect("run builtin source");
