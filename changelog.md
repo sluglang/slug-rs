@@ -12,6 +12,13 @@
   same compiled function: one fork could settle the chunk between another's check
   for native code and its use. The call now falls back to the interpreter.
 
+- `slug.net.fetch` has a function for each method: `get`, `head`, `delete`,
+  `options`, `post`, `put` and `patch`. Each returns a `Response`, `{status,
+  headers, body}`, whatever the status, so a 304, a 429 with `Retry-After` and an
+  error's body can be read. They take a `headers` option, and the three with a
+  body take it as `bytes` or `str`; a request that sends either follows no
+  redirect unless given `maxRedirects`. `fetch` is as it was, and now takes
+  `headers` too. `maxRedirects: 0` now follows none, where `curl` had failed.
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
   closed record type, `type P = {| x: num, name: str |}`, and a value of it is a
