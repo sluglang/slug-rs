@@ -65,6 +65,16 @@ identifier as a string key. Missing map keys evaluate to `nil`.
 Maps do not have special method-call syntax. `m.key()` means ordinary lookup
 followed by an ordinary call; no implicit map receiver is inserted.
 
+## Typing a map literal
+
+A literal's type is the type of what it holds, so `{name: "a", count: 1,
+extra: nil}` is `map<str, num|str|nil>`, and `map<str, any>` does not accept
+it: `any` excludes `nil`. Annotate a mixed literal as `map<str, any|nil>`, or,
+better, name its fields with a [record type](record-types.md), `{name: str,
+count: num, extra: str|nil}`, which also keeps each field's type when it is
+read. Bind a value to its type before it joins a literal or a `match` whose arms
+differ in shape: `val row:Row|nil = first(rows)`, then `{title: t, row: row}`.
+
 ## Persistent updates and keys
 
 Maps are immutable, unordered values. `+` merges two maps into a new map, and
