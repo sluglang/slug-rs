@@ -175,7 +175,7 @@ val rowPositions = fn(text:str, positions:list<num>):list<list<num>> {
 val PIPE = toBytes("|")
 
 val delimiterRow = fn(text:str):list<str>|nil {
-    if (bytes.find(toBytes(text), PIPE) == nil) { return nil }
+    if (toBytes(text) /> bytes.find(PIPE) == nil) { return nil }
     val cells = splitRow(text)
     val go = fn(i:num, out:list<str>):list<str>|nil {
         if (i >= len(cells)) { return out }

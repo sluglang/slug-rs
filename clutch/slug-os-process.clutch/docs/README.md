@@ -16,7 +16,7 @@ val process = import("slug.os.process")
 val {Result} = import("slug.std")
 
 match process.run(["git", "rev-parse", "HEAD"], {directory: "/work/project"}) {
-    {value}: Result.Ok => println(fromBytes(value.stdout))
+    {value}: Result.Ok => value.stdout /> fromBytes() /> println()
     {error}: Result.Error => println("did not finish: ${error}")
 }
 ```

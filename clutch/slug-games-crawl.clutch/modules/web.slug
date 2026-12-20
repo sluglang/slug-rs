@@ -344,25 +344,25 @@ val broadcast = fn(id:str, text:str) {
 // The templates in the clutch's assets draw the game from plain data, which
 // these functions build. Mustache escapes the text they insert.
 
-val GAME_TEXT = fromBytes(asset("game.mustache"))
-val PAGE = mustache.parse(fromBytes(asset("page.mustache")))
+val GAME_TEXT = asset("game.mustache") /> fromBytes()
+val PAGE = asset("page.mustache") /> fromBytes() /> mustache.parse()
 val GAME = mustache.parse(GAME_TEXT)
 
 // The parts of the game, each drawn by its own template, `part-NAME`, in an
 // element with id `part-NAME`: the map, and the rest, which `partsData` gives.
 val PART_NAMES = ["top", "map", "menu", "over", "log", "foes", "stats", "pack"]
 val PART_TEXT = {
-    "part-top": fromBytes(asset("part-top.mustache")),
-    "part-map": fromBytes(asset("part-map.mustache")),
-    "part-menu": fromBytes(asset("part-menu.mustache")),
-    "part-over": fromBytes(asset("part-over.mustache")),
-    "part-log": fromBytes(asset("part-log.mustache")),
-    "part-foes": fromBytes(asset("part-foes.mustache")),
-    "part-stats": fromBytes(asset("part-stats.mustache")),
-    "part-pack": fromBytes(asset("part-pack.mustache")),
+    "part-top": asset("part-top.mustache") /> fromBytes(),
+    "part-map": asset("part-map.mustache") /> fromBytes(),
+    "part-menu": asset("part-menu.mustache") /> fromBytes(),
+    "part-over": asset("part-over.mustache") /> fromBytes(),
+    "part-log": asset("part-log.mustache") /> fromBytes(),
+    "part-foes": asset("part-foes.mustache") /> fromBytes(),
+    "part-stats": asset("part-stats.mustache") /> fromBytes(),
+    "part-pack": asset("part-pack.mustache") /> fromBytes(),
 }
 val PARTS = reduce(PART_NAMES, {}, fn(acc, name) { acc + {[name]: mustache.parse(PART_TEXT["part-" + name] ?? "")} })
-val PARTIALS = PART_TEXT + {game: GAME_TEXT, "pack-item": fromBytes(asset("pack-item.mustache"))}
+val PARTIALS = PART_TEXT + {game: GAME_TEXT, "pack-item": asset("pack-item.mustache") /> fromBytes()}
 
 // The HTML of part `name` drawing `data`.
 val partHtml = fn(name:str, data:View):str { mustache.render(must(PARTS[name], "no part " + name), data, PARTIALS) }
