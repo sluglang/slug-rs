@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Revised 2026-12-20: the Argon2 comes from a Rust crate, not vendored C.
+Accepted (2026-12-20), implemented. The Argon2 comes from a Rust crate, not vendored C.
 
 ## Context
 
@@ -96,7 +96,7 @@ and `slug.net.tcp` do.
   `profile = "events"`, where `slug-crypto` is `core`: no firmware build uses
   `slug-crypto`, and producers are unavailable on embedded targets.
 - **Concurrency is bounded.** Each call holds its memory, so a pool of worker
-  threads, one for each processor (at least one), serves a queue: a server taking
+  threads, one for each processor (at least one and at most eight), serves a queue: a server taking
   many logins at once does not hold `memory × logins`. A call waits its turn
   without holding memory.
 - **A cancelled call finishes and is discarded.** Argon2 cannot be interrupted
@@ -113,10 +113,11 @@ and `slug.net.tcp` do.
   `native/stage-prerequisites.sh` hook that `slug-arcade` and `slug-db-sqlite`
   already use to build raylib and SQLite first. A small crate under the clutch,
   `native/argon2-rs`, depends on `argon2` with default features off and exports
-  two `extern "C"` functions; its `Cargo.lock` is committed. The C shim holds the
-  worker pool and the producer reply, which are C in every clutch, and calls the
-  crate's functions on a worker. The crate does the hash, the PHC string, and the
-  constant-time comparison.
+  two `extern "C"` functions; its `Cargo.lock` is committed. The crate does the
+  hash, the PHC string, the constant-time comparison, and the worker pool, in
+  Rust's standard library, so no thread code is written for each platform. It
+  hands each result to a callback, and the C shim, which is the only C, sends it
+  through the producer.
 - **The lockfile is watched.** `deny.toml`, which reads both existing lockfiles,
   reads this one too, and the dependency bot is pointed at the crate's directory.
   Its advisories fail CI as the others do. The vendored C libraries that no
@@ -159,6 +160,16 @@ took the same time as one. Eight at once took 225 ms and 32 at once 789 ms, abou
 where a pool of 8 holds 512 MiB. A small server is likely 2 to 3 times slower.
 The defaults stay.
 
+## Implementation
+
+Built in `clutch/slug-crypto.clutch`: `modules/argon2.slug`, `native/source/argon2.c`
+and `slug_crypto_argon2.h`, and the crate in `native/argon2-rs`, which builds the
+static library `native/stage-prerequisites.sh` leaves for the shim. It matches the
+RFC 9106 test vector (with a secret and associated data) in the crate's own tests;
+the clutch's tests check passwords against hashes made by OpenSSL's Argon2id, with
+and without a secret; the `cargo deny` advisories and sources checks pass on the
+lockfile. The Windows build, for the GNU target, is the one platform not run locally.
+
 ## Migration
 
 None. A program that kept a shared key can hash each password on its next login.
@@ -170,14 +181,11 @@ None. A program that kept a shared key can hash each password on its next login.
   cost on a small server before release.
 - **Windows.** The clutches link with MinGW on Windows, so the crate is built for
   the GNU target there; whether that holds in CI is found in the first build.
-- **The crate's audit state and unsafe code.** Neither is confirmed here; the
-  spike reads the crate's source and its dependency tree (`blake2`,
-  `password-hash` and what they pull in) before the choice is final, and counts
-  what is added to `Cargo.lock`.
+- **The crate's audit state.** Not confirmed. Its source has 14 `unsafe` uses, in
+  the code that lets parallel lanes share one buffer, with undocumented blocks
+  linted against; the default of one lane does not use them in parallel. Its
+  tree is 14 crates, all MIT or Apache-2.0, none of them a system library.
 - **Post-quantum primitives** (ML-KEM, ML-DSA, SLH-DSA) are not part of this
   record. Nothing needs them yet; they get their own record when a program does.
-- **A pool, or a thread for each call,** is the simpler of the two; the pool is
-  chosen here for its bound on memory, and the spike may show a queue is not
-  worth its code.
 - **Cancellation,** if a program hashes in a task it often cancels, a
   chunked implementation could stop sooner. Not built.

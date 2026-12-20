@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `slug.crypto.argon2` hashes passwords with Argon2id: `hash`, `verify` and
+  `needsRehash`, over PHC strings, with a `secret` option for a pepper. The work
+  runs on worker threads, so only the calling task waits. It is RustCrypto's
+  `argon2` crate built into `slug-crypto`, whose own lockfile `cargo deny`
+  checks, so building this clutch needs `cargo`, and on Windows the GNU target.
+  `slug-crypto` now needs `slug-random-secure` and the `events` native profile.
+
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
   closed record type, `type P = {| x: num, name: str |}`, and a value of it is a

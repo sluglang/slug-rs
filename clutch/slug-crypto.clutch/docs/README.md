@@ -1,6 +1,6 @@
 # slug-crypto
 
-SHA-256 content hashes and BIP-340 signature verification.
+SHA-256 content hashes, Argon2id password hashing, and BIP-340 signature verification.
 
 ## `slug.crypto.hash`
 
@@ -32,10 +32,69 @@ val name = hash.hex(hash.finish(digest))
 ```
 
 Text is hashed as its UTF-8 bytes. A digest names content; it is not a
-password hash, and comparing a secret's digest takes time that can depend
+password hash (use [`slug.crypto.argon2`](#slugcryptoargon2)), and comparing a secret's digest takes time that can depend
 on where it differs.
 
 Finishing twice or updating after finishing throws `hash.finished`.
+
+## `slug.crypto.argon2`
+
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-crypto.clutch/modules/argon2.slug).
+
+```text
+hash = fn(password:str|bytes, options:Options = {}):str
+verify = fn(password:str|bytes, encoded:str, options:Secret = {}):bool
+needsRehash = fn(encoded:str, options:Options = {}):bool
+
+type Options = {memoryKiB: num|nil, passes: num|nil, lanes: num|nil, secret: bytes|str|nil}
+type Secret = {secret: bytes|str|nil}
+```
+
+Stores a password so that a stolen database does not give the passwords away:
+Argon2id (RFC 9106), which costs memory as well as time to guess. `hash`
+returns the standard PHC string, which carries the salt and the parameters, so
+a stored value needs no other state.
+
+```slug
+val argon2 = import("slug.crypto.argon2")
+
+val stored = argon2.hash("hunter2")    // "$argon2id$v=19$m=65536,t=3,p=1$…$…"
+argon2.verify("hunter2", stored)       // true
+argon2.verify("hunter3", stored)       // false
+
+// After a successful login, move a weaker stored hash up.
+if (argon2.verify(given, stored) && argon2.needsRehash(stored)) {
+    save(argon2.hash(given))
+}
+```
+
+- **Defaults** are 64 MiB, 3 passes and 1 lane, about 120 ms on a laptop and
+  perhaps 300 ms on a small server. Memory is 8 to 1,048,576 KiB, passes 1 to
+  100, lanes 1 to 16; a value outside throws `argon2.argument`.
+- **The salt** is 16 bytes from `slug.random.secure`, new for each hash, so two
+  hashes of one password differ.
+- **A pepper** is the `secret` option, at most 32 bytes: a key kept outside the
+  database, in an environment variable or a secret store, mixed into the hash
+  and not stored. `hash` and `verify` must be given the same one, and a program
+  that rotates it keeps a key version beside each stored value.
+- **`verify`** compares in constant time. It throws `argon2.format` for text
+  that is not an Argon2id PHC string, so a corrupted column is loud, and
+  `argon2.limit` for one whose parameters exceed the bounds above, so a hostile
+  stored value cannot ask for gigabytes.
+- **Text and bytes.** A `str` is its UTF-8 bytes, without normalization; a
+  program that wants Unicode normalization applies it before `hash` and
+  `verify`, the same way each time. A password may hold a NUL byte.
+- **It does not block the program.** The work runs on worker threads, one for
+  each processor and at most eight, and only the calling task waits. Calls
+  queue, so a burst of logins holds one hash's memory for each worker and not
+  for each login. A call that is cancelled still finishes, and its result is
+  dropped. Do not call `hash` where a task cannot wait, such as a `defer`
+  during cancellation.
+
+The Argon2 is RustCrypto's `argon2` crate, built into this clutch's library:
+`native/argon2-rs` has its own `Cargo.lock`, which the repository's `cargo deny`
+check reads for advisories, so a fix is taken by updating the crate and
+releasing the clutch.
 
 ## `slug.crypto.schnorr`
 

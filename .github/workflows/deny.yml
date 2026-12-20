@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        manifest: [Cargo.toml, firmware/slug-esp32-s3/Cargo.toml]
+        manifest: [Cargo.toml, firmware/slug-esp32-s3/Cargo.toml, clutch/slug-crypto.clutch/native/argon2-rs/Cargo.toml]
     steps:
       # Pinned by commit: a tag can be moved.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
