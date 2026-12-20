@@ -4,17 +4,13 @@
 # Windows the GNU target, since the clutches link with MinGW.
 set -eu
 platform=$1
-case "$platform" in
-  windows-*) target=x86_64-pc-windows-gnu ;;
-  *) target= ;;
-esac
 manifest=native/argon2-rs/Cargo.toml
-if [ -n "$target" ]; then
-  cargo build --quiet --release --locked --manifest-path "$manifest" --target "$target"
-  built=native/argon2-rs/target/$target/release/libslug_argon2_rs.a
-else
-  cargo build --quiet --release --locked --manifest-path "$manifest"
-  built=native/argon2-rs/target/release/libslug_argon2_rs.a
-fi
+cargo build --quiet --release --locked --manifest-path "$manifest"
+# The library is built for the host, which is the target the shim links with:
+# MSVC on Windows, where the clutches' C compiler is clang.
+case "$platform" in
+  windows-*) built=native/argon2-rs/target/release/slug_argon2_rs.lib; staged=slug_argon2_rs.lib ;;
+  *) built=native/argon2-rs/target/release/libslug_argon2_rs.a; staged=libslug_argon2_rs.a ;;
+esac
 mkdir -p "native/$platform"
-cp "$built" "native/$platform/libslug_argon2_rs.a"
+cp "$built" "native/$platform/$staged"

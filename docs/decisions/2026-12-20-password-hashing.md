@@ -168,7 +168,7 @@ static library `native/stage-prerequisites.sh` leaves for the shim. It matches t
 RFC 9106 test vector (with a secret and associated data) in the crate's own tests;
 the clutch's tests check passwords against hashes made by OpenSSL's Argon2id, with
 and without a secret; the `cargo deny` advisories and sources checks pass on the
-lockfile. The Windows build, for the GNU target, is the one platform not run locally.
+lockfile. The Windows build is the one platform not run locally.
 
 ## Migration
 
@@ -179,8 +179,10 @@ None. A program that kept a shared key can hash each password on its next login.
 - **The bounds,** and whether the defaults should move to OWASP's lighter 19 MiB
   and 2 passes; they are set from the RFC, to be checked against the measured
   cost on a small server before release.
-- **Windows.** The clutches link with MinGW on Windows, so the crate is built for
-  the GNU target there; whether that holds in CI is found in the first build.
+- **Windows.** The clutches' C compiler there is clang, which links for MSVC, so
+  the crate is built for the host's MSVC target and linked as a `.lib`. A first
+  attempt at the GNU target did not link; the system libraries the MSVC link needs
+  are found in CI.
 - **The crate's audit state.** Not confirmed. Its source has 14 `unsafe` uses, in
   the code that lets parallel lanes share one buffer, with undocumented blocks
   linted against; the default of one lane does not use them in parallel. Its

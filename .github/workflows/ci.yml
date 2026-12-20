@@ -101,9 +101,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.96.1
-          # The Argon2 crate in slug-crypto is built for the GNU target, which
-          # the clutches' MinGW linker links.
-          targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}
       - run: make test-native
       - name: Test the typed filesystem clutch through the CLI
         run: make test-filesystem-clutch
@@ -132,9 +129,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.96.1
-          # The Argon2 crate in slug-crypto is built for the GNU target, which
-          # the clutches' MinGW linker links.
-          targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}
       # The clutches with a Windows build, which the suite imports from
       # this checkout.
       - name: Stage the native clutches that build on Windows

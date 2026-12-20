@@ -32,7 +32,7 @@ val name = hash.hex(hash.finish(digest))
 ```
 
 Text is hashed as its UTF-8 bytes. A digest names content; it is not a
-password hash (use [`slug.crypto.argon2`](#slugcryptoargon2)), and comparing a secret's digest takes time that can depend
+password hash (use `slug.crypto.argon2`, below), and comparing a secret's digest takes time that can depend
 on where it differs.
 
 Finishing twice or updating after finishing throws `hash.finished`.

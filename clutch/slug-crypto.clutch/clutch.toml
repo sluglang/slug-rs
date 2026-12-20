@@ -31,7 +31,7 @@ sources = ["native/source/hash.c", "native/source/schnorr.c", "native/source/arg
 "macos-x86_64" = ["native/macos-x86_64/libslug_argon2_rs.a"]
 "linux-aarch64" = ["native/linux-aarch64/libslug_argon2_rs.a", "-lpthread", "-ldl"]
 "linux-x86_64" = ["native/linux-x86_64/libslug_argon2_rs.a", "-lpthread", "-ldl"]
-"windows-x86_64" = ["native/windows-x86_64/libslug_argon2_rs.a", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt"]
+"windows-x86_64" = ["native/windows-x86_64/slug_argon2_rs.lib", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lkernel32", "-ldbghelp"]
 
 [native.resources."slug.crypto.hash".Sha256]
 type = "slug_hash_sha256"
