@@ -545,7 +545,7 @@ fn a_nil_test_narrows_a_member_of_an_immutable_binding() {
         assert_eq!(code, Some(1), "{source}");
         assert!(
             // The member may still be nil.
-            stderr.contains("|nil and {kind: str}"),
+            stderr.contains("|nil and {| kind: str |}"),
             "{source}: {stderr}"
         );
     }

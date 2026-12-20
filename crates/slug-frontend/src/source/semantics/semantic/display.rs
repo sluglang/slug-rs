@@ -82,15 +82,20 @@ impl fmt::Display for Type {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Record { fields, .. } => write!(
-                formatter,
-                "{{{}}}",
-                fields
+            // A map literal's type and a closed record type list every key,
+            // and print as the exact map pattern does.
+            Self::Record { fields, .. } => {
+                let fields = fields
                     .iter()
                     .map(|(name, value)| format!("{}: {value}", record_field_name(name)))
                     .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+                    .join(", ");
+                if self.is_exact_record() {
+                    write!(formatter, "{{| {fields} |}}")
+                } else {
+                    write!(formatter, "{{{fields}}}")
+                }
+            }
             Self::Generic(index) => write_generic(formatter, *index),
             Self::Recursive { name, .. } | Self::RecursionVar(name) => formatter.write_str(name),
             Self::AliasApplication(name, arguments) => write!(

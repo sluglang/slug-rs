@@ -186,13 +186,18 @@ pub(super) fn runtime_constraint(constraint: &Type, environment: &Environment) -
             Box::new(runtime_constraint(key, environment)),
             Box::new(runtime_constraint(value, environment)),
         ))),
-        Type::Record { fields, map } => Type::Record {
+        Type::Record {
+            fields,
+            map,
+            closed,
+        } => Type::Record {
             fields: fields
                 .iter()
                 .map(|(name, field)| (name.clone(), runtime_constraint(field, environment)))
                 .collect::<Vec<_>>()
                 .into(),
             map: *map,
+            closed: *closed,
         },
         other => other.clone(),
     }

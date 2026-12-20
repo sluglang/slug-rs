@@ -280,12 +280,17 @@ pub(super) fn expand_alias_body(
                 Type::Source(value.map(|v| inside(*v, path).map(Box::new)).transpose()?)
             }
             Type::Tuple(elements) => Type::Tuple(inside_all(elements, path)?),
-            Type::Record { fields, map } => Type::record(
+            Type::Record {
+                fields,
+                map,
+                closed,
+            } => Type::record_of_kind(
                 std::rc::Rc::unwrap_or_clone(fields)
                     .into_iter()
                     .map(|(name, value)| Ok::<_, SourceError>((name, inside(value, path)?)))
                     .collect::<Result<Vec<_>, _>>()?,
                 map,
+                closed,
             ),
             Type::Struct(identity, arguments) => {
                 Type::Struct(identity, inside_all(arguments, path)?)

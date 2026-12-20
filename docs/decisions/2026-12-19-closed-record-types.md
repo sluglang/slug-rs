@@ -119,10 +119,13 @@ pattern, `{|name: "Slug"|}`, is the value-level form of the same idea.
   list, so a `SELECT *` that gains a column fails where it is converted. That
   catches a schema change and costs a program that selects columns it does not
   use; an open row type remains for those.
-- The checker's `Record` already has a closed form (`map: true`), so this is
-  mostly letting an annotation write it and carrying it through declared
-  types, the assignability rules above, and the entry check. A new check, not
-  a new representation.
+- The checker's `Record` already has an exact form, a map literal's type
+  (`map: true`), and a closed type is exact in the same way. It is a separate
+  state of the record, though, not that one: a literal's type is widened where
+  it is inferred (a field `"ok"` to `str`, a `var` of one to a map), and a
+  declared type must keep the types it was written with, as a struct's fields
+  do. Found when the second stage was started; the first draft said the two
+  were one.
 - A program that never writes `{|` is unchanged.
 
 ## Alternatives
@@ -148,9 +151,10 @@ pattern, `{|name: "Slug"|}`, is the value-level form of the same idea.
 1. Parse and print `{| ... |}` as a type; resolve it to the closed record
    form; `type` aliases and generic aliases carry it. No new rule yet:
    it conforms as an open type of the same fields, and is checked as such.
-2. Assignability: closed to open, closed to closed, closed to `map<str, V>`
-   (and so to `Json`), and the literal keeping its closed type under a closed
-   annotation.
+2. A closed state of the record type, kept apart from a literal's, and printed
+   `{| ... |}`, as a literal's is now. Assignability: closed to open, closed
+   to closed, closed to `map<str, V>` (and so to `Json`), and the literal
+   keeping its closed type under a closed annotation.
 3. Run time: the key-set test in entry checks and `as`, with the extra key
    named in the error; the lowering and the VM's record check.
 4. Merge of closed types, and the diagnostics' wording.

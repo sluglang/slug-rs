@@ -199,14 +199,12 @@ impl Type {
                 }),
                 _ => false,
             },
-            Self::Map(expected) => match self {
-                Self::Map(actual) => optional_pair_assignable(actual.as_ref(), expected.as_ref()),
-                Self::Record { map: true, .. } => {
-                    self.as_map().is_assignable_to(&Self::Map(expected.clone()))
-                }
-                _ => false,
-            },
-            Self::Record { fields, map } => self.conforms_to_record(fields, *map),
+            Self::Map(expected) => self.assignable_to_map(expected.as_ref()),
+            Self::Record {
+                fields,
+                map,
+                closed,
+            } => self.conforms_to_record(fields, *map, *closed),
             // A bare `fn` says nothing of what it takes or returns, and no
             // check can find out, so it serves only where a bare one is
             // expected; and a bare `task` only where one of any value is.
@@ -263,6 +261,7 @@ impl Type {
         let Self::Record {
             fields: expected,
             map: false,
+            closed: false,
         } = expected.unfolded()
         else {
             return None;
@@ -274,9 +273,11 @@ impl Type {
         expected.iter().find_map(|(name, expected)| {
             let shown = record_field_name(name);
             let actual = match self {
-                Self::Record { map, .. } => match self.record_field(name) {
+                Self::Record { .. } => match self.record_field(name) {
                     Some(actual) => actual.clone(),
-                    None if *map && Self::Nil.is_assignable_to(expected) => return None,
+                    None if self.is_exact_record() && Self::Nil.is_assignable_to(expected) => {
+                        return None;
+                    }
                     None => return Some(format!("field `{shown}` is missing")),
                 },
                 Self::Map(None) if !Self::Nil.is_assignable_to(expected) => {
@@ -308,24 +309,52 @@ impl Type {
 
     /// Whether a value of this type conforms to the record type of
     /// `expected` fields; with `exact`, to a map literal's record type.
-    pub(super) fn conforms_to_record(&self, expected: &[(String, Self)], exact: bool) -> bool {
+    /// Whether this type is a map of the key and value types `expected`, or a
+    /// record of exact keys that is one.
+    fn assignable_to_map(&self, expected: Option<&(Box<Self>, Box<Self>)>) -> bool {
         match self {
-            Self::Record { fields, map } => {
+            Self::Map(actual) => optional_pair_assignable(actual.as_ref(), expected),
+            record if record.is_exact_record() => self
+                .as_map()
+                .is_assignable_to(&Self::Map(expected.cloned())),
+            _ => false,
+        }
+    }
+
+    pub(super) fn conforms_to_record(
+        &self,
+        expected: &[(String, Self)],
+        map: bool,
+        closed: bool,
+    ) -> bool {
+        let exact = map || closed;
+        match self {
+            Self::Record { fields, .. } => {
+                let actual_exact = self.is_exact_record();
                 if exact {
-                    return *map
-                        && fields.len() == expected.len()
-                        && fields.iter().zip(expected).all(
-                            |((name, actual), (expected_name, expected))| {
-                                name == expected_name && actual.is_assignable_to(expected)
-                            },
-                        );
+                    // A type of exact keys, a map literal's or a closed
+                    // record's, is met by a type of exactly its keys that
+                    // lists none it does not; a key it omits reads `nil`, so
+                    // the field must take that.
+                    return actual_exact
+                        && fields.iter().all(|(name, actual)| {
+                            expected
+                                .iter()
+                                .find(|(expected_name, _)| expected_name == name)
+                                .is_some_and(|(_, expected)| actual.is_assignable_to(expected))
+                        })
+                        && expected.iter().all(|(name, expected)| {
+                            self.record_field(name).is_some()
+                                || Self::Nil.is_assignable_to(expected)
+                        });
                 }
                 expected.iter().all(|(name, expected)| {
                     match self.record_field(name) {
                         Some(actual) => actual.is_assignable_to(expected),
-                        // A map literal without the key reads `nil` there; an
-                        // open record may hold anything there.
-                        None if *map => Self::Nil.is_assignable_to(expected),
+                        // A map literal or a closed record without the key
+                        // reads `nil` there; an open record may hold anything
+                        // there.
+                        None if actual_exact => Self::Nil.is_assignable_to(expected),
                         None => Self::universal().is_assignable_to(expected),
                     }
                 })

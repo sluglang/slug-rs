@@ -232,10 +232,12 @@ pub(super) fn add_result(
         Type::Record {
             fields: left_fields,
             map: true,
+            ..
         },
         Type::Record {
             fields: right_fields,
             map: true,
+            ..
         },
     ) = (left, right)
     {
@@ -378,7 +380,7 @@ pub(super) fn check_field_update(
         }
     }
     // A record's copy has the replaced fields' new types.
-    if let Type::Record { fields, map } = &result {
+    if let Type::Record { fields, map, .. } = &result {
         let kept = fields
             .iter()
             .filter(|(name, _)| !replaced.contains(name))
@@ -415,6 +417,7 @@ pub(super) fn record_merge(
         && let Type::Record {
             fields: set,
             map: true,
+            ..
         } = right
     {
         for (name, value) in set.iter() {
@@ -459,10 +462,13 @@ pub(super) fn record_merge(
     }
     let record = left.unfolded();
     let (
-        Type::Record { fields, map: false },
+        Type::Record {
+            fields, map: false, ..
+        },
         Type::Record {
             fields: set,
             map: true,
+            ..
         },
     ) = (&record, right)
     else {

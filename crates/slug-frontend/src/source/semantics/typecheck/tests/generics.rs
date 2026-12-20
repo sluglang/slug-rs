@@ -670,9 +670,9 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
 }
 
 #[test]
-fn a_record_literal_and_a_record_type_that_print_alike_are_told_apart() {
+fn a_record_literal_and_an_open_record_type_print_apart() {
     // The starting value is a record written as a value; the callback's
-    // annotated result is a record type. Both print as the same.
+    // annotated result is an open record type. The first prints as `{| |}`.
     let source = concat!(
         "val fold = fn<A, T>(xs:list<T>, init:A, step:fn(T, A):A):A { init }\n",
         "type Chain = {ok: bool, last: num}\n",
@@ -682,11 +682,10 @@ fn a_record_literal_and_a_record_type_that_print_alike_are_told_apart() {
     assert!(
         error
             .message
-            .contains("not the record type an annotation writes"),
+            .contains("expected {| last: num, ok: bool |}, got {last: num, ok: bool}"),
         "{}",
         error.message
     );
-    assert!(error.message.contains("val start:"), "{}", error.message);
 }
 
 #[test]

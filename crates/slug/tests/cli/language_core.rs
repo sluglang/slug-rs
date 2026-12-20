@@ -666,11 +666,9 @@ fn copies_structs_with_checked_replacement_fields() {
         .expect("run non-struct merge source");
     fs::remove_file(path).expect("remove non-struct merge source");
     assert_eq!(output.status.code(), Some(1));
-    assert!(
-        String::from_utf8(output.stderr)
-            .unwrap()
-            .starts_with("slug: semantic error: operator `+` does not accept num and {field: num}")
-    );
+    assert!(String::from_utf8(output.stderr).unwrap().starts_with(
+        "slug: semantic error: operator `+` does not accept num and {| field: num |}"
+    ));
 }
 
 #[test]

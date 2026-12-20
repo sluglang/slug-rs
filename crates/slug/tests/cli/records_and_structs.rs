@@ -81,11 +81,11 @@ fn record_type_mismatches_name_the_field() {
     for (source, message) in [
         (
             "greet({nam: \"ann\"})",
-            "expected {name: str}, got {nam: str}: field `name` is missing",
+            "expected {name: str}, got {| nam: str |}: field `name` is missing",
         ),
         (
             "greet({name: 3})",
-            "expected {name: str}, got {name: num}: field `name` is num, but must be str",
+            "expected {name: str}, got {| name: num |}: field `name` is num, but must be str",
         ),
         (
             "val m:map<str, str> = {name: \"a\"}\ngreet(m)",
@@ -525,4 +525,39 @@ fn a_struct_merge_sets_fields_as_a_copy_does() {
         stderr.contains("named by the map's keys, which are num, not str"),
         "{stderr}"
     );
+}
+
+#[test]
+fn a_closed_record_is_json_and_an_open_one_is_not() {
+    let path =
+        std::env::temp_dir().join(format!("slug-cli-closed-json-{}.slug", std::process::id()));
+    for (source, message) in [
+        (
+            "type Dep = {name: str, version: str}\nval dep:Dep = {name: \"a\", version: \"1\"}\nval value:json.Json = dep",
+            Some("expected Json, got {name: str, version: str}"),
+        ),
+        (
+            "type Dep = {| name: str, version: str |}\nval dep:Dep = {name: \"a\", version: \"1\"}\nval value:json.Json = dep\nprintln(json.stringify(value))",
+            None,
+        ),
+    ] {
+        fs::write(
+            &path,
+            format!("val json = import(\"slug.fmt.json\")\n{source}\n"),
+        )
+        .expect("write closed json");
+        let output = slug().arg(&path).output().expect("run closed json");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(message) = message {
+            assert_eq!(output.status.code(), Some(1), "{source}: {stderr}");
+            assert!(stderr.contains(message), "{source}: {stderr}");
+        } else {
+            assert!(output.status.success(), "{source}: {stderr}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                "{\"name\":\"a\",\"version\":\"1\"}\n"
+            );
+        }
+    }
+    let _ = fs::remove_file(&path);
 }

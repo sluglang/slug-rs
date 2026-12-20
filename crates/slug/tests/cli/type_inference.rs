@@ -855,21 +855,17 @@ fn a_record_literal_start_and_an_annotated_result_say_why_they_differ() {
              println(r)\n"
         )
     };
-    // The starting value is a record written as a value: it prints as the
-    // result's type, and is not it.
+    // The starting value is a record written as a value, which prints as
+    // `{| ... |}`: it is not the open record type the result is.
     fs::write(&path, fold("val start = {ok: true, last: 0}")).expect("write fixture");
     let output = slug().arg(&path).output().expect("run slug");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(
-        stderr.contains("expected {last: num, ok: bool}, got {last: num, ok: bool}"),
+        stderr.contains("expected {| last: num, ok: bool |}, got {last: num, ok: bool}"),
         "{stderr}"
     );
-    assert!(
-        stderr.contains("a record written as a value is not the record type an annotation writes"),
-        "{stderr}"
-    );
-    // Giving it the type, as the message says, is accepted.
+    // Giving it the type is accepted.
     fs::write(&path, fold("val start:Chain = {ok: true, last: 0}")).expect("write fixture");
     let output = slug().arg(&path).output().expect("run slug");
     fs::remove_file(&path).expect("remove fixture");

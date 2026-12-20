@@ -149,3 +149,17 @@ val checksOptions = fn() {
     assertThrows(fn() { json.parse("1", {maxDepth: 0}) }, "json.options")
     assertThrows(fn() { json.parse("1", {maxDepth: 2.5}) }, "json.options")
 }
+
+// A record type may list fewer keys than a value holds, so a typed record is
+// not `Json`. A closed record type lists every key, so one of `Json` fields
+// is, with no cast and no check.
+type Dep = {| name: str, version: str |}
+type Lock = {| deps: list<Dep>, note: str|nil |}
+
+@test
+val aClosedRecordOfJsonFieldsIsJson = fn() {
+    val lock:Lock = {deps: [{name: "slug", version: "1"}], note: nil}
+    val value:json.Json = lock
+    assertEqual(json.stringify(value), "{\"deps\":[{\"name\":\"slug\",\"version\":\"1\"}],\"note\":null}")
+    assertEqual(json.parse(json.stringify(value)), {deps: [{name: "slug", version: "1"}], note: nil})
+}
