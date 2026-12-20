@@ -2,6 +2,7 @@ val sqlite = import("slug.db.sqlite")
 val statement = import("slug.db.sqlite.statement")
 val {transaction} = import("slug.db.sqlite.transaction")
 val {assertEqual, assertThrows} = import("slug.test")
+val json = import("slug.fmt.json")
 
 @test
 val valuesRoundTripThroughBindings = fn() {
@@ -76,4 +77,20 @@ val theLibraryReportsItsVersion = fn() {
     defer sqlite.close(db)
     val rows = sqlite.query(db, "SELECT sqlite_version() AS version") as list<{version: str}>
     assertEqual(rows[0].version[0:2], "3.")
+}
+
+// A closed row type lists every column, so its rows are `Json` with no cast,
+// and a column it does not list fails the conversion.
+type Guild = {| id: str, name: str, note: str|nil |}
+
+@test
+val aClosedRowTypeIsJsonAndRefusesAnUnlistedColumn = fn() {
+    val db = sqlite.open(":memory:")
+    defer sqlite.close(db)
+    sqlite.exec(db, "CREATE TABLE guild (id TEXT, name TEXT, note TEXT, created_at INTEGER)")
+    sqlite.exec(db, "INSERT INTO guild VALUES (?, ?, ?, ?)", "g1", "Owls", nil, 7)
+    val guilds = sqlite.query(db, "SELECT id, name, note FROM guild") as list<Guild>
+    val payload:json.Json = guilds
+    assertEqual(json.stringify(payload), "[{\"id\":\"g1\",\"name\":\"Owls\",\"note\":null}]")
+    assertThrows(fn() { sqlite.query(db, "SELECT * FROM guild") as list<Guild> }, "annotation_mismatch")
 }

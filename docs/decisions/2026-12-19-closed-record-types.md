@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed on 2026-12-19; not implemented. It is the "opt-in exact record types"
+Accepted on 2026-12-19, and implemented, stages 1 to 5, in one change; the
+notes under "As implemented" record where the work refined this. It is the "opt-in exact record types"
 that [record width and exact types](../planning/typed-slug.md) parked until a
 second program needed them, and Engineering Adventure is that program. It
 builds on [structural record types](2026-11-22-structural-record-types.md),
@@ -175,3 +176,30 @@ here wrong comes back to this record.
   may not here, as for open types.
 - Reified type arguments for typed queries, `query<Row>(db, sql)`, which a
   closed row type would make checkable by the driver. A separate record.
+
+## As implemented
+
+- **A closed record is a state of its own,** not the map literal's `map: true`
+  as first written. A literal's type is widened where it is inferred, and a
+  declared type must keep the field types it was written with, so the record
+  carries `closed` beside `map`. A literal and a closed type both print as
+  `{| ... |}`, which made the diagnostic that told a literal from an open record
+  type that printed alike unnecessary.
+- **One rule for exact keys.** A type of exactly its keys, a literal's or a
+  closed record's, conforms to a closed type when it lists no key the other
+  does not, and an omitted key needs a field that takes `nil`. This replaced a
+  literal's stricter rule, which wanted the same field list.
+- **A bare `map`, an empty `{}` and a `map<str, V>` do not conform** to a closed
+  type, even when every field takes `nil`: a map may hold keys the type does not
+  list, and `as` is the check. The reason says so.
+- **Run time** is a new match type, `ExactRecord`, compiled module tag 26, which
+  needed no format bump. A map with another key fails `as`, an entry check and
+  a match constraint, naming the key; a struct matches nothing closed.
+- **A merge into a closed record is closed** and may add a key, since every key
+  is known; merging with an open record type is refused, as it is between open
+  types.
+- **Where it shows.** `slug.fmt.json` and the sqlite README say what a closed
+  row type is for, and a sqlite clutch test runs the row to `Json` and the
+  extra-column failure.
+- **Not done:** the empty-record error still says "use `map` or `struct`", which
+  the [removal of structs](2026-12-19-remove-structs.md) would change.
