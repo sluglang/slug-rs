@@ -648,7 +648,7 @@ checksum = "826167069c09b99d56f31e9ae5c99049e932a98c9dc2dac47645b08dbbf76ba7"
 
 [[package]]
 name = "slug"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "mimalloc",
  "serde",
@@ -666,7 +666,7 @@ dependencies = [
 
 [[package]]
 name = "slug-desktop-loader"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "miniz_oxide",
  "sha2",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "slug-embedded-build"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-frontend",
  "slug-loader",
@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "slug-frontend"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -701,14 +701,14 @@ dependencies = [
 
 [[package]]
 name = "slug-loader"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-vm",
 ]
 
 [[package]]
 name = "slug-native-adapter"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-frontend",
  "slug-loader",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "slug-native-manifest"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-loader",
  "toml",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "slug-native-tier"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -740,14 +740,14 @@ dependencies = [
 
 [[package]]
 name = "slug-nil-loader"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-loader",
 ]
 
 [[package]]
 name = "slug-repl"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "rustyline",
  "serde_json",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "slug-restricted-host"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-frontend",
  "slug-nil-loader",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "slug-static-host"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-frontend",
  "slug-loader",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "slug-typed-static-test"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-embedded-build",
  "slug-native-adapter",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "slug-vm"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "slug-frontend",
  "slug-loader",

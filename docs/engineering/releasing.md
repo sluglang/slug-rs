@@ -59,7 +59,8 @@ clears it).
 
 ## Cutting a release
 
-1. On a branch, set `[workspace.package] version` in `Cargo.toml`, rename
+1. Remove what the previous breaking release deprecated
+   ([below](#removing-deprecated-code)). On a branch, set `[workspace.package] version` in `Cargo.toml`, rename
    `## Unreleased` in `changelog.md` to `## <version> (<date>)`, and add a
    fresh `## Unreleased` above it. Raise the clutches that changed
    ([below](#clutch-versions)). Merge it to `master` with CI green.
@@ -77,6 +78,24 @@ clears it).
    only once the release is published. Then check one from a new project:
    `slug init` and `slug add slug-core` with the released `slug`, and an empty
    `SLUG_ROOT`.
+
+## Removing deprecated code
+
+A breaking release removes what earlier releases deprecated. When a release
+removes syntax or an API, it keeps a diagnostic that names the replacement, and
+a fix where one can be written, for one breaking release. The next breaking
+release deletes that code: the removed-syntax errors, their fixes and their
+tests, and the changelog entries stay as the record.
+
+Before cutting a breaking release, search for what is due:
+
+- Removed-syntax diagnostics from the previous breaking release, such as the
+  `struct` and `copy` errors in `crates/slug-frontend/src/source/syntax/`.
+  Those removed in 0.11.0 go in 0.12.0.
+- Anything marked deprecated in the code, the documentation or the changelog.
+
+List what was removed under **Breaking:** in the new release's changelog, and
+note it in the release pull request.
 
 ## Clutch versions
 

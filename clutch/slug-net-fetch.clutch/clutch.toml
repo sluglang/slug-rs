@@ -1,7 +1,7 @@
 # Fetches an address over HTTP or HTTPS with `curl`, run through
 # slug.os.process. It has no native code of its own.
 name = "slug-net-fetch"
-version = "0.10.0"
+version = "0.11.0"
 
 [modules]
 "slug.net.fetch" = { source = "modules/fetch.slug" }

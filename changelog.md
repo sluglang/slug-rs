@@ -2,34 +2,7 @@
 
 ## Unreleased
 
-- `slug.crypto.argon2` hashes passwords with Argon2id: `hash`, `verify` and
-  `needsRehash`, over PHC strings, with a `secret` option for a pepper. The work
-  runs on worker threads, so only the calling task waits. It is RustCrypto's
-  `argon2` crate built into `slug-crypto`, whose own lockfile `cargo deny`
-  checks, so building this clutch needs `cargo`.
-  `slug-crypto` now needs `slug-random-secure` and the `events` native profile.
-- Fixed a rare internal VM error, "code was checked", when several forks ran the
-  same compiled function: one fork could settle the chunk between another's check
-  for native code and its use. The call now falls back to the interpreter.
-- `slug.time.calendar` converts the milliseconds `nowMs()` returns to and from
-  calendar dates: `toParts` and `fromParts` with a fixed offset, RFC 3339
-  `format` and `parse`, HTTP-date `formatHttp` and `parseHttp`, `isLeapYear`
-  and `daysInMonth`. It is written in Slug, covers years 0001 to 9999, and has
-  no time zone names.
-
-- `slug.net.fetch` has a function for each method: `get`, `head`, `delete`,
-  `options`, `post`, `put` and `patch`. Each returns a `Response`, `{status,
-  headers, body}`, whatever the status, so a 304, a 429 with `Retry-After` and an
-  error's body can be read. They take a `headers` option, and the three with a
-  body take it as `bytes` or `str`; a request that sends either follows no
-  redirect unless given `maxRedirects`. `fetch` is as it was, and now takes
-  `headers` too. `maxRedirects: 0` now follows none, where `curl` had failed.
-- `slug pack` writes `packed-with`, the version of Slug that packed an archive,
-  into its manifest, and `slug deps tree`, `slug repo list` and `slug repo find`
-  show it as `(packed with Slug 0.10.0)`, so a catalogue's mix of clutch versions
-  says which Slug each was made for. It is information; `requires-slug` is still
-  the limit. An archive packed by a different Slug now has a different hash, and
-  a directory manifest that sets `packed-with` is refused.
+## 0.11.0 (2026-12-20)
 
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
@@ -44,15 +17,14 @@
   enum's case, and a mismatch between modules names them: `expected
   b.SchemaKind.Schema, got a.SchemaKind.Schema`. The `.cslug` format version
   is 4.
+
 - **Breaking:** the tcp `Listener` and `Connection`, the fs `Watcher`, the test
   runner's outcomes, the Markdown `Position`, `Span` and `Document`, and the
   Crawl clutch's tables are closed record types, not structs. A `Connection` is
   a map, so it cannot be a map key any more: key by an id of your own. Markdown
   documents are map literals, `{children: [...]}`, with `span` optional, and the
   `md.Document {...}` constructors are gone.
-- A `match` on a recursive union whose members share fields typed with the
-  union, such as a syntax tree's `{kind: "x", a: Node, b: Node}` and `{kind:
-  "y", a: Node, b: Node}`, overflowed the checker's stack. It no longer does.
+
 - **Breaking:** `Error` is a closed record type and a function, not a struct.
   The type is `{| type: str, msg: str, code: any|nil, data: any|nil, cause:
   any|nil |}`, so a thrown error is a plain map of those five keys, as the
@@ -63,24 +35,7 @@
   compile error with a fix that rewrites it as named arguments, and `struct<Error>`
   and `x: struct<Error>` patterns no longer apply: write `Error`, as in `x: Error
   => ...`. A module that declares its own `type Error` shadows the type.
-- A closed record type, `{| name: str, version: str |}`, lists every key a
-  value of it has. A typed record such as `type Dep = {name: str, ...}` is not
-  `json.Json` or a `map<str, V>`, since a value of it may hold keys that are
-  not; a closed one whose fields are, is, with no cast: `val j:json.Json =
-  dep`. A map literal given a closed type must list no other key, a key it omits
-  needs a field that takes `nil`, and a closed type is an open record of the
-  same fields. It is checked at run time where an open record is, and a map with
-  another key fails `as` and an entry check, naming the key; a struct is not a
-  closed record. Types print as `{| ... |}` when they are a literal's or a
-  closed record's. A merge into a closed record is closed: `+` sets a listed key
-  or adds one, as every key is known. The diagnostic that told a literal from an open record type
-  that printed alike is gone, as they no longer print alike.
-- A generic function literal inside another generic function can name the
-  outer function's type parameters: `fn<A>(a:A) { fn<B>(b:B):A { a } }` was
-  "unknown type `A`". Inside the inner literal the outer parameter is a fixed
-  type, as in the outer body, so `B` is not `A` and a call that gives it a
-  `num` is refused, and an inner parameter of the same name shadows the outer
-  one. The outer function's bounds hold there too.
+
 - **Breaking:** a function type is written `fn(params):result`, as a function
   literal is, not `fn<result, params>`: `fn(num, num):num`, `fn():nil`, and
   `fn(fn(num):num, num):num`. The result is required, `:nil` for a function
@@ -93,6 +48,82 @@
   `fn<..>|nil` to `(fn(..):..)|nil`. Archives published before this release
   hold the old spelling and no longer compile, so re-pin to a release made
   after it. Compiled `.cslug` files are unaffected.
+
+- **Breaking:** a module that declares, at its top level, a name one of its
+  own `import`s bound is refused, as `duplicate_name` at the second
+  declaration: `val people = import(..)` then `export val people = fn..`, or a
+  destructured `find` and the module's own `find`. Before, it compiled and
+  the earlier uses failed far away, at a use in another file or at run time
+  with no location. Nothing in the repository or in Engineering Adventure did
+  this. A declaration inside a function still shadows an import, and
+  `export val word = word`, which exports an import as it is, is still
+  accepted.
+
+- **Breaking:** a typed function with a parameter no check at run time can
+  establish, one that holds a `fn<..>`, `sink`, `source` or `task` type, as
+  `fn(r:Request)` for a `Request` with a `fn` field, is no longer accepted
+  where a bare `fn` is expected. A call through a bare `fn` could never enter
+  it, and failed at run time with `annotation_mismatch` reciting the type; it
+  is now a `type_mismatch` where the function is passed, saying so and to
+  take it as its own type. Nothing in the repository or in Engineering
+  Adventure did this.
+
+- `slug.crypto.argon2` hashes passwords with Argon2id: `hash`, `verify` and
+  `needsRehash`, over PHC strings, with a `secret` option for a pepper. The work
+  runs on worker threads, so only the calling task waits. It is RustCrypto's
+  `argon2` crate built into `slug-crypto`, whose own lockfile `cargo deny`
+  checks, so building this clutch needs `cargo`.
+  `slug-crypto` now needs `slug-random-secure` and the `events` native profile.
+
+- Fixed a rare internal VM error, "code was checked", when several forks ran the
+  same compiled function: one fork could settle the chunk between another's check
+  for native code and its use. The call now falls back to the interpreter.
+
+- `slug.time.calendar` converts the milliseconds `nowMs()` returns to and from
+  calendar dates: `toParts` and `fromParts` with a fixed offset, RFC 3339
+  `format` and `parse`, HTTP-date `formatHttp` and `parseHttp`, `isLeapYear`
+  and `daysInMonth`. It is written in Slug, covers years 0001 to 9999, and has
+  no time zone names.
+
+- `slug.net.fetch` has a function for each method: `get`, `head`, `delete`,
+  `options`, `post`, `put` and `patch`. Each returns a `Response`, `{status,
+  headers, body}`, whatever the status, so a 304, a 429 with `Retry-After` and an
+  error's body can be read. They take a `headers` option, and the three with a
+  body take it as `bytes` or `str`; a request that sends either follows no
+  redirect unless given `maxRedirects`. `fetch` is as it was, and now takes
+  `headers` too. `maxRedirects: 0` now follows none, where `curl` had failed.
+
+- `slug pack` writes `packed-with`, the version of Slug that packed an archive,
+  into its manifest, and `slug deps tree`, `slug repo list` and `slug repo find`
+  show it as `(packed with Slug 0.10.0)`, so a catalogue's mix of clutch versions
+  says which Slug each was made for. It is information; `requires-slug` is still
+  the limit. An archive packed by a different Slug now has a different hash, and
+  a directory manifest that sets `packed-with` is refused.
+
+- A `match` on a recursive union whose members share fields typed with the
+  union, such as a syntax tree's `{kind: "x", a: Node, b: Node}` and `{kind:
+  "y", a: Node, b: Node}`, overflowed the checker's stack. It no longer does.
+
+- A closed record type, `{| name: str, version: str |}`, lists every key a
+  value of it has. A typed record such as `type Dep = {name: str, ...}` is not
+  `json.Json` or a `map<str, V>`, since a value of it may hold keys that are
+  not; a closed one whose fields are, is, with no cast: `val j:json.Json =
+  dep`. A map literal given a closed type must list no other key, a key it omits
+  needs a field that takes `nil`, and a closed type is an open record of the
+  same fields. It is checked at run time where an open record is, and a map with
+  another key fails `as` and an entry check, naming the key; a struct is not a
+  closed record. Types print as `{| ... |}` when they are a literal's or a
+  closed record's. A merge into a closed record is closed: `+` sets a listed key
+  or adds one, as every key is known. The diagnostic that told a literal from an open record type
+  that printed alike is gone, as they no longer print alike.
+
+- A generic function literal inside another generic function can name the
+  outer function's type parameters: `fn<A>(a:A) { fn<B>(b:B):A { a } }` was
+  "unknown type `A`". Inside the inner literal the outer parameter is a fixed
+  type, as in the outer body, so `B` is not `A` and a call that gives it a
+  `num` is refused, and an inner parameter of the same name shadows the outer
+  one. The outer function's bounds hold there too.
+
 - A function type may have type parameters of its own, `fn<T>(list<T>):T`,
   written wherever a type is. A call through a value of one infers them
   afresh, so a record of generic functions, `{pick: fn<T>(list<T>):T}`, keeps
@@ -112,33 +143,19 @@
   function literal with no parameter types, where a polymorphic type is
   expected, takes its parameters from it: `{pick: fn(xs) { xs[0] }}` for a
   `pick:fn<T>(list<T>):T` has `xs:list<T>`, with `T` opaque in the body.
+
 - `slug.random`'s `pick` and `shuffle` keep the list's element type:
   `rng.pick(items)` is an `Item` and `rng.shuffle(items)` a `list<Item>` for a
   `list<Item>`, where they gave `any|nil` and a bare list and every use
   needed a conversion. `Generator` is a record of polymorphic functions. A
   program that converted their results still compiles. A call whose list is
   `[]` needs the type from somewhere, as `val none:list<str> = r.shuffle([])`.
-- **Breaking:** a module that declares, at its top level, a name one of its
-  own `import`s bound is refused, as `duplicate_name` at the second
-  declaration: `val people = import(..)` then `export val people = fn..`, or a
-  destructured `find` and the module's own `find`. Before, it compiled and
-  the earlier uses failed far away, at a use in another file or at run time
-  with no location. Nothing in the repository or in Engineering Adventure did
-  this. A declaration inside a function still shadows an import, and
-  `export val word = word`, which exports an import as it is, is still
-  accepted.
-- **Breaking:** a typed function with a parameter no check at run time can
-  establish, one that holds a `fn<..>`, `sink`, `source` or `task` type, as
-  `fn(r:Request)` for a `Request` with a `fn` field, is no longer accepted
-  where a bare `fn` is expected. A call through a bare `fn` could never enter
-  it, and failed at run time with `annotation_mismatch` reciting the type; it
-  is now a `type_mismatch` where the function is passed, saying so and to
-  take it as its own type. Nothing in the repository or in Engineering
-  Adventure did this.
+
 - A generic call whose starting value is a record literal and whose callback's
   result is an annotated record type, as `reduce({ok: true}, fn(..):Chain ..)`,
   says why the two types, which print alike, differ, and how to fix it: give
   the starting value the type, `val start:Chain = ..`.
+
 - `slug profile program.slug` profiles a program, in any desktop build, by
   time: a timer samples the call stack, native-tier code included. It writes a
   pprof file (`-o`, `profile.pprof` by default) for `go tool pprof` and the
@@ -149,40 +166,55 @@
   tools. It replaces the instruction sampler that needed a `metrics` build and
   could not see compiled code
   ([decision](docs/decisions/2026-12-17-timer-sampled-profiler.md)).
+
 - A profile accounts for the whole run: imports and host calls with no safe
   point between them each keep their own time, and what runs after the last
   one is reported as unattributed, not dropped. A program that is stopped by
   `SIGINT` or `SIGTERM` writes its profile first, with the wait it was in as
   idle, then ends as the signal ends it (not on Windows).
+
 - Forks are profiled with the rest of a program: their stacks are marked
   `[fork]` (and labelled `thread: fork` in pprof), and the summary takes its
   shares of busy time, with waiting told apart.
+
 - A function a `val` names is named in error traces and profiles:
   `in divide`, not `in <fn #3>`. A function nothing names stays `<fn #N>`, and
   one that takes a name an earlier function has, an overload or a local of
   the same name elsewhere, is `name #N`.
+
 - Importing a module that is already loaded no longer reads its source again,
   which made each `sqlite.query` and `sqlite.exec` pay for it.
+
 - `slug add` says which clutches the ones it added use, and how to pin them,
   as `slug-net-tcp` for `slug-net-http`.
+
 - An unknown name that a module the file imports exports says how to get it.
+
 - Documentation: periodic work beside a server, SQLite migrations and file
   paths, adding fields to a typed record, and `asset()` text.
+
 - `slug.string` has `contains`, `indexOf`, `startsWith`, `endsWith`, and
   `replace`. `indexOf` counts in characters.
+
 - A documentation block on one line, `/** The limit. */`, needs no `*` of its
   own ([decision](docs/decisions/2026-12-16-one-line-doc-blocks.md)).
+
 - Documentation: a `cfg` value of the wrong type throws, `slug.net.http`'s
   `Request` has `bodySource`, stopping a server on a signal, and typed SQL rows.
+
 - `slug add` takes several clutches, `slug add slug-net-http slug-net-tcp`. A
   second argument that is not a clutch or an archive is still a label; one that
   names a clutch, which used to be a label, now adds that clutch.
+
 - `slug init` writes `version = "0.1.0"`, so a new project can be packed.
+
 - The test runner puts why a module cannot be discovered, with its file and
   line, on the error's first line.
+
 - `slug.db.sqlite`'s `exec` refuses a statement with result columns before
   running it, and says to use `query`. Before, it ran the statement up to its
   first row and then failed.
+
 - Documentation: serving HTTP needs `slug-net-tcp` pinned, macOS release
   downloads need their quarantine flag cleared, and `statement.query` returns
   `list<sqlite.Row>`.
