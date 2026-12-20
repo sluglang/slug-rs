@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- `slug.crypto.argon2` hashes passwords with Argon2id: `hash`, `verify` and
+  `needsRehash`, over PHC strings, with a `secret` option for a pepper. The work
+  runs on worker threads, so only the calling task waits. It is RustCrypto's
+  `argon2` crate built into `slug-crypto`, whose own lockfile `cargo deny`
+  checks, so building this clutch needs `cargo`.
+  `slug-crypto` now needs `slug-random-secure` and the `events` native profile.
+- Fixed a rare internal VM error, "code was checked", when several forks ran the
+  same compiled function: one fork could settle the chunk between another's check
+  for native code and its use. The call now falls back to the interpreter.
+- `slug.time.calendar` converts the milliseconds `nowMs()` returns to and from
+  calendar dates: `toParts` and `fromParts` with a fixed offset, RFC 3339
+  `format` and `parse`, HTTP-date `formatHttp` and `parseHttp`, `isLeapYear`
+  and `daysInMonth`. It is written in Slug, covers years 0001 to 9999, and has
+  no time zone names.
+
+- `slug.net.fetch` has a function for each method: `get`, `head`, `delete`,
+  `options`, `post`, `put` and `patch`. Each returns a `Response`, `{status,
+  headers, body}`, whatever the status, so a 304, a 429 with `Retry-After` and an
+  error's body can be read. They take a `headers` option, and the three with a
+  body take it as `bytes` or `str`; a request that sends either follows no
+  redirect unless given `maxRedirects`. `fetch` is as it was, and now takes
+  `headers` too. `maxRedirects: 0` now follows none, where `curl` had failed.
 - `slug pack` writes `packed-with`, the version of Slug that packed an archive,
   into its manifest, and `slug deps tree`, `slug repo list` and `slug repo find`
   show it as `(packed with Slug 0.10.0)`, so a catalogue's mix of clutch versions

@@ -1094,7 +1094,15 @@ impl Vm {
             .program
             .chunk(closure.chunk)
             .expect("chunk was checked");
-        let native = chunk.native.compiled().expect("code was checked");
+        // Another thread may have settled the chunk since the check above:
+        // it exits often, and each exit counts toward settling, which
+        // `compiled` reports as no code. The interpreter's call takes it.
+        let Some(native) = chunk.native.compiled() else {
+            let Value::Closure(closure) = callee else {
+                unreachable!("made a closure just now");
+            };
+            return Ok(Some(closure));
+        };
         let mut arguments_moved = core::mem::take(&mut self.native_arguments);
         arguments_moved.extend(self.stack.drain(arguments..));
         let outcome = native.run(self, &callee, &mut arguments_moved, past_checks);

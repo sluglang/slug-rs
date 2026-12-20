@@ -1,0 +1,281 @@
+/**
+ * slug.time.calendar — calendar dates from the Unix epoch's milliseconds and
+ * back, and RFC 3339 and HTTP dates as text.
+ *
+ * An instant is a `num`: whole milliseconds since 1970-01-01T00:00:00Z, as
+ * `slug.time`'s `nowMs` returns. The calendar is the proleptic Gregorian, the
+ * range is years 0001 to 9999, and a zone is a fixed offset in minutes. The
+ * clutch's docs/ describes it in full.
+ */
+
+val {div} = import("slug.math")
+val {all} = import("slug.std")
+val {isDigit, toInt, chars, join} = import("slug.string")
+
+/** A date and time of day, as the wall clock at some offset shows them. */
+export type Parts = {|
+    year: num, month: num, day: num,
+    hour: num, minute: num, second: num, millisecond: num,
+    weekday: num
+|}
+
+val DAY_MS = 86400000
+val MINUTE_MS = 60000
+val MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+val MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+val WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+val rangeError = fn(message:str):never {
+    throw Error(type = "calendar.range", msg = message)
+}
+
+// Division rounding toward negative infinity, and the remainder it leaves,
+// which is never negative for a positive divisor. `div` and `%` round toward
+// zero.
+val floorDiv = fn(left:num, right:num):num {
+    val quotient = div(left, right)
+    if (left % right != 0 && ((left < 0) != (right < 0))) { quotient - 1 } else { quotient }
+}
+val floorMod = fn(left:num, right:num):num { left - floorDiv(left, right) * right }
+
+/** Whether `year` has a 29th of February: divisible by 4, but not by 100 unless by 400. */
+export val isLeapYear = fn(year:num):bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+/** The days in `month`, 1 to 12, of `year`. Throws `calendar.range` for another month. */
+export val daysInMonth = fn(year:num, month:num):num {
+    if (month != int(month) || month < 1 || month > 12) {
+        rangeError("month ${month} is not 1 to 12")
+    }
+    if (month == 2 && isLeapYear(year)) { 29 } else { MONTH_DAYS[month - 1] }
+}
+
+// Days from 1970-01-01 to the date, and back: Howard Hinnant's civil-date
+// algorithms, exact for every year here. The year starts in March so that the
+// leap day is the last of it.
+val daysFromCivil = fn(year:num, month:num, day:num):num {
+    val y = if (month <= 2) { year - 1 } else { year }
+    val era = floorDiv(y, 400)
+    val yearOfEra = y - era * 400
+    val shifted = if (month > 2) { month - 3 } else { month + 9 }
+    val dayOfYear = div(153 * shifted + 2, 5) + day - 1
+    val dayOfEra = yearOfEra * 365 + div(yearOfEra, 4) - div(yearOfEra, 100) + dayOfYear
+    era * 146097 + dayOfEra - 719468
+}
+
+val civilFromDays = fn(days:num):[num, num, num] {
+    val z = days + 719468
+    val era = floorDiv(z, 146097)
+    val dayOfEra = z - era * 146097
+    val yearOfEra = div(dayOfEra - div(dayOfEra, 1460) + div(dayOfEra, 36524) - div(dayOfEra, 146096), 365)
+    val dayOfYear = dayOfEra - (365 * yearOfEra + div(yearOfEra, 4) - div(yearOfEra, 100))
+    val shifted = div(5 * dayOfYear + 2, 153)
+    val day = dayOfYear - div(153 * shifted + 2, 5) + 1
+    val month = if (shifted < 10) { shifted + 3 } else { shifted - 9 }
+    val year = yearOfEra + era * 400 + (if (month <= 2) { 1 } else { 0 })
+    [year, month, day]
+}
+
+// The first and last instants of years 0001 and 9999.
+val FIRST_MS = daysFromCivil(1, 1, 1) * DAY_MS
+val LAST_MS = daysFromCivil(10000, 1, 1) * DAY_MS - 1
+
+val checkOffset = fn(offsetMinutes:num):nil {
+    if (offsetMinutes != int(offsetMinutes) || offsetMinutes < -1439 || offsetMinutes > 1439) {
+        rangeError("an offset is a whole number of minutes from -1439 to 1439, not ${offsetMinutes}")
+    }
+}
+
+val checkInstant = fn(ms:num, offsetMinutes:num):nil {
+    val local = ms + offsetMinutes * MINUTE_MS
+    if (ms != int(ms) || ms < FIRST_MS || ms > LAST_MS || local < FIRST_MS || local > LAST_MS) {
+        rangeError("${ms} milliseconds, at offset ${offsetMinutes}, is outside years 0001 to 9999")
+    }
+}
+
+/**
+ * The calendar date and time of day of the instant `ms` on the wall clock at
+ * `offsetMinutes` east of UTC. Throws `calendar.range` for an instant or
+ * offset outside the range.
+ */
+export val toParts = fn(ms:num, offsetMinutes:num = 0):Parts {
+    checkOffset(offsetMinutes)
+    checkInstant(ms, offsetMinutes)
+    val local = ms + offsetMinutes * MINUTE_MS
+    val days = floorDiv(local, DAY_MS)
+    val inDay = local - days * DAY_MS
+    val [year, month, day] = civilFromDays(days)
+    {
+        year: year, month: month, day: day,
+        hour: div(inDay, 3600000), minute: div(inDay, MINUTE_MS) % 60,
+        second: div(inDay, 1000) % 60, millisecond: inDay % 1000,
+        weekday: floorMod(days + 3, 7) + 1,
+    }
+}
+
+val checkField = fn(name:str, value:num, low:num, high:num):nil {
+    if (value != int(value) || value < low || value > high) {
+        rangeError("${name} ${value} is not a whole number from ${low} to ${high}")
+    }
+}
+
+/**
+ * The instant, in milliseconds, of a date and time of day on the wall clock at
+ * `offsetMinutes` east of UTC. The time fields default to 0. Throws
+ * `calendar.range` for a field out of range, a day the month does not have,
+ * or an instant outside the range; it never rolls into the next month.
+ */
+export val fromParts = fn(
+    parts:{year: num, month: num, day: num, hour: num|nil, minute: num|nil, second: num|nil, millisecond: num|nil},
+    offsetMinutes:num = 0
+):num {
+    checkOffset(offsetMinutes)
+    val hour = parts.hour ?? 0
+    val minute = parts.minute ?? 0
+    val second = parts.second ?? 0
+    val millisecond = parts.millisecond ?? 0
+    checkField("year", parts.year, 1, 9999)
+    checkField("month", parts.month, 1, 12)
+    checkField("day", parts.day, 1, daysInMonth(parts.year, parts.month))
+    checkField("hour", hour, 0, 23)
+    checkField("minute", minute, 0, 59)
+    checkField("second", second, 0, 59)
+    checkField("millisecond", millisecond, 0, 999)
+    val local = daysFromCivil(parts.year, parts.month, parts.day) * DAY_MS
+        + hour * 3600000 + minute * MINUTE_MS + second * 1000 + millisecond
+    val ms = local - offsetMinutes * MINUTE_MS
+    checkInstant(ms, offsetMinutes)
+    ms
+}
+
+// `text` with zeros in front, to `width` characters.
+val padLeft = fn(text:str, width:num):str {
+    if (len(text) >= width) { text } else { recur("0" + text, width) }
+}
+
+val padded = fn(value:num, width:num):str { padLeft("${value}", width) }
+
+/**
+ * The instant as RFC 3339 text, `2026-12-20T15:39:01.250Z`, or with the offset
+ * where it is not 0, `2026-12-20T17:39:01.250+02:00`. Milliseconds are always
+ * written, so `parse(format(ms, offset))` is `ms`.
+ */
+export val format = fn(ms:num, offsetMinutes:num = 0):str {
+    val p = toParts(ms, offsetMinutes)
+    val zone = if (offsetMinutes == 0) {
+        "Z"
+    } else {
+        val magnitude = if (offsetMinutes < 0) { -offsetMinutes } else { offsetMinutes }
+        (if (offsetMinutes < 0) { "-" } else { "+" }) + padded(div(magnitude, 60), 2) + ":" + padded(magnitude % 60, 2)
+    }
+    padded(p.year, 4) + "-" + padded(p.month, 2) + "-" + padded(p.day, 2) + "T"
+        + padded(p.hour, 2) + ":" + padded(p.minute, 2) + ":" + padded(p.second, 2)
+        + "." + padded(p.millisecond, 3) + zone
+}
+
+// The number `width` digits long at `from` in `letters`, or -1.
+val digitsAt = fn(letters:list<str>, from:num, width:num):num {
+    if (from + width > len(letters)) { return -1 }
+    val run = letters[from:from + width]
+    if (!all(run, isDigit)) { return -1 }
+    toInt(join(run, "")) ?? -1
+}
+
+// The index of the first character at or after `from` that is not a digit.
+val afterDigits = fn(letters:list<str>, from:num):num {
+    if (from < len(letters) && isDigit(letters[from])) { recur(letters, from + 1) } else { from }
+}
+
+// The offset in minutes that the zone at `at` gives, or nil when what is there
+// is not `Z`, `z`, `+HH:MM` or `-HH:MM` ending the text.
+val zoneAt = fn(letters:list<str>, at:num):num|nil {
+    val size = len(letters)
+    if (at >= size) { return nil }
+    val sign = letters[at]
+    if (sign == "Z" || sign == "z") { return if (at + 1 == size) { 0 } else { nil } }
+    if (sign != "+" && sign != "-") { return nil }
+    if (at + 6 != size || letters[at + 3] != ":") { return nil }
+    val hours = digitsAt(letters, at + 1, 2)
+    val minutes = digitsAt(letters, at + 4, 2)
+    if (hours < 0 || minutes < 0 || hours > 23 || minutes > 59) { return nil }
+    (hours * 60 + minutes) * (if (sign == "-") { -1 } else { 1 })
+}
+
+/**
+ * The instant of RFC 3339 text, in milliseconds, or `nil` when the text is not
+ * a real date and time: `YYYY-MM-DD`, `T` or a space, `HH:MM:SS`, an optional
+ * fraction of a second of 1 to 9 digits (cut to milliseconds), then `Z` or
+ * `+HH:MM` or `-HH:MM`. A date with no time or no offset, a day the month does
+ * not have, and a leap second (`:60`) are `nil`.
+ */
+export val parse = fn(text:str):num|nil {
+    val letters = chars(text)
+    if (len(letters) < 20) { return nil }
+    val year = digitsAt(letters, 0, 4)
+    val month = digitsAt(letters, 5, 2)
+    val day = digitsAt(letters, 8, 2)
+    val hour = digitsAt(letters, 11, 2)
+    val minute = digitsAt(letters, 14, 2)
+    val second = digitsAt(letters, 17, 2)
+    val separator = letters[10]
+    val shaped = letters[4] == "-" && letters[7] == "-" && letters[13] == ":" && letters[16] == ":"
+        && (separator == "T" || separator == "t" || separator == " ")
+    if (!shaped || year < 1 || month < 1 || month > 12 || hour < 0 || hour > 23
+        || minute < 0 || minute > 59 || second < 0 || second > 59 || day < 1) { return nil }
+    if (day > daysInMonth(year, month)) { return nil }
+    // An optional fraction of a second, then the zone.
+    val fractional = letters[19] == "."
+    val at = if (fractional) { afterDigits(letters, 20) } else { 19 }
+    val places = at - 20
+    if (fractional && (places < 1 || places > 9)) { return nil }
+    val millisecond = if (fractional) { toInt((join(letters[20:at], "") + "00")[0:3]) ?? 0 } else { 0 }
+    match zoneAt(letters, at) {
+        offset:num => {
+            val local = daysFromCivil(year, month, day) * DAY_MS + hour * 3600000 + minute * MINUTE_MS
+                + second * 1000 + millisecond
+            val ms = local - offset * MINUTE_MS
+            if (ms < FIRST_MS || ms > LAST_MS) { nil } else { ms }
+        }
+        _ => nil
+    }
+}
+
+/**
+ * The instant as an HTTP date, `Sun, 20 Dec 2026 15:39:01 GMT`, the form of
+ * `Date`, `Expires` and `Last-Modified`. It is always GMT and drops the
+ * milliseconds.
+ */
+export val formatHttp = fn(ms:num):str {
+    val p = toParts(ms)
+    WEEKDAYS[p.weekday - 1] + ", " + padded(p.day, 2) + " " + MONTHS[p.month - 1] + " " + padded(p.year, 4) + " "
+        + padded(p.hour, 2) + ":" + padded(p.minute, 2) + ":" + padded(p.second, 2) + " GMT"
+}
+
+// The 1-based position of `name` in `names`, or 0.
+val position = fn(names:list<str>, name:str, from:num = 0):num {
+    if (from == len(names)) { 0 } else if (names[from] == name) { from + 1 } else { recur(names, name, from + 1) }
+}
+
+/**
+ * The instant of an HTTP date in its current form, `Sun, 06 Nov 1994 08:49:37
+ * GMT`, in milliseconds, or `nil` for anything else, the obsolete forms
+ * included. The weekday must be a real one but is not checked against the date.
+ */
+export val parseHttp = fn(text:str):num|nil {
+    val letters = chars(text)
+    if (len(letters) != 29) { return nil }
+    val weekday = position(WEEKDAYS, join(letters[0:3], ""))
+    val month = position(MONTHS, join(letters[8:11], ""))
+    val day = digitsAt(letters, 5, 2)
+    val year = digitsAt(letters, 12, 4)
+    val hour = digitsAt(letters, 17, 2)
+    val minute = digitsAt(letters, 20, 2)
+    val second = digitsAt(letters, 23, 2)
+    val shaped = join(letters[3:5], "") == ", " && letters[7] == " " && letters[11] == " " && letters[16] == " "
+        && letters[19] == ":" && letters[22] == ":" && join(letters[25:29], "") == " GMT"
+    if (!shaped || weekday < 1 || month < 1 || year < 1 || day < 1 || hour < 0 || hour > 23
+        || minute < 0 || minute > 59 || second < 0 || second > 59) { return nil }
+    if (day > daysInMonth(year, month)) { return nil }
+    daysFromCivil(year, month, day) * DAY_MS + hour * 3600000 + minute * MINUTE_MS + second * 1000
+}

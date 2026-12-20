@@ -1,0 +1,166 @@
+/**
+ * slug.crypto.argon2 — Argon2id password hashing.
+ *
+ * The clutch's docs/ describes it in full.
+ */
+
+val {toBytes, split, toInt} = import("slug.string")
+val {recv} = import("slug.channel")
+val {filter} = import("slug.std")
+val secure = import("slug.random.secure")
+
+/** What `hash` may be told, each optional. */
+export type Options = {
+    memoryKiB: num|nil,
+    passes: num|nil,
+    lanes: num|nil,
+    secret: bytes|str|nil,
+}
+
+/** What `verify` may be told: the same `secret` the hash was made with. */
+export type Secret = {secret: bytes|str|nil}
+
+// Typed native bindings, declared in this clutch's manifest. Each queues the
+// work for a worker thread and replies through the sink.
+foreign hashRaw = fn(password:bytes, salt:bytes, secret:bytes, memoryKib:num, passes:num, lanes:num, reply:sink<list<any|nil>>):num
+foreign verifyRaw = fn(password:bytes, encoded:bytes, secret:bytes, reply:sink<list<any|nil>>):num
+
+// What the worker replies: a hash (its PHC string), a match, no match, a
+// string that is not Argon2id, parameters out of bounds, or a failure.
+type Reply = [0, str]|[0]|[1]|[2]|[3]|[4]
+
+val DEFAULT_MEMORY_KIB = 65536
+val DEFAULT_PASSES = 3
+val DEFAULT_LANES = 1
+val MIN_MEMORY_KIB = 8
+val MAX_MEMORY_KIB = 1048576
+val MAX_PASSES = 100
+val MAX_LANES = 16
+val MAX_SECRET = 32
+val SALT_LENGTH = 16
+
+val argumentError = fn(message:str):never {
+    throw Error(type = "argon2.argument", msg = message)
+}
+
+val checkRange = fn(name:str, value:num, low:num, high:num):nil {
+    if (value != int(value) || value < low || value > high) {
+        argumentError("${name} is a whole number from ${low} to ${high}, not ${value}")
+    }
+}
+
+val data = fn(value:bytes|str|nil):bytes {
+    match value {
+        found:bytes => found
+        found:str => toBytes(found)
+        _ => 0x""
+    }
+}
+
+val checkSecret = fn(secret:bytes):bytes {
+    if (len(secret) > MAX_SECRET) {
+        argumentError("a secret is at most ${MAX_SECRET} bytes, not ${len(secret)}")
+    }
+    secret
+}
+
+// A channel for one reply: the sink the worker sends it into, and the source
+// it is received from.
+val replies = fn():[sink<list<any|nil>>, source<list<any|nil>>] { chan(1) }
+
+// Starts the work and waits for its reply, parking only this task.
+val wait = fn(start:fn(sink<list<any|nil>>):num):Reply {
+    val [reply, replied] = replies()
+    if (start(reply) != 0) {
+        throw Error(type = "native.alloc", msg = "cannot start Argon2: out of memory")
+    }
+    val received = match select { recv replied } {
+        result:list => result
+        _ => throw Error(type = "native.io", msg = "the Argon2 worker did not reply")
+    }
+    received as Reply
+}
+
+val failed = fn(status:num):never {
+    match status {
+        2 => throw Error(type = "argon2.format", msg = "not an Argon2id PHC string")
+        3 => throw Error(type = "argon2.limit", msg = "the parameters are outside what this clutch allows")
+        _ => throw Error(type = "native.alloc", msg = "Argon2 failed: out of memory")
+    }
+}
+
+/**
+ * Hashes `password` with Argon2id and returns the PHC string, which holds the
+ * salt and the parameters: `$argon2id$v=19$m=65536,t=3,p=1$…$…`. The salt is
+ * 16 bytes from the operating system. Defaults: 64 MiB, 3 passes, 1 lane.
+ *
+ * `secret` is a pepper of at most 32 bytes, mixed in and not stored: `verify`
+ * must be given the same one. Throws `argon2.argument` for a value out of
+ * range: memory 8 to 1,048,576 KiB, passes 1 to 100, lanes 1 to 16.
+ *
+ * It runs on a worker thread, so only the calling task waits.
+ */
+export val hash = fn(password:str|bytes, options:Options = {}):str {
+    val memory = options.memoryKiB ?? DEFAULT_MEMORY_KIB
+    val passes = options.passes ?? DEFAULT_PASSES
+    val lanes = options.lanes ?? DEFAULT_LANES
+    checkRange("memoryKiB", memory, MIN_MEMORY_KIB, MAX_MEMORY_KIB)
+    checkRange("passes", passes, 1, MAX_PASSES)
+    checkRange("lanes", lanes, 1, MAX_LANES)
+    if (memory < 8 * lanes) { argumentError("memoryKiB must be at least 8 for each lane") }
+    val secret = checkSecret(data(options.secret))
+    val salt = secure.bytes(SALT_LENGTH)
+    match wait(fn(reply) { hashRaw(data(password), salt, secret, memory, passes, lanes, reply) }) {
+        [0, encoded] => encoded
+        [status] => failed(status)
+    }
+}
+
+/**
+ * Whether `password` matches `encoded`, a string `hash` made, compared in
+ * constant time. Throws `argon2.format` for text that is not an Argon2id PHC
+ * string, and `argon2.limit` for one whose parameters exceed the bounds of
+ * `hash`, so a corrupted or hostile stored value is loud and cannot ask for
+ * gigabytes.
+ */
+export val verify = fn(password:str|bytes, encoded:str, options:Secret = {}):bool {
+    val secret = checkSecret(data(options.secret))
+    match wait(fn(reply) { verifyRaw(data(password), toBytes(encoded), secret, reply) }) {
+        [0] => true
+        [1] => false
+        [0, _] => failed(4)
+        [status] => failed(status)
+    }
+}
+
+// The number after `name=` in a PHC parameter list such as `m=65536,t=3,p=1`.
+val parameter = fn(fields:list<str>, name:str):num|nil {
+    val prefix = name + "="
+    val found = filter(fields, fn(field) { len(field) > len(prefix) && field[0:len(prefix)] == prefix })
+    if (len(found) != 1) { return nil }
+    toInt(found[0][len(prefix):])
+}
+
+/**
+ * Whether `encoded` was made with weaker memory, passes or lanes than
+ * `options` (or the defaults) ask for, or an older Argon2 version. A caller
+ * rehashes after a successful `verify`, with the password it was just given.
+ * It does not check the password or take the `secret`. Throws `argon2.format`
+ * for text that is not an Argon2id PHC string.
+ */
+export val needsRehash = fn(encoded:str, options:Options = {}):bool {
+    val parts = split(encoded, "$")
+    if (len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != "v=19") {
+        if (len(parts) == 6 && parts[1] == "argon2id") { return true }
+        throw Error(type = "argon2.format", msg = "not an Argon2id PHC string")
+    }
+    val fields = split(parts[3], ",")
+    val memory = parameter(fields, "m")
+    val passes = parameter(fields, "t")
+    val lanes = parameter(fields, "p")
+    val bad = fn():never { throw Error(type = "argon2.format", msg = "not an Argon2id PHC string") }
+    val m = memory ?? bad()
+    val t = passes ?? bad()
+    val p = lanes ?? bad()
+    m < (options.memoryKiB ?? DEFAULT_MEMORY_KIB) || t < (options.passes ?? DEFAULT_PASSES) || p < (options.lanes ?? DEFAULT_LANES)
+}
