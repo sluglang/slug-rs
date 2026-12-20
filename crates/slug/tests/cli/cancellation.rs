@@ -275,17 +275,19 @@ fn a_cancelled_fork_runs_its_defers_before_the_nursery_fails() {
         "cancel-fork",
         "val main = fn() {\n\
            val [put, locks] = chan<num>(1)\n\
+           val [ready, started] = chan<num>(1)\n\
            send(put, 1)\n\
            val use = fn() {\n\
              recv(locks)\n\
              defer { println(\"releasing\"); send(put, 1) }\n\
+             send(ready, 1)\n\
              recv(waiting)\n\
            }\n\
            val attempt = fn() {\n\
              defer onerror(e) { println(\"caught\", e) }\n\
              nursery fn() {\n\
                fork { use() }\n\
-               spawn { select { after 30 }; throw \"boom\" }\n\
+               spawn { recv(started); throw \"boom\" }\n\
              }\n\
            }\n\
            attempt()\n\
