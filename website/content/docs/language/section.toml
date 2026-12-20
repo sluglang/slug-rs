@@ -6,6 +6,7 @@ first = [
     "value-pinning-in-match-patterns.md",
     "maps.md",
     "strings.md",
+    "pipelines.md",
     "record-types.md",
     "structs.md",
     "nominal-types.md",

@@ -49,6 +49,21 @@ cases already cover is `unreachable_match_case`. In an `onerror` handler,
 whose caught value is `any|nil`, end a match of it with `_ => throw err`, so
 errors it does not name keep propagating.
 
+## The first element, or `nil`
+
+A list pattern with a spread takes the first element of a list that may be
+empty, and a wildcard case covers the empty one:
+
+```slug
+val first = fn(rows:list<{id: num}>) match {
+  [row, ..._] => row
+  _ => nil
+}
+```
+
+The result is the element type or `nil`, and checks as such: annotate it,
+`:{id: num}|nil`, where the function is exported.
+
 ## Patterns
 
 The target language pattern forms are:

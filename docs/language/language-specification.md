@@ -113,7 +113,8 @@ internally.
 Double-quoted strings interpret escapes, `$identifier` interpolation, and
 `${expression}` interpolation, which evaluates any expression in the enclosing
 scope, once each, left to right, and inserts its value as `println` shows it
-(see [Strings](strings.md)). The
+(see [Strings](strings.md)). A literal `$` before a name or `{`, as in a shell
+or POM snippet, is written `\$`: `"\${name}"` is the text `${name}`. The
 escapes are `\n`, `\r`, `\t`, `\b` (backspace), `\f` (form feed), `\\`, `\"`,
 `\$`, and a backslash followed by one to three octal digits, such as `\101`
 for `A`. A backslash followed by any other character is kept as written, so
@@ -855,6 +856,10 @@ change what a call to `asset` means.
 val script = asset("htmx.js")          // assets/htmx.js
 val logo = asset("images/logo.png")    // assets/images/logo.png
 ```
+
+An asset is `bytes`, so text, such as a template, is converted where it is
+used: `asset("page.mustache") /> slug.string.fromBytes()` is a `str`, and
+throws if the file is not UTF-8. See [Pipelines](pipelines.md).
 
 `name` is a path in the `assets` folder written with `/`: non-empty segments,
 none `.` or `..`, without `\` or NUL. Each segment must match the file's

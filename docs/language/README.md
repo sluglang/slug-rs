@@ -31,6 +31,7 @@ normative.
 | `value-pinning-in-match-patterns.md` | Pinning existing values in match patterns. |
 | `maps.md` | Map literals, keys, and operations. |
 | `strings.md` | String literals and string operations. |
+| `pipelines.md` | Guide, not normative: writing Slug with `/>`. |
 | `record-types.md` | Structural record types, `{name: str}`, for maps and structs. |
 | `structs.md` | Enum payload cases: construction, defaults, field access, and equality. |
 | `nominal-types.md` | Nominal native resource handles, fieldless enums, and transparent aliases. |
