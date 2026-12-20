@@ -707,7 +707,7 @@ export val parseInlines = fn(text:str, refs:map<str, Reference>, maxDepth:num, p
 
     // The node, delimiter run, or bracket `id`, each one the parse made.
     val missing = fn(what:str, id:num) {
-        throw Error {type: "markdown.internal", msg: "no $what $id"}
+        throw Error(type = "markdown.internal", msg = "no $what $id")
     }
     val nodeOf = fn(id:num):Inline {
         match nodes[id] {
@@ -1138,7 +1138,7 @@ export val parseInlines = fn(text:str, refs:map<str, Reference>, maxDepth:num, p
     // merged text still point to their source after entity/backslash decoding.
     val build = fn(id:num, depth:num, inLink:bool):list<Inline> {
         if (depth > maxDepth) {
-            throw Error {type: "markdown.limit", msg: "inline elements nest more than $maxDepth deep", data: {limit: "depth", max: maxDepth}}
+            throw Error(type = "markdown.limit", msg = "inline elements nest more than $maxDepth deep", data = {limit: "depth", max: maxDepth})
         }
         val flush = fn(out:list<Inline>, pending:str, starts:list<num>, ends:list<num>):list<Inline> {
             if (pending == "") { return out }

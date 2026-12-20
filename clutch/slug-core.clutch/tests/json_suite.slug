@@ -5,7 +5,7 @@
 val json = import("slug.fmt.json")
 val {assertEqual, assertThrows} = import("slug.test")
 
-val S = struct { x }
+enum Payload { Case {x:num} }
 
 @testWith(
     // parse-null
@@ -255,8 +255,8 @@ val refuses = fn(value:any|nil):str {
     [[1, fn() { 2 }]], "json.type",
     // type-bytes
     [0x"00"], "json.type",
-    // type-struct
-    [S { x: 1 }], "json.type"
+    // type-struct: an enum payload case is a struct value
+    [Payload.Case {x: 1}], "json.type"
 )
 val rejectsValuesWithoutAJsonForm = refuses
 

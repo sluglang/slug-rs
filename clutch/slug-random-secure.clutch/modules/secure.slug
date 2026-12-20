@@ -18,11 +18,11 @@ val MAX = 256
  */
 export val bytes = fn(count:num):bytes {
     if (count < 1 || count > MAX || int(count) != count) {
-        throw Error {type: "random.range", msg: "bytes needs a count from 1 to 256"}
+        throw Error(type = "random.range", msg = "bytes needs a count from 1 to 256")
     }
     match bytesRaw(count) {
         [0, data] => data ?? 0x""
-        _ => throw Error {type: "random.os", msg: "the operating system gave no random bytes"}
+        _ => throw Error(type = "random.os", msg = "the operating system gave no random bytes")
     }
 }
 

@@ -25,11 +25,11 @@ export type Failure = {msg: str, expected: any|nil, actual: any|nil, error: any|
  * its data.
  */
 export val fail = fn(message:str, expected:any|nil = nil, actual:any|nil = nil) {
-    throw Error {
-        type: "test.failure",
-        msg: message,
-        data: {expected: expected, actual: actual},
-    }
+    throw Error(
+        type = "test.failure",
+        msg = message,
+        data = {expected: expected, actual: actual},
+    )
 }
 
 /**

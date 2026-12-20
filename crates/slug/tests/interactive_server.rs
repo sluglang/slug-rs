@@ -249,7 +249,7 @@ fn configured_server_provides_builtins_and_rejects_importing_them() {
         &mut server,
         7,
         &session,
-        "val kind = fn(v) { match v { x: struct<Error> => x.msg; _ => \"other\" } }\nkind(Error{msg: \"m\"})",
+        "val kind = fn(v) { match v { x: Error => x.msg; _ => \"other\" } }\nkind(Error(msg = \"m\"))",
     );
     assert!(error.ok, "{error:?}");
     assert_eq!(error.result, completed(serde_json::json!("m"), "idle"));
@@ -1158,7 +1158,7 @@ fn submitted_values_use_the_value_json_form() {
         &mut server,
         3,
         &session,
-        "val Point = struct { y, x }\n[{b: 2.0, a: 0x\"0a\"}, Point {y: 1, x: 2}, fn() { nil }]",
+        "enum PointKind { Point { y, x } }\n[{b: 2.0, a: 0x\"0a\"}, PointKind.Point {y: 1, x: 2}, fn() { nil }]",
     );
     assert_eq!(
         value.result,

@@ -20,18 +20,18 @@ val text = md.toText(updated)
 
 ## Types
 
-`Position {offset, line, column}` uses zero-based Unicode scalar offsets into
+`{offset, line, column}`, a `Position`, uses zero-based Unicode scalar offsets into
 the original Slug source string and one-based lines and columns. A tab counts
-as one scalar column. CRLF and bare CR each end one line. `Span {start, end}`
+as one scalar column. CRLF and bare CR each end one line. A `Span`, `{start, end}`,
 has an exclusive end. Normalization of newlines and NUL does not change these
 coordinates. Spans enclose source syntax, not just decoded text; containers
 enclose their content, including intervening container markers. They describe
 provenance, not a source-edit or formatting-preservation contract.
 
-`Position`, `Span`, and `Document` export structural record aliases and struct
-constructors of the same names. `Document {children:list<Node>, span:Span|nil = nil}`
-contains block nodes; when using a map literal instead of the constructor, supply
-the `span` field explicitly. The defaults below belong to the constructors.
+`Position`, `Span`, and `Document` are exported closed record types,
+`{| children: list<Node>, span: Span|nil |}` for a `Document`, built as map
+literals; `span` may be left out, as it takes `nil`. A `Document` holds block
+nodes.
 Every payload variant of the `Node` enum has `span:Span|nil = nil`:
 
 | Variant | Other fields |

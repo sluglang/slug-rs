@@ -15,7 +15,7 @@ type Box<T> = {value: T}
 
 val greet = fn(who:Named):str { "hi " + who.name }
 greet({name: "Ada", hp: 3})       // a map with a `name` string
-greet(Pet { name: "Rex" })        // a struct whose schema has `name`
+greet(Animal.Pet { name: "Rex" }) // an enum payload struct with `name`
 ```
 
 ## Syntax
@@ -35,10 +35,10 @@ diagnostics show the fields sorted by name.
   field whose type includes `nil` accepts a map without that key, and one
   whose type excludes `nil` requires it. There are no optional fields:
   `guild: str|nil` is how a field may be absent.
-- **A struct** conforms when, for each field, its schema has a field of that
-  name whose value conforms. A struct has every field of its schema, so a
-  field it lacks never reads `nil`; a struct without the field does not
-  conform.
+- **A payload struct** (a value of an enum case with fields) conforms when, for
+  each field, its case has a field of that name whose value conforms. It has
+  every field of its case, so a field it lacks never reads `nil`; one without
+  the field does not conform.
 - **Width.** Other keys, of any kind, and other fields do not matter:
   `{name: "Ada", hp: 3}` conforms to `{name: str}`. There are no exact record
   types.
@@ -52,11 +52,11 @@ Statically, a type conforms to a record type as follows.
 | A record type | each field `f` it has conforms to `T`; a field it lacks may hold anything, so `T` must accept any value |
 | A map literal's type | each key `f` it has holds a `T`; a key it lacks reads `nil`, so `T` must include `nil` |
 | `map<K, V>` | `V\|nil` conforms to each `T`, since the map may lack any key |
-| `struct<S>` | `S` has each field `f`, with a type that conforms to `T` |
-| `map` or `struct` | always: the checker does not know the contents |
+| A payload case | the case has each field `f`, with a type that conforms to `T` |
+| `map` | always: the checker does not know the contents |
 
 A record type conforms to `any`, and to another record type as above; it
-does not conform to `map<K, V>` or `struct<S>`, since its value may be
+does not conform to `map<K, V>` or a payload case, since its value may be
 either.
 
 ## Map literals
@@ -158,7 +158,7 @@ expected {name: str}, got map<str, str>: field `name` may be missing, which read
 ## Merging
 
 `r + {k: v, ...}`, for `r` of a record type and a map literal of constant
-keys, sets fields, whether `r` is a map or a struct: each key
+keys, sets fields, whether `r` is a map or a payload struct: each key
 must be a field the type lists, and the result has the record type with each
 set field of its new value's type. So `empire + {wars: wars}` keeps an
 `Empire` an `Empire`. A merge into a union of record types merges into each
@@ -172,9 +172,9 @@ reported:
 
 A merge whose keys are known only when it runs, with computed keys,
 `r + {[k]: v}`, or a map built at run time, `r + changes`, needs string keys.
-When it runs, a map value gains any key it lacks, and a struct value fails on
-a key its schema lacks. `r - k` is not allowed on a record type, since a
-struct cannot lose a field. See the
+When it runs, a map value gains any key it lacks, and a payload struct fails on
+a key its case lacks. `r - k` is not allowed on a record type, since a
+payload struct cannot lose a field. See the
 [decision](../decisions/2026-11-24-record-merge.md) and its
 [revision](../decisions/2026-11-28-plus-replaces-copy.md).
 
@@ -182,8 +182,8 @@ struct cannot lose a field. See the
 
 A record type is a runtime-checkable match constraint when its field types
 are. The check reads each listed field: a map's value at the string key, or
-`nil` when the key is absent, and a struct's field of that name, failing when
-its schema has none. It walks nested field types as `list<T>` and
+`nil` when the key is absent, and a payload struct's field of that name, failing when
+its case has none. It walks nested field types as `list<T>` and
 `map<K, V>` constraints walk elements, once per match.
 
 ```slug

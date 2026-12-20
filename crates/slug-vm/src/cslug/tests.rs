@@ -78,7 +78,7 @@ fn encodes_and_decodes_the_current_header() {
     encode_header(&mut encoded);
 
     assert_eq!(encoded.len(), HEADER_LENGTH);
-    assert_eq!(encoded, b"CSLG\x03\0\x01\0\0\0\0\0");
+    assert_eq!(encoded, b"CSLG\x04\0\x01\0\0\0\0\0");
     assert_eq!(Header::decode(&encoded), Ok(Header::current()));
 }
 
@@ -367,6 +367,7 @@ fn decodes_source_paths_and_spans() {
     record.push(1); // enclosing capture
     uleb(1, &mut record);
     uleb(1, &mut record); // schema field lists
+    record.push(0); // no payload case
     uleb(1, &mut record); // schema fields
     string("field", &mut record);
     record.push(1); // default
@@ -418,6 +419,7 @@ fn round_trips_all_populated_scalar_metadata_tables() {
     record.push(1);
     uleb(1, &mut record);
     uleb(1, &mut record);
+    record.push(0); // no payload case
     uleb(1, &mut record);
     string("field", &mut record);
     record.push(1);

@@ -55,8 +55,8 @@ pub use bytecode::{
     CaptureDetail, CaptureListId, Chunk, Constant, DeferMode, Entrypoint, EntrypointArguments,
     ForeignResourceSignature, ForeignResultCheck, GlobalNameId, GlobalUpdate, Instruction,
     MatchMapKey, MatchPattern, MatchPatternId, MatchRest, MatchType, ModuleDeclaration, ModuleTag,
-    Op, ParameterSignature, Program, ProgramBuilder, ReadSource, SchemaField, SchemaFieldsId,
-    SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
+    Op, ParameterSignature, Program, ProgramBuilder, ReadSource, SchemaField, SchemaFields,
+    SchemaFieldsId, SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
 };
 #[doc(hidden)]
 pub use native::native_resource_registry;

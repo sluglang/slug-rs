@@ -18,7 +18,7 @@
 val data = import("slug.games.crawl.data")
 val {map} = import("slug.std")
 
-val Monster = data.Monster
+type Monster = data.Monster
 
 /**
  * How deep the table goes: kinds whose depths reach this live at every
@@ -34,15 +34,15 @@ val carried = map(data.monsters, fn(m) {
 /**
  * The kinds this world adds, after the eval's eleven.
  */
-val added = [
-    Monster {letter: "R", name: "giant rat", level: 1, armour: 3, damage: [1, 3], xp: 1, depths: [1, 4], flags: ["mean"]},
-    Monster {letter: "C", name: "wolf", level: 2, armour: 4, damage: [1, 6], xp: 8, depths: [1, 3], flags: ["mean"]},
-    Monster {letter: "G", name: "goblin", level: 1, armour: 4, damage: [1, 6], xp: 3, depths: [1, 5], flags: ["mean"]},
-    Monster {letter: "A", name: "giant ant", level: 2, armour: 5, damage: [1, 4], xp: 6, depths: [2, 7], flags: ["mean"]},
-    Monster {letter: "X", name: "skeleton", level: 2, armour: 4, damage: [1, 6], xp: 9, depths: [3, 9], flags: ["mean"]},
-    Monster {letter: "M", name: "ogre", level: 4, armour: 5, damage: [2, 8], xp: 40, depths: [5, DEEPEST], flags: ["mean"]},
-    Monster {letter: "W", name: "wraith", level: 5, armour: 6, damage: [1, 8], xp: 60, depths: [7, DEEPEST], flags: ["mean", "weakens"]},
-    Monster {letter: "D", name: "dragon", level: 10, armour: 9, damage: [3, 10], xp: 500, depths: [10, DEEPEST], flags: ["mean", "rare", "solitary"]},
+val added:list<data.Monster> = [
+    {letter: "R", name: "giant rat", level: 1, armour: 3, damage: [1, 3], xp: 1, depths: [1, 4], flags: ["mean"]},
+    {letter: "C", name: "wolf", level: 2, armour: 4, damage: [1, 6], xp: 8, depths: [1, 3], flags: ["mean"]},
+    {letter: "G", name: "goblin", level: 1, armour: 4, damage: [1, 6], xp: 3, depths: [1, 5], flags: ["mean"]},
+    {letter: "A", name: "giant ant", level: 2, armour: 5, damage: [1, 4], xp: 6, depths: [2, 7], flags: ["mean"]},
+    {letter: "X", name: "skeleton", level: 2, armour: 4, damage: [1, 6], xp: 9, depths: [3, 9], flags: ["mean"]},
+    {letter: "M", name: "ogre", level: 4, armour: 5, damage: [2, 8], xp: 40, depths: [5, DEEPEST], flags: ["mean"]},
+    {letter: "W", name: "wraith", level: 5, armour: 6, damage: [1, 8], xp: 60, depths: [7, DEEPEST], flags: ["mean", "weakens"]},
+    {letter: "D", name: "dragon", level: 10, armour: 9, damage: [3, 10], xp: 500, depths: [10, DEEPEST], flags: ["mean", "rare", "solitary"]},
 ]
 
 /**

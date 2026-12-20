@@ -20,29 +20,33 @@ export type Declaration = {name: str, value: any|nil, tags: list<Tag>}
  */
 export type Tag = {name: str, arguments: list<any|nil>}
 
-val Outcome = struct {
-    kind:str,
-    msg:str = "",
-    expected:any|nil = nil,
-    actual:any|nil = nil,
-    error:any|nil = nil,
+type Outcome = {|
+    kind: str,
+    msg: str,
+    expected: any|nil,
+    actual: any|nil,
+    error: any|nil,
+|}
+
+val makeOutcome = fn(kind:str, msg:str = "", expected:any|nil = nil, actual:any|nil = nil, error:any|nil = nil):Outcome {
+    {kind: kind, msg: msg, expected: expected, actual: actual, error: error}
 }
 
-val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool):struct<Outcome> {
+val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool):Outcome {
     val result = test.attempt(fn() { work(...arguments) })
     if (result.threw) {
         match result.value {
             {type: "test.failure", msg: message, data: {expected: wanted, actual: found}} => {
-                Outcome {kind: "fail", msg: "$message", expected: wanted, actual: found}
+                makeOutcome("fail", msg = "$message", expected = wanted, actual = found)
             }
-            error => Outcome {kind: "error", msg: "test threw", error: error}
+            error => makeOutcome("error", msg = "test threw", error = error)
         }
     } else if (example && result.value != expected) {
-        Outcome {kind: "fail", msg: "wrong result", expected: expected, actual: result.value}
+        makeOutcome("fail", msg = "wrong result", expected = expected, actual = result.value)
     } else if (!example && result.value == false) {
-        Outcome {kind: "fail", msg: "returned false", expected: true, actual: false}
+        makeOutcome("fail", msg = "returned false", expected = true, actual = false)
     } else {
-        Outcome {kind: "pass"}
+        makeOutcome("pass")
     }
 }
 
@@ -66,7 +70,7 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
     var executed = 0
     var seen:map<str, bool> = {}
 
-    val report = fn(label:str, outcome:struct<Outcome>, arguments:list<any|nil>|nil, ran:bool):nil {
+    val report = fn(label:str, outcome:Outcome, arguments:list<any|nil>|nil, ran:bool):nil {
         if (ran) { executed = executed + 1 }
         if (outcome.kind == "pass") {
             passed = passed + 1
@@ -98,12 +102,12 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
                 work:fn => {
                     if (tag.name == "test") {
                         if (len(tag.arguments) != 0) {
-                            report(label, Outcome {kind: "error", msg: "@test takes no tag arguments"}, nil, false)
+                            report(label, makeOutcome("error", msg = "@test takes no tag arguments"), nil, false)
                         } else {
                             report(label, invoke(work, [], nil, false), nil, true)
                         }
                     } else if (len(tag.arguments) == 0 || len(tag.arguments) % 2 != 0) {
-                        report(label, Outcome {kind: "error", msg: "@testWith needs argument-list/result pairs"}, nil, false)
+                        report(label, makeOutcome("error", msg = "@testWith needs argument-list/result pairs"), nil, false)
                     } else {
                         val examples = test.examples(tag)
                         val go = fn(i:num):nil {
@@ -112,7 +116,7 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
                                 val exampleLabel = label + ", example ${i + 1}"
                                 match example.arguments {
                                     arguments:list => report(exampleLabel, invoke(work, arguments, example.expected, true), arguments, true)
-                                    invalid => report(exampleLabel, Outcome {kind: "error", msg: "example arguments must be a list", error: invalid}, nil, false)
+                                    invalid => report(exampleLabel, makeOutcome("error", msg = "example arguments must be a list", error = invalid), nil, false)
                                 }
                                 recur(i + 1)
                             }
@@ -120,7 +124,7 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
                         go(0)
                     }
                 }
-                _ => report(label, Outcome {kind: "error", msg: "test tag requires a function"}, nil, false)
+                _ => report(label, makeOutcome("error", msg = "test tag requires a function"), nil, false)
             }
             nil
         })
@@ -134,8 +138,8 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
             // A module that does not compile says where and why in `msg`;
             // that goes on the first line, not inside a printed map.
             val outcome = match discovery.value {
-                {msg: reason:str} => Outcome {kind: "error", msg: "cannot discover module: $reason"}
-                error => Outcome {kind: "error", msg: "cannot discover module", error: error}
+                {msg: reason:str} => makeOutcome("error", msg = "cannot discover module: $reason")
+                error => makeOutcome("error", msg = "cannot discover module", error = error)
             }
             report(moduleName, outcome, nil, false)
         } else {
@@ -144,7 +148,7 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
         nil
     })
     if (executed == 0 && errors == 0) {
-        report("suite", Outcome {kind: "error", msg: "no tests discovered"}, nil, false)
+        report("suite", makeOutcome("error", msg = "no tests discovered"), nil, false)
     }
     println("Tests run: $executed, Passed: $passed, Failures: $failed, Errors: $errors")
     if (failed > 0 || errors > 0) { 1 } else { 0 }

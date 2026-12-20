@@ -56,7 +56,7 @@ export val generator = fn(seed:num):Generator {
     // Rejects the top of the range that would favour small results.
     val below = fn(n:num):num {
         if (n < 1 || n > RANGE) {
-            throw Error {type: "random.range", msg: "below needs n from 1 to 2^32"}
+            throw Error(type = "random.range", msg = "below needs n from 1 to 2^32")
         }
         val limit = RANGE - RANGE % n
         val draw = fn():num {
@@ -68,7 +68,7 @@ export val generator = fn(seed:num):Generator {
 
     val between = fn(low:num, high:num):num {
         if (high < low) {
-            throw Error {type: "random.range", msg: "between needs low <= high"}
+            throw Error(type = "random.range", msg = "between needs low <= high")
         }
         low + below(high - low + 1)
     }
@@ -79,7 +79,7 @@ export val generator = fn(seed:num):Generator {
 
     val pick = fn<T>(items:list<T>):T {
         if (len(items) == 0) {
-            throw Error {type: "random.range", msg: "pick needs a non-empty list"}
+            throw Error(type = "random.range", msg = "pick needs a non-empty list")
         }
         items[below(len(items))]
     }

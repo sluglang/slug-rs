@@ -599,8 +599,8 @@ pub fn foreign_declarations(
 
 /// How a host's runtime differs from its `slug.builtin` contract: each
 /// `foreign` declaration with no registered builtin of its arity, each
-/// registered builtin it does not declare, and an `Error` whose fields or
-/// literal defaults are not the VM's. Empty when they agree.
+/// registered builtin it does not declare, and an `Error` type that is not the
+/// checker's. Empty when they agree.
 ///
 /// # Errors
 ///
@@ -615,7 +615,7 @@ pub fn builtin_contract_mismatches(
     let expressions = Parser::new(tokens).parse()?;
     let mut mismatches = Vec::new();
     let mut declared = Vec::new();
-    let mut error_fields = None;
+    let mut error_type = None;
     for expression in &expressions {
         match &expression.kind {
             ast::ExprKind::Foreign {
@@ -639,28 +639,13 @@ pub fn builtin_contract_mismatches(
                 }
                 declared.push(name.clone());
             }
-            ast::ExprKind::Declare {
-                pattern: ast::Pattern::Binding(name),
-                value,
-                ..
+            ast::ExprKind::TypeAlias {
+                name, annotation, ..
             } if name == "Error" => {
-                if let ast::ExprKind::StructSchema(fields, _) = &value.kind {
-                    error_fields = Some(
-                        fields
-                            .iter()
-                            .map(|field| {
-                                let default = match field.default.as_ref().map(|d| &d.kind) {
-                                    None => FieldDefault::Required,
-                                    Some(ast::ExprKind::Value(value)) => {
-                                        FieldDefault::Literal(value.clone())
-                                    }
-                                    Some(_) => FieldDefault::Computed,
-                                };
-                                (field.name.clone(), default)
-                            })
-                            .collect::<Vec<_>>(),
-                    );
-                }
+                error_type = Some(
+                    semantic::resolve_annotation(annotation, &[], &expression.span)
+                        .is_ok_and(|declared| declared == semantic::Type::standard_error()),
+                );
             }
             _ => {}
         }
@@ -673,46 +658,12 @@ pub fn builtin_contract_mismatches(
             ));
         }
     }
-    let runtime = slug_vm::StructSchema::error_fields()
-        .into_iter()
-        .map(|(name, default)| {
-            let default = default.map_or(FieldDefault::Required, FieldDefault::Literal);
-            (name, default)
-        })
-        .collect::<Vec<_>>();
-    match error_fields {
-        None => mismatches.push("`Error` is not declared as a struct".into()),
-        Some(fields) if !same_fields(&fields, &runtime) => {
-            mismatches.push("`Error`'s fields or defaults are not the VM's".into());
-        }
-        Some(_) => {}
+    match error_type {
+        None => mismatches.push("`Error` is not declared as a type".into()),
+        Some(false) => mismatches.push("`Error`'s type is not the checker's".into()),
+        Some(true) => {}
     }
     Ok(mismatches)
-}
-
-/// A struct field's default, as the contract check compares it.
-enum FieldDefault {
-    /// The field has no default.
-    Required,
-    Literal(slug_vm::Value),
-    /// A default that is not a literal, which matches nothing.
-    Computed,
-}
-
-/// Whether two field lists have the same names and literal defaults, in
-/// order.
-fn same_fields(a: &[(String, FieldDefault)], b: &[(String, FieldDefault)]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|((a_name, a_default), (b_name, b_default))| {
-                a_name == b_name
-                    && match (a_default, b_default) {
-                        (FieldDefault::Required, FieldDefault::Required) => true,
-                        (FieldDefault::Literal(a), FieldDefault::Literal(b)) => a == b,
-                        _ => false,
-                    }
-            })
 }
 
 /// Fails an entry program that has no entrypoint but declares a top-level

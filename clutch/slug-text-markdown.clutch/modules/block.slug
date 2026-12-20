@@ -244,7 +244,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):{doc
     // Every id the parse uses is one `newBlock` gave.
     val block = fn(id:num):Block {
         match blocks[id] {
-            nil => throw Error {type: "markdown.internal", msg: "no block $id"}
+            nil => throw Error(type = "markdown.internal", msg = "no block $id")
             found => found
         }
     }
@@ -378,7 +378,7 @@ export val parseBlocks = fn(text:str, maxDepth:num, locations:bool = false):{doc
         }
         fit()
         if (top + 1 > maxDepth && NESTING[kind] == true) {
-            throw Error {type: "markdown.limit", msg: "blocks nest more than $maxDepth deep", data: {limit: "depth", max: maxDepth}}
+            throw Error(type = "markdown.limit", msg = "blocks nest more than $maxDepth deep", data = {limit: "depth", max: maxDepth})
         }
         val id = newBlock(fields)
         top = top + 1

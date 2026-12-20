@@ -31,27 +31,27 @@ export type Options = {maxDepth: num|nil}
 // Errors
 
 val fail = fn(offset:num) {
-    throw Error {type: "json.parse", msg: "invalid JSON at offset $offset", data: {offset: offset}}
+    throw Error(type = "json.parse", msg = "invalid JSON at offset $offset", data = {offset: offset})
 }
 
 val duplicateFail = fn(offset:num, key:str) {
-    throw Error {
-        type: "json.parse",
-        msg: "duplicate key \"$key\" at offset $offset",
-        data: {offset: offset, key: key},
-    }
+    throw Error(
+        type = "json.parse",
+        msg = "duplicate key \"$key\" at offset $offset",
+        data = {offset: offset, key: key},
+    )
 }
 
 val typeFail = fn(what:str) {
-    throw Error {type: "json.type", msg: "$what has no JSON form"}
+    throw Error(type = "json.type", msg = "$what has no JSON form")
 }
 
 val depthFail = fn(offset:num, max:num) {
-    throw Error {
-        type: "json.limit",
-        msg: "JSON nested deeper than $max at offset $offset",
-        data: {limit: "depth", max: max, offset: offset},
-    }
+    throw Error(
+        type = "json.limit",
+        msg = "JSON nested deeper than $max at offset $offset",
+        data = {limit: "depth", max: max, offset: offset},
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -63,7 +63,7 @@ val depthFail = fn(offset:num, max:num) {
 export val DEFAULT_MAX_DEPTH = 1000
 
 val optionsError = fn(message:str) {
-    throw Error {type: "json.options", msg: message}
+    throw Error(type = "json.options", msg = message)
 }
 
 // The most arrays and objects a document may have open at once, from the

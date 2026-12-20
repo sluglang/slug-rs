@@ -896,6 +896,7 @@ impl Vm {
                 Ok(Value::string(render_stacktrace(&active)))
             }
             Builtin::Describe => self.describe(arguments, span),
+            Builtin::Error => self.error_value_of(arguments, span),
             Builtin::ImportInterface => self.interface_import(program, arguments, span),
             Builtin::As => match arguments {
                 [value] => Ok(value.clone()),
@@ -1016,6 +1017,52 @@ impl Vm {
     /// Places a builtin's named arguments at their parameters' positions.
     /// Builtins take no gaps: every parameter before the last one given must
     /// be given.
+    /// `Error(msg, type, code, data, cause)`: the standard error, a map of the
+    /// five keys; a parameter left out takes its default.
+    fn error_value_of(&self, arguments: &[Value], span: Option<SourceSpan>) -> VmResult<Value> {
+        let names = Builtin::Error.parameter_names();
+        if arguments.is_empty() || arguments.len() > names.len() {
+            return Err(self.error(
+                RuntimeErrorKind::Arity,
+                format!(
+                    "`Error` expects 1 to {} arguments, got {}",
+                    names.len(),
+                    arguments.len()
+                ),
+                span,
+            ));
+        }
+        let mut values = Vec::with_capacity(names.len());
+        for (index, name) in names.iter().enumerate() {
+            let value = arguments
+                .get(index)
+                .cloned()
+                .or_else(|| Builtin::Error.default_argument(index))
+                .unwrap_or(Value::Nil);
+            // `msg` and `type` are text; the other three hold any value.
+            if index < 2 && !matches!(value, Value::Str(_)) {
+                return Err(self.error(
+                    RuntimeErrorKind::Type,
+                    format!(
+                        "`Error` expects `{name}` to be str, got {}",
+                        value.type_name()
+                    ),
+                    span,
+                ));
+            }
+            values.push(value);
+        }
+        let [msg, error_type, code, data, cause] = <[Value; 5]>::try_from(values)
+            .unwrap_or_else(|_| unreachable!("`Error` has five parameters"));
+        Ok(Value::map(vec![
+            (Value::string("type"), error_type),
+            (Value::string("msg"), msg),
+            (Value::string("code"), code),
+            (Value::string("data"), data),
+            (Value::string("cause"), cause),
+        ]))
+    }
+
     pub(super) fn bind_builtin_arguments(
         &self,
         builtin: Builtin,
@@ -1049,12 +1096,18 @@ impl Vm {
             .into_iter()
             .enumerate()
             .map(|(slot, value)| {
-                value.ok_or_else(|| {
-                    self.error_at(
-                        RuntimeErrorKind::Arity,
-                        format!("missing argument for parameter `{}`", parameters[slot]),
-                    )
-                })
+                value
+                    .or_else(|| {
+                        (slot >= builtin.required_parameters())
+                            .then(|| builtin.default_argument(slot))
+                            .flatten()
+                    })
+                    .ok_or_else(|| {
+                        self.error_at(
+                            RuntimeErrorKind::Arity,
+                            format!("missing argument for parameter `{}`", parameters[slot]),
+                        )
+                    })
             })
             .collect::<VmResult<Vec<_>>>()?;
         let provided = vec![true; arguments.len()];

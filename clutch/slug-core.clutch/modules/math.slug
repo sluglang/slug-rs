@@ -18,7 +18,7 @@ foreign sqrtRaw = fn(value:num):num
 export val add = fn(left:num, right:num):num {
     match addRaw(left, right) {
         [true, sum] => sum
-        _ => throw Error {type: "math.range", msg: "integer addition overflowed"}
+        _ => throw Error(type = "math.range", msg = "integer addition overflowed")
     }
 }
 
@@ -42,10 +42,10 @@ export val add = fn(left:num, right:num):num {
 )
 export val div = fn(left:num, right:num):num {
     if (right == 0) {
-        throw Error {type: "math.domain", msg: "div requires a non-zero divisor"}
+        throw Error(type = "math.domain", msg = "div requires a non-zero divisor")
     }
     if (right == -1 && left == -9223372036854775807 - 1) {
-        throw Error {type: "math.range", msg: "integer division overflowed"}
+        throw Error(type = "math.range", msg = "integer division overflowed")
     }
     // Removing the remainder, which has the sign of `left` and is smaller
     // than `right`, moves `left` toward zero to an exact multiple of `right`,
@@ -61,7 +61,7 @@ export val div = fn(left:num, right:num):num {
 @testWith([9.0], 3, [16], 4, [0], 0)
 export val sqrt = fn(value:num):num {
     if (value < 0) {
-        throw Error {type: "math.domain", msg: "sqrt requires a non-negative number"}
+        throw Error(type = "math.domain", msg = "sqrt requires a non-negative number")
     } else {
         sqrtRaw(value)
     }
@@ -76,7 +76,7 @@ export val sqrt = fn(value:num):num {
 @testWith([-3], 3, [3], 3, [0], 0, [-2.5], 2.5)
 export val abs = fn(value:num):num {
     if (value == -9223372036854775807 - 1) {
-        throw Error {type: "math.range", msg: "abs overflowed"}
+        throw Error(type = "math.range", msg = "abs overflowed")
     }
     if (value < 0) { -value } else { value }
 }

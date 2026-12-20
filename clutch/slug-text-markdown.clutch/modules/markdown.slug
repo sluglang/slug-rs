@@ -52,7 +52,7 @@ val DEFAULTS = {
 val NEVER = {javascript: true, vbscript: true, data: true, file: true}
 
 val optionsError = fn(message:str) {
-    throw Error {type: "markdown.options", msg: message}
+    throw Error(type = "markdown.options", msg = message)
 }
 
 val isScheme = fn(name:str):bool {
@@ -220,7 +220,7 @@ val renderHtml = fn(document:markup.Raw, refs:map<str, markup.Reference>, o:Poli
             if (maxOutputBytes != nil) {
                 outputBytes = outputBytes + len(toBytes(text))
                 if (outputBytes > maxOutputBytes) {
-                    throw Error {type: "markdown.limit", msg: "rendered HTML exceeds output limit", data: {limit: "outputBytes", max: maxOutputBytes}}
+                    throw Error(type = "markdown.limit", msg = "rendered HTML exceeds output limit", data = {limit: "outputBytes", max: maxOutputBytes})
                 }
             }
             out = out :+ text
@@ -398,11 +398,11 @@ export val toHtml = fn(source:str, options:HtmlOptions = {}):str {
     val o = checkOptions(options)
     val bytes = len(toBytes(source))
     if (bytes > o.maxBytes) {
-        throw Error {
-            type: "markdown.limit",
-            msg: "the source is $bytes bytes, over the limit of ${o.maxBytes}",
-            data: {limit: "bytes", max: o.maxBytes},
-        }
+        throw Error(
+            type = "markdown.limit",
+            msg = "the source is $bytes bytes, over the limit of ${o.maxBytes}",
+            data = {limit: "bytes", max: o.maxBytes},
+        )
     }
     val parsed = parseBlocks(normalize(source), o.maxDepth)
     renderHtml(parsed.document, parsed.refs, o)
@@ -419,12 +419,10 @@ export val render = fn(document:Document, options:RenderOptions = {}):str {
 
 // --- Typed documents ----------------------------------------------------------
 
-export type Position = {offset:num, line:num, column:num}
-export type Span = {start:Position, end:Position}
-export type Document = {children:list<Node>, span:Span|nil}
+export type Position = {| offset: num, line: num, column: num |}
+export type Span = {| start: Position, end: Position |}
+export type Document = {| children: list<Node>, span: Span|nil |}
 
-export val Position = struct {offset:num, line:num, column:num}
-export val Span = struct {start:Position, end:Position}
 
 export enum Node {
     Text {text:str, span:Span|nil = nil}
@@ -447,11 +445,10 @@ export enum Node {
     Table {aligns:list<str>, head:list<list<Node>>, rows:list<list<list<Node>>>, span:Span|nil = nil}
 }
 
-export val Document = struct {children:list<Node>, span:Span|nil = nil}
 
-val fail = fn(message:str):never { throw Error {type: "markdown.document", msg: message} }
+val fail = fn(message:str):never { throw Error(type = "markdown.document", msg = message) }
 val limit = fn(kind:str, max:num):never {
-    throw Error {type: "markdown.limit", msg: "document exceeds $kind limit $max", data: {limit: kind, max: max}}
+    throw Error(type = "markdown.limit", msg = "document exceeds $kind limit $max", data = {limit: kind, max: max})
 }
 val whole = fn(n:num):bool { n >= 0 && n <= 9223372036854775807 && int(n) == n }
 
@@ -461,7 +458,7 @@ val documentSettings = fn(maxBytes:num|nil, maxDepth:num|nil, maxNodes:num|nil, 
     val count = fn(name:str, value:num|nil, fallback:num):num {
         match value {
             nil => fallback
-            n => if (whole(n) && n > 0) { n } else { throw Error {type: "markdown.options", msg: "`$name` must be a positive integer"} }
+            n => if (whole(n) && n > 0) { n } else { throw Error(type = "markdown.options", msg = "`$name` must be a positive integer") }
         }
     }
     {
@@ -488,7 +485,7 @@ val checkSpan = fn(span:Span|nil) {
 // The synthetic final newline maps to EOF, not beyond the original source.
 val sourceMap = fn(source:str):{text: str, positions: list<Position>} {
     val go = fn(i:num, line:num, column:num, text:list<str>, positions:list<Position>):{text: str, positions: list<Position>} {
-        val position = Position {offset: i, line: line, column: column}
+        val position = {offset: i, line: line, column: column}
         if (i >= len(source)) {
             val trailing = len(text) > 0 && text[len(text) - 1] == "\n"
             {text: join(if (trailing) { text } else { text :+ "\n" }, ""), positions: if (trailing) { positions :+ position } else { positions + [position, position] }}
@@ -518,7 +515,7 @@ export val parse = fn(source:str, options:DocumentOptions = {}):Document {
     val parsed = parseBlocks(normalized.text, o.maxDepth, true)
     var count = 0
     val tick = fn() { count = count + 1; if (count > o.maxNodes) { limit("nodes", o.maxNodes) } }
-    val spanAt = fn(start:num, end:num):Span { Span {start: normalized.positions[start], end: normalized.positions[end]} }
+    val spanAt = fn(start:num, end:num):Span { {start: normalized.positions[start], end: normalized.positions[end]} }
     val location = fn(raw:{sourceStart: num|nil, sourceEnd: num|nil}):Span|nil {
         match [raw.sourceStart, raw.sourceEnd] {
             [start: num, end: num] => spanAt(start, end)
@@ -594,7 +591,7 @@ export val parse = fn(source:str, options:DocumentOptions = {}):Document {
         }
         go(0, [])
     }
-    Document {children: blocks(parsed.document.children ?? []), span: Span {start: normalized.positions[0], end: normalized.positions[len(normalized.positions) - 1]}}
+    {children: blocks(parsed.document.children ?? []), span: {start: normalized.positions[0], end: normalized.positions[len(normalized.positions) - 1]}}
 }
 
 // Validate categories and budgets while lowering into the renderer's private

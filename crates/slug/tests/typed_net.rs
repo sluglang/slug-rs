@@ -280,7 +280,7 @@ fn a_failed_main_does_not_wait_for_a_task_in_accept() {
         .command(
             "val listener = tcp.listen(\"127.0.0.1\", 0)\n\
              val waiting = spawn { tcp.accept(listener) }\n\
-             throw Error {type: \"test.failure\", msg: \"main failed\"}\n",
+             throw Error(type = \"test.failure\", msg = \"main failed\")\n",
         )
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

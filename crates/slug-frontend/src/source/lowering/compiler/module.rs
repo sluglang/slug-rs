@@ -133,6 +133,7 @@ impl Compiler {
         state: &mut State,
         fields: &[super::super::ast::StructSchemaField],
         expression: &Expr,
+        case: Option<&str>,
     ) -> Result<(), SourceError> {
         let mut seen = HashSet::new();
         for field in fields {
@@ -149,8 +150,9 @@ impl Compiler {
             }
         }
         state.emit(
-            Op::StructSchema(
-                fields
+            Op::StructSchema {
+                case: case.map(str::to_owned),
+                fields: fields
                     .iter()
                     .map(|field| SchemaField {
                         name: field.name.clone(),
@@ -158,7 +160,7 @@ impl Compiler {
                         check: self.schema_field_check(&expression.span, &field.name),
                     })
                     .collect(),
-            ),
+            },
             &expression.span,
         );
         Ok(())

@@ -39,7 +39,7 @@ type Builtin = {kind: "builtin", id: num, name: str}
 type Scope = {parent: Scope|nil, find: fn(str):[Value]|nil, define: fn(str, Value):nil}
 
 val fail = fn(kind:str, line:num, column:num) {
-    throw Error { type: "tiny.error", msg: "$kind error at $line:$column", data: {kind: kind, line: line, column: column} }
+    throw Error( type = "tiny.error", msg = "$kind error at $line:$column", data = {kind: kind, line: line, column: column} )
 }
 
 val isDigit = fn(c:str):bool { c >= "0" && c <= "9" }

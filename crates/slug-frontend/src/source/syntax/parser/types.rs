@@ -131,7 +131,7 @@ impl Parser {
                     self.consume(&TokenKind::RParen, "expected ) after the type")?;
                     return Ok(inner);
                 }
-                TokenKind::Struct => TypeAnnotation::Name("struct".into()),
+                TokenKind::Struct => return self.removed_struct_type(&token),
                 TokenKind::LBracket => {
                     let mut elements = Vec::new();
                     if !self.matches(&TokenKind::RBracket) {
@@ -296,6 +296,39 @@ impl Parser {
             parameters,
             result: Box::new(result),
         })
+    }
+
+    /// The error for `struct<S>`, which `S` replaced, with the edit that
+    /// writes it: a declared struct becomes a closed record type of its name.
+    /// A bare `struct` has no replacement to offer.
+    fn removed_struct_type(&mut self, keyword: &Token) -> Result<TypeAnnotation, SourceError> {
+        let error = |end| {
+            SourceError::at(
+                SourceErrorCode::RemovedSyntax,
+                "`struct` is removed: write the closed record type itself, `S` for `struct<S>`, or a record type `{| field: type |}`",
+                keyword.span.clone(),
+            )
+            .with_end(end)
+        };
+        if !self.matches(&TokenKind::Less) {
+            return Err(error(keyword.end));
+        }
+        self.next();
+        let inner = self.type_annotation()?;
+        let close = self.consume_type_close("expected > in type annotation")?;
+        Err(error(close.end).with_fix_edits(
+            "write the type the struct's name now is",
+            vec![SourceEdit {
+                range: SourceRange {
+                    start: SourcePosition {
+                        line: keyword.span.line,
+                        column: keyword.span.column,
+                    },
+                    end: close.end,
+                },
+                text: inner.text(),
+            }],
+        ))
     }
 
     /// The error for `fn<result, params>`, the spelling a function type had

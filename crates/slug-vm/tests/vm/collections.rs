@@ -212,18 +212,21 @@ fn constructs_structs_with_stored_defaults_and_field_access() {
     let name = main.constant(Value::string("Slug"));
     let field = main.constant(Value::string("name"));
     main.emit(Op::True)
-        .emit(Op::StructSchema(vec![
-            SchemaField {
-                name: "name".into(),
-                has_default: false,
-                check: None,
-            },
-            SchemaField {
-                name: "active".into(),
-                has_default: true,
-                check: None,
-            },
-        ]))
+        .emit(Op::StructSchema {
+            case: None,
+            fields: vec![
+                SchemaField {
+                    name: "name".into(),
+                    has_default: false,
+                    check: None,
+                },
+                SchemaField {
+                    name: "active".into(),
+                    has_default: true,
+                    check: None,
+                },
+            ],
+        })
         .emit(Op::DefineGlobal("User".into()))
         .emit(Op::GetGlobal("User".into()))
         .emit(Op::Constant(name))
@@ -241,18 +244,21 @@ fn constructs_structs_with_stored_defaults_and_field_access() {
 #[test]
 fn rejects_duplicate_fields_in_struct_schema_bytecode() {
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::StructSchema(vec![
-        SchemaField {
-            name: "name".into(),
-            has_default: false,
-            check: None,
-        },
-        SchemaField {
-            name: "name".into(),
-            has_default: false,
-            check: None,
-        },
-    ]))
+    main.emit(Op::StructSchema {
+        case: None,
+        fields: vec![
+            SchemaField {
+                name: "name".into(),
+                has_default: false,
+                check: None,
+            },
+            SchemaField {
+                name: "name".into(),
+                has_default: false,
+                check: None,
+            },
+        ],
+    })
     .emit(Op::Return);
 
     let error = Vm::new().run(&program_with_main(main), 0).unwrap_err();
@@ -422,12 +428,12 @@ fn one_constant_key_lookup_site_follows_maps_with_different_entry_orders() {
     // drops, or rebuilds that key, so a stale position must still look up.
     let program = compile(
         "index-hints.slug",
-        "val Point = struct { y:num, x:num }\n\
-         val get = fn(m:map<str, any|nil>|struct<Point>):any|nil { m.x }\n\
+        "enum Shape { Point {y:num, x:num} }\n\
+         val get = fn(m:map<str, any|nil>|Shape.Point):any|nil { m.x }\n\
          val main = fn() {\n\
              val key = \"x\" + \"\"\n\
              [get({x: 1, y: 2}), get({y: 3, x: 4}), get({y: 5}), get({[key]: 6}),\n\
-              get({a: 0, b: 0, c: 0, x: 7}), get({x: 8, y: 2}), get(Point {y: 0, x: 9})]\n\
+              get({a: 0, b: 0, c: 0, x: 7}), get({x: 8, y: 2}), get(Shape.Point {y: 0, x: 9})]\n\
          }\n",
     )
     .expect("compile index hint workload");

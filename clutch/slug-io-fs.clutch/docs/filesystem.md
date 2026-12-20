@@ -88,11 +88,11 @@ failure has type `native.io`, a `msg` naming the operation, the path where
 there is one, and the reason, and `data` of `{code, errno}`:
 
 ```slug
-Error {
-  type: "native.io",
-  msg: "cannot open notes.txt: no such file or directory",
-  data: {code: "not_found", errno: 2},
-}
+Error(
+  type = "native.io",
+  msg = "cannot open notes.txt: no such file or directory",
+  data = {code: "not_found", errno: 2},
+)
 ```
 
 `code` is one of `not_found`, `exists`, `permission`, `not_directory`,

@@ -30,6 +30,9 @@ pub(super) struct NominalIdentity {
     declaration_name: String,
     pub(super) name: String,
     runtime_module: Option<String>,
+    /// For an enum, the line and column of its declaration, which the runtime
+    /// keeps with each payload case's schema.
+    position: Option<(u32, u32)>,
 }
 
 impl NominalIdentity {
@@ -40,6 +43,7 @@ impl NominalIdentity {
             declaration_name: name.clone(),
             name,
             runtime_module: None,
+            position: None,
         }
     }
 
@@ -50,6 +54,7 @@ impl NominalIdentity {
             declaration_name: name.clone(),
             name,
             runtime_module: None,
+            position: None,
         }
     }
 
@@ -67,6 +72,19 @@ impl NominalIdentity {
         Some((parts.next()?, line, column))
     }
 
+    /// Records where an enum was declared.
+    pub(super) fn set_position(&mut self, line: u32, column: u32) {
+        self.position = Some((line, column));
+    }
+
+    /// For an enum payload case's schema, where its enum was declared and
+    /// its own name there, which the runtime keeps with the schema.
+    pub(super) fn case_declaration(&self) -> Option<(&str, u32, u32, &str)> {
+        let (line, column) = self.position?;
+        let (_, case) = self.declaration_name.rsplit_once('.')?;
+        Some((&self.declaration_path, line, column, case))
+    }
+
     pub(super) fn is_unresolved(&self) -> bool {
         self.declaration_path.is_empty()
     }
@@ -79,6 +97,7 @@ impl NominalIdentity {
             declaration_name: format!("{}.{case}", self.declaration_name),
             name: format!("{}.{case}", self.name),
             runtime_module: self.runtime_module.clone(),
+            position: self.position,
         }
     }
 
@@ -94,6 +113,7 @@ impl NominalIdentity {
                 .map_or(declaration_name, |(name, _)| name)
                 .to_owned(),
             runtime_module: self.runtime_module.clone(),
+            position: self.position,
         })
     }
 
@@ -745,7 +765,23 @@ impl Type {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Struct(Some(identity), _) if identity.case_enum().is_some() => self.to_string(),
+            Self::Struct(Some(identity), arguments) if identity.case_enum().is_some() => {
+                let enumeration = identity.case_enum().expect("a payload case has an enum");
+                let case = identity.name.rsplit('.').next().unwrap_or(&identity.name);
+                let name = format!("{}.{case}", enumeration.diagnostic_name());
+                if arguments.is_empty() {
+                    name
+                } else {
+                    format!(
+                        "{name}<{}>",
+                        arguments
+                            .iter()
+                            .map(Self::diagnostic_display)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                }
+            }
             Self::Struct(Some(identity), arguments) if arguments.is_empty() => {
                 format!("struct<{}>", identity.diagnostic_name())
             }
@@ -842,6 +878,23 @@ impl Type {
             map,
             closed,
         }
+    }
+
+    /// The standard error, `Error`: `{| type: str, msg: str, code: any|nil,
+    /// data: any|nil, cause: any|nil |}`. `lib/slug/builtin.slug` declares it,
+    /// and a test holds the two together.
+    pub(super) fn standard_error() -> Self {
+        Self::record_of_kind(
+            vec![
+                ("type".into(), Self::Str),
+                ("msg".into(), Self::Str),
+                ("code".into(), Self::universal()),
+                ("data".into(), Self::universal()),
+                ("cause".into(), Self::universal()),
+            ],
+            false,
+            true,
+        )
     }
 
     /// Whether the keys of this record type are exactly its fields: a map

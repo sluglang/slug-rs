@@ -989,7 +989,7 @@ fn accepts_annotations_and_checks_provable_mismatches_on_request() {
     let path = fixture_path("type-annotations");
     fs::write(
         &path,
-        "val label:str|nil = \"ready\"\nval User = struct { name:str = \"Slug\" }\nval double = fn<T>(value:num):num { value * 2 }\nprintln(label, double(2), User {}.name)\n",
+        "val label:str|nil = \"ready\"\nenum UserKind { User { name:str = \"Slug\" } }\nval double = fn<T>(value:num):num { value * 2 }\nprintln(label, double(2), UserKind.User {}.name)\n",
     )
     .expect("write annotated source");
     let output = slug().arg(&path).output().expect("run annotated source");
@@ -1072,7 +1072,7 @@ fn accepts_annotations_and_checks_provable_mismatches_on_request() {
             .starts_with("slug: semantic error: expected str, got num")
     );
 
-    fs::write(&path, "val User = struct { name:str = 1 }\n")
+    fs::write(&path, "enum UserKind { User { name:str = 1 } }\n")
         .expect("write mismatched struct default");
     let output = slug()
         .arg(&path)

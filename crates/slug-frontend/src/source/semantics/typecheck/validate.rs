@@ -3,7 +3,6 @@
 
 use slug_vm::SourceSpan;
 
-use super::declarations::schema_type_parameters;
 use super::patterns::kind_test;
 use crate::source::{
     SourceError, SourceErrorCode,
@@ -167,21 +166,6 @@ pub(super) fn validate_expression_inner(
             for (key, value) in entries {
                 validate_expression(key, type_parameters)?;
                 validate_expression(value, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::StructSchema(fields, own) => {
-            for field in fields {
-                if let Some(annotation) = &field.annotation {
-                    resolve_annotation(
-                        annotation,
-                        schema_type_parameters(own, type_parameters),
-                        &expression.span,
-                    )?;
-                }
-                if let Some(default) = &field.default {
-                    validate_expression(default, type_parameters)?;
-                }
             }
             Ok(())
         }

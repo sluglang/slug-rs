@@ -110,7 +110,6 @@ primary = literal
         | function_literal
         | list_literal
         | map_literal
-        | struct_schema
         | block
         | recur_expr
         | nursery_expr
@@ -188,9 +187,9 @@ map_entry = map_key , ":" , expression ;
    own type. *)
 map_key = identifier | string | [ "-" ] , number | bytes | boolean | "[" , expression , "]" ;
 
-struct_schema = "struct" , [ type_parameters ] , "{" , { NEWLINE } , [ struct_schema_fields ] , "}" ;
+(* `struct { ... }` is removed: a fixed set of fields is a closed record type. *)
 struct_schema_fields = struct_schema_field , { member_sep , struct_schema_field } , [ member_sep ] ;
-(* Struct-field tags are not supported. *)
+(* Payload fields of an enum case. *)
 struct_schema_field = identifier , [ ":" , type_annotation ] , [ "=" , expression ] ;
 
 (* Construction fields require commas; newlines may follow a comma

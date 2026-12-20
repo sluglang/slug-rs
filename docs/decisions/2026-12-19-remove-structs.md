@@ -3,7 +3,8 @@
 ## Status
 
 Proposed on 2026-12-19, revised the same day after an inventory of what uses
-structs; not implemented. It follows
+structs. Stages 1 and 2 are implemented (see [Staging](#staging)); the rest are
+not. It follows
 [closed record types](2026-12-19-closed-record-types.md), which are
 implemented and which this record assumes: a closed record type `{| ... |}` is
 a map with exactly its listed keys. It is a breaking change and belongs to a
@@ -268,13 +269,72 @@ Each stage keeps `make check` green and is its own commit.
    becomes a map read there, and a hold-out is rotated if one drives a change.
 3. **Deprecate.** `struct` is a compile warning with a fix that rewrites the
    common schema shapes to a closed alias; construction `S {...}` rewrites to a
-   literal.
+   literal. *Done as one step with 4:* Slug has no warning channel, so
+   deprecating is an error with a fix edit, as `copy` and `Error {...}` were.
 4. **Remove the surface.** `struct`, `struct<S>`, `_: struct`, `schema` and
    generic schemas leave the grammar, the checker and the documents, which say
    what replaced them; the enum documents take over the field rules. The VM and
    the checker keep what payload cases use. `cargo +esp check` if `slug-vm`
    changes.
 5. **Migrate** the out-of-repo programs (Crawl, Orble, SSG) and re-release.
+
+### Stage 2 results
+
+Ported in the shipped clutches and the library: the tcp `Listener` and
+`Connection`, the fs `Watcher`, the test runner's `Outcome`, the Markdown
+`Position`, `Span` and `Document`, the Crawl clutch's tables and `ItemCommand`,
+and two clutch tests. What that showed:
+
+- **Handles lose two things.** A closed record with resource fields cannot be
+  matched by its type (`conn: Connection`), so `close` matches the handle's own
+  resource type, `{handle: h:ListenerHandle}`. And a map cannot be a map key,
+  so a `Connection` no longer can be: callers key by a value of their own.
+- **Defaults move to a function.** `Outcome` is built by `makeOutcome(kind, msg
+  = "", ...)`; Markdown's `span` is left out of a literal because it takes `nil`.
+- **A sum type is a tagged union, matched on its tag.** Programs that wrote
+  `struct<Num>|struct<Var>|...` write `{| kind: "num", value: num |}|...` and
+  switch with `match node.kind { "num" => node.value ... }`, which narrows by the
+  tag. A type pattern on a recursive closed type (`n: Num`) is refused as not
+  runtime-checkable, so a per-match deep check cannot happen. A tree literal
+  needs an annotation, `val tree:Node = {...}`, to keep its closed type.
+- **Measured** on scratch copies of the source benchmarks with one release
+  binary, interleaved, nine rounds, output equal in every case. Struct to closed
+  record, data only: `queens-knapsack` 0.98x, `invaders-game` 1.00x,
+  `crawl-game` 0.99x, `crawl-ticks` 1.00x, `crawl-pages` 1.00x. Sum types:
+  `stack-machine` 1.05x and `expression-evaluator` 0.83x with the tag switch;
+  matching record patterns on the tag instead cost 1.06x and 1.20x, so the
+  switch is the form to write. `stack-machine`'s time is in its instruction
+  loop, not its tree.
+- **A checker bug the port found:** a `match` on a recursive union whose members
+  share fields of the union's own type overflowed the stack, whatever the
+  records (also open ones, and in older releases). `type_intersection` now
+  assumes a recursive pair it is already part way through intersects.
+
+### Stages 3 and 4 results
+
+`struct { ... }`, `struct<S>` and a bare `struct` are `removed_syntax` errors.
+The declaration's fix rewrites `val P = struct {...}` to `type P = {| ... |}`
+and each same-file `P {...}` to a map literal with the literal defaults filled
+in; it gives no fix for a generic schema or a default computed at run time.
+`struct<S>` is fixed to `S`. The `schema` type, the `struct` value category and
+the checker's schema-declaration pass are gone. Enum payload cases keep the
+struct value, its checks and its JSON form. The conversion of the in-repo
+tests found:
+
+- **A payload field's default is now checked** against its annotation, which
+  only the removed `struct` form did; one that names a value declared later has
+  no type yet and is left to the run.
+- **A payload default cannot name a module `var`:** payload cases are declared
+  before module values, so `sequence = { count = count + 1 }` is `untyped_value`.
+- **A payload case had no run-time identity of its own,** so an annotation
+  check named it by a path the importer could reach, and an alias of a private
+  enum's case (`export type Pet = PetKind.Pet`) degraded to "any struct". A
+  payload schema now records its case name beside the enum's declaration
+  position, and `DeclaredStruct` matches both, as it did a struct's position.
+  `.cslug` format version 4 carries the case. Cases of one enum share a
+  position, so the name tells them apart.
+- **A cross-module mismatch names the module** when both sides spell alike:
+  `expected b.SchemaKind.Schema, got a.SchemaKind.Schema`.
 
 ## Not decided
 
@@ -288,9 +348,6 @@ Each stage keeps `make check` green and is its own commit.
   has `enum` and `resource`.
 - **The handle clutches' shape**: closed record, resource, or a separate
   opaque form, as above.
-- **Whether to remove in one release or deprecate first.** Stage 3 assumes a
-  warning cycle; if the next release is breaking regardless, stage 3 can be
-  skipped.
 - **Whether a bare literal should be accepted as an `Error`** without the
   function. It conforms today and is allowed; whether the guide says so is open.
 - **The first parameter.** `msg` is first because it is required. Putting `type`

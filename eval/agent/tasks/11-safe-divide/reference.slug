@@ -1,6 +1,6 @@
 val pairs = cfg("pairs", [[10, 2], [7, 0], [9, 3]])
 val divide = fn(a:num, b:num):num {
-  if (b == 0) { throw Error { type: "math.domain", msg: "division by zero" } }
+  if (b == 0) { throw Error( type = "math.domain", msg = "division by zero" ) }
   int(a / b)
 }
 val attempt = fn(a:num, b:num) {

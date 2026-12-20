@@ -89,13 +89,13 @@ val {find} = import("slug.bytes")
 // Ends the request with a `status` response, after which the connection
 // closes.
 val reject = fn(status:num) {
-    throw Error {type: "http.reject", msg: "the request is rejected", data: {status: status}}
+    throw Error(type = "http.reject", msg = "the request is rejected", data = {status: status})
 }
 
 // Ends the connection without a response: the client went away, or stayed
 // idle too long.
 val gone = fn() {
-    throw Error {type: "http.closed", msg: "the connection is closed"}
+    throw Error(type = "http.closed", msg = "the connection is closed")
 }
 
 // --- Text ----------------------------------------------------------------------
@@ -465,7 +465,7 @@ val bodySource = fn(connection:tcp.Connection, input:Input, headers:map<str, str
             _ => nil
         }
         if (started) {
-            throw Error {type: "http.body", msg: "the body is already being read in pieces"}
+            throw Error(type = "http.body", msg = "the body is already being read in pieces")
         }
         val collect = fn(pieces:list<bytes>):list<bytes> {
             match next(maxBytes) {
@@ -741,7 +741,7 @@ export val serve = fn(listener:tcp.Listener, handler:Handler, options:Options = 
         nil => nil
         count:num => {
             if (int(count) != count || count < 1) {
-                throw Error {type: "http.options", msg: "maxConnections must be a positive whole number"}
+                throw Error(type = "http.options", msg = "maxConnections must be a positive whole number")
             }
             chan<bool>(count)
         }
@@ -809,7 +809,7 @@ export val body = fn(request:Request, maxBytes:num|nil = nil):bytes {
  */
 export val read = fn(request:Request, maxBytes:num):bytes|nil {
     match sourceOf(request) {
-        nil => throw Error {type: "http.body", msg: "a request made by hand has no body to read in pieces; use body"}
+        nil => throw Error(type = "http.body", msg = "a request made by hand has no body to read in pieces; use body")
         source => source.next(maxBytes)
     }
 }

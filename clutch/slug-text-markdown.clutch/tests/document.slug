@@ -3,7 +3,7 @@ val {assertEqual, assertThrows, assertTrue} = import("slug.test")
 val {map, range, times} = import("slug.std")
 
 val sourceOf = fn(source:str, span:md.Span|nil):str {
-    if (span == nil) { throw Error {type: "test.failure", msg: "missing source span"} }
+    if (span == nil) { throw Error(type = "test.failure", msg = "missing source span") }
     source[span.start.offset:span.end.offset]
 }
 
@@ -104,7 +104,7 @@ export val postOrderDoesNotRevisitReplacements = fn() {
     assertEqual(seen, ["one", "paragraph"])
     assertEqual(md.render(updated), "<p><strong>two</strong></p>\n")
     assertEqual(md.toText(original), "one")
-    assertThrows(fn() { md.transform(original, fn(n:md.Node):md.Node { throw Error {type: "rewrite.failed", msg: "no"} }) }, "rewrite.failed")
+    assertThrows(fn() { md.transform(original, fn(n:md.Node):md.Node { throw Error(type = "rewrite.failed", msg = "no") }) }, "rewrite.failed")
 }
 
 @test
@@ -128,7 +128,7 @@ export val codeAndHeadingProvenanceRetainsOriginalSyntax = fn() {
 
 @test
 export val constructedTreesStaySafeAndNeverReparseText = fn() {
-    val document:md.Document = md.Document {children: [
+    val document:md.Document = {children: [
         md.Node.Heading {level: 2, id: "a\"<", children: [md.Node.Text {text: "*literal*"}]},
         md.Node.Paragraph {children: [
             md.Node.RawHtml {text: "<script>x</script>"},
@@ -157,7 +157,7 @@ export val rejectsInvalidTreeStructureAndRanges = fn() {
     ]
     val go = fn(i:num) {
         if (i < len(bad)) {
-            val document = md.Document {children: [bad[i]]}
+            val document = {children: [bad[i]]}
             assertThrows(fn() { md.render(document) }, "markdown.document")
             assertThrows(fn() { md.toText(document) }, "markdown.document")
             assertThrows(fn() { md.transform(document, fn(n:md.Node):md.Node { n }) }, "markdown.document")
@@ -165,8 +165,8 @@ export val rejectsInvalidTreeStructureAndRanges = fn() {
         }
     }
     go(0)
-    val malformed = md.Span {start: md.Position {offset: 2, line: 1, column: 3}, end: md.Position {offset: 1, line: 1, column: 2}}
-    assertThrows(fn() { md.render(md.Document {children: [], span: malformed}) }, "markdown.document")
+    val malformed = {start: {offset: 2, line: 1, column: 3}, end: {offset: 1, line: 1, column: 2}}
+    assertThrows(fn() { md.render({children: [], span: malformed}) }, "markdown.document")
     assertThrows(fn() { md.transform(md.parse("x"), fn(n:md.Node):md.Node { md.Node.Item {children: []} }) }, "markdown.document")
 }
 
@@ -179,10 +179,10 @@ export val treeAndOutputLimitsAreIndependent = fn() {
     assertThrows(fn() { md.render(md.parse("***x***"), {maxDepth: 1}) }, "markdown.limit")
     var deep:md.Node = md.Node.Paragraph {children: []}
     times(128, fn(i) { deep = md.Node.BlockQuote {children: [deep]} })
-    assertThrows(fn() { md.render(md.Document {children: [deep]}) }, "markdown.limit")
-    val emptyNested = md.Document {children: [md.Node.BlockQuote {children: [md.Node.BlockQuote {children: []}]}]}
+    assertThrows(fn() { md.render({children: [deep]}) }, "markdown.limit")
+    val emptyNested = {children: [md.Node.BlockQuote {children: [md.Node.BlockQuote {children: []}]}]}
     assertThrows(fn() { md.render(emptyNested, {maxDepth: 1}) }, "markdown.limit")
-    val empty = md.Document {children: map(range(5), fn(i):md.Node { md.Node.Paragraph {children: []} })}
+    val empty = {children: map(range(5), fn(i):md.Node { md.Node.Paragraph {children: []} })}
     assertThrows(fn() { md.toText(empty, {maxBytes: 3}) }, "markdown.limit")
     assertThrows(fn() { md.transform(md.parse("x"), fn(n:md.Node):md.Node {
         match n { t:md.Node.Text => t + {text: "longer"}; _ => n }

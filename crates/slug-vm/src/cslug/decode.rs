@@ -6,7 +6,7 @@ use super::{Artifact, Error, HEADER_LENGTH, Header, ImportEdge, Limits, Module};
 use crate::bytecode::CallArgumentsId;
 use crate::{
     CallableIdentity, Capture, Entrypoint, EntrypointArguments, ForeignResourceSignature,
-    ModuleDeclaration, ModuleTag, Program, SchemaField, SourceSpan,
+    ModuleDeclaration, ModuleTag, Program, SchemaField, SchemaFields, SourceSpan,
 };
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -241,6 +241,11 @@ pub(super) fn decode_scalar_program(
     let schema_field_list_count = reader.count("schema field list count")?;
     let mut schema_fields = Vec::with_capacity(schema_field_list_count);
     for _ in 0..schema_field_list_count {
+        let case = match reader.byte("schema case")? {
+            0 => None,
+            1 => Some(reader.string("schema case name")?),
+            _ => return Err(Error::InvalidStructure("schema case".into())),
+        };
         let count = reader.count("schema field count")?;
         let mut fields = Vec::with_capacity(count);
         for _ in 0..count {
@@ -261,7 +266,7 @@ pub(super) fn decode_scalar_program(
                 check,
             });
         }
-        schema_fields.push(fields);
+        schema_fields.push(SchemaFields { case, fields });
     }
     let struct_fields = reader.strings_lists("struct field lists")?;
     let match_pattern_count = reader.count("match pattern count")?;

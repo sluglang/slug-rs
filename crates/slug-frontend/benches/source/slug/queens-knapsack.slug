@@ -38,23 +38,23 @@ val queens = fn(size:num, placed:list<num>, row:num):[num, num] {
     }
 }
 
-val Item = struct { weight:num, value:num }
+type Item = {| weight: num, value: num |}
 
 // The items, from a small linear congruential generator.
-val items = fn(count:num, seed:num, built:list<struct<Item>>):list<struct<Item>> {
+val items = fn(count:num, seed:num, built:list<Item>):list<Item> {
     if (count == 0) {
         built
     } else {
         val next = (seed * 1103515245 + 12345) % 2147483648
         val weight = next % 23 + 1
         val value = (next % 9973) % 97 + 1
-        recur(count - 1, next, built :+ Item { weight: weight, value: value })
+        recur(count - 1, next, built :+ { weight: weight, value: value })
     }
 }
 
 // Row `best` of the table after one more item: the best value for each
 // capacity.
-val step = fn(best:list<num>, item:struct<Item>):list<num> {
+val step = fn(best:list<num>, item:Item):list<num> {
     val go = fn(capacity:num, row:list<num>):list<num> {
         if (capacity == len(best)) {
             row
@@ -67,9 +67,9 @@ val step = fn(best:list<num>, item:struct<Item>):list<num> {
     go(0, [])
 }
 
-val knapsack = fn(stock:list<struct<Item>>, capacity:num):num {
+val knapsack = fn(stock:list<Item>, capacity:num):num {
     val zeros = fn(left:num, row:list<num>):list<num> { if (left == 0) { row } else { recur(left - 1, row :+ 0) } }
-    val fill = fn(rest:list<struct<Item>>, best:list<num>):list<num> {
+    val fill = fn(rest:list<Item>, best:list<num>):list<num> {
         match rest {
             [] => best
             [item, ...more] => recur(more, step(best, item))

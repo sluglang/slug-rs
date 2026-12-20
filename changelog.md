@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
+  `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
+  closed record type, `type P = {| x: num, name: str |}`, and a value of it is a
+  map literal, `val p:P = {x: 1, name: "a"}`. The error for a declaration
+  carries a fix that rewrites it, and each `P {...}` in the file, with literal
+  defaults filled in; one for `struct<S>` writes `S`. A generic schema, or a
+  default computed at run time, is explained without a fix. Enum cases with
+  payloads are unchanged. A payload field's default is now checked against its
+  annotation. The builtin `schema` type is gone. A payload case now has a
+  run-time identity of its own, so `x as pets.Pet` checks an alias of a private
+  enum's case, and a mismatch between modules names them: `expected
+  b.SchemaKind.Schema, got a.SchemaKind.Schema`. The `.cslug` format version
+  is 4.
+- **Breaking:** the tcp `Listener` and `Connection`, the fs `Watcher`, the test
+  runner's outcomes, the Markdown `Position`, `Span` and `Document`, and the
+  Crawl clutch's tables are closed record types, not structs. A `Connection` is
+  a map, so it cannot be a map key any more: key by an id of your own. Markdown
+  documents are map literals, `{children: [...]}`, with `span` optional, and the
+  `md.Document {...}` constructors are gone.
+- A `match` on a recursive union whose members share fields typed with the
+  union, such as a syntax tree's `{kind: "x", a: Node, b: Node}` and `{kind:
+  "y", a: Node, b: Node}`, overflowed the checker's stack. It no longer does.
+- **Breaking:** `Error` is a closed record type and a function, not a struct.
+  The type is `{| type: str, msg: str, code: any|nil, data: any|nil, cause:
+  any|nil |}`, so a thrown error is a plain map of those five keys, as the
+  runtime's own errors already were, and `e as map<str, any|nil>` converts it.
+  The function is `Error(msg, type = "Error", code = nil, data = nil, cause =
+  nil)`, a VM builtin: `Error(type = "app.input", msg = "name is required")`. A
+  call may name arguments to skip a default. `Error {type: ..., msg: ...}` is a
+  compile error with a fix that rewrites it as named arguments, and `struct<Error>`
+  and `x: struct<Error>` patterns no longer apply: write `Error`, as in `x: Error
+  => ...`. A module that declares its own `type Error` shadows the type.
 - A closed record type, `{| name: str, version: str |}`, lists every key a
   value of it has. A typed record such as `type Dep = {name: str, ...}` is not
   `json.Json` or a `map<str, V>`, since a value of it may hold keys that are

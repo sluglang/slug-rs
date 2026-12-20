@@ -20,7 +20,7 @@
  * val store = import("slug.games.crawl.store")
  * val {or, orThrow} = import("slug.std")
  *
- * val db = store.open("crawl.db") /> orThrow(fn(e) { Error {type: "crawl.store", msg: store.describe(e)} })
+ * val db = store.open("crawl.db") /> orThrow(fn(e) { Error(type = "crawl.store", msg = store.describe(e)) })
  * val saved = store.read(db) /> or(nil)
  * if (saved != nil) { game.load(saved) } else { game.newGame(7) }
  * store.write(db, game.changes())
@@ -80,7 +80,7 @@ type Changes = {
 val object = fn(value:json.Json):map<str, json.Json> {
     match value {
         m: map => m
-        _ => throw Error {type: "store", msg: "a stored state must be an object"}
+        _ => throw Error(type = "store", msg = "a stored state must be an object")
     }
 }
 

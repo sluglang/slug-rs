@@ -20,7 +20,7 @@ val clocksAreWholeMilliseconds = fn() {
 // these tests check that it refuses cleanly; an onerror handler recovers
 // unless it throws, so any other failure is rethrown and still fails. The
 // runtime raises the refusal as a fault, which arrives as an error map, not
-// a struct<Error>.
+// an Error record.
 val unlessWithoutTimers = fn(err:any|nil) {
     match err {
         {type: "capability_unavailable"} => nil

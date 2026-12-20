@@ -16,13 +16,13 @@ val onWindows = match process.run(["cmd.exe", "/c", "exit 0"]) {
 val finished = fn(argv:list<str>, options:process.Options = {}):process.Output {
     match process.run(argv, options) {
         {value}: Result.Ok => value
-        {error}: Result.Error => throw Error {type: "test", msg: "the run failed: ${error}"}
+        {error}: Result.Error => throw Error(type = "test", msg = "the run failed: ${error}")
     }
 }
 
 val failure = fn(argv:list<str>, options:process.Options = {}):process.RunError {
     match process.run(argv, options) {
-        {value}: Result.Ok => throw Error {type: "test", msg: "the run finished"}
+        {value}: Result.Ok => throw Error(type = "test", msg = "the run finished")
         {error}: Result.Error => error
     }
 }
@@ -98,7 +98,7 @@ val aMissingDirectoryIsAFailure = fn() {
     match failure(["true"], {directory: "/no/such/directory"}) {
         _: process.RunError.NotFound => nil
         _: process.RunError.Failed => nil
-        other => throw Error {type: "test", msg: "unexpected ${other}"}
+        other => throw Error(type = "test", msg = "unexpected ${other}")
     }
 }
 
@@ -106,7 +106,7 @@ val aMissingDirectoryIsAFailure = fn() {
 val aProgramThatRunsTooLongIsKilledWithItsOutput = fn() {
     match failure(["sh", "-c", "printf partial; sleep 30"], {timeoutMs: 300}) {
         {stdout}: process.RunError.TimedOut => assertEqual(stdout, toBytes("partial"))
-        other => throw Error {type: "test", msg: "unexpected ${other}"}
+        other => throw Error(type = "test", msg = "unexpected ${other}")
     }
 }
 
@@ -115,7 +115,7 @@ val aTimeoutKillsWhatTheProgramStarted = fn() {
     // The child holds the output open; the run must still end.
     match failure(["sh", "-c", "sleep 30 & wait"], {timeoutMs: 300}) {
         _: process.RunError.TimedOut => nil
-        other => throw Error {type: "test", msg: "unexpected ${other}"}
+        other => throw Error(type = "test", msg = "unexpected ${other}")
     }
 }
 
@@ -253,12 +253,12 @@ val windowsAProgramThatRunsTooLongIsKilledWithWhatItStarted = fn() {
     if (!onWindows) { return nil }
     match failure(["ping", "-n", "30", "127.0.0.1"], {timeoutMs: 500}) {
         _: process.RunError.TimedOut => nil
-        other => throw Error {type: "test", msg: "unexpected ${other}"}
+        other => throw Error(type = "test", msg = "unexpected ${other}")
     }
     // `cmd` starts `ping`; the run ends at once, not when `ping` does.
     match failure([CMD, "/c", "ping -n 30 127.0.0.1"], {timeoutMs: 500}) {
         _: process.RunError.TimedOut => nil
-        other => throw Error {type: "test", msg: "unexpected ${other}"}
+        other => throw Error(type = "test", msg = "unexpected ${other}")
     }
 }
 
@@ -271,7 +271,7 @@ val windowsRefusesBatchFiles = fn() {
     defer cmd("del " + path)
     match failure([path]) {
         _: process.RunError.Failed => nil
-        other => throw Error {type: "test", msg: "unexpected ${other}"}
+        other => throw Error(type = "test", msg = "unexpected ${other}")
     }
 }
 

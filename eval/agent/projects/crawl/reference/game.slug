@@ -30,15 +30,15 @@ val STARVED = -850
 
 // Item commands: their prompt verb, the item kind they need (nil for any),
 // and what they say when there is nothing to use or the item is wrong.
-val ItemCommand = struct { verb:str, kind:str|nil, nothing:str, wrong:str }
+type ItemCommand = {| verb: str, kind: str|nil, nothing: str, wrong: str |}
 
 val ITEM_COMMANDS = {
-    e: ItemCommand {verb: "Eat", kind: "food", nothing: "You have nothing to eat.", wrong: "You can't eat that."},
-    q: ItemCommand {verb: "Quaff", kind: "potion", nothing: "You have nothing to quaff.", wrong: "You can't quaff that."},
-    r: ItemCommand {verb: "Read", kind: "scroll", nothing: "You have nothing to read.", wrong: "You can't read that."},
-    w: ItemCommand {verb: "Wield", kind: "weapon", nothing: "You have nothing to wield.", wrong: "You can't wield that."},
-    a: ItemCommand {verb: "Wear or take off", kind: "armour", nothing: "You have nothing to wear.", wrong: "You can't wear that."},
-    d: ItemCommand {verb: "Drop", kind: nil, nothing: "You have nothing to drop.", wrong: ""},
+    e: {verb: "Eat", kind: "food", nothing: "You have nothing to eat.", wrong: "You can't eat that."},
+    q: {verb: "Quaff", kind: "potion", nothing: "You have nothing to quaff.", wrong: "You can't quaff that."},
+    r: {verb: "Read", kind: "scroll", nothing: "You have nothing to read.", wrong: "You can't read that."},
+    w: {verb: "Wield", kind: "weapon", nothing: "You have nothing to wield.", wrong: "You can't wield that."},
+    a: {verb: "Wear or take off", kind: "armour", nothing: "You have nothing to wear.", wrong: "You can't wear that."},
+    d: {verb: "Drop", kind: nil, nothing: "You have nothing to drop.", wrong: ""},
 }
 
 // A pack entry: its letter, its item, and how many are stacked.
@@ -467,7 +467,7 @@ val stepOk = fn(x:num, y:num, dx:num, dy:num):bool {
     passable(x + dx, y + dy) && (dx == 0 || dy == 0 || (passable(x + dx, y) && passable(x, y + dy)))
 }
 
-val kindOf = fn(m:level.Monster):struct<data.Monster> { data.monsters[m.kind] }
+val kindOf = fn(m:level.Monster):data.Monster { data.monsters[m.kind] }
 
 val hasFlag = fn(m:level.Monster, flag:str):bool { contains(kindOf(m).flags, flag) }
 
@@ -968,12 +968,12 @@ val read = fn(type:num) {
 // Carries out item command `c` on the pack entry with `letter`.
 val useItem = fn(c:str, letter:str) {
     match ITEM_COMMANDS[c] {
-        spec: struct<ItemCommand> => useWith(spec, c, letter)
+        spec: ItemCommand => useWith(spec, c, letter)
         _ => nil
     }
 }
 
-val useWith = fn(spec:struct<ItemCommand>, c:str, letter:str) {
+val useWith = fn(spec:ItemCommand, c:str, letter:str) {
     val i = packIndex(letter)
     val p = state.player
     if (i < 0) {
@@ -1046,12 +1046,12 @@ val useWith = fn(spec:struct<ItemCommand>, c:str, letter:str) {
 // Starts item command `c`: asks which item, unless there is nothing to use.
 val askItem = fn(c:str) {
     match ITEM_COMMANDS[c] {
-        spec: struct<ItemCommand> => askWith(spec, c)
+        spec: ItemCommand => askWith(spec, c)
         _ => nil
     }
 }
 
-val askWith = fn(spec:struct<ItemCommand>, c:str) {
+val askWith = fn(spec:ItemCommand, c:str) {
     val any = fn(i:num):bool {
         if (i == len(state.pack)) {
             false

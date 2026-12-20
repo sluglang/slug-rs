@@ -70,6 +70,10 @@ pub enum Builtin {
     /// `I` names, the interface's index among its module's, whether the
     /// checker checked the modules against it, and the module names.
     ImportInterface,
+    /// `Error(msg, type, code, data, cause)`, the standard error: a map of
+    /// the five keys, the last four defaulting as [`Builtin::parameter_defaults`]
+    /// says.
+    Error,
 }
 
 /// The global an interface import calls, [`Builtin::ImportInterface`]: a
@@ -86,6 +90,27 @@ impl Builtin {
             Self::Stacktrace => &["error"],
             Self::Describe => &["module", "unexported"],
             Self::ImportInterface => &["exports", "interface", "checked"],
+            Self::Error => &["msg", "type", "code", "data", "cause"],
+        }
+    }
+
+    /// How many of the builtin's leading parameters a call must give; the
+    /// rest take [`Builtin::default_argument`].
+    #[must_use]
+    pub const fn required_parameters(self) -> usize {
+        match self {
+            Self::Error => 1,
+            other => other.parameter_names().len(),
+        }
+    }
+
+    /// The value a call that leaves out the parameter at `index` gives it.
+    #[must_use]
+    pub fn default_argument(self, index: usize) -> Option<Value> {
+        match (self, index) {
+            (Self::Error, 1) => Some(Value::string("Error")),
+            (Self::Error, 2..=4) => Some(Value::Nil),
+            _ => None,
         }
     }
 }
@@ -440,25 +465,5 @@ mod tests {
             }
             Deep(self).to_string()
         }
-    }
-
-    #[test]
-    fn builtin_schemas_are_the_same_wherever_they_are_made() {
-        let error = Rc::new(StructSchema::error());
-        let other_error = Rc::new(StructSchema::error());
-        let program = |fields: Vec<StructField>| {
-            Rc::new(StructSchema {
-                fields,
-                builtin: None,
-                declared_at: None,
-            })
-        };
-        let lookalike = program(StructSchema::error().fields);
-        let other_lookalike = program(StructSchema::error().fields);
-
-        assert!(StructSchema::same(&error, &other_error));
-        assert!(!StructSchema::same(&error, &lookalike));
-        assert!(!StructSchema::same(&lookalike, &other_lookalike));
-        assert!(StructSchema::same(&lookalike, &lookalike));
     }
 }

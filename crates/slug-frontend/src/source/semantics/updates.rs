@@ -401,13 +401,6 @@ impl<'a> Analysis<'a> {
                     self.walk(value);
                 }
             }
-            ExprKind::StructSchema(fields, _) => {
-                for field in fields {
-                    if let Some(default) = &field.default {
-                        self.walk(default);
-                    }
-                }
-            }
             ExprKind::StructInit { schema, fields } => {
                 self.walk(schema);
                 for (_, value) in fields {

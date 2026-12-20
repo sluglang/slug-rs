@@ -42,13 +42,16 @@ val acceptAfterCloseReturnsNil = fn() {
 }
 
 @test
-val connectionsAreMapKeys = fn() {
+val connectionsAreNotMapKeys = fn() {
     val listener = tcp.listen("127.0.0.1", 0)
     defer tcp.close(listener)
     val first = tcp.connect("127.0.0.1", tcp.localPort(listener))
     val second = tcp.connect("127.0.0.1", tcp.localPort(listener))
     defer tcp.close(first)
     defer tcp.close(second)
-    val names = {[first]: "first", [second]: "second"}
-    assertEqual([names[first], names[second]], ["first", "second"])
+    // A connection is a closed record, which a map cannot hold as a key; a
+    // caller keys by a value of its own, such as an id.
+    assertEqual(failure(fn() { {[first]: "first", [second]: "second"} })[0], "type")
+    val names = {"a": first, "b": second}
+    assertEqual(names["a"] == names["b"], false)
 }

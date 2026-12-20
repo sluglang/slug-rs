@@ -236,7 +236,7 @@ export val PEOPLES:map<str, People> = {
 // The people called `name`, which must be one.
 val people = fn(name:str):People {
     match PEOPLES[name] {
-        nil => throw Error {type: "crawl.empire", msg: "no people called " + name}
+        nil => throw Error(type = "crawl.empire", msg = "no people called " + name)
         p => p
     }
 }

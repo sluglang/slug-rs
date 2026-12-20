@@ -45,9 +45,14 @@ be closed. There is no `chan<T>` type. A capacity of zero is a rendezvous;
 capacity must be a non-negative integer. Closing is idempotent; receives
 drain queued values before returning `nil`.
 
-`Error` is an implicit schema with required `msg:str`, `type:str = "Error"`,
-and `code`, `data`, and `cause` defaulting to `nil`:
-`Error {type: "app.input", msg: "name is required"}`.
+`Error` is both a type and a function. The type is the closed record
+`{| type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil |}`.
+The function is `Error(msg, type = "Error", code = nil, data = nil, cause = nil)`:
+it returns a map of all five keys, and a call may name its arguments to skip
+a default: `Error(type = "app.input", msg = "name is required")`. A module
+that declares its own `type Error` shadows the type. A thrown error is any
+value, and the runtime's own errors have this shape too, so
+`defer onerror(e)` may match one with `e as Error` or by its keys.
 
 The runtime also supplies these operations, described in the
 [language specification](../language/language-specification.md):

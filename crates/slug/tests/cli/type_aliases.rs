@@ -12,10 +12,10 @@ fn transparent_type_aliases_preserve_underlying_types() {
          type MaybePath = Path|nil;\n\
          val echo = fn(value:Path):str { value }\n\
          val classify = fn(value) match { _:Path => \"path\"; _ => \"other\" }\n\
-         val S = struct { name:str }\n\
-         type User = struct<S>;\n\
+         enum SKind { S { name:str } }\n\
+         type User = SKind.S;\n\
          val paths:Paths = [\"Slug\"]\n\
-         val user:User = S {name: \"Nominal\"}\n\
+         val user:User = SKind.S {name: \"Nominal\"}\n\
          val missing:MaybePath = nil\n\
          println(echo(paths[0]), classify(paths[0]), user.name, missing == nil)\n",
     )

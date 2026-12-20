@@ -50,60 +50,19 @@ impl StructField {
 #[derive(Clone, Debug)]
 pub struct StructSchema {
     pub(crate) fields: Vec<StructField>,
-    /// Set on a schema the runtime defines. A program's schemas are the same
-    /// only as the same value; a builtin one is the same wherever it is made,
-    /// so each VM of a program can build its own.
-    pub(crate) builtin: Option<BuiltinSchema>,
     /// Where a program declared the schema: the `struct` expression's
     /// source position, which an annotation check of `struct<S>` compares,
     /// as the checker identifies a schema by its declaration.
     pub(crate) declared_at: Option<crate::SourceSpan>,
-}
-
-/// A struct schema the runtime defines rather than a program.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum BuiltinSchema {
-    /// `Error`, the standard error struct.
-    Error,
+    /// For an enum's payload case, its name: the enum's cases share where
+    /// they were declared.
+    pub(crate) case: Option<Rc<str>>,
 }
 
 impl StructSchema {
-    /// Whether two schemas are the same type.
+    /// Whether two schemas are the same type: the same value.
     pub(crate) fn same(a: &Rc<Self>, b: &Rc<Self>) -> bool {
-        Rc::ptr_eq(a, b) || (a.builtin.is_some() && a.builtin == b.builtin)
-    }
-
-    /// The fields of the VM's `Error` and their defaults, for checking a
-    /// `slug.builtin` contract against the runtime.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn error_fields() -> Vec<(String, Option<Value>)> {
-        Self::error()
-            .fields
-            .into_iter()
-            .map(|field| (String::from(&*field.name), field.default))
-            .collect()
-    }
-
-    /// `Error`: `type:str = "Error"`, `msg:str`, and `code`, `data`, and
-    /// `cause`, which default to `nil`. `lib/slug/builtin.slug` declares it.
-    pub(crate) fn error() -> Self {
-        let field = |name: &str, default: Option<Value>| StructField {
-            name: name.into(),
-            default,
-            check: None,
-        };
-        Self {
-            fields: alloc::vec![
-                field("type", Some(Value::string("Error"))),
-                field("msg", None),
-                field("code", Some(Value::Nil)),
-                field("data", Some(Value::Nil)),
-                field("cause", Some(Value::Nil)),
-            ],
-            builtin: Some(BuiltinSchema::Error),
-            declared_at: None,
-        }
+        Rc::ptr_eq(a, b)
     }
 }
 

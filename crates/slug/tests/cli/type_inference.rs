@@ -17,8 +17,8 @@ fn standard_results_read_through_the_pipeline() {
          val main = fn() {\n\
            println(parse(\"abc\") /> or(0), parse(\"\") /> or(0), maybe, held /> or(\"none\"))\n\
            println(parse(\"\") /> orElse(fn(e:str):num { len(e) }))\n\
-           println(parse(\"ab\") /> orThrow(fn(e) { Error {type: \"parse\", msg: e} }))\n\
-           parse(\"\") /> orThrow(fn(e) { Error {type: \"parse\", msg: e} })\n\
+           println(parse(\"ab\") /> orThrow(fn(e) { Error(type = \"parse\", msg = e) }))\n\
+           parse(\"\") /> orThrow(fn(e) { Error(type = \"parse\", msg = e) })\n\
          }\n",
     )
     .expect("write standard results");
@@ -408,7 +408,7 @@ fn early_returns_join_and_check_a_functions_result() {
          val pick = fn(x:num):str { match x { 0 => { return \"zero\" }\n _ => \"other\" } }\n\
          val rescue = fn():str {\n\
            defer onerror(e) { return match e { {msg: m:str} => m; _ => throw e } }\n\
-           throw Error { type: \"t\", msg: \"caught\" }\n\
+           throw Error(type = \"t\", msg = \"caught\")\n\
          }\n\
          println(peel(3, [])[0], pick(0), rescue())\n");
     assert_eq!(code, Some(0), "{stderr}");
@@ -467,8 +467,8 @@ fn a_nil_first_value_takes_its_var_type_from_the_first_assignment() {
          mixed = \"s\"\n\
          val none = nil\n\
          val kept:str|nil = none\n\
-         val S = struct { e = nil, n = 0 }\n\
-         println(first, best, doubled, count, mixed, kept, S { e: \"text\" }.e, S { e: {k: 1} }.e)\n");
+         enum SKind { S { e = nil, n = 0 } }\n\
+         println(first, best, doubled, count, mixed, kept, SKind.S { e: \"text\" }.e, SKind.S { e: {k: 1} }.e)\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "5 nil 4 1 s nil text {\"k\": 1}\n");
 
@@ -501,7 +501,7 @@ fn a_nil_first_value_takes_its_var_type_from_the_first_assignment() {
     for source in [
         "var x = 0\nx = \"s\"\n",
         "var x = 0\nx = nil\n",
-        "val S = struct { n = 0 }\nS { n: \"seven\" }\n",
+        "enum SKind { S { n = 0 } }\nSKind.S { n: \"seven\" }\n",
     ] {
         let (code, _, stderr) = run(source);
         assert_eq!(code, Some(1), "{source}");
@@ -516,7 +516,7 @@ fn a_nil_first_value_takes_its_var_type_from_the_first_assignment() {
     for source in [
         "var n = 1\nvar held = nil\nval take = fn() { if (held != nil) { n = held } }\n",
         "var held = nil\nval take = fn():num { if (held != nil) { return held }; 0 }\n",
-        "val P = struct { n:num }\nvar held = nil\nval make = fn() { if (held != nil) { P { n: held } } }\n",
+        "enum PKind { P { n:num } }\nvar held = nil\nval make = fn() { if (held != nil) { PKind.P { n: held } } }\n",
     ] {
         let (code, _, stderr) = run(source);
         assert_eq!(code, Some(1), "{source}");
@@ -614,7 +614,7 @@ fn an_error_handlers_value_joins_the_function_result() {
            f()\n\
            nil\n\
          }\n\
-         val caught = errorOf(fn() { throw Error { type: \"t\", msg: \"m\" } })\n\
+         val caught = errorOf(fn() { throw Error(type = \"t\", msg = \"m\") })\n\
          println(match caught { {type: t} => t; _ => nil }, errorOf(fn() { 1 }))\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(stdout, "t nil\n");
@@ -686,28 +686,24 @@ fn a_type_parameter_reaches_a_parameter_of_any_value() {
 #[test]
 fn a_converted_function_is_called_and_the_builtin_error_converts() {
     // A call of a converted function checks its result against the
-    // function's result type, not the function type; the builtin `Error`,
-    // which the runtime defines, converts to `struct<Error>`, and another
-    // schema of the same fields does not.
+    // function's result type, not the function type; an error converts to
+    // `Error`, and a closed record of other fields does not.
     let path = fixture_path("conversion-calls");
     fs::write(
         &path,
         "val f = fn(a:num, b:num):num { a + b }\n\
          val v:any|nil = f\n\
-         val e:any|nil = Error {msg: \"m\"}\n\
-         val Mine = struct { msg:str }\n\
-         println((v as fn)(1, 2), (e as struct<Error>).msg)\n\
-         e as struct<Mine>\n",
+         val e:any|nil = Error(msg = \"m\")\n\
+         type Mine = {| msg: str |}\n\
+         println((v as fn)(1, 2), (e as Error).msg)\n\
+         e as Mine\n",
     )
     .expect("write conversion calls");
     let output = slug().arg(&path).output().expect("run conversion calls");
     fs::remove_file(&path).expect("remove conversion calls");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3 m\n");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("expected struct<Mine>, got struct"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("expected {| msg: str |}"), "{stderr}");
 }
 
 #[test]
@@ -718,17 +714,14 @@ fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
         "val {Result, or} = import(\"slug.std\")\n\
          val dynamic = fn(x:any|nil):any|nil { x }\n\
          type Tree = {value: num, children: list<Tree>}\n\
-         val Box = struct<T> { value: T }\n\
          val second = fn(p:[num, str]):str { p[1] }\n\
          val root = fn(t:Tree):num { t.value }\n\
-         val unbox = fn(b:struct<Box<num>>):num { b.value }\n\
          val take = fn(r:Result<num, str>):num { r /> or(0) }\n\
          enum Why {\n  Gone\n  Bad { code: num }\n}\n\
          val why = fn(r:Result<num, Why>):num { r /> or(-1) }\n\
          val tries = [\n\
            fn() { second(dynamic([\"a\", 1]) as [num, str]) },\n\
            fn() { root(dynamic({value: 1, children: [{value: \"x\", children: []}]}) as Tree) },\n\
-           fn() { unbox(dynamic(Box { value: \"s\" }) as struct<Box<num>>) },\n\
            fn() { take(dynamic(Result.Ok { value: \"no\" }) as Result<num, str>) },\n\
          ]\n\
          val failed = fn(attempt:fn():any|nil):bool {\n\
@@ -737,9 +730,9 @@ fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
            false\n\
          }\n\
          println(second(dynamic([1, \"a\"]) as [num, str]), root(dynamic({value: 1, children: [{value: 2, children: []}]}) as Tree), \
-           unbox(dynamic(Box { value: 2 }) as struct<Box<num>>), take(dynamic(Result.Ok { value: 3 }) as Result<num, str>), \
+           take(dynamic(Result.Ok { value: 3 }) as Result<num, str>), \
            why(dynamic(Result.Error { error: Why.Bad { code: 1 } }) as Result<num, Why>), why(dynamic(Result.Error { error: Why.Gone }) as Result<num, Why>))\n\
-         println(failed(tries[0]), failed(tries[1]), failed(tries[2]), failed(tries[3]))\n",
+         println(failed(tries[0]), failed(tries[1]), failed(tries[2]))\n",
     )
     .expect("write deep checks");
     let artifact = path.with_extension("cslug");
@@ -765,7 +758,7 @@ fn tuples_recursive_types_and_generic_structs_are_checked_deeply() {
     for output in [source, compiled] {
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            "a 1 2 3 -1 -1\ntrue true true true\n",
+            "a 1 3 -1 -1\ntrue true true\n",
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );

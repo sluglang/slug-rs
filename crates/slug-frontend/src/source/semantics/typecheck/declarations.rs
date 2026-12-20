@@ -76,9 +76,6 @@ pub(super) fn value_binding(
     type_parameters: &[String],
 ) -> Result<SemanticBinding, SourceError> {
     crate::source::stack::grow(|| {
-        if let ExprKind::StructSchema(fields, own) = &expression.kind {
-            return schema_binding(fields, own, environment, type_parameters, &expression.span);
-        }
         if let Some(binding) = expression_binding(expression, environment) {
             return Ok(binding);
         }
@@ -202,6 +199,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
             environment.declare(name.into(), binding);
         }
     }
+    declare_error(environment);
     // `value as Type`, which the parser makes `as<Type>(value)`: its result
     // is unproven, so each call checks it against the type, or, where the
     // type names its function's type parameters, its caller does.
@@ -264,6 +262,7 @@ pub(super) fn declare_enum(
     if let Some(module) = module_name {
         identity.set_runtime_module(module.into());
     }
+    identity.set_position(expression.span.line, expression.span.column);
     let mut binding = SemanticBinding::value(Type::Map(None));
     for case in cases {
         binding.members.insert(
@@ -342,7 +341,7 @@ pub(super) fn schema_binding(
     ));
     for field in fields {
         let value_type = if let Some(annotation) = &field.annotation {
-            resolve_static_annotation(
+            let expected = resolve_static_annotation(
                 annotation,
                 field_parameters,
                 &field.default.as_ref().map_or_else(
@@ -350,7 +349,14 @@ pub(super) fn schema_binding(
                     |default| default.span.clone(),
                 ),
                 environment,
-            )?
+            )?;
+            if let Some(default) = &field.default {
+                // A default naming a value declared later has no type yet.
+                if let Ok(actual) = check_expression(default, environment, type_parameters) {
+                    super::require(&expected, &actual, &default.span)?;
+                }
+            }
+            expected
         } else if let Some(default) = &field.default {
             // Construction and copying can replace a default, so like a
             // `var` initializer, a `nil` default means no value yet.
@@ -523,12 +529,6 @@ pub(super) fn check_declaration(
     }
     if callable.is_none() {
         let mut binding = value_binding(value, &actual, environment, type_parameters)?;
-        if matches!(value.kind, ExprKind::StructSchema(..))
-            && let Pattern::Binding(name) = pattern
-            && let Some(identity) = &mut binding.schema_identity
-        {
-            identity.name.clone_from(name);
-        }
         // A record type annotation says what each field holds,
         // which the map literal it was declared from need not:
         // `var d:D = {m: {}}` holds `D`'s field types, not the
@@ -769,4 +769,44 @@ pub(super) fn check_assignment(
         }
     }
     Ok(actual)
+}
+
+/// `Error`, a function `Error(msg, type = "Error", code = nil, data = nil,
+/// cause = nil)` and, unless the module declares a type of that name, the
+/// closed record type it returns.
+fn declare_error(environment: &mut Environment) {
+    let parameter = |label: &str, value_type: Type, has_default: bool| {
+        crate::source::environment::CallableParameter {
+            label: Some(label.into()),
+            value_type,
+            has_default,
+            variadic: false,
+            inferred: false,
+        }
+    };
+    if environment.lookup("Error").is_none() {
+        let mut binding = SemanticBinding::callable(CallableSignature {
+            generic_arity: 0,
+            generic_base: 0,
+            type_parameter_names: Vec::new(),
+            parameters: vec![
+                parameter("msg", Type::Str, false),
+                parameter("type", Type::Str, true),
+                parameter("code", Type::universal(), true),
+                parameter("data", Type::universal(), true),
+                parameter("cause", Type::universal(), true),
+            ],
+            result: Type::standard_error(),
+            result_unproven: false,
+            bounds: Vec::new(),
+        });
+        binding.implicit = true;
+        environment.declare("Error".into(), binding);
+    }
+    if environment.type_member("Error").is_none() {
+        environment.declare_type(
+            "Error".into(),
+            crate::source::environment::TypeMember::Alias(Type::standard_error()),
+        );
+    }
 }

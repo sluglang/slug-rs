@@ -396,7 +396,7 @@ fn firmware_artifact_executes_builtins_without_carrying_their_contract() {
             "firmware-builtin.slug",
             "val recover = fn() {\n\
                  defer onerror(err) { return len((err as {msg: str}).msg) }\n\
-                 throw Error {msg: \"abc\"}\n\
+                 throw Error(\"abc\")\n\
              }\n\
              val main = fn() {\n\
                  print(\"implicit\")\n\

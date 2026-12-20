@@ -8,21 +8,20 @@
  * not import it. Tests fail when it and the runtime differ.
  *
  * The runtime also provides cfg(key, default) to read immutable configuration
- * and int(value) to truncate a finite number toward zero. `cfg`, `int`, and
- * `stacktrace(error)` are VM builtins rather than registered host functions.
+ * and int(value) to truncate a finite number toward zero. `cfg`, `int`, `Error`,
+ * and `stacktrace(error)` are VM builtins rather than registered host functions.
  * `stacktrace` is valid only from an active error handler.
  */
 
 /**
- * Standard error payload shape for idiomatic error handling.
+ * The standard error payload: a map of exactly these keys. A thrown error is
+ * any value, and the VM and the host raise one of this shape.
+ *
+ * `Error(msg, type = "Error", code = nil, data = nil, cause = nil)` builds
+ * one with all five keys. It is a VM builtin, like `cfg`, so it is not
+ * declared here; the type is, and a test holds it to the checker's.
  */
-export val Error = struct {
-	type:str = "Error",
-	msg:str,
-	code = nil,
-	data = nil,
-	cause = nil,
-}
+export type Error = {| type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil |}
 
 /**
  * Writes and flushes values to standard output, separated by spaces, without a

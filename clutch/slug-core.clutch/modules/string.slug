@@ -28,7 +28,7 @@ foreign findRaw = fn(data:bytes, needle:bytes, from:num):num
 @testWith(["A"], 65, ["é"], 233, ["€"], 8364)
 export val ord = fn(character:str):num {
     if (len(character) != 1) {
-        throw Error {type: "string.range", msg: "ord requires a string of exactly one character"}
+        throw Error(type = "string.range", msg = "ord requires a string of exactly one character")
     }
     ordRaw(character)
 }
@@ -43,11 +43,11 @@ export val ord = fn(character:str):num {
 @testWith([65], "A", [233], "é", [8364], "€")
 export val chr = fn(code:num):str {
     if (int(code) != code) {
-        throw Error {type: "string.range", msg: "chr requires an integer code"}
+        throw Error(type = "string.range", msg = "chr requires an integer code")
     }
     match chrRaw(code) {
         [true, character] => character ?? ""
-        _ => throw Error {type: "string.range", msg: "chr requires a Unicode scalar value"}
+        _ => throw Error(type = "string.range", msg = "chr requires a Unicode scalar value")
     }
 }
 
@@ -61,7 +61,7 @@ export val chr = fn(code:num):str {
 export val fromBytes = fn(data:bytes):str {
     match fromBytesRaw(data) {
         [true, text] => text ?? ""
-        _ => throw Error {type: "string.utf8", msg: "the bytes are not valid UTF-8"}
+        _ => throw Error(type = "string.utf8", msg = "the bytes are not valid UTF-8")
     }
 }
 
@@ -212,7 +212,7 @@ export val chars = fn(text:str):list<str> {
 )
 export val split = fn(text:str, separator:str):list<str> {
     if (len(separator) == 0) {
-        throw Error {type: "string.range", msg: "split requires a non-empty separator"}
+        throw Error(type = "string.range", msg = "split requires a non-empty separator")
     }
     // Found in the UTF-8 bytes: a separator can only match where a character
     // starts, so each part is whole characters.
@@ -280,7 +280,7 @@ export val endsWith = fn(text:str, suffix:str):bool {
 @testWith(["a-b-c", "-", ", "], "a, b, c", ["aaa", "aa", "b"], "ba", ["é€é", "é", ""], "€", ["abc", "x", "y"], "abc")
 export val replace = fn(text:str, old:str, new:str):str {
     if (len(old) == 0) {
-        throw Error {type: "string.range", msg: "replace requires a non-empty string to replace"}
+        throw Error(type = "string.range", msg = "replace requires a non-empty string to replace")
     }
     join(split(text, old), new)
 }

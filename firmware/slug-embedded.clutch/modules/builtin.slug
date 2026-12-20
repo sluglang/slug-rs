@@ -6,21 +6,17 @@
  * declares them, and the firmware build fails when they differ. Nothing runs
  * it and programs do not import it.
  *
- * cfg, int, and stacktrace are VM builtins. Tasks (`spawn`, `select`, and
+ * cfg, int, Error, and stacktrace are VM builtins. Tasks (`spawn`, `select`, and
  * timers) run on the host's single core, cooperatively, and forks take
  * turns there.
  */
 
 /**
- * Standard error payload shape for idiomatic error handling.
+ * The standard error payload: a map of exactly these keys. The VM defines the
+ * `Error(msg, type = "Error", code = nil, data = nil, cause = nil)` function
+ * that builds one, so only the type is declared here.
  */
-export val Error = struct {
-    type:str = "Error",
-    msg:str,
-    code = nil,
-    data = nil,
-    cause = nil,
-}
+export type Error = {| type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil |}
 
 /**
  * Writes values to the host's diagnostic output without a trailing newline.

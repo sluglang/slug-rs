@@ -730,11 +730,16 @@ fn matches_type_in(
                 })
         }
         MatchType::EntersUnchecked => Ok(uncheckable_parameter(value).is_none()),
-        MatchType::DeclaredStruct { path, line, column } => Ok(matches!(
+        MatchType::DeclaredStruct {
+            path,
+            line,
+            column,
+            case,
+        } => Ok(matches!(
             value,
             Value::Struct(actual) if actual.schema.declared_at.as_ref().is_some_and(|declared| {
                 declared.line == *line && declared.column == *column && declared.path.as_ref() == path
-            })
+            }) && actual.schema.case.as_deref() == case.as_deref()
         )),
         MatchType::Recursive(body) => {
             let inner = Recursion {

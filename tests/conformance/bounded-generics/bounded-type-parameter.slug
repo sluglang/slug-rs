@@ -7,8 +7,8 @@ type Place = {name: str, x: num}
 val home:Place = {name: "home", x: 1}
 val moved = shift(home)
 println(moved.name, moved.x)
-val Settlement = struct { name:str, x:num }
-println(shift(Settlement {name: "Elmby", x: 4}).x)
+type Settlement = {| name: str, x: num |}
+println(shift({name: "Elmby", x: 4}).x)
 val loose:any|nil = {y: 3}
 // Called as a bare `fn`, its bound is checked when it runs.
 val looseShift = shift as fn

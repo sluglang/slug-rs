@@ -22,14 +22,14 @@ export val notify = fn(names:list<str>):source<str> {
         if (i == len(names)) { return bits }
         match KINDS[names[i]] {
             bit: num => recur(i + 1, bits | bit)
-            _ => throw Error {type: "signal.name", msg: "no signal called " + names[i] + "; there are int and term"}
+            _ => throw Error(type = "signal.name", msg = "no signal called " + names[i] + "; there are int and term")
         }
     }
     val kinds = gather(0, 0)
-    if (kinds == 0) { throw Error {type: "signal.name", msg: "notify needs at least one signal"} }
+    if (kinds == 0) { throw Error(type = "signal.name", msg = "notify needs at least one signal") }
     val [delivered, events] = chan<str>(4)
     if (notifyRaw(kinds, delivered) != 0) {
-        throw Error {type: "signal.error", msg: "cannot watch for signals"}
+        throw Error(type = "signal.error", msg = "cannot watch for signals")
     }
     events
 }

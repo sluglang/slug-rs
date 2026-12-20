@@ -194,29 +194,28 @@ fn enum_cases_and_struct_fields_separate_with_commas_or_newlines() {
     let (code, stdout, stderr) = run("enum Lines {\n    red\n    green\n}\n\
          enum Commas { red, green, blue }\n\
          enum Mixed {\n    red,\n    green\n    blue,\n}\n\
-         val Point = struct {\n    x: num\n    y: num = 2\n}\n\
-         val Pair = struct { left: num, right: num }\n\
-         val S:schema = struct{\n    name:str,\n    age:num = 1,\n}\n\
+         enum PointKind { Point {\n    x: num\n    y: num = 2\n} }\n\
+         enum PairKind { Pair { left: num, right: num } }\n\
          println(Lines.green, Commas.blue, Mixed.blue)\n\
-         println(Point {\n  x: 1\n}, Pair { left: 1, right: 2 }, S { name: \"s\" })\n");
+         println(PointKind.Point {\n  x: 1\n}, PairKind.Pair { left: 1, right: 2 })\n");
     assert_eq!(code, Some(0), "{stderr}");
     assert_eq!(
         stdout,
         "Lines.green Commas.blue Mixed.blue\n\
-         struct {\"x\": 1, \"y\": 2} struct {\"left\": 1, \"right\": 2} struct {\"name\": \"s\", \"age\": 1}\n"
+         struct {\"x\": 1, \"y\": 2} struct {\"left\": 1, \"right\": 2}\n"
     );
 
     for (source, message) in [
         (
-            "val Point = struct {\n    x: num y: num\n}\n",
+            "enum PointKind { Point {\n    x: num y: num\n} }\n",
             "expected comma or newline between struct fields",
         ),
         (
-            "val Point = struct { x: num }\nprintln(Point { x: 1 y: 2 })\n",
+            "enum PointKind { Point { x: num } }\nprintln(PointKind.Point { x: 1 y: 2 })\n",
             "expected comma between struct fields",
         ),
         (
-            "val Point = struct { x, y }\nprintln(Point {\n  x: 1\n  y: 2\n})\n",
+            "enum PointKind { Point { x, y } }\nprintln(PointKind.Point {\n  x: 1\n  y: 2\n})\n",
             "expected comma between struct fields",
         ),
         (
@@ -228,16 +227,16 @@ fn enum_cases_and_struct_fields_separate_with_commas_or_newlines() {
             "expected comma or newline between enum cases",
         ),
         (
-            "val Point = struct { x; y }\n",
+            "enum PointKind { Point { x; y } }\n",
             "expected comma or newline between struct fields",
         ),
         ("enum Colour { red,, green }\n", "expected enum case name"),
         (
-            "val Point = struct { x,, y }\n",
+            "enum PointKind { Point { x,, y } }\n",
             "expected struct field name",
         ),
         (
-            "val Point = struct { x, y }\nprintln(Point { x: 1,, y: 2 })\n",
+            "enum PointKind { Point { x, y } }\nprintln(PointKind.Point { x: 1,, y: 2 })\n",
             "expected struct field name",
         ),
     ] {

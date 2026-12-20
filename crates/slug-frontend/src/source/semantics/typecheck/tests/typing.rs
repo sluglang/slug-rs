@@ -76,19 +76,6 @@ fn a_function_is_checked_when_first_needed() {
 }
 
 #[test]
-fn a_field_of_a_union_of_a_map_and_a_struct_is_any_members() {
-    compiles(
-        "val Point = struct { x:num }\n\
-         val get = fn(m:map<str, str>|struct<Point>):num|str|nil { m.x }\n",
-    );
-    refuses(
-        "val Point = struct { x:num }\n\
-         val get = fn(m:map<str, str>|struct<Point>):num { m.x }\n",
-        "expected num",
-    );
-}
-
-#[test]
 fn a_map_of_any_keys_read_by_any_key_gives_its_values() {
     compiles("val m:map<any, str> = {[1]: \"a\"}\nval k:any = 1\nval v:str|nil = m[k]\n");
     refuses(
@@ -134,21 +121,21 @@ fn a_placeholder_gives_no_value() {
 }
 
 #[test]
-fn struct_types_may_be_recursive() {
-    // A schema's fields may name it, directly or through an alias.
+fn closed_record_types_may_be_recursive() {
+    // A record's fields may name it, directly or through an alias.
     compiles(
-        "val Node = struct { value:num, next:struct<Node>|nil }\n\
-         val n = Node { value: 1, next: Node { value: 2, next: nil } }\n",
+        "type Node = {| value: num, next: Node|nil |}\n\
+         val n:Node = {value: 1, next: {value: 2, next: nil}}\n",
     );
     compiles(
-        "val Leaf = struct { value:num }\nval Pair = struct { left:Tree, right:Tree }\n\
-         type Tree = struct<Leaf>|struct<Pair>\n\
-         val t:Tree = Pair { left: Leaf { value: 1 }, right: Leaf { value: 2 } }\n",
+        "type Leaf = {| value: num |}\ntype Pair = {| left: Tree, right: Tree |}\n\
+         type Tree = Leaf|Pair\n\
+         val t:Tree = {left: {value: 1}, right: {value: 2}}\n",
     );
     refuses(
-        "val Node = struct { value:num, next:struct<Node>|nil }\n\
-         val n = Node { value: 1, next: 5 }\n",
-        "expected struct<Node>|nil, got num",
+        "type Node = {| value: num, next: Node|nil |}\n\
+         val n:Node = {value: 1, next: 5}\n",
+        "expected",
     );
 }
 
@@ -170,13 +157,13 @@ fn a_spread_into_a_variadic_parameter_binds_its_elements() {
 #[test]
 fn never_is_the_result_of_a_function_that_does_not_return() {
     compiles(
-        "val fail = fn(m:str):never { throw Error { type: \"t\", msg: m } }\n\
+        "val fail = fn(m:str):never { throw Error(type = \"t\", msg = m) }\n\
          val f = fn(v:num|nil):num {\n    if (v == nil) { fail(\"nil\") }\n    v + 1\n}\n",
     );
     compiles("val l:list<never> = []\n");
     refuses("val f = fn():never { 1 }\n", "expected never, got num");
     refuses(
-        "val f = fn(v:num):never { if (v > 0) { throw Error { type: \"t\", msg: \"\" } } }\n",
+        "val f = fn(v:num):never { if (v > 0) { throw Error(type = \"t\", msg = \"\") } }\n",
         "expected never",
     );
     refuses("val f = fn():never<num> { 1 }\n", "never");
@@ -222,15 +209,6 @@ fn a_string_concatenation_takes_a_value_of_any_type() {
     refuses(
         "val twice = fn(v:any|nil) { v * 2 }\n",
         "this `*` operation uses a value of type any|nil, which must be narrowed first",
-    );
-}
-
-#[test]
-fn a_read_of_an_unannotated_field_asks_for_its_annotation() {
-    refuses(
-        "val P = struct { name }\nval p = P { name: 1 }\nval n:num = p.name\n",
-        "field `name` has no type: its schema declares it with neither an annotation nor a \
-         default",
     );
 }
 

@@ -30,7 +30,7 @@ foreign playRaw = fn(name:str, mode:num):num
 foreign closeRaw = fn():nil
 
 val fail = fn(msg:str) {
-    throw Error {type: "native.arcade", msg: msg}
+    throw Error(type = "native.arcade", msg = msg)
 }
 
 val checked = fn(status:num, what:str):nil {

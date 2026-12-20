@@ -97,7 +97,7 @@ val parseStderr = fn(stderr:bytes):[num, str] {
 export val fetch = fn(url:str, options:Options = {}):Result<bytes, FetchError> {
     val protocols = options.protocols ?? ["https"]
     if (!allowed(protocols)) {
-        throw Error {type: "fetch.argument", msg: "protocols may hold only \"https\" and \"http\""}
+        throw Error(type = "fetch.argument", msg = "protocols may hold only \"https\" and \"http\"")
     }
     val limit = options.maxBytes ?? DEFAULT_MAX_BYTES
     val connect = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS

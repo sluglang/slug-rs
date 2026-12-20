@@ -159,8 +159,8 @@ fn a_line_ending_in_type_arguments_ends_the_statement() {
     let path = fixture_path("type-argument-line-end");
     fs::write(
         &path,
-        "val Pair = struct { a, b }\n\
-         type Pairs = list<struct<Pair>>\n\
+        "enum PairKind { Pair { a, b } }\n\
+         type Pairs = list<PairKind.Pair>\n\
          type Table = map<str, list<num>>\n\
          type Grid = list<list<num>>\n\
          val ready:source<num> = chan<num>(1)[1]\n\
@@ -230,7 +230,7 @@ fn an_unknown_name_is_a_compile_error_with_suggestions() {
     // a `{*}` over a map whose entries are known only when it runs leaves
     // other names to be looked up then.
     let (code, stdout, stderr) = run(
-        "val e = Error {msg: \"x\"}\n\
+        "val e = Error(msg = \"x\")\n\
          val later = fn() { soon() }\n\
          val soon = fn() { 1 }\n\
          val {*} = {answer: 42}\n\
@@ -1473,12 +1473,12 @@ fn strict_typing_types_what_onerror_catches_as_any_value() {
     // A read of the caught value is narrowed first, with a hint to match it.
     let (code, error) = run_strict(
         "onerror-read",
-        "val f = fn():str {\n    defer onerror(e) { return e.type }\n    throw Error {type: \"x\", msg: \"m\"}\n}\nprintln(f())\n",
+        "val f = fn():str {\n    defer onerror(e) { return e.type }\n    throw Error(type = \"x\", msg = \"m\")\n}\nprintln(f())\n",
     );
     assert_eq!((code, error.as_str()), (Some(1), "unnarrowed_any"));
     // A match by its shape narrows it, for a thrown error and a runtime one.
     for body in [
-        "throw Error {type: \"x\", msg: \"m\"}",
+        "throw Error(type = \"x\", msg = \"m\")",
         "val n = 1 / 0\n    \"none\"",
     ] {
         let (code, error) = run_strict(
@@ -1516,12 +1516,12 @@ fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
     fs::create_dir_all(&directory).expect("create broken struct directory");
     fs::write(
         directory.join("bad.slug"),
-        "export val S = struct { n:num }\nexport val run = fn(source:str):num { source }\n",
+        "export enum SKind { S { n:num } }\nexport val run = fn(source:str):num { source }\n",
     )
     .expect("write broken module");
     fs::write(
         directory.join("main.slug"),
-        "val b = import(\"bad\")\nval f = fn(x:struct<b.S>):num { x.n }\n",
+        "val b = import(\"bad\")\nval f = fn(x:b.SKind.S):num { x.n }\n",
     )
     .expect("write importer");
     let output = slug()
@@ -1534,7 +1534,7 @@ fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
     assert_eq!(output.status.code(), Some(1));
     assert!(
         stderr.contains(
-            "`b.S` cannot be resolved: module `bad`, imported as `b`, has no types here, \
+            "`b.SKind.S` cannot be resolved: module `bad`, imported as `b`, has no types here, \
              because it does not compile: expected num, got str"
         ),
         "{stderr}"
@@ -1547,7 +1547,7 @@ fn a_match_of_an_empty_list_a_typed_list_and_a_throw_is_typed() {
     // `list<any|nil>`, rather than the union keeping its bare `list`.
     let (code, error) = run_strict(
         "empty-list-union",
-        "val fail = fn(kind:str) {\n    throw Error {type: kind, msg: kind}\n}\n\
+        "val fail = fn(kind:str) {\n    throw Error(type = kind, msg = kind)\n}\n\
          val f = fn(k:str, xs:list<any|nil>):list {\n    match k {\n        \"a\" => { println(1); [] }\n        \"b\" => xs\n        _ => fail(\"x\")\n    }\n}\nprintln(f(\"a\", []))\n",
     );
     assert_eq!((code, error.as_str()), (Some(0), ""));

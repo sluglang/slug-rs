@@ -40,9 +40,9 @@ export val open = fn(path:str):Database {
         handle:Database => if (status == 0) { handle } else {
             val message = errorRaw(handle)
             closeRaw(handle)
-            throw Error {type: "sqlite.error", msg: message}
+            throw Error(type = "sqlite.error", msg = message)
         }
-        _ => throw Error {type: "sqlite.error", msg: "cannot open database"}
+        _ => throw Error(type = "sqlite.error", msg = "cannot open database")
     }
 }
 
@@ -54,15 +54,15 @@ export val open = fn(path:str):Database {
  */
 export val close = fn(database:Database):num {
     if (hasStatementsRaw(database)) {
-        throw Error {
-            type: "sqlite.error",
-            msg: "unable to close due to unfinalized statements or unfinished backups",
-        }
+        throw Error(
+            type = "sqlite.error",
+            msg = "unable to close due to unfinalized statements or unfinished backups",
+        )
     } else {
         if (closeRaw(database) == 0) {
             0
         } else {
-            throw Error {type: "sqlite.error", msg: "cannot close database"}
+            throw Error(type = "sqlite.error", msg = "cannot close database")
         }
     }
 }

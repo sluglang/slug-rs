@@ -23,7 +23,7 @@ export val readLines = fn():source<str> {
     if (!started) {
         match startReaderRaw(read) {
             0, 1 => started = true
-            _ => throw Error {type: "native.io", msg: "cannot start the standard-input reader"}
+            _ => throw Error(type = "native.io", msg = "cannot start the standard-input reader")
         }
     }
     lines

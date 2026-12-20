@@ -124,15 +124,8 @@ pub(super) fn lower_check_type_in(
             // A schema is identified by where it was declared, which the
             // runtime keeps with it; a payload case's, by its enum's member,
             // when the check can name it.
-            let base = if let Some((path, line, column)) = identity
-                .declaration_position()
-                .filter(|_| identity.explicit_runtime_module() != Some("slug.builtin"))
-            {
-                MatchType::DeclaredStruct {
-                    path: path.into(),
-                    line,
-                    column,
-                }
+            let base = if let Some(declared) = declared_struct(identity) {
+                declared
             } else if reachable(&identity.name) {
                 lower_match_type(&Type::Struct(Some(identity.clone()), Vec::new()), operands)
                     .ok()?
@@ -426,4 +419,28 @@ impl Compiler {
         state.patch(end);
         Ok(())
     }
+}
+
+/// The run-time check of a schema by where the program declared it, which the
+/// runtime keeps with it: a `struct`'s position, or an enum's with the name of
+/// the payload case. `None` for a schema the check can name only by its path.
+fn declared_struct(identity: &super::super::semantic::SchemaIdentity) -> Option<MatchType> {
+    if identity.explicit_runtime_module() == Some("slug.builtin") {
+        return None;
+    }
+    if let Some((path, line, column)) = identity.declaration_position() {
+        return Some(MatchType::DeclaredStruct {
+            path: path.into(),
+            line,
+            column,
+            case: None,
+        });
+    }
+    let (path, line, column, case) = identity.case_declaration()?;
+    Some(MatchType::DeclaredStruct {
+        path: path.into(),
+        line,
+        column,
+        case: Some(case.into()),
+    })
 }

@@ -394,7 +394,17 @@ impl<'a> Reader<'a> {
                 };
                 let line = position("match struct declaration line")?;
                 let column = position("match struct declaration column")?;
-                Ok(MatchType::DeclaredStruct { path, line, column })
+                let case = match self.byte("match struct declaration case")? {
+                    0 => None,
+                    1 => Some(self.string("match struct declaration case name")?),
+                    _ => return Err(Error::InvalidStructure("match struct case".into())),
+                };
+                Ok(MatchType::DeclaredStruct {
+                    path,
+                    line,
+                    column,
+                    case,
+                })
             }
             22 => Ok(MatchType::Text(self.string("match text type")?)),
             23 => Ok(MatchType::Number(self.i64("match number type")?)),

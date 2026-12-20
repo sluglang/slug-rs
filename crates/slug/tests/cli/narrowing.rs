@@ -7,13 +7,13 @@ fn matches_reifiable_type_constraints_and_narrows_case_bindings() {
     let path = fixture_path("match-type-constraints");
     fs::write(
         &path,
-        "val Marker = struct {}\n\
+        "enum MarkerKind { Marker {} }\n\
          val classify = fn(value) match {\n\
            b: bool => if (b) { \"true\" } else { \"false\" }\n\
            {|first, second|}: map<str, str> => first + second\n\
            [head, ...]: list<num> => head\n\
            _: str|bytes => \"text\"\n\
-           _: struct => \"struct\"\n\
+           _: MarkerKind.Marker => \"struct\"\n\
            _: any => \"other\"\n\
            _ => \"nil\"\n\
          }\n\
@@ -23,7 +23,7 @@ fn matches_reifiable_type_constraints_and_narrows_case_bindings() {
            _ => false\n\
          }\n\
          val piped = true /> match { b: bool => b }\n\
-         println(classify(true), classify({first: \"a\", second: \"b\"}), classify({first: \"a\", second: 2}), classify([7, 8]), classify([true]), classify(\"Slug\"), classify(Marker {}), classify(1), classify(nil), narrowed(true), piped)\n",
+         println(classify(true), classify({first: \"a\", second: \"b\"}), classify({first: \"a\", second: 2}), classify([7, 8]), classify([true]), classify(\"Slug\"), classify(MarkerKind.Marker {}), classify(1), classify(nil), narrowed(true), piped)\n",
     )
     .expect("write match type constraint source");
     let output = slug()
@@ -277,14 +277,14 @@ fn type_check_preserves_nominal_identity_when_narrowing_flow_facts() {
     let path = fixture_path("nominal-flow-narrowing");
     fs::write(
         &path,
-        "val S = struct {}\n\
-         val T = struct {}\n\
-         val use = fn(value:struct<S>|struct<T>):str { \"ready\" }\n\
-         val describe = fn(value:struct<S>|struct<T>|nil) {\n\
+        "enum SKind { S {} }\n\
+         enum TKind { T {} }\n\
+         val use = fn(value:SKind.S|TKind.T):str { \"ready\" }\n\
+         val describe = fn(value:SKind.S|TKind.T|nil) {\n\
            if (value == nil) { return \"missing\" }\n\
            use(value)\n\
          }\n\
-         println(describe(S {}), describe(T {}), describe(nil))\n",
+         println(describe(SKind.S {}), describe(TKind.T {}), describe(nil))\n",
     )
     .expect("write nominal-flow narrowing source");
     let output = slug()
@@ -309,13 +309,13 @@ fn type_check_reports_closed_match_coverage_without_changing_dynamic_matches() {
     let path = fixture_path("match-coverage");
     fs::write(
         &path,
-        "val S = struct {}\n\
-         val T = struct {}\n\
+        "enum SKind { S {} }\n\
+         enum TKind { T {} }\n\
          val classify = fn(value:str|nil) { match value { _:str => \"str\"; _:nil => \"nil\" } }\n\
          val guarded = fn(value:str|nil) { match value { _:str if true => \"guarded\"; _:str => \"str\"; _:nil => \"nil\" } }\n\
-         val schema = fn(value:struct<S>|struct<T>) { match value { _:struct<S> => \"s\"; _:struct<T> => \"t\" } }\n\
+         val schema = fn(value:SKind.S|TKind.T) { match value { _:SKind.S => \"s\"; _:TKind.T => \"t\" } }\n\
          val structural = fn(values:list<num>) { match values { [head, ...] => head; [] => nil } }\n\
-         println(classify(\"Slug\"), classify(nil), guarded(\"Slug\"), schema(S {}), schema(T {}), structural([]))\n",
+         println(classify(\"Slug\"), classify(nil), guarded(\"Slug\"), schema(SKind.S {}), schema(TKind.T {}), structural([]))\n",
     )
     .expect("write covered match source");
     let output = slug()

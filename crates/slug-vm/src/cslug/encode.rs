@@ -266,9 +266,10 @@ pub(super) fn encode_program_metadata(
         }
     }
     uleb(schema_fields.len(), output);
-    for fields in schema_fields {
-        uleb(fields.len(), output);
-        for field in fields {
+    for schema in schema_fields {
+        optional_string(schema.case.as_deref(), output);
+        uleb(schema.fields.len(), output);
+        for field in &schema.fields {
             string(&field.name, output);
             boolean(field.has_default, output);
             match &field.check {
@@ -523,12 +524,12 @@ pub(super) fn encode_match_type(
             uleb_u64((value.unsigned_abs() << 1) - u64::from(*value < 0), output);
         }
         MatchType::EntersUnchecked => output.push(25),
-        MatchType::DeclaredStruct { path, line, column } => {
-            output.push(21);
-            string(path, output);
-            uleb(*line as usize, output);
-            uleb(*column as usize, output);
-        }
+        MatchType::DeclaredStruct {
+            path,
+            line,
+            column,
+            case,
+        } => encode_declared_struct(path, *line, *column, case.as_deref(), output),
         MatchType::Fields(base, fields) => {
             output.push(20);
             encode_match_type(base, depth + 1, output)?;
@@ -725,4 +726,18 @@ pub(super) fn section(kind: u8, payload: &[u8], output: &mut Vec<u8>) {
     output.push(kind);
     uleb(payload.len(), output);
     output.extend(payload);
+}
+
+fn encode_declared_struct(
+    path: &str,
+    line: u32,
+    column: u32,
+    case: Option<&str>,
+    output: &mut Vec<u8>,
+) {
+    output.push(21);
+    string(path, output);
+    uleb(line as usize, output);
+    uleb(column as usize, output);
+    optional_string(case, output);
 }

@@ -384,7 +384,6 @@ impl ParameterConstraints {
             | ExprKind::Nursery { .. }
             | ExprKind::Select(_)
             | ExprKind::Match { .. }
-            | ExprKind::StructSchema(..)
             | ExprKind::StructInit { .. }
             | ExprKind::StructCopy { .. }
             | ExprKind::Index { .. }
@@ -581,14 +580,6 @@ impl ParameterConstraints {
                     for (key, value) in entries {
                         self.collect(key)?;
                         self.collect(value)?;
-                    }
-                    Ok(())
-                }
-                ExprKind::StructSchema(fields, _) => {
-                    for field in fields {
-                        if let Some(default) = &field.default {
-                            self.collect(default)?;
-                        }
                     }
                     Ok(())
                 }
@@ -904,7 +895,6 @@ impl ParameterConstraints {
             }
             ExprKind::Function { .. }
             | ExprKind::Foreign { .. }
-            | ExprKind::StructSchema(..)
             | ExprKind::Resource { .. }
             | ExprKind::Enum { .. }
             | ExprKind::TypeAlias { .. }

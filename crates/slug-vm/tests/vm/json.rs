@@ -69,7 +69,7 @@ fn encodes_maps_with_entries_sorted_by_encoded_key() {
 fn encodes_tagged_source_values() {
     assert_eq!(
         source_json(
-            "val Point = struct { x, y = 2 }\nenum Color { Red, Green }\n[0x\"00ff\", Point {x: 1}, Color.Green, {a: [1]}]\n"
+            "enum Shape { Point {x:num, y:num = 2} }\nenum Color { Red, Green }\n[0x\"00ff\", Shape.Point {x: 1}, Color.Green, {a: [1]}]\n"
         ),
         "[{\"$bytes\":\"00ff\"},{\"$struct\":{\"x\":1,\"y\":2}},{\"$enum\":\"Color\",\"case\":\"Green\"},{\"$map\":[[\"a\",[1]]]}]"
     );
@@ -78,7 +78,7 @@ fn encodes_tagged_source_values() {
 #[test]
 fn encodes_functions_and_schemas_as_opaque_descriptors() {
     assert_eq!(
-        source_json("[fn(x:num):num { x }, struct { x:num }]\n"),
+        source_json("enum Shape { Point {x:num} }\n[fn(x:num):num { x }, Shape.Point]\n"),
         "[{\"$opaque\":\"fn\",\"display\":\"<fn>\"},{\"$opaque\":\"schema\",\"display\":\"<struct schema>\"}]"
     );
     assert_eq!(

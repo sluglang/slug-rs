@@ -242,6 +242,13 @@ pub enum MatchMapKey {
     Operand(usize),
 }
 
+/// A schema's fields, and for an enum's payload case, the case's name.
+#[derive(Clone, Debug, Default)]
+pub struct SchemaFields {
+    pub case: Option<String>,
+    pub fields: Vec<SchemaField>,
+}
+
 #[derive(Clone, Debug)]
 pub struct SchemaField {
     pub name: String,
@@ -395,6 +402,9 @@ pub enum MatchType {
         path: String,
         line: u32,
         column: u32,
+        /// For an enum's payload case, which case of the enum declared there:
+        /// the enum's schemas share its position.
+        case: Option<String>,
     },
     /// A function that a call whose values the compiler did not prove may
     /// enter, as one through a bare `fn`: one whose every parameter's entry
