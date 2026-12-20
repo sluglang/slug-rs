@@ -1,0 +1,148 @@
+val calendar = import("slug.time.calendar")
+val {assertEqual, assertTrue, assertThrows} = import("slug.test")
+
+// The instants below are the Unix times of the dates named, checked against
+// `date -u -d @…` and the RFCs' own examples.
+
+@test
+val theEpochIsTheFirstOfJanuary1970 = fn() {
+    assertEqual(calendar.toParts(0), {
+        year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0, millisecond: 0, weekday: 4,
+    })
+    assertEqual(calendar.format(0), "1970-01-01T00:00:00.000Z")
+    assertEqual(calendar.fromParts({year: 1970, month: 1, day: 1}), 0)
+}
+
+@test
+val negativeInstantsCountBackFromTheEpoch = fn() {
+    assertEqual(calendar.format(-1), "1969-12-31T23:59:59.999Z")
+    assertEqual(calendar.toParts(-1).weekday, 3)
+    assertEqual(calendar.parse("1969-12-31T23:59:59.999Z"), -1)
+}
+
+@test
+val knownDatesConvertBothWays = fn() {
+    // 2000-02-29T12:30:45.123Z, a Tuesday.
+    assertEqual(calendar.fromParts({year: 2000, month: 2, day: 29, hour: 12, minute: 30, second: 45, millisecond: 123}), 951827445123)
+    assertEqual(calendar.toParts(951827445123).weekday, 2)
+    // 2038-01-19T03:14:08Z, the first second past 32-bit signed time.
+    assertEqual(calendar.format(2147483648000), "2038-01-19T03:14:08.000Z")
+    // 2026-12-20T15:39:01Z, a Sunday.
+    assertEqual(calendar.formatHttp(1797781141000), "Sun, 20 Dec 2026 15:39:01 GMT")
+}
+
+@test
+val leapYearsFollowTheGregorianRule = fn() {
+    assertTrue(calendar.isLeapYear(2000))
+    assertTrue(calendar.isLeapYear(2024))
+    assertTrue(!calendar.isLeapYear(1900))
+    assertTrue(!calendar.isLeapYear(2100))
+    assertTrue(!calendar.isLeapYear(2023))
+    assertEqual(calendar.daysInMonth(2024, 2), 29)
+    assertEqual(calendar.daysInMonth(1900, 2), 28)
+    assertEqual(calendar.daysInMonth(2026, 12), 31)
+    assertThrows(fn() { calendar.daysInMonth(2026, 13) })
+}
+
+@test
+val aDayTheMonthDoesNotHaveIsRefused = fn() {
+    assertThrows(fn() { calendar.fromParts({year: 2026, month: 2, day: 30}) })
+    assertThrows(fn() { calendar.fromParts({year: 1900, month: 2, day: 29}) })
+    assertThrows(fn() { calendar.fromParts({year: 2026, month: 1, day: 1, hour: 24}) })
+    assertThrows(fn() { calendar.fromParts({year: 2026, month: 1, day: 1, second: 60}) })
+    assertThrows(fn() { calendar.fromParts({year: 0, month: 1, day: 1}) })
+    assertThrows(fn() { calendar.fromParts({year: 2026, month: 1, day: 1.5}) })
+}
+
+@test
+val theRangeIsYears0001To9999 = fn() {
+    val first = calendar.fromParts({year: 1, month: 1, day: 1})
+    val last = calendar.fromParts({year: 9999, month: 12, day: 31, hour: 23, minute: 59, second: 59, millisecond: 999})
+    assertEqual(calendar.format(first), "0001-01-01T00:00:00.000Z")
+    assertEqual(calendar.format(last), "9999-12-31T23:59:59.999Z")
+    assertThrows(fn() { calendar.toParts(first - 1) })
+    assertThrows(fn() { calendar.toParts(last + 1) })
+    assertEqual(calendar.parse("0001-01-01T00:00:00Z"), first)
+    assertEqual(calendar.parse("0000-12-31T23:59:59Z"), nil)
+    assertEqual(calendar.parse("9999-12-31T23:59:59.999Z"), last)
+}
+
+@test
+val anOffsetShiftsTheWallClockNotTheInstant = fn() {
+    val instant = calendar.fromParts({year: 2026, month: 12, day: 20, hour: 17, minute: 39, second: 1}, 120)
+    assertEqual(instant, calendar.fromParts({year: 2026, month: 12, day: 20, hour: 15, minute: 39, second: 1}))
+    assertEqual(calendar.toParts(instant, 120).hour, 17)
+    assertEqual(calendar.format(instant, 120), "2026-12-20T17:39:01.000+02:00")
+    assertEqual(calendar.format(instant, -330), "2026-12-20T10:09:01.000-05:30")
+    // The date changes with the offset.
+    assertEqual(calendar.toParts(instant, 600).day, 21)
+    assertThrows(fn() { calendar.toParts(instant, 1440) })
+}
+
+@test
+val parseReadsRfc3339 = fn() {
+    val instant = 1797781141000
+    assertEqual(calendar.parse("2026-12-20T15:39:01Z"), instant)
+    assertEqual(calendar.parse("2026-12-20t15:39:01z"), instant)
+    assertEqual(calendar.parse("2026-12-20 15:39:01Z"), instant)
+    assertEqual(calendar.parse("2026-12-20T17:39:01+02:00"), instant)
+    assertEqual(calendar.parse("2026-12-20T10:09:01-05:30"), instant)
+    assertEqual(calendar.parse("2026-12-20T15:39:01.5Z"), instant + 500)
+    assertEqual(calendar.parse("2026-12-20T15:39:01.123456789Z"), instant + 123)
+    // RFC 3339's own examples.
+    assertEqual(calendar.parse("1985-04-12T23:20:50.52Z"), 482196050520)
+    assertEqual(calendar.parse("1996-12-19T16:39:57-08:00"), 851042397000)
+}
+
+@test
+val parseRefusesWhatIsNotARealDate = fn() {
+    val bad = [
+        "", "2026-12-20", "2026-12-20T15:39:01", "2026-12-20T15:39Z", "2026-02-30T00:00:00Z",
+        "2026-13-01T00:00:00Z", "2026-12-20T24:00:00Z", "2026-12-20T15:39:60Z",
+        "2026-12-20T15:39:01.Z", "2026-12-20T15:39:01.1234567890Z", "2026-12-20T15:39:01+0200",
+        "2026-12-20T15:39:01+24:00", "2026-12-20T15:39:01Zjunk", "2026-12-20T15:39:01 Z",
+        "26-12-20T15:39:01Z", "2026/12/20T15:39:01Z", "2026-12-2xT15:39:01Z", "1900-02-29T00:00:00Z",
+    ]
+    val check = fn(i:num) {
+        if (i < len(bad)) {
+            assertEqual(calendar.parse(bad[i]), nil)
+            recur(i + 1)
+        }
+    }
+    check(0)
+}
+
+@test
+val httpDatesRoundTripAndRefuseOtherForms = fn() {
+    // RFC 9110's example.
+    assertEqual(calendar.parseHttp("Sun, 06 Nov 1994 08:49:37 GMT"), 784111777000)
+    assertEqual(calendar.formatHttp(784111777000), "Sun, 06 Nov 1994 08:49:37 GMT")
+    assertEqual(calendar.formatHttp(784111777999), "Sun, 06 Nov 1994 08:49:37 GMT")
+    assertEqual(calendar.parseHttp("Sunday, 06-Nov-94 08:49:37 GMT"), nil)
+    assertEqual(calendar.parseHttp("Sun Nov  6 08:49:37 1994"), nil)
+    assertEqual(calendar.parseHttp("Sun, 31 Feb 1994 08:49:37 GMT"), nil)
+    assertEqual(calendar.parseHttp("Xyz, 06 Nov 1994 08:49:37 GMT"), nil)
+    assertEqual(calendar.parseHttp("Sun, 06 Nov 1994 08:49:37 UTC"), nil)
+    assertEqual(calendar.parseHttp(""), nil)
+}
+
+// A step through every day of the range's first, middle and last years: the
+// date that comes out is the one that went in, and the weekday advances.
+@test
+val everyDayRoundTripsThroughItsParts = fn() {
+    val day = 86400000
+    val sweep = fn(start:num, count:num, i:num = 0, weekday:num = 0) {
+        if (i < count) {
+            val ms = start + i * day + 12345
+            val p = calendar.toParts(ms)
+            assertEqual(calendar.fromParts(p), ms)
+            assertEqual(calendar.parse(calendar.format(ms)), ms)
+            assertTrue(weekday == 0 || p.weekday == weekday % 7 + 1)
+            recur(start, count, i + 1, p.weekday)
+        }
+    }
+    sweep(calendar.fromParts({year: 1, month: 1, day: 1}), 800)
+    sweep(calendar.fromParts({year: 1969, month: 1, day: 1}), 800)
+    sweep(calendar.fromParts({year: 2023, month: 1, day: 1}), 1500)
+    sweep(calendar.fromParts({year: 9998, month: 1, day: 1}), 730)
+}
