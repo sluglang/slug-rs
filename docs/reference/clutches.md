@@ -78,6 +78,16 @@ Slug, indexing or loading the clutch is an error naming both versions. All
 three are optional. A standard clutch's version is that of
 the Slug release it last changed in.
 
+`slug pack` also writes `packed-with`, the version of Slug that packed the
+archive, into the archive's manifest. It is information, where `requires-slug`
+is the limit: it never stops a clutch from loading, and it answers whether a
+catalogue's archives were made for the Slug in hand. `slug deps tree`, `slug
+repo list` and `slug repo find` show it as `(packed with Slug 0.10.0)`. A
+manifest of a directory that sets `packed-with` is refused by `slug pack`, which
+owns the key. Packing is reproducible for one Slug: the same files give the same
+bytes, and a different Slug writes a different `packed-with`, so a different
+hash.
+
 A clutch may name modules it can run as programs:
 
 ```toml

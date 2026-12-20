@@ -264,6 +264,14 @@ fn a_running_clutch_replaces_only_an_installed_clutch_of_its_name() {
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
+/// What a listing says of the Slug that packed an archive here.
+fn packed() -> String {
+    format!(
+        " (packed with Slug {})",
+        slug_desktop_loader::clutch::ClutchVersion::slug()
+    )
+}
+
 /// The demo manifest without its module that does not compile.
 fn packable() -> String {
     MANIFEST
@@ -293,6 +301,25 @@ fn pack(directory: &Path, output: &Path) -> (Option<i32>, String, String) {
         String::from_utf8(output.stdout).unwrap(),
         String::from_utf8(output.stderr).unwrap(),
     )
+}
+
+#[test]
+fn a_manifest_that_sets_packed_with_is_refused() {
+    let root = scratch("pack-packed-with");
+    let clutch = root.join("demo.clutch");
+    let out = root.join("out");
+    fs::create_dir_all(&out).expect("create output directory");
+    let mut files = demo_files(&packable());
+    let manifest = format!("packed-with = \"0.1.0\"\n{}", packable());
+    files.insert("clutch.toml".into(), manifest.into_bytes());
+    write_directory(&clutch, &files);
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_ne!(status, Some(0));
+    assert!(
+        stderr.contains("`packed-with` is written by `slug pack`"),
+        "{stderr}"
+    );
+    fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
 #[test]
@@ -340,6 +367,11 @@ fn packs_a_clutch_directory_reproducibly_with_only_its_files() {
     assert_eq!(
         info.configuration.as_deref(),
         Some("[demo.hello]\nname = \"clutch\"\n")
+    );
+    // The archive says which Slug packed it, in its manifest and to readers.
+    assert_eq!(
+        info.packed_with,
+        Some(slug_desktop_loader::clutch::ClutchVersion::slug())
     );
 
     #[cfg(unix)]
@@ -959,7 +991,8 @@ fn a_fork_replaces_a_dependency_for_one_run() {
         run_with_store(&project, &store, &["--fork", &fork, "deps", "tree"]);
     assert_eq!(status, Some(0), "{stderr}");
     assert!(
-        stdout.contains("base: base 1.1.0 sha256:") && stdout.contains("(fork of "),
+        stdout.contains(&format!("base: base 1.1.0{} sha256:", packed()))
+            && stdout.contains("(fork of "),
         "{stdout}"
     );
     let (_, stdout, _) = run_with_store(&project, &store, &["deps", "tree"]);
@@ -1504,10 +1537,13 @@ fn dependency_commands_edit_the_project_and_inspect_the_store() {
     let (status, stdout, stderr) = run(&["deps", "tree"]);
     assert_eq!(status, Some(0), "{stderr}");
     let lines = stdout.lines().collect::<Vec<_>>();
-    assert!(lines[0].starts_with("mid: mid 1.0.0 sha256:"), "{stdout}");
+    assert!(
+        lines[0].starts_with(&format!("mid: mid 1.0.0{} sha256:", packed())),
+        "{stdout}"
+    );
     assert_eq!(lines[1], "  provides lib.mid");
     assert!(
-        lines[2].starts_with("  base: base 1.0.0 sha256:"),
+        lines[2].starts_with(&format!("  base: base 1.0.0{} sha256:", packed())),
         "{stdout}"
     );
     assert_eq!(lines[3], "    provides lib.base");
@@ -1563,9 +1599,15 @@ fn repo_commands_install_find_and_purge_archives() {
     assert_eq!(stdout, "no archives\n");
     let (status, stdout, stderr) = run(&["repo", "install", &base.to_string_lossy()]);
     assert_eq!(status, Some(0), "{stderr}");
-    assert_eq!(stdout, format!("base 1.0.0 sha256:{base_hash}\n"));
+    assert_eq!(
+        stdout,
+        format!("base 1.0.0{} sha256:{base_hash}\n", packed())
+    );
     let (_, stdout, _) = run(&["repo", "find", "ba"]);
-    assert_eq!(stdout, format!("base 1.0.0 sha256:{base_hash}\n"));
+    assert_eq!(
+        stdout,
+        format!("base 1.0.0{} sha256:{base_hash}\n", packed())
+    );
     let (_, stdout, _) = run(&["repo", "find", "zzz"]);
     assert_eq!(stdout, "no archives\n");
     let (status, _, stderr) = run(&["repo", "purge"]);
