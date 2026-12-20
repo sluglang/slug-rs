@@ -269,7 +269,8 @@ Each stage keeps `make check` green and is its own commit.
    becomes a map read there, and a hold-out is rotated if one drives a change.
 3. **Deprecate.** `struct` is a compile warning with a fix that rewrites the
    common schema shapes to a closed alias; construction `S {...}` rewrites to a
-   literal.
+   literal. *Done as one step with 4:* Slug has no warning channel, so
+   deprecating is an error with a fix edit, as `copy` and `Error {...}` were.
 4. **Remove the surface.** `struct`, `struct<S>`, `_: struct`, `schema` and
    generic schemas leave the grammar, the checker and the documents, which say
    what replaced them; the enum documents take over the field rules. The VM and
@@ -309,6 +310,29 @@ and two clutch tests. What that showed:
   records (also open ones, and in older releases). `type_intersection` now
   assumes a recursive pair it is already part way through intersects.
 
+### Stages 3 and 4 results
+
+`struct { ... }`, `struct<S>` and a bare `struct` are `removed_syntax` errors.
+The declaration's fix rewrites `val P = struct {...}` to `type P = {| ... |}`
+and each same-file `P {...}` to a map literal with the literal defaults filled
+in; it gives no fix for a generic schema or a default computed at run time.
+`struct<S>` is fixed to `S`. The `schema` type, the `struct` value category and
+the checker's schema-declaration pass are gone. Enum payload cases keep the
+struct value, its checks and its JSON form. The conversion of the in-repo
+tests found:
+
+- **A payload field's default is now checked** against its annotation, which
+  only the removed `struct` form did; one that names a value declared later has
+  no type yet and is left to the run.
+- **A payload default cannot name a module `var`:** payload cases are declared
+  before module values, so `sequence = { count = count + 1 }` is `untyped_value`.
+- **A payload case's type name is not module-qualified** in a cross-module
+  mismatch: `expected SchemaKind.Schema, got SchemaKind.Schema` where the
+  struct form said `b.Schema`, `a.Schema`.
+- **An alias of a private enum's case does not check at an `as`** in another
+  module (`export type Pet = PetKind.Pet` then `x as pets.Pet`); naming the
+  exported enum's case directly does. The struct form checked both. Open.
+
 ## Not decided
 
 - **Enum payload cases.** Whether they should become tagged closed records,
@@ -321,9 +345,6 @@ and two clutch tests. What that showed:
   has `enum` and `resource`.
 - **The handle clutches' shape**: closed record, resource, or a separate
   opaque form, as above.
-- **Whether to remove in one release or deprecate first.** Stage 3 assumes a
-  warning cycle; if the next release is breaking regardless, stage 3 can be
-  skipped.
 - **Whether a bare literal should be accepted as an `Error`** without the
   function. It conforms today and is allowed; whether the guide says so is open.
 - **The first parameter.** `msg` is first because it is required. Putting `type`

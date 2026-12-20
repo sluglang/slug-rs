@@ -350,14 +350,14 @@ fn compiled_appends_slices_structs_and_copies_match_the_interpreter() {
     // a captured list appended to, and a captured counter updated.
     let trace = same_with_and_without_native_code(
         "operations",
-        "val Point = struct { x:num, y:num }\n\
-         val Player = struct { name:str, score:num, items:list<num> }\n\
-         var player = Player { name: \"a\", score: 0, items: [] }\n\
+        "enum PointKind { Point { x:num, y:num } }\n\
+         enum PlayerKind { Player { name:str, score:num, items:list<num> } }\n\
+         var player = PlayerKind.Player { name: \"a\", score: 0, items: [] }\n\
          val build = fn(n:num, acc:list<num>):list<num> { if (n == 0) { acc } else { recur(n - 1, acc :+ n) } }\n\
          val front = fn(n:num, acc:list<num>):list<num> { if (n == 0) { acc } else { recur(n - 1, n +: acc) } }\n\
          val slices = fn(items:list<num>) { [items[1:3], items[2:], items[:2], \"hello\"[1:4]] }\n\
-         val point = fn(n:num):struct<Point> { Point { x: n, y: n * 2 } }\n\
-         val moved = fn(p:struct<Point>, n:num):struct<Point> { p + { x: p.x + n } }\n\
+         val point = fn(n:num):PointKind.Point { PointKind.Point { x: n, y: n * 2 } }\n\
+         val moved = fn(p:PointKind.Point, n:num):PointKind.Point { p + { x: p.x + n } }\n\
          val award = fn(n:num):num {\n\
              player = player + { score: n }\n\
              player.score\n\
@@ -414,14 +414,14 @@ fn compiled_matches_defaults_throws_and_maps_match_the_interpreter() {
     // `throw` reported from compiled code.
     let trace = same_with_and_without_native_code(
         "matches",
-        "val Point = struct { x:num, y:num }\n\
+        "enum PointKind { Point { x:num, y:num } }\n\
          val describe = fn(v:any|nil):str {\n\
              match v {\n\
                  0 => \"zero\"\n\
                  [a, b] => \"pair $a$b\"\n\
                  [first, ...rest] => \"list $first${len(rest)}\"\n\
                  {\"k\": k} => \"map $k\"\n\
-                 p: struct<Point> => \"point \" + (p.x + p.y)\n\
+                 p: PointKind.Point => \"point \" + (p.x + p.y)\n\
                  s: str => \"str \" + s\n\
                  _ => \"other\"\n\
              }\n\
@@ -437,7 +437,7 @@ fn compiled_matches_defaults_throws_and_maps_match_the_interpreter() {
          val main = fn() {\n\
              println(loop(300, 0))\n\
              println(describe(0), describe([1, 2]), describe([1, 2, 3]), describe({\"k\": \"v\"}))\n\
-             println(describe(Point { x: 1, y: 2 }), describe(\"s\"), describe(nil), build(3))\n\
+             println(describe(PointKind.Point { x: 1, y: 2 }), describe(\"s\"), describe(nil), build(3))\n\
              println(checked(500))\n\
          }\n",
     );
@@ -840,11 +840,11 @@ fn compiled_module_variable_updates_match_the_interpreter() {
     // update, from a spawned task too, and an update that fails.
     same_with_and_without_native_code(
         "module-updates",
-        "val Player = struct { name:str, memory:map, steps:num }\n\
+        "enum PlayerKind { Player { name:str, memory:map, steps:num } }\n\
          var total = 0\n\
          var seen = {}\n\
          var log = []\n\
-         var player = Player { name: \"p\", memory: {}, steps: 0 }\n\
+         var player = PlayerKind.Player { name: \"p\", memory: {}, steps: 0 }\n\
          var record = {count: 0, tags: []}\n\
          val tick = fn(i) {\n\
              total = total + i\n\

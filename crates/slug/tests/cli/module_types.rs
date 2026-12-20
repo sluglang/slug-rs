@@ -126,17 +126,17 @@ fn a_struct_type_names_a_schema_an_imported_module_exports() {
     fs::create_dir_all(&directory).expect("make module directory");
     fs::write(
         directory.join("data.slug"),
-        "export val Mon = struct { name:str, level:num }\n",
+        "export enum MonKind { Mon { name:str, level:num } }\n",
     )
     .expect("write schema module");
     fs::write(
         directory.join("main.slug"),
         "val data = import(\"data\")\n\
-         val Other = struct { name:str, level:num }\n\
-         val f = fn(x:struct<data.Mon>):num { x.level }\n\
+         enum OtherKind { Other { name:str, level:num } }\n\
+         val f = fn(x:data.MonKind.Mon):num { x.level }\n\
          val dyn = fn(x:any|nil):any|nil { x }\n\
-         println(f(data.Mon { name: \"orc\", level: 2 }))\n\
-         println(f(dyn(Other { name: \"elf\", level: 1 }) as struct<data.Mon>))\n",
+         println(f(data.MonKind.Mon { name: \"orc\", level: 2 }))\n\
+         println(f(dyn(OtherKind.Other { name: \"elf\", level: 1 }) as data.MonKind.Mon))\n",
     )
     .expect("write importer");
     let output = slug()
@@ -150,7 +150,7 @@ fn a_struct_type_names_a_schema_an_imported_module_exports() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("expected struct<data.Mon>, got struct"),
+        stderr.contains("expected data.MonKind.Mon, got struct"),
         "{stderr}"
     );
 }

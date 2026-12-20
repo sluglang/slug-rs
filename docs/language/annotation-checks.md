@@ -12,7 +12,7 @@ is in [Annotations are guarantees](../decisions/2026-11-22-annotations-are-guara
 and [strict typing only](../decisions/2026-11-28-strict-typing-only.md).
 
 Status: implemented for declarations, assignments, parameters, results,
-`return`, and a recovering `defer onerror`, struct fields, calls, and
+`return`, and a recovering `defer onerror`, payload fields, calls, and
 `foreign` results, with dynamic overload dispatch by type; [stage 6 of the
 typed-Slug plan](../planning/typed-slug.md#6-sound-boundaries) has the
 details.
@@ -70,8 +70,8 @@ is made.
 | A parameter of type `T` | The argument, or the default, against `T` | On entry to the function, before its body runs |
 | A rest parameter `...name:list<T>` | The list of rest arguments | On entry |
 | A function's result annotation `:T` | The value it completes with, by reaching the end of its body or by `return` | When it returns |
-| A struct field `name:T` | The field's value against `T`, with the struct's type arguments | At construction, and at a `+` that sets the field |
-| A field of a struct whose schema the checker does not know, as `s { name: v }` for `s` of type `schema`, or `p + { name: v }` for `p` of type `struct` | The value's kind against the schema's annotation for the field, which the schema carries | At construction or the update, by the schema itself |
+| A payload case field `name:T` | The field's value against `T`, with the case's type arguments | At construction, and at a `+` that sets the field |
+| A field of a payload struct whose case the checker does not know, as `p + { name: v }` for `p` of type `any` | The value's kind against the case's annotation for the field, which the case carries | At the update, by the case itself |
 | An `as` conversion, `value as T` | `value` against `T` | Where it is written |
 | A `cfg` read | The configured value against its fallback's type | Where it is read |
 | `import<I>(names)`, its names computed | Each export `I` names, by its static type, against the field's: no value is checked | When the import runs, before its modules' code does |
@@ -114,8 +114,8 @@ the start, checks included.
 **A call through a bare `fn`, or with a spread argument, enters at the
 start.** Its values are not proven, and the function checks them on entry.
 An entry check cannot establish a parameter of a type that holds a
-`fn(...):R`, `sink<T>`, `source<T>`, or `task<T>`, or of a generic struct or
-enum whose fields do, so such a call first checks that the function has no
+`fn(...):R`, `sink<T>`, `source<T>`, or `task<T>`, or of a generic enum
+whose fields do, so such a call first checks that the function has no
 such parameter, and fails with `annotation_mismatch`, naming it, if it does.
 
 **A fold from an empty start is of what it builds.** In
@@ -131,13 +131,13 @@ kinds they have, so `apply(f, "s")` reaches `f(x:str)` though `f(x:num)`
 was declared first. A call that no member accepts reaches the first member
 that binds the arguments, whose entry check fails naming it.
 
-**A `foreign` result is checked in full; a schema's fields by kind.** Host
+**A `foreign` result is checked in full; a payload case's fields by kind.** Host
 code gives a `foreign` function's result, which is checked against the
 annotation when it returns: a `list<str>` result is checked to be a list of
-strings. A type whose check names a schema by value, which the declaration
+strings. A type whose check names a payload case by value, which the declaration
 cannot carry, is checked by its outermost kind. What host code sends into a
 `sink<T>` a `foreign` function is given is checked against `T` when it enters
-the channel. A schema carries the kinds of its annotated fields, and checks every
+the channel. A payload case carries the kinds of its annotated fields, and checks every
 value given them, by a construction or a field update, wherever it happens.
 
 ## What a check covers
@@ -145,12 +145,12 @@ value given them, by a construction or a field update, wherever it happens.
 A check is the same test a match type constraint makes, extended where match
 constraints cannot yet go.
 
-- **First-order types:** `nil`, `bool`, `num`, `str`, `bytes`, `schema`, a
-  resource type, an enum, a payload case, and `struct<S>` test the value's
+- **First-order types:** `nil`, `bool`, `num`, `str`, `bytes`, a
+  resource type, an enum, and a payload case test the value's
   tag or nominal identity. `any` tests that the value is not `nil`. A union
   tests that the value satisfies a member. `never` rejects every value.
 - **Immutable values:** `list<T>`, `map<K, V>`, a tuple type, a record type,
-  and a struct or enum value with type arguments, as `Box<num>` or
+  and an enum value with type arguments, as `Box<num>` or
   `Result<num, str>`, are checked deeply: each element, entry, or field
   against its type. Since the value cannot change, it is checked once for a
   type: the result is kept with the value, so a later check of the same value
@@ -168,10 +168,9 @@ constraints cannot yet go.
   finite.
 - **Tuples** are checked by position: `[num, str]` is a list of two, a
   number then a string.
-- **A generic struct or enum** is checked for its schema or cases and, with
-  its type arguments, for each field whose declared type uses a type
-  parameter: `struct<Box<num>>` checks that `value` is a number, and
-  `Result<num, str>` that an `Ok`'s `value` is.
+- **A generic enum** is checked for its cases and, with its type arguments,
+  for each field whose declared type uses a type parameter: `Result<num, str>`
+  checks that an `Ok`'s `value` is a number.
 
 ## The error
 
@@ -188,7 +187,7 @@ place is one of:
 | An assignment | the value assigned to `name` |
 | A parameter | the argument `name`, with "whose type the function's body relies on" for an inferred type |
 | A result or `return` | the function's result |
-| A struct field | the field `name` |
+| A payload case field | the field `name` |
 | An argument of a call through a function value | argument `n` |
 | A call through a bare `fn` or with a spread, to a function with a parameter no check can establish | a call through a bare `fn` or with a spread, then the parameter |
 | A value host code sends into a sink | refused at the send, as `invalid` |
@@ -206,8 +205,8 @@ runtime error: expected list<{name: str}>, got list: the argument `people`: the 
 
 Its location is the declaration, assignment, `return`, struct, or call; for
 a parameter or a body's result, the function whose signature has the
-annotation, with the call in the frames. A field a schema checks where the
-struct is made names where the schema, which has the annotation, was
+annotation, with the call in the frames. A field a case checks where the
+struct is made names where the case, which has the annotation, was
 declared: ``the field `name`, annotated in the schema at pets.slug:1:17``.
 
 ## Not checked

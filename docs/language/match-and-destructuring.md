@@ -67,7 +67,7 @@ The target language pattern forms are:
 - exact map patterns, delimited by `{|` and `|}`, which reject extra keys and
 do not allow a spread entry; and
 - a type constraint attached to a complete match-case pattern, such as
-  `user @ {name}: struct<User>`.
+  `user @ {name}: Shape.Circle`.
 
 A map entry without `:` uses a bare key name and binds it to a same-named
 identifier. For example, `{name}` requires the `"name"` key and binds its value
@@ -123,31 +123,29 @@ ordinary failed match, not a runtime type error.
 
 ```slug
 match value {
-  user @ {age: 43, name}: struct<User> => name
+  user @ {age: 43, name} => name
   {|k1, k2|}: map<str, str> => "two strings"
   b: bool => "$b is bool"
-  _: struct => "another struct"
   _ => "other"
 }
 ```
 
 Type constraints are permitted only on whole case patterns. They are not
-declaration annotations and cannot appear within list, map, or struct fields.
+declaration annotations and cannot appear within list, map, or payload fields.
 Consequently, `val value: str = "Slug"` remains a declaration annotation and
 `{name: pattern}` remains a map-pattern entry.
 
 The runtime-checkable annotations are the direct value categories `nil`,
-`bool`, `num`, `str`, `bytes`, `resource`, `list`, `map`, `fn`, `task`, `sink`, `source`, `schema`,
-and `struct`; `struct<Name>` schema identity; unions of runtime-checkable types;
+`bool`, `num`, `str`, `bytes`, `resource`, `list`, `map`, `fn`, `task`, `sink`, `source`;
+enum payload cases; unions of runtime-checkable types;
 and recursively checked `list<T>` and `map<K, V>` forms. `any` matches every
 non-nil value, and `any|nil` matches every value. A collection constraint
 checks every element or entry, including entries captured by a rest pattern.
 
 Function signatures, task and channel payload annotations, tuple types, and
 generic parameters are not runtime-checkable. Using one as a case constraint
-is a source error. A `struct<Name>` constraint resolves `Name` as a schema
-binding; an unknown name is a source error, while a resolved value that is not
-a schema follows the checked runtime type-error path.
+is a source error. A closed record type is not runtime-checkable when a field
+of it is a resource.
 
 A successful constraint narrows the case bindings during semantic analysis. When
 the match subject is a simple binding, it is narrowed to the same constraint
@@ -155,12 +153,12 @@ within that case; arbitrary expression aliases are not tracked.
 For example, `b` has type `bool` in `b: bool`, and `name` has type `str` in
 `{name}: map<str, str>`.
 
-For a known `struct<S>` constraint, a named map-pattern field uses the field
-type declared by `S`. The same field precision applies to declaration
-destructuring of a known `struct<S>`.
+For a known payload case constraint, a named map-pattern field uses the field
+type the case declares. The same precision applies to declaration
+destructuring of a known payload struct.
 
 The current Rust subset implements type constraints, including recursive list
-and map checks, schema identity, and case-local narrowing during compilation.
+and map checks, payload case identity, and case-local narrowing during compilation.
 
 `var` and `val` accept these patterns on their left side. A non-matching
 destructuring declaration follows the language error path. See

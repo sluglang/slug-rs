@@ -158,10 +158,6 @@ pub(super) fn contains_scoped_defer(expression: &Expr) -> bool {
             ExprKind::Map(entries) => entries
                 .iter()
                 .any(|(key, value)| contains_scoped_defer(key) || contains_scoped_defer(value)),
-            ExprKind::StructSchema(fields, _) => fields
-                .iter()
-                .filter_map(|field| field.default.as_ref())
-                .any(contains_scoped_defer),
             ExprKind::StructInit { schema, fields } => {
                 contains_scoped_defer(schema)
                     || fields.iter().any(|(_, value)| contains_scoped_defer(value))

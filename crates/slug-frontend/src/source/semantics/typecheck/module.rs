@@ -21,7 +21,7 @@ use crate::source::{
         Environment, ImportSnapshots, ModuleSnapshot, Selection, SemanticAnalysis, SemanticBinding,
         SessionSnapshot,
     },
-    semantic::{ResourceIdentity, SchemaIdentity, Type, resolve_static_annotation},
+    semantic::{ResourceIdentity, Type, resolve_static_annotation},
 };
 
 #[allow(clippy::too_many_lines)]
@@ -163,7 +163,6 @@ pub(super) fn analyze_expressions(
         }
     }
     bind_imports(expressions, &mut environment);
-    predeclare_schemas(expressions, &mut environment);
     resolve_type_aliases(expressions, &mut environment, &resource_names, &enum_names)?;
     declare_enum_payloads(expressions, &mut environment)?;
     for expression in expressions {
@@ -227,14 +226,13 @@ pub(super) fn interface_snapshot(
     let mut exports = HashMap::new();
     let mut types = HashMap::new();
     for expression in expressions {
-        let declares_type = match &expression.kind {
-            ExprKind::Declare { value, .. } => matches!(value.kind, ExprKind::StructSchema(..)),
+        let declares_type = matches!(
+            &expression.kind,
             ExprKind::Foreign { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::TypeAlias { .. } => true,
-            _ => false,
-        };
+                | ExprKind::Enum { .. }
+                | ExprKind::Resource { .. }
+                | ExprKind::TypeAlias { .. }
+        );
         if declares_type {
             check_expression(expression, &mut environment, &[])?;
         }
@@ -638,7 +636,6 @@ pub(super) fn predeclare_functions_over(
     environment: &mut Environment,
     over_builtins: bool,
 ) {
-    predeclare_schemas(values, environment);
     for value in values {
         if let ExprKind::Declare {
             pattern: Pattern::Binding(name),
@@ -693,34 +690,6 @@ pub(super) fn predeclare_functions_over(
                 name.clone(),
                 annotated.unwrap_or_else(|| SemanticBinding::value(Type::Unknown)),
             );
-        }
-    }
-}
-
-/// Declares each schema a block or module declares by name, by the identity
-/// its declaration gives it, before any field annotation or type alias is
-/// resolved, so a schema's fields may name it, or a schema declared after
-/// it, as `val Pair = struct { left:Tree, right:Tree }` with `type Tree =
-/// struct<Leaf>|struct<Pair>`. Its declaration replaces this.
-pub(super) fn predeclare_schemas(values: &[Expr], environment: &mut Environment) {
-    for value in values {
-        if let ExprKind::Declare {
-            pattern: Pattern::Binding(name),
-            value: declared,
-            ..
-        } = &value.kind
-            && let ExprKind::StructSchema(_, own) = &declared.kind
-            && environment.lookup_in_scope(name).is_none()
-        {
-            let span = &declared.span;
-            let mut binding = SemanticBinding::value(Type::Schema);
-            binding.schema_arity = own.len();
-            binding.schema_identity = Some(SchemaIdentity::declared(
-                format!("{}:{}:{}", span.path, span.line, span.column),
-                "<schema>",
-            ));
-            binding.implicit = true;
-            environment.declare(name.clone(), binding);
         }
     }
 }

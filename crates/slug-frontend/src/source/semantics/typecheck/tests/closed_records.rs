@@ -183,7 +183,7 @@ fn a_closed_mismatch_says_what_the_closed_type_lists() {
             "field `name` is num, but must be str",
         ),
         (
-            "type D = {| name: str |}\nval P = struct { name: str }\nval d:D = P {name: \"a\"}\n",
+            "type D = {| name: str |}\nenum E { P {name: str} }\nval d:D = E.P {name: \"a\"}\n",
             "a struct is not a map, so not a closed record",
         ),
     ] {

@@ -1,9 +1,9 @@
 // Tokenizes, parses, simplifies, and repeatedly evaluates arithmetic
 // expressions: a small mixed program rather than a single hot loop.
-val Num = struct { value:num }
-val Var = struct { name:str }
-val Binary = struct { op:str, left:Node, right:Node }
-type Node = struct<Num>|struct<Var>|struct<Binary>
+type Num = {| kind: "num", value: num |}
+type Var = {| kind: "var", name: str |}
+type Binary = {| kind: "binary", op: str, left: Node, right: Node |}
+type Node = Num|Var|Binary
 
 type Token = {kind: "num", value: num}|{kind: "var", value: str}|{kind: "op", value: str}|{kind: "end", value: nil}
 
@@ -45,8 +45,8 @@ val peek = fn(tokens:list<Token>, position:num):Token {
 
 val parsePrimary = fn(tokens:list<Token>, position:num):[Node, num] {
     match peek(tokens, position) {
-        {kind: "num", value: value:num} => [Num {value: value}, position + 1]
-        {kind: "var", value: name:str} => [Var {name: name}, position + 1]
+        {kind: "num", value: value:num} => [{kind: "num", value: value}, position + 1]
+        {kind: "var", value: name:str} => [{kind: "var", name: name}, position + 1]
         {kind: "op", value: op:str} => {
             if (op != "(") { throw {code: "unexpected operator", data: op} }
             val [inner, next] = parseSum(tokens, position + 1)
@@ -60,7 +60,7 @@ val parseProductRest = fn(tokens:list<Token>, left:Node, position:num):[Node, nu
     match peek(tokens, position) {
         {kind: "op", value: op:str} if op == "*" || op == "/" => {
             val [right, next] = parsePrimary(tokens, position + 1)
-            recur(tokens, Binary {op: op, left: left, right: right}, next)
+            recur(tokens, {kind: "binary", op: op, left: left, right: right}, next)
         }
         _ => [left, position]
     }
@@ -75,7 +75,7 @@ val parseSumRest = fn(tokens:list<Token>, left:Node, position:num):[Node, num] {
     match peek(tokens, position) {
         {kind: "op", value: op:str} if op == "+" || op == "-" => {
             val [right, next] = parseProduct(tokens, position + 1)
-            recur(tokens, Binary {op: op, left: left, right: right}, next)
+            recur(tokens, {kind: "binary", op: op, left: left, right: right}, next)
         }
         _ => [left, position]
     }
@@ -103,15 +103,15 @@ val apply = fn(op:str, left:num, right:num):num {
 
 val simplify = fn(node:Node):Node {
     match node {
-        {op, left, right}: struct<Binary> => {
+        {kind: "binary", op, left, right} => {
             val l = simplify(left)
             val r = simplify(right)
             match l {
-                {value: a}: struct<Num> => match r {
-                    {value: b}: struct<Num> => Num {value: apply(op, a, b)}
-                    _ => Binary {op: op, left: l, right: r}
+                {kind: "num", value: a} => match r {
+                    {kind: "num", value: b} => {kind: "num", value: apply(op, a, b)}
+                    _ => {kind: "binary", op: op, left: l, right: r}
                 }
-                _ => Binary {op: op, left: l, right: r}
+                _ => {kind: "binary", op: op, left: l, right: r}
             }
         }
         _ => node
@@ -119,10 +119,10 @@ val simplify = fn(node:Node):Node {
 }
 
 val evaluate = fn(node:Node, env:map<str, num>):num {
-    match node {
-        {value}: struct<Num> => value
-        {name}: struct<Var> => env[name] ?? 0
-        {op, left, right}: struct<Binary> => apply(op, evaluate(left, env), evaluate(right, env))
+    match node.kind {
+        "num" => node.value
+        "var" => env[node.name] ?? 0
+        "binary" => apply(node.op, evaluate(node.left, env), evaluate(node.right, env))
     }
 }
 

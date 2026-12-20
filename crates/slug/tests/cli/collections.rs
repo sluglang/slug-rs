@@ -154,11 +154,11 @@ fn collection_updates_preserve_local_and_closure_aliases() {
     let path = fixture_path("collection-aliases");
     fs::write(
         &path,
-        "val User = struct { name, active = true }\n\
+        "enum UserKind { User { name, active = true } }\n\
          val list = [1, 2]\n\
          val bytes = 0x\"0203\"\n\
          val map = {stable: 1, replace: 2}\n\
-         val user = User { name: \"Slug\" }\n\
+         val user = UserKind.User { name: \"Slug\" }\n\
          val captureList = fn() { list }\n\
          val captureBytes = fn() { bytes }\n\
          val captureMap = fn() { map }\n\
@@ -322,15 +322,15 @@ fn lists_structs_and_channels_are_map_keys() {
     fs::write(
         &path,
         "val grid = {[[0, 0]]: \"origin\", [[1, 2]]: \"a\"}\n\
-         val Point = struct { x:num, y:num }\n\
-         val Other = struct { x:num, y:num }\n\
-         val points:map<any, str> = {[Point {x: 1, y: 2}]: \"p\"}\n\
+         enum PointKind { Point { x:num, y:num } }\n\
+         enum OtherKind { Other { x:num, y:num } }\n\
+         val points:map<any, str> = {[PointKind.Point {x: 1, y: 2}]: \"p\"}\n\
          val lookup = fn(key:any):str|nil { points[key] }\n\
          val [ready, _] = chan<num>(1)\n\
          val channels = {[ready]: \"ready\"}\n\
          val fill = fn(i:num, m:map):map { if (i == 100) { m } else { recur(i + 1, m + {[[i, \"x\"]]: i}) } }\n\
          val large = fill(0, {})\n\
-         println(grid[[0, 0]], grid[[1.0, 2]], grid[[2, 1]], lookup(Point {x: 1, y: 2}), lookup(Other {x: 1, y: 2}))\n\
+         println(grid[[0, 0]], grid[[1.0, 2]], grid[[2, 1]], lookup(PointKind.Point {x: 1, y: 2}), lookup(OtherKind.Other {x: 1, y: 2}))\n\
          println(channels[ready], channels[chan<num>(1)[0]], large[[42, \"x\"]], len(large - [3, \"x\"]))\n",
     )
     .expect("write composite key source");
@@ -411,7 +411,7 @@ fn rejects_every_non_key_collection_value_from_source() {
         ("map", "{[{}]: 1}\n", "map cannot be used as a map key"),
         (
             "struct",
-            "val User = struct { tags = {} }\n{[User {}]: 1}\n",
+            "enum UserKind { User { tags = {} } }\n{[UserKind.User {}]: 1}\n",
             "a struct containing map cannot be used as a map key",
         ),
     ] {

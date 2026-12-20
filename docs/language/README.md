@@ -32,7 +32,7 @@ normative.
 | `maps.md` | Map literals, keys, and operations. |
 | `strings.md` | String literals and string operations. |
 | `record-types.md` | Structural record types, `{name: str}`, for maps and structs. |
-| `structs.md` | Schema identity, construction, defaults, field access, and equality. |
+| `structs.md` | Enum payload cases: construction, defaults, field access, and equality. |
 | `nominal-types.md` | Nominal native resource handles, fieldless enums, and transparent aliases. |
 | `annotation-checks.md` | Where annotations are checked at run time, what a check covers, and its error. |
 | `variadic-functions-and-spread-syntax.md` | Variadic parameters and spread arguments. |

@@ -3,33 +3,6 @@
 use super::*;
 
 #[test]
-fn imported_schema_bindings_preserve_nominal_construction_types() {
-    let root = root("imported-schema-types");
-    fs::create_dir_all(&root).expect("create schema module directory");
-    fs::write(
-        root.join("shapes.slug"),
-        "export val S = struct { name:str, age:num = 0 }\n",
-    )
-    .expect("write schema module");
-    let main_path = root.join("main.slug");
-    let loader = ModuleLoader::new(&root, None);
-    let program = loader
-        .compile_source(
-            &main_path.to_string_lossy(),
-            "val {S} = import(\"shapes\")\nval Alias = S\nexport val value: struct<S> = S {name: \"Slug\"}\nexport val alias:struct<Alias> = value\nexport val name:str = alias.name\nexport val updated:struct<S> = alias + {age: 2}\nexport val age:num = updated.age\n",
-        )
-        .expect("type-check importer using a schema binding");
-    let mut vm = Vm::with_module_loader(loader);
-    vm.run_named(&program, "main")
-        .expect("run importer using a schema binding");
-    assert_eq!(
-        vm.exported_values(&program).to_string(),
-        "{\"value\": struct {\"name\": \"Slug\", \"age\": 0}, \"alias\": struct {\"name\": \"Slug\", \"age\": 0}, \"name\": \"Slug\", \"updated\": struct {\"name\": \"Slug\", \"age\": 2}, \"age\": 2}"
-    );
-    fs::remove_dir_all(root).expect("remove schema module directory");
-}
-
-#[test]
 fn imported_bindings_preserve_inferred_value_and_function_results() {
     let root = root("imported-inferred-types");
     fs::create_dir_all(&root).expect("create inferred module directory");
@@ -228,9 +201,9 @@ fn nominal_types_remain_distinct_between_modules() {
              export foreign create = fn():Handle\n\
              export foreign accept = fn(handle:Handle):num\n\
              export enum Mode { Text, Binary }\n\
-             export val Schema = struct { value:num }\n\
+             export enum SchemaKind { Schema { value:num } }\n\
              export val acceptMode = fn(mode:Mode) { mode }\n\
-             export val acceptSchema = fn(value:struct<Schema>) { value }\n",
+             export val acceptSchema = fn(value:SchemaKind.Schema) { value }\n",
         )
         .expect("write nominal module");
     }
@@ -239,10 +212,9 @@ fn nominal_types_remain_distinct_between_modules() {
         .compile_source(
             &root.join("same.slug").to_string_lossy(),
             "val a = import(\"a\")\n\
-             val { Schema: ASchema } = import(\"a\")\n\
              a.accept(a.create())\n\
              a.acceptMode(a.Mode.Text)\n\
-             a.acceptSchema(ASchema { value: 1 })\n",
+             a.acceptSchema(a.SchemaKind.Schema { value: 1 })\n",
         )
         .expect("same module nominal identities are accepted");
 
@@ -256,8 +228,8 @@ fn nominal_types_remain_distinct_between_modules() {
             "expected b.Mode, got a.Mode",
         ),
         (
-            "val a = import(\"a\")\nval b = import(\"b\")\nval { Schema: ASchema } = import(\"a\")\nb.acceptSchema(ASchema { value: 1 })\n",
-            "expected struct<b.Schema>, got struct<a.Schema>",
+            "val a = import(\"a\")\nval b = import(\"b\")\nb.acceptSchema(a.SchemaKind.Schema { value: 1 })\n",
+            "expected SchemaKind.Schema, got SchemaKind.Schema",
         ),
     ] {
         let error = loader
@@ -266,93 +238,6 @@ fn nominal_types_remain_distinct_between_modules() {
         assert!(error.to_string().contains(expected), "{error}");
     }
     fs::remove_dir_all(root).expect("remove nominal module directory");
-}
-
-#[test]
-fn imports_generic_type_aliases_through_module_type_paths() {
-    let root = root("generic-alias-imports");
-    fs::create_dir_all(&root).expect("create generic alias module directory");
-    fs::write(
-        root.join("shapes.slug"),
-        "val PointSchema = struct { x: num, y: num }\n\
-         export type Point = struct<PointSchema>\n\
-         export type Opt<T> = T|nil\n\
-         export type Located<T> = [Point, T]\n\
-         export type Json = nil|num|str|list<Json>|map<str, Json>\n\
-         export type Labelled<T> = [Point, list<Labelled<T>>, T]\n\
-         export type Named<T> = {name: str, tag: T}\n\
-         export val origin = fn():Point { PointSchema {x: 0, y: 0} }\n\
-         export val xOf = fn(p:{x: num}):num { p.x }\n\
-         export val Box = struct<T> { value: T }\n\
-         export val wrap = fn<T>(v:T):struct<Box<T>> { Box { value: v } }\n\
-         export enum Result<T, E> {\n\
-           Ok { value: T }\n\
-           Error { error: E }\n\
-         }\n\
-         export val ok = fn<T>(v:T):Result<T, str> { Result.Ok { value: v } }\n",
-    )
-    .expect("write generic alias module");
-    let main_path = root.join("main.slug");
-    let loader = ModuleLoader::new(&root, None);
-    let program = loader
-        .compile_source(
-            &main_path.to_string_lossy(),
-            "val shapes = import(\"shapes\")\n\
-             val {*} = import(\"shapes\")\n\
-             val name:shapes.Opt<str> = nil\n\
-             val here:shapes.Located<str> = [shapes.origin(), \"home\"]\n\
-             val other:Opt<num> = 3\n\
-             val doc:shapes.Json = [1, {a: \"b\"}]\n\
-             val tree:shapes.Labelled<num> = [shapes.origin(), [[shapes.origin(), [], 2]], 1]\n\
-             val named:shapes.Named<num> = {name: \"n\", tag: 7}\n\
-             val boxed:struct<Box<num>> = shapes.Box { value: 8 }\n\
-             val unwrap = fn(r:shapes.Result<num, str>):num { match r { {value}: shapes.Result.Ok => value; _: Result.Error => 0 } }\n\
-             val result:Result<num, str> = shapes.ok(9)\n\
-             export val value = [name, here[1], other, here[0].x, doc, tree[2], named.tag, xOf(origin()), shapes.xOf({x: 5}), boxed.value, shapes.wrap(\"w\").value, unwrap(result), unwrap(shapes.Result.Error { error: \"e\" })]\n",
-        )
-        .expect("compile importer using generic aliases");
-    let mut vm = Vm::with_module_loader(loader.clone());
-    vm.run_named(&program, "main")
-        .expect("run importer using generic aliases");
-    assert_eq!(
-        vm.exported_values(&program).to_string(),
-        "{\"value\": [nil, \"home\", 3, 0, [1, {\"a\": \"b\"}], 1, 7, 0, 5, 8, \"w\", 9, 0]}"
-    );
-    let error = loader
-        .compile_source(
-            &main_path.to_string_lossy(),
-            "val shapes = import(\"shapes\")\nshapes.xOf({x: \"a\"})\n",
-        )
-        .expect_err("an imported record type checks its fields");
-    assert!(
-        error
-            .to_string()
-            .contains("field `x` is str, but must be num"),
-        "{error}"
-    );
-    let error = loader
-        .compile_source(
-            &main_path.to_string_lossy(),
-            "val {*} = import(\"shapes\")\nval b:struct<Box<str>> = wrap(1)\n",
-        )
-        .expect_err("an imported generic schema checks its type arguments");
-    assert!(
-        error
-            .to_string()
-            .contains("expected struct<Box<str>>, got struct<Box<num>>"),
-        "{error}"
-    );
-    let error = loader
-        .compile_source(
-            &main_path.to_string_lossy(),
-            "val shapes = import(\"shapes\")\nval bad:shapes.Opt<num> = \"a\"\n",
-        )
-        .expect_err("an imported generic alias checks its use");
-    assert!(
-        error.to_string().contains("expected num|nil, got str"),
-        "{error}"
-    );
-    fs::remove_dir_all(root).expect("remove generic alias module directory");
 }
 
 #[test]
@@ -418,63 +303,6 @@ fn imports_transparent_type_aliases_through_module_type_paths() {
         "{error}"
     );
     fs::remove_dir_all(root).expect("remove alias module directory");
-}
-
-#[test]
-fn imports_struct_type_aliases_with_their_schema_identity() {
-    let root = root("struct-alias-imports");
-    fs::create_dir_all(&root).expect("create struct alias module directory");
-    // The schema is private; importers name the type only through the alias.
-    fs::write(
-        root.join("shapes.slug"),
-        "val PointSchema = struct { x: num, y: num }\n\
-         /**\n\
-          * A point on the plane.\n\
-          */\n\
-         export type Point = struct<PointSchema>\n\
-         export type Points = list<Point>\n\
-         export val point = fn(x:num, y:num):Point { PointSchema {x: x, y: y} }\n\
-         export val Size = struct { width: num }\n\
-         export type Box = struct<Size>\n",
-    )
-    .expect("write struct alias module");
-    let main_path = root.join("main.slug");
-    let loader = ModuleLoader::new(&root, None);
-    let program = loader
-        .compile_source(
-            &main_path.to_string_lossy(),
-            "val shapes = import(\"shapes\")\n\
-             val sum = fn(p:shapes.Point):num { p.x + p.y }\n\
-             val all:shapes.Points = [shapes.point(1, 2)]\n\
-             val box:shapes.Box = shapes.Size {width: 4}\n\
-             export val value = sum(all[0]) + box.width\n",
-        )
-        .expect("compile importer using struct aliases");
-    let mut vm = Vm::with_module_loader(loader.clone());
-    vm.run_named(&program, "main")
-        .expect("run importer using struct aliases");
-    assert_eq!(vm.exported_values(&program).to_string(), "{\"value\": 7}");
-
-    for (source, message) in [
-        (
-            "val shapes = import(\"shapes\")\nval sum = fn(p:shapes.Point):num { p.x }\nsum({x: 1, y: 2})\n",
-            "expected struct<PointSchema>, got map<str, num>",
-        ),
-        (
-            "val shapes = import(\"shapes\")\nval sum = fn(p:shapes.Point):num { p.z }\n",
-            "struct has no field `z`",
-        ),
-        (
-            "val shapes = import(\"shapes\")\nval box:shapes.Box = shapes.Size {width: \"wide\"}\n",
-            "expected num, got str",
-        ),
-    ] {
-        let error = loader
-            .compile_source(&main_path.to_string_lossy(), source)
-            .expect_err("an imported struct alias is checked");
-        assert!(error.to_string().contains(message), "{error}");
-    }
-    fs::remove_dir_all(root).expect("remove struct alias module directory");
 }
 
 #[test]
@@ -603,7 +431,7 @@ fn generic_imports_preserve_exact_nominal_result_identity() {
         root.join("typed.slug"),
         "export resource File\n\
          export enum State { Ready }\n\
-         export val Record = struct {}\n\
+         export enum RecordKind { Record {} }\n\
          export val identity = fn<T>(value:T):T { value }\n",
     )
     .expect("write typed module");
@@ -613,7 +441,7 @@ fn generic_imports_preserve_exact_nominal_result_identity() {
     for source in [
         "resource File\nval api = import(\"typed\")\nval check = fn(file:api.File) { val result = api.identity(file); val invalid:File = result }\n",
         "enum State { Ready }\nval api = import(\"typed\")\nval check = fn() { val result = api.identity(api.State.Ready); val invalid:State = result }\n",
-        "val Record = struct {}\nval api = import(\"typed\")\nval check = fn() { val result = api.identity(api.Record {}); val invalid:struct<Record> = result }\n",
+        "enum RecordKind { Record {} }\nval api = import(\"typed\")\nval check = fn() { val result = api.identity(api.RecordKind.Record {}); val invalid:RecordKind.Record = result }\n",
     ] {
         let error = loader
             .compile_source(&main_path.to_string_lossy(), source)

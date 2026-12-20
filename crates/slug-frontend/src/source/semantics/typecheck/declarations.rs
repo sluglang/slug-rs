@@ -76,9 +76,6 @@ pub(super) fn value_binding(
     type_parameters: &[String],
 ) -> Result<SemanticBinding, SourceError> {
     crate::source::stack::grow(|| {
-        if let ExprKind::StructSchema(fields, own) = &expression.kind {
-            return schema_binding(fields, own, environment, type_parameters, &expression.span);
-        }
         if let Some(binding) = expression_binding(expression, environment) {
             return Ok(binding);
         }
@@ -343,7 +340,7 @@ pub(super) fn schema_binding(
     ));
     for field in fields {
         let value_type = if let Some(annotation) = &field.annotation {
-            resolve_static_annotation(
+            let expected = resolve_static_annotation(
                 annotation,
                 field_parameters,
                 &field.default.as_ref().map_or_else(
@@ -351,7 +348,14 @@ pub(super) fn schema_binding(
                     |default| default.span.clone(),
                 ),
                 environment,
-            )?
+            )?;
+            if let Some(default) = &field.default {
+                // A default naming a value declared later has no type yet.
+                if let Ok(actual) = check_expression(default, environment, type_parameters) {
+                    super::require(&expected, &actual, &default.span)?;
+                }
+            }
+            expected
         } else if let Some(default) = &field.default {
             // Construction and copying can replace a default, so like a
             // `var` initializer, a `nil` default means no value yet.
@@ -524,12 +528,6 @@ pub(super) fn check_declaration(
     }
     if callable.is_none() {
         let mut binding = value_binding(value, &actual, environment, type_parameters)?;
-        if matches!(value.kind, ExprKind::StructSchema(..))
-            && let Pattern::Binding(name) = pattern
-            && let Some(identity) = &mut binding.schema_identity
-        {
-            identity.name.clone_from(name);
-        }
         // A record type annotation says what each field holds,
         // which the map literal it was declared from need not:
         // `var d:D = {m: {}}` holds `D`'s field types, not the

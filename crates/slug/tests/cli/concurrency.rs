@@ -326,11 +326,11 @@ fn spawned_tasks_retain_immutable_collection_snapshots() {
     fs::write(
         &path,
         "val { await } = import(\"slug.channel\")\n\
-         val User = struct { name, active = true }\n\
+         enum UserKind { User { name, active = true } }\n\
          val list = [1, 2]\n\
          val bytes = 0x\"0203\"\n\
          val map = {name: \"Slug\", version: 1}\n\
-         val user = User {name: \"Slug\"}\n\
+         val user = UserKind.User {name: \"Slug\"}\n\
          val listTask = spawn { list }\n\
          val bytesTask = spawn { bytes }\n\
          val mapTask = spawn { map }\n\

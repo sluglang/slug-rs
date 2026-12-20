@@ -1,7 +1,7 @@
 # Language Support Matrix
 
 What the current Rust implementation supports of the
-[language documents](../language/README.md): 81 features are implemented,
+[language documents](../language/README.md): 77 features are implemented,
 10 partially, and 2 are specified only.
 
 ## Partially implemented
@@ -68,10 +68,7 @@ What the current Rust implementation supports of the
 - Tail-position `recur(...)` with ordinary call binding
 - List, map, and dot indexing
 - List slicing
-- Untyped struct schemas, construction, defaults, and field access
-- Struct copies
 - Whole-case type constraints, schema matching, and type narrowing
-- `schema` types and nominal `struct<S>` construction inference
 - Native function calls and `println`
 - `int`, `print`, `len`, and `keys` builtins
 - Implicit `slug.builtin` bindings and foundational Slug values
@@ -101,11 +98,10 @@ What the current Rust implementation supports of the
 - Interrupt and terminate requests delivered on channels through core-Clutch `slug.os.signal`
 - Payload-bearing and generic enum cases, `enum Result<T, E> { Ok { value: T } Error { error: E } }`, with whole-pattern constraints and closed-match coverage
 - Fieldless nominal enums with required qualified cases
-- Comma or newline separators between enum cases and struct schema fields
+- Comma or newline separators between enum cases and payload fields
 - Transparent `type Name = Annotation` aliases
 - Generic `type Name<T, ...> = Annotation` aliases
-- Structural record types `{name: str}` for maps and structs, with record-typed map literals and record match constraints
-- Generic `struct<T, ...> {...}` schemas with inferred, erased type arguments and `struct<S<A, ...>>` annotations
+- Structural record types `{name: str}` for maps and payload structs, and closed record types, with record-typed map literals and record match constraints
 - Foreign declaration syntax, metadata retention, and module-qualified host resolution
 - Module declaration introspection with `describe`
 - Checked source and runtime diagnostics with locations

@@ -3,7 +3,6 @@
 use super::check_expression;
 use super::declarations::expression_binding;
 use super::declarations::known_schema_identity;
-use super::declarations::schema_type_parameters;
 use super::generics::infer;
 use super::nil_starts::explain_nil_start;
 use super::operators::check_field_update;
@@ -12,56 +11,10 @@ use super::require;
 use crate::source::SourceError;
 use crate::source::SourceErrorCode;
 use crate::source::ast::Expr;
-use crate::source::ast::StructSchemaField;
 use crate::source::environment::CheckPlace;
 use crate::source::environment::Environment;
 use crate::source::semantic::Type;
-use crate::source::semantic::resolve_static_annotation;
 use std::collections::HashMap;
-
-/// A `struct` schema: its fields' annotations and defaults.
-pub(super) fn check_struct_schema(
-    expression: &Expr,
-    fields: &[StructSchemaField],
-    own: &[String],
-    environment: &mut Environment,
-    type_parameters: &[String],
-) -> Result<Type, SourceError> {
-    let field_parameters = schema_type_parameters(own, type_parameters);
-    for field in fields {
-        // The schema checks what each annotated field is given,
-        // wherever it is constructed or copied: a construction
-        // may not know the schema.
-        if let Some(annotation) = &field.annotation
-            && let Ok(expected) = resolve_static_annotation(
-                annotation,
-                field_parameters,
-                &expression.span,
-                environment,
-            )
-        {
-            environment.record_boundary_check(
-                &expression.span,
-                &Type::Unknown,
-                &expected,
-                CheckPlace::Field(field.name.clone()),
-            );
-        }
-        if let Some(default) = &field.default {
-            let actual = check_expression(default, environment, type_parameters)?;
-            if let Some(annotation) = &field.annotation {
-                let expected = resolve_static_annotation(
-                    annotation,
-                    field_parameters,
-                    &default.span,
-                    environment,
-                )?;
-                require(&expected, &actual, &default.span)?;
-            }
-        }
-    }
-    Ok(Type::Schema)
-}
 
 /// A struct construction: its schema, and each field against it.
 pub(super) fn check_struct_init(

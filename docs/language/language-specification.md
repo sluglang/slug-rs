@@ -69,12 +69,12 @@ ends that `if`.
 These words are reserved and cannot be used as names: `as`, `copy`, `defer`, `else`,
 `enum`, `export`, `false`, `fn`, `foreign`, `fork`, `if`, `match`, `nil`,
 `nursery`, `onerror`, `onsuccess`, `recur`, `resource`, `return`, `select`,
-`spawn`, `struct`, `throw`, `true`, `val`, and `var`. `copy` is no longer
-syntax, but stays reserved so that a program still using it is told to write
-`+`. `limit` is a keyword only
+`spawn`, `struct`, `throw`, `true`, `val`, and `var`. `copy` and `struct` are no
+longer syntax, but stay reserved so that a program still using one is told what
+to write instead: `+`, or a closed record type. `limit` is a keyword only
 directly after `nursery`, and `task` only directly before `var` or `val` at the
 start of a statement; both are ordinary names elsewhere. A reserved word may still
-be a map key, a property name after `.`, or a struct field name, none of which
+be a map key, a property name after `.`, or a record field name, none of which
 binds a name: `{nil: 1, copy: true}` has the string keys `"nil"` and
 `"copy"`, read as `m.nil` and `m.copy`. `true` and `false` are the exception
 as map keys: like number and bytes literals, they are keys of their own type,
@@ -336,14 +336,10 @@ error. `==` and `!=` compare strings by content.
 
 `+` concatenates two lists or two byte values into a new value of the same
 collection type, and merges two maps into a new unordered map. In a map merge,
-right-hand values overwrite matching left-hand keys. A struct merged with a map,
-`struct + {k: v}`, is a copy of the struct with the map's string keys' fields
-replaced, keeping its schema identity. For a known `struct<S>`, a literal's keys
-are checked against `S`'s fields and their values against the fields' types; a
-key that is computed, or comes from a map built at run time, must be a string,
-and one the struct lacks is a runtime error. For a record type, a literal may
-set only the fields the type lists, since the value may be a struct without
-the field. `map - key` returns a new
+right-hand values overwrite matching left-hand keys. A payload struct of an enum case merged with a map,
+`struct + {k: v}`, is a copy of it with the map's string keys' fields replaced,
+keeping its case; a key it lacks is a runtime error. For a record type, a
+literal may set only the fields the type lists. `map - key` returns a new
 map without that key, leaving the map unchanged when the key is absent. It also concatenates
 a string with any value, converting the right operand to its display form. The
 directional collection operators also
@@ -418,7 +414,7 @@ function's already-bound parameters.
 Functions are first-class values. A function has a parameter list and either a
 block body or a pattern-matching body. Functions and foreign declarations may
 declare generic type parameters, and declarations, parameters, returns, and
-struct fields may have type annotations.
+record fields may have type annotations.
 
 ```ebnf
 function_literal = "fn" , [ type_parameters ] , "(" , [ parameters ] , ")" ,
@@ -495,7 +491,7 @@ val differenceFromMean = fn(xs:list<num>, mean:num):num match {
 differenceFromMean([5, 8], 3) // 2
 ```
 
-## Collections, access, and structs
+## Collections, access, and records
 
 Lists, bytes, and strings support integer indexing and list-style slices.
 Indices may be negative. String positions are Unicode scalar values, not UTF-8
@@ -505,7 +501,7 @@ are each optional: an omitted start is `0`, an omitted end is the collection
 length, and an omitted step is `1`. Negative slice bounds count from the end.
 Bounds outside the collection are clamped to its limits, and a step must be a
 positive integer. Slicing produces a new value of the same collection type;
-maps and structs cannot be sliced.
+maps cannot be sliced.
 
 ```slug
 val xs = [10, 20, 30, 40]
@@ -525,52 +521,27 @@ user.name
 user["name"]
 ```
 
-A struct expression defines a schema and produces a value of type `schema`.
-Applying a schema to `{...}` creates a struct value. When the schema expression
-is a direct, statically known binding `S`, construction has type `struct<S>`;
-otherwise it has the less precise type `struct`. Struct fields can have type
-annotations and defaults. `value + { field: v }` creates a new struct with
-replaced fields. Tags on struct fields are not syntax.
-
-During compilation, a directly known schema binding also checks supplied and
-required fields and their values. Direct string field access and field updates through
-a known `struct<S>` use the declared field types. Aliased and imported schema
-bindings retain this precision; dynamically selected schemas remain generic
-`struct` values and use their ordinary checked runtime behavior.
-
-In a `struct<S>` annotation, `S` must resolve lexically to a schema binding,
-or name one an imported module exports, as `struct<data.Monster>` for
-`val data = import("slug.games.crawl.data")`.
-Its nominal identity is the schema value's identity, not the spelling of `S`:
-an alias denotes the original schema, and a later shadowing binding does not
-change the meaning of an already established `struct<S>` type.
-
-A schema may take type parameters, `struct<T, U> { first: T, second: U }`,
-which its field annotations name. A struct of it has type `struct<S<A, B>>`,
-whose type arguments construction infers from the fields given. Type
-arguments are erased at run time; [Structs](structs.md#generic-schemas)
-defines the rule.
+A fixed set of fields is a closed record type, `{| name: str, active: bool |}`,
+and a value of it is a map literal given the type. Its keys are checked against
+the type where the literal is annotated, and `value + { field: v }` creates a
+new map with replaced fields. See [Record Types](record-types.md) for the rules.
+A field a literal omits must take `nil`; a default is written by a function
+that builds the literal.
 
 ```slug
-val User = struct {
-  name:str,
-  active = true,
-}
+type User = {| name: str, active: bool |}
 
-val first = User { name: "Slug" }
-val second = first + { active: false }
+val first:User = { name: "Slug", active: true }
+val second:User = first + { active: false }
 ```
 
-Each evaluation of a struct expression creates a distinct schema identity.
-Fields retain declaration order and names must be unique. Default expressions
-evaluate once, in source order, when the schema expression is evaluated.
-Construction rejects unknown or duplicate fields and missing required fields.
-
-Schema values compare by identity. Struct values compare equal only when they
-have the same schema identity and equal field values in schema order. Dot access
-and string-key bracket access read fields; invalid or unknown field access is a
-runtime type error. The [Structs](structs.md) supplement defines the detailed
-rule and current implementation boundary.
+The `struct` form that earlier versions of the language had is removed:
+`val User = struct { ... }`, `struct<User>` and `_: struct` are compile errors,
+and the error for a declaration carries a fix that rewrites it and each
+construction. An enum case may still carry a payload, `Result.Ok { value: 1 }`;
+its value is a struct of that case, with the fields in declaration order and
+defaults, and it compares equal to another of the same case with equal fields.
+The [Structs](structs.md) supplement describes enum payloads.
 
 ## Pattern matching
 
@@ -622,29 +593,26 @@ constraint rejects fails as any pattern that does not match.
 ```slug
 match value {
   {} => "empty map"
-  user @ {age: 43, name}: struct<User> => name
+  user @ {age: 43, name} => name
   {"status": 200} => "ready"
   {|k1, k2|}: map<str, str> => "two strings"
   b: bool => "$b is bool"
-  _: struct => "another struct"
 }
 ```
 
 Direct value-category annotations, named resource and enum annotations,
-`struct<Name>`, unions composed from runtime-checkable annotations, and
+enum payload cases such as `Result.Ok`, unions composed from runtime-checkable annotations, and
 recursively checked `list<T>` and `map<K, V>` annotations are runtime-checkable.
 `any` matches non-nil values;
-`any|nil` matches every value. `schema` matches schema values only. A
-`struct<Name>` constraint requires the exact
-schema identity named by `Name`; the schema binding must resolve, and a
-resolved non-schema value is a checked runtime type error. Function signatures,
+`any|nil` matches every value. A payload case constraint requires that exact
+case. Function signatures,
 task, sink, or source payload types, tuple types, and generic parameters are not
 runtime-checkable and are source errors in a case constraint. The focused
 The [Match and Destructuring](match-and-destructuring.md) supplement defines
 the complete rule.
 
 During compilation, a match whose subject is a closed union of direct runtime
-categories or exact `struct<Name>` identities receives conservative coverage
+categories or exact enum payload cases receives conservative coverage
 diagnostics. An unguarded irrefutable pattern (`_`, a binding, or an `@`
 pattern around one) covers its whole type constraint; without a constraint it
 covers every remaining member. The checker reports disjoint constrained cases,
@@ -1165,7 +1133,7 @@ line. Top-level declaration documentation and tags are observable through
 ## Static checking
 
 Slug always performs semantic validation, including `recur` tail-position
-validation, struct-schema checks, program-entrypoint signature validation,
+validation, payload-schema checks, program-entrypoint signature validation,
 and resolution of statically known overloads. Type annotations never coerce.
 Where a value whose type the checker could not prove reaches an annotated or
 inferred type, a runtime check verifies it there, as
@@ -1265,8 +1233,7 @@ arity mismatches, named calls, and spread calls retain ordinary dynamic call
 behavior.
 
 The checker recognizes the built-in value categories `nil`, `any`, `bool`,
-`num`, `str`, `bytes`, `list`, `map`, `fn`, `task`, `sink`, `source`, `schema`, and
-`struct`, plus declared resource and enum types, transparent aliases, unions,
+`num`, `str`, `bytes`, `list`, `map`, `fn`, `task`, `sink`, `source`, plus declared resource and enum types, transparent aliases, unions,
 and generic parameters. Its diagnostic precision is an implementation feature
 and does not add runtime coercions or change the language's dynamic value model.
 
@@ -1583,9 +1550,8 @@ List-literal inference unions explicit element types with the element types of
 known list spreads. Thus `[1, ...names]` is `list<num|str>` when `names` is
 `list<str>`, and it is `list<any>` when `names` is `list<any>`.
 
-The built-in `schema` type describes schema values and does not accept type
-arguments. The common parameterized forms are `list<T>`, `map<K, V>`,
-`sink<T>`, `source<T>`, `task<T>`, and `struct<Name>`. A bracketed type such as `[str, num]` is a
+The common parameterized forms are `list<T>`, `map<K, V>`,
+`sink<T>`, `source<T>`, and `task<T>`. A bracketed type such as `[str, num]` is a
 fixed-length tuple type. A list literal whose elements differ in type, with no
 spread of a list of unknown length, is a tuple, so `[parts, headers]` keeps
 each element's type: a constant index, including a negative one, reads that

@@ -19,7 +19,3 @@ println(kind({name: "a", version: "1"}))
 println(kind({name: "a", version: "1", extra: 2}))
 println(kind({name: "a"}))
 println(kind({name: "a", version: 1}))
-
-// A struct is not a map, so it is not a closed record.
-val Pair = struct { name: str, version: str }
-println(kind(Pair {name: "a", version: "1"}))

@@ -776,9 +776,6 @@ impl Compiler {
                     }
                     state.emit(Op::Map(entries.len()), &expression.span);
                 }
-                ExprKind::StructSchema(fields, _) => {
-                    self.struct_schema(state, fields, expression)?;
-                }
                 ExprKind::StructInit { schema, fields } => {
                     self.expression(state, schema)?;
                     for (name, value) in fields {

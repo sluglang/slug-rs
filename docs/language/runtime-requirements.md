@@ -366,11 +366,11 @@ a string without splitting an encoded scalar value.
 An ordering comparison in a match guard with incompatible operand types is a
 false guard, not a runtime error, so evaluation proceeds to the next case.
 
-Each struct-schema evaluation creates a distinct schema identity. Field default
-expressions evaluate once, in declaration order, during that schema evaluation.
+Each enum payload case has a distinct schema identity. Field default
+expressions evaluate once, in declaration order, when the enum is declared.
 Construction evaluates supplied fields in source order, then validates and
-fills the schema-ordered value. A struct value's equality requires the same
-schema identity and equal field values; schema equality itself is identity.
+fills the schema-ordered value. A payload struct's equality requires the same
+case identity and equal field values.
 
 Only `false` and `nil` are falsey. Every other value is truthy. The runtime
 MUST preserve the language-level distinctions

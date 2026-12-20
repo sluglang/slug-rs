@@ -180,13 +180,11 @@ val setDataRange = fn(i:num, values:bytes) {
     pdata = pdata[:i] + values + pdata[i + len(values):]
 }
 
-val Shot = struct {
-    status:num, step:num, track:num, cfir:num, blow:num, frame:num, pic:bytes, yr:num, xr:num,
-}
+type Shot = {| status: num, step: num, track: num, cfir: num, blow: num, frame: num, pic: bytes, yr: num, xr: num |}
 
-val rollingInit = Shot {status: 0, step: 0, track: 0, cfir: 0, blow: 4, frame: 0, pic: rom.rollingShot[:3], yr: 0, xr: 0}
-val plungerInit = Shot {status: 0, step: 0, track: 1, cfir: 0, blow: 4, frame: 0, pic: rom.plungerShot[:3], yr: 0, xr: 0}
-val squigglyInit = Shot {status: 0, step: 0, track: 1, cfir: 6, blow: 4, frame: 0, pic: rom.squigglyShot[:3], yr: 0, xr: 0}
+val rollingInit = {status: 0, step: 0, track: 0, cfir: 0, blow: 4, frame: 0, pic: rom.rollingShot[:3], yr: 0, xr: 0}
+val plungerInit = {status: 0, step: 0, track: 1, cfir: 0, blow: 4, frame: 0, pic: rom.plungerShot[:3], yr: 0, xr: 0}
+val squigglyInit = {status: 0, step: 0, track: 1, cfir: 6, blow: 4, frame: 0, pic: rom.squigglyShot[:3], yr: 0, xr: 0}
 
 // Interrupt and foreground bookkeeping.
 var vblank = 0

@@ -238,13 +238,6 @@ impl Expr {
                     visit(value);
                 }
             }
-            ExprKind::StructSchema(fields, _) => {
-                for field in fields {
-                    if let Some(default) = &field.default {
-                        visit(default);
-                    }
-                }
-            }
             ExprKind::StructInit { schema, fields } => {
                 visit(schema);
                 for (_, value) in fields {
@@ -406,9 +399,6 @@ pub(super) enum ExprKind {
     },
     List(Vec<ListElement>),
     Map(Vec<(Expr, Expr)>),
-    /// A schema's fields and, for a generic schema, `struct<T, U> {...}`, its
-    /// type parameters.
-    StructSchema(Vec<StructSchemaField>, Vec<String>),
     StructInit {
         schema: Box<Expr>,
         fields: Vec<(String, Expr)>,

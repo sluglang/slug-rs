@@ -33,14 +33,14 @@ constants also has a [record type](record-types.md), so the checker knows
 what each key holds.
 
 A key must be hashable. Numbers, strings, bytes, booleans, enum values,
-native resources, and channels are hashable, and so are lists and structs
+native resources, and channels are hashable, and so are lists and payload structs
 whose elements and fields all are. An enum value equals another of the same
 case of the same enum, and a resource or channel equals only itself, so
 `{[file]: state}` keys state by the resource itself, whether or not it is
 still open. A list equals a list of equal elements in the same order, so
-`{[[x, y]]: cell}` keys a grid by coordinates, and a struct equals a struct
-of the same schema with equal fields. `nil`, maps, and functions are not valid
-map keys, and neither is a list or struct containing one; the error names
+`{[[x, y]]: cell}` keys a grid by coordinates, and a payload struct equals one
+of the same case with equal fields. `nil`, maps, and functions are not valid
+map keys, and neither is a list or payload struct containing one; the error names
 what it contains.
 An integer and a float key are equal only when the float exactly represents
 that integer, so `1` and `1.0` address the same key without conflating large
@@ -75,7 +75,7 @@ Two maps are equal when they have the same keys with equal values, regardless
 of construction or enumeration order.
 
 A map literal may give each constant key only once, so `{a: 1, a: 2}` is a
-compile error. The same `+` sets a struct's fields; see
+compile error. The same `+` sets a payload struct's fields; see
 [Structs](structs.md#updating-fields).
 
 ```slug

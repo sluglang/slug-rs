@@ -330,11 +330,11 @@ fn imported_collection_exports_remain_immutable_after_updates() {
     fs::create_dir_all(&root).expect("create import fixture directory");
     fs::write(
         root.join("library.slug"),
-        "export val User = struct { name, active = true }\n\
+        "export enum UserKind { User { name, active = true } }\n\
          export val list = [1, 2]\n\
          export val bytes = 0x\"0203\"\n\
          export val map = {name: \"Slug\", version: 1}\n\
-         export val user = User {name: \"Slug\"}\n",
+         export val user = UserKind.User {name: \"Slug\"}\n",
     )
     .expect("write collection export module");
     let path = root.join("main.slug");
@@ -1352,7 +1352,7 @@ fn a_case_constrains_its_subject_to_the_error_type() {
 
 #[test]
 fn a_slug_builtin_file_does_not_replace_the_builtins() {
-    let replacement = "export val Error = struct { type:str = \"Hijacked\", msg:str }\n\
+    let replacement = "export type Error = {| type: str, msg: str |}\n\
                        export foreign println = fn(...values):nil\n";
     let program = "print(\"a \")\nprintln(Error(msg = \"x\").type)\n";
     let root = project_fixture("builtin-file");
@@ -1552,8 +1552,8 @@ fn a_module_variable_updated_in_place_keeps_value_semantics() {
         "var m:map<str, num|bool> = {a: 1}\n\
          var l:list<num> = [1]\n\
          var s = \"x\"\n\
-         val S = struct { x:num, y:num }\n\
-         var r = S { x: 1, y: 2 }\n\
+         enum SKind { S { x:num, y:num } }\n\
+         var r = SKind.S { x: 1, y: 2 }\n\
          var c = {hp: 3}\n\
          val boom = fn():never { throw Error(type = \"boom\", msg = \"boom\") }\n\
          val bump = fn():map<str, num> { m = m + {bumped: true}; {c: 3} }\n\
@@ -1611,8 +1611,8 @@ fn a_module_variable_field_updated_in_place_keeps_value_semantics() {
     // field without changing it.
     fs::write(
         &program,
-        "val P = struct { name:str, memory:map<str, num>, log:list<str> }\n\
-         var p = P { name: \"a\", memory: {}, log: [] }\n\
+        "enum PKind { P { name:str, memory:map<str, num>, log:list<str> } }\n\
+         var p = PKind.P { name: \"a\", memory: {}, log: [] }\n\
          var d:{players: map<str, bool>, levels: map<str, num>, n: num} = {players: {}, levels: {\"zz\": 0}, n: 0}\n\
          val boom = fn():never { throw Error(type = \"boom\", msg = \"boom\") }\n\
          val main = fn() {\n\
@@ -1635,7 +1635,7 @@ fn a_module_variable_field_updated_in_place_keeps_value_semantics() {
              fail(fn() { p = p + {memory: p.memory + {k3: boom()}}; nil })\n\
              fail(fn() { p = p + {name: boom(), memory: p.memory + {k3: 3}}; nil })\n\
              fail(fn() { d = d + {players: d.players + {b: boom()}}; nil })\n\
-             fail(fn() { p = P { name: \"c\", memory: {}, log: [] } + {memory: p.memory + {k4: 4}}; nil })\n\
+             fail(fn() { p = PKind.P { name: \"c\", memory: {}, log: [] } + {memory: p.memory + {k4: 4}}; nil })\n\
              println(p, d)\n\
          }\n",
     )
@@ -1763,9 +1763,8 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
     fs::create_dir_all(&root).expect("create fixture");
     fs::write(
         root.join("pets.slug"),
-        "val PetSchema = struct { name: str }\n\
-         export type Pet = struct<PetSchema>\n\
-         export val make = fn(name:str):Pet { PetSchema { name: name } }\n",
+        "export enum PetSchemaKind { PetSchema { name: str } }\n\
+         export val make = fn(name:str):PetSchemaKind.PetSchema { PetSchemaKind.PetSchema { name: name } }\n",
     )
     .expect("write pets");
     let path = root.join("main.slug");
@@ -1773,10 +1772,10 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
         &path,
         "val pets = import(\"pets\")\n\
          val dynamic = fn(x:any|nil):any|nil { x }\n\
-         val Other = struct { name: str }\n\
-         val named = fn(p:pets.Pet):str { p.name }\n\
-         println(named(dynamic(pets.make(\"Rex\")) as pets.Pet))\n\
-         named(dynamic(Other { name: \"fake\" }) as pets.Pet)\n",
+         enum OtherKind { Other { name: str } }\n\
+         val named = fn(p:pets.PetSchemaKind.PetSchema):str { p.name }\n\
+         println(named(dynamic(pets.make(\"Rex\")) as pets.PetSchemaKind.PetSchema))\n\
+         named(dynamic(OtherKind.Other { name: \"fake\" }) as pets.PetSchemaKind.PetSchema)\n",
     )
     .expect("write program");
     let artifact = path.with_extension("cslug");
@@ -1802,7 +1801,7 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
         assert_eq!(String::from_utf8_lossy(&output.stdout), "Rex\n");
         assert!(
             String::from_utf8_lossy(&output.stderr)
-                .contains("expected struct<PetSchema>, got struct"),
+                .contains("expected pets.PetSchemaKind.PetSchema, got struct"),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );

@@ -2,6 +2,7 @@
 //! constructions, and copies.
 
 use slug_vm::{SourceSpan, Value};
+use std::fmt::Write as _;
 
 use super::super::ast::{Expr, ExprKind, ListElement, StructSchemaField, Token, TokenKind};
 use super::super::{SourceEdit, SourceError, SourceErrorCode, SourcePosition, SourceRange};
@@ -35,20 +36,179 @@ impl Parser {
         )
     }
 
+    /// `struct {...}` is removed: a fixed set of fields is a closed record
+    /// type. Always an error, with a fix where the struct is a `val`'s whole
+    /// value and its fields are annotated or have a literal default.
     pub(super) fn struct_schema(&mut self, span: SourceSpan) -> Result<Expr, SourceError> {
         super::super::stack::grow(|| {
-            let type_parameters = if self.matches(&TokenKind::Less) {
-                self.alias_type_parameters()?
-            } else {
-                Vec::new()
-            };
+            let keyword = self.index - 1;
+            let generic = self.matches(&TokenKind::Less);
+            if generic {
+                self.alias_type_parameters()?;
+            }
             let fields = self.schema_fields()?;
-            Ok(Expr::new(
-                ExprKind::StructSchema(fields, type_parameters),
+            let error = SourceError::at(
+                SourceErrorCode::RemovedSyntax,
+                "`struct` is removed; a fixed set of fields is a closed record type, `type Name = {| field: type |}`",
                 span,
-                self.previous_end(),
-            ))
+            )
+            .with_end(self.previous_end());
+            match (!generic)
+                .then(|| self.struct_fix(keyword, &fields))
+                .flatten()
+            {
+                Some(edits) => Err(error.with_fix_edits(
+                    "declare a closed record type, and write each construction as a map literal",
+                    edits,
+                )),
+                None => Err(error),
+            }
         })
+    }
+
+    /// The edits that make `val Name = struct {...}`, the tokens from
+    /// `keyword` (the `struct`) to the one before the cursor, a
+    /// `type Name = {| ... |}`, and each `Name {...}` construction in the
+    /// source a map literal that gives the fields it leaves out their literal
+    /// defaults. `None` when a field's type cannot be written, or a default
+    /// cannot be copied to a construction that leaves it out.
+    #[allow(clippy::too_many_lines)]
+    fn struct_fix(&self, keyword: usize, fields: &[StructSchemaField]) -> Option<Vec<SourceEdit>> {
+        let tokens = &self.tokens;
+        let (TokenKind::Val, TokenKind::Name(name), TokenKind::Eq) = (
+            &tokens.get(keyword.checked_sub(3)?)?.kind,
+            &tokens.get(keyword.checked_sub(2)?)?.kind,
+            &tokens.get(keyword.checked_sub(1)?)?.kind,
+        ) else {
+            return None;
+        };
+        let at = |token: &Token| SourcePosition {
+            line: token.span.line,
+            column: token.span.column,
+        };
+        let replace = |start: SourcePosition, end: SourcePosition, text: String| SourceEdit {
+            range: SourceRange { start, end },
+            text,
+        };
+        // Each field's type, and its default as source text where it is one.
+        let mut members = Vec::new();
+        for field in fields {
+            let default = field.default.as_ref().map(literal_text);
+            let written = match (&field.annotation, &default) {
+                (Some(annotation), _) => annotation.text(),
+                (None, Some(Some((_, kind)))) => (*kind).into(),
+                _ => return None,
+            };
+            members.push((
+                field.name.clone(),
+                written,
+                default.map(|default| default.map(|(text, _)| text)),
+            ));
+        }
+        let declaration = tokens.get(keyword - 3)?;
+        let mut edits = vec![
+            replace(at(declaration), declaration.end, "type".into()),
+            replace(
+                at(&tokens[keyword]),
+                self.previous_end(),
+                format!(
+                    "{{| {} |}}",
+                    members
+                        .iter()
+                        .map(|(field, written, _)| format!("{field}: {written}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        ];
+        let mut index = 0;
+        while index + 1 < tokens.len() {
+            let constructs = matches!(&tokens[index].kind, TokenKind::Name(candidate) if candidate == name)
+                && index != keyword - 2
+                && !matches!(
+                    index.checked_sub(1).map(|before| &tokens[before].kind),
+                    Some(TokenKind::Dot)
+                )
+                && matches!(tokens[index + 1].kind, TokenKind::LBrace);
+            index += 1;
+            if !constructs {
+                continue;
+            }
+            let (opening, name_token) = (index, &tokens[index - 1]);
+            // The keys of the fields written, at the braces' own depth.
+            let mut present = Vec::new();
+            let mut depth = 0usize;
+            let mut closing = None;
+            for (offset, token) in tokens[opening..].iter().enumerate() {
+                match token.kind {
+                    TokenKind::LBrace
+                    | TokenKind::LExactMap
+                    | TokenKind::LBracket
+                    | TokenKind::LParen => depth += 1,
+                    TokenKind::RBrace
+                    | TokenKind::RExactMap
+                    | TokenKind::RBracket
+                    | TokenKind::RParen => {
+                        depth -= 1;
+                        if depth == 0 {
+                            closing = Some(opening + offset);
+                            break;
+                        }
+                    }
+                    TokenKind::Name(ref key)
+                        if depth == 1
+                            && matches!(tokens[opening + offset + 1].kind, TokenKind::Colon)
+                            && matches!(
+                                tokens[opening + offset - 1].kind,
+                                TokenKind::LBrace
+                                    | TokenKind::Comma
+                                    | TokenKind::Sep
+                                    | TokenKind::BlankSep
+                            ) =>
+                    {
+                        present.push(key.clone());
+                    }
+                    _ => {}
+                }
+            }
+            let closing = closing?;
+            // A brace that is not a construction of this struct's fields.
+            if !present
+                .iter()
+                .all(|key| members.iter().any(|(field, ..)| field == key))
+            {
+                continue;
+            }
+            if present.is_empty() && !matches!(tokens[opening + 1].kind, TokenKind::RBrace) {
+                continue;
+            }
+            let mut added = String::new();
+            for (field, _, default) in &members {
+                if present.contains(field) {
+                    continue;
+                }
+                if let Some(default) = default {
+                    let text = default.clone()?;
+                    if !present.is_empty() || !added.is_empty() {
+                        added.push_str(", ");
+                    }
+                    let _ = write!(added, "{field}: {text}");
+                }
+            }
+            edits.push(replace(at(name_token), at(&tokens[opening]), String::new()));
+            if !added.is_empty() {
+                let added = added.strip_prefix(", ").unwrap_or(&added).to_owned();
+                if present.is_empty() {
+                    let end = at(&tokens[closing]);
+                    edits.push(replace(end, end, added));
+                } else {
+                    // After the last value, so a space before the brace stays.
+                    let end = tokens[closing - 1].end;
+                    edits.push(replace(end, end, format!(", {added}")));
+                }
+            }
+        }
+        Some(edits)
     }
 
     /// A schema's braced field list, as a struct expression or an enum
@@ -422,5 +582,19 @@ impl Parser {
             self.leave_nesting();
             Ok(Expr::new(ExprKind::Map(entries), span, self.previous_end()))
         })
+    }
+}
+
+/// A literal default as source text and its type, or `None` for any other
+/// expression.
+fn literal_text(default: &Expr) -> Option<(String, &'static str)> {
+    use slug_vm::Value;
+    match &default.kind {
+        ExprKind::Value(Value::Int(value)) => Some((value.to_string(), "num")),
+        ExprKind::Value(Value::Float(value)) => Some((value.to_string(), "num")),
+        ExprKind::Value(Value::Bool(value)) => Some((value.to_string(), "bool")),
+        ExprKind::Value(Value::Nil) => Some(("nil".into(), "any|nil")),
+        ExprKind::Value(Value::Str(text)) => Some((format!("{:?}", &**text), "str")),
+        _ => None,
     }
 }

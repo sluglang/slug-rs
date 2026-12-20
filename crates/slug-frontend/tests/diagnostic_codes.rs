@@ -41,7 +41,10 @@ fn source_errors_cover_the_offending_source() {
         ("val x = 1\nx = 2", ((2, 1), (2, 6))),
         ("val = 1", ((1, 5), (1, 6))),
         ("val n = 1__0", ((1, 9), (1, 13))),
-        ("val p = struct { x }\np.y", ((2, 1), (2, 4))),
+        (
+            "enum E { C {x: num} }\nval p = E.C {x: 1}\np.y",
+            ((3, 1), (3, 4)),
+        ),
     ] {
         let error = compile("ranges.slug", source).expect_err(source);
         let range = error.range.unwrap_or_else(|| panic!("{source}: no range"));
@@ -198,7 +201,8 @@ fn assigning_a_value_that_may_be_nil_suggests_a_default() {
         assert_eq!(run(&applied), slug_vm::Value::Int(0), "{applied}");
     }
     // A type with no obvious default is explained but given no suggestion.
-    let source = "val S = struct { x:num }\nval pick = fn():struct<S>|nil { nil }\nvar s = S { x: 1 }\ns = pick()";
+    let source =
+        "type S = {| x: num |}\nval pick = fn():S|nil { nil }\nvar s:S = {x: 1}\ns = pick()";
     let error = compile("fixes.slug", source).expect_err(source);
     assert!(
         error.message.contains("the value may be `nil`"),
@@ -210,7 +214,7 @@ fn assigning_a_value_that_may_be_nil_suggests_a_default() {
 
 #[test]
 fn a_copy_is_rewritten_as_plus_parenthesized_where_plus_would_regroup() {
-    let schema = "val P = struct { n:num, m:num }\nval p = P { n: 1, m: 2 }\n";
+    let schema = "val p = {n: 1, m: 2}\n";
     for (copy, merge, value) in [
         // Where `+` keeps the grouping, it replaces `copy`.
         ("(p copy { n: 5 }).n", "(p + { n: 5 }).n", 5),
@@ -283,15 +287,60 @@ fn an_error_construction_is_fixed_by_naming_each_argument() {
 }
 
 #[test]
+fn a_struct_declaration_is_fixed_to_a_closed_record_type() {
+    for (source, fixed) in [
+        (
+            "val P = struct { x: num, name: str }\nval p = P { x: 1, name: \"a\" }\np.x",
+            "type P = {| x: num, name: str |}\nval p = { x: 1, name: \"a\" }\np.x",
+        ),
+        (
+            "val P = struct { x: num, tag = \"t\", on = true }\nval p = P { x: 1 }\np.x",
+            "type P = {| x: num, tag: str, on: bool |}\nval p = { x: 1, tag: \"t\", on: true }\np.x",
+        ),
+    ] {
+        let error = compile("fixes.slug", source).expect_err(source);
+        assert_eq!(error.code.as_str(), "removed_syntax", "{source}");
+        assert_eq!(only_fix(source).as_deref(), Some(fixed), "{source}");
+        run(fixed);
+    }
+    // A generic schema, or a default computed at run time, is explained but
+    // not rewritten.
+    for source in [
+        "val P = struct<T> { x: T }\n",
+        "val f = fn() { 1 }\nval P = struct { x = f() }\n",
+    ] {
+        let error = compile("fixes.slug", source).expect_err(source);
+        assert_eq!(error.code.as_str(), "removed_syntax", "{source}");
+        assert!(error.fixes().is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn a_struct_type_is_fixed_to_the_named_type() {
+    let source = "enum K { P { x: num } }\nval f = fn(p:struct<K.P>):num { p.x }\n";
+    let error = compile("fixes.slug", source).expect_err(source);
+    assert_eq!(error.code.as_str(), "removed_syntax");
+    assert_eq!(
+        only_fix(source).as_deref(),
+        Some("enum K { P { x: num } }\nval f = fn(p:K.P):num { p.x }\n")
+    );
+    // A bare `struct` names no type to write instead.
+    let source = "val f = fn(p:struct):num { 1 }\n";
+    let error = compile("fixes.slug", source).expect_err(source);
+    assert_eq!(error.code.as_str(), "removed_syntax");
+    assert!(error.fixes().is_empty());
+}
+
+#[test]
 fn a_prefix_copy_is_fixed_by_writing_plus_after_the_value() {
     for (source, fixed) in [
         (
-            "val P = struct { x:num, y:num }\nval p = P { x: 1, y: 2 }\nval q = copy p { y: 5 }\nq.x + q.y",
-            "val P = struct { x:num, y:num }\nval p = P { x: 1, y: 2 }\nval q = p + { y: 5 }\nq.x + q.y",
+            "val p = {x: 1, y: 2}\nval q = copy p { y: 5 }\nq.x + q.y",
+            "val p = {x: 1, y: 2}\nval q = p + { y: 5 }\nq.x + q.y",
         ),
         (
-            "val P = struct { x:num, y:num }\nval W = struct { p:struct<P> }\nval m = W { p: P { x: 1, y: 2 } }\nval q = copy m.p {\n  y: 5\n}\nq.x + q.y",
-            "val P = struct { x:num, y:num }\nval W = struct { p:struct<P> }\nval m = W { p: P { x: 1, y: 2 } }\nval q = m.p + {\n  y: 5\n}\nq.x + q.y",
+            "val m = {p: {x: 1, y: 2}}\nval q = copy m.p {\n  y: 5\n}\nq.x + q.y",
+            "val m = {p: {x: 1, y: 2}}\nval q = m.p + {\n  y: 5\n}\nq.x + q.y",
         ),
     ] {
         let error = compile("fixes.slug", source).expect_err(source);

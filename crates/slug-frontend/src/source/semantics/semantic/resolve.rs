@@ -6,7 +6,7 @@ use slug_vm::SourceSpan;
 use super::super::ast::TypeAnnotation;
 use super::super::environment::Environment;
 use super::super::{SourceError, SourceErrorCode};
-use super::{ResourceIdentity, SchemaIdentity, Type, substitute};
+use super::{ResourceIdentity, Type, substitute};
 
 /// A polymorphic function type, `fn<T>(list<T>):T`, resolved. Its type
 /// parameters are numbered after the function's around it while its parts
@@ -575,8 +575,6 @@ pub(super) fn resolve_name(name: &str, type_parameters: &[String]) -> Type {
         "str" => Type::Str,
         "bytes" => Type::Bytes,
         "fn" => Type::Function(None),
-        "schema" => Type::Schema,
-        "struct" => Type::Struct(None, Vec::new()),
         _ => Type::Resource(ResourceIdentity::unresolved(name)),
     }
 }
@@ -588,33 +586,6 @@ pub(super) fn resolve_application(
     span: &SourceSpan,
 ) -> Result<Type, SourceError> {
     super::super::stack::grow(|| {
-        if name == "struct" {
-            if arguments.len() != 1 {
-                return Err(wrong_type_arity(name, "1", span));
-            }
-            // `struct<S>`, or `struct<S<T, ...>>` for a generic schema.
-            let (name, schema_arguments) = match &arguments[0] {
-                TypeAnnotation::Name(name) => (name, Vec::new()),
-                TypeAnnotation::Apply { name, arguments } => (
-                    name,
-                    arguments
-                        .iter()
-                        .map(|argument| resolve_annotation(argument, type_parameters, span))
-                        .collect::<Result<Vec<_>, _>>()?,
-                ),
-                _ => {
-                    return Err(SourceError::semantic(
-                        SourceErrorCode::InvalidTypeArguments,
-                        "struct type argument must be a schema name",
-                        span.clone(),
-                    ));
-                }
-            };
-            return Ok(Type::Struct(
-                Some(SchemaIdentity::unresolved(name)),
-                schema_arguments,
-            ));
-        }
         let resolved = arguments
             .iter()
             .map(|argument| resolve_annotation(argument, type_parameters, span))
@@ -632,7 +603,7 @@ pub(super) fn resolve_application(
             ("list" | "task" | "sink" | "source", _) => Err(wrong_type_arity(name, "1", span)),
             ("map", _) => Err(wrong_type_arity(name, "2", span)),
             ("fn", _) => Err(wrong_type_arity(name, "at least 1", span)),
-            ("schema" | "never", _) => Err(wrong_type_arity(name, "0", span)),
+            ("never", _) => Err(wrong_type_arity(name, "0", span)),
             // A generic alias, looked up when the annotation is resolved.
             _ => Ok(Type::AliasApplication(name.into(), resolved)),
         }

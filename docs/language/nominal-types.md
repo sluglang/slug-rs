@@ -125,7 +125,7 @@ val unwrapOr = fn<T>(r:Result<T, str>, fallback:T):T {
   enum may mix fieldless and payload cases.
 - **Types.** A value of a payload case is a value of its enum: `Result.Ok {
   value: 3 }` conforms to `Result<num, str>`. `Result<T, E>` takes one type
-  argument per parameter, covariantly, as a generic schema's struct does;
+  argument per parameter, covariantly, as a generic payload struct does;
   bare `Result` leaves them unknown. Construction infers a case's type
   arguments from its fields, and diagnostics show its type as the case,
   `Result.Ok<num, never>`, where a type argument no field determines is
@@ -186,7 +186,7 @@ once each, after the alias name. A use must give exactly as many type
 arguments as the alias has parameters: `Optional` alone, `Pair<num>`, and
 `Path<str>` for an alias `Path` without parameters are source errors, with
 code `invalid_type_arguments`. An imported generic alias is used the same way,
-as `shapes.Optional<num>`, and keeps the struct types of its module.
+as `shapes.Optional<num>`, and keeps the payload case types of its module.
 
 An alias may refer to itself, directly or through other aliases, for trees
 and nested data:
@@ -220,17 +220,9 @@ met again holds, and diagnostics name them by their alias, as `expected Json,
 got list<num|str>`. A recursive type is not yet runtime-checkable, so it cannot
 be a match type constraint.
 
-An alias of a struct type names the schema where the alias is declared, so a
-module can export a struct type while keeping its schema private:
-
-```slug
-val PointSchema = struct { x: num, y: num }
-export type Point = struct<PointSchema>
-export val point = fn(x:num, y:num):Point { PointSchema {x: x, y: y} }
-```
-
-An importer writes `shapes.Point`, and its field accesses are checked against
-`PointSchema`, though it cannot name or construct the schema.
+An alias of an enum payload case names the case where the alias is declared, so
+a module can export the alias while keeping the enum private; the alias keeps
+the case's identity, though an importer cannot construct it.
 
 ## Imports
 

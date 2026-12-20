@@ -159,8 +159,8 @@ fn a_line_ending_in_type_arguments_ends_the_statement() {
     let path = fixture_path("type-argument-line-end");
     fs::write(
         &path,
-        "val Pair = struct { a, b }\n\
-         type Pairs = list<struct<Pair>>\n\
+        "enum PairKind { Pair { a, b } }\n\
+         type Pairs = list<PairKind.Pair>\n\
          type Table = map<str, list<num>>\n\
          type Grid = list<list<num>>\n\
          val ready:source<num> = chan<num>(1)[1]\n\
@@ -1516,12 +1516,12 @@ fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
     fs::create_dir_all(&directory).expect("create broken struct directory");
     fs::write(
         directory.join("bad.slug"),
-        "export val S = struct { n:num }\nexport val run = fn(source:str):num { source }\n",
+        "export enum SKind { S { n:num } }\nexport val run = fn(source:str):num { source }\n",
     )
     .expect("write broken module");
     fs::write(
         directory.join("main.slug"),
-        "val b = import(\"bad\")\nval f = fn(x:struct<b.S>):num { x.n }\n",
+        "val b = import(\"bad\")\nval f = fn(x:b.SKind.S):num { x.n }\n",
     )
     .expect("write importer");
     let output = slug()
@@ -1534,7 +1534,7 @@ fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
     assert_eq!(output.status.code(), Some(1));
     assert!(
         stderr.contains(
-            "`b.S` cannot be resolved: module `bad`, imported as `b`, has no types here, \
+            "`b.SKind.S` cannot be resolved: module `bad`, imported as `b`, has no types here, \
              because it does not compile: expected num, got str"
         ),
         "{stderr}"

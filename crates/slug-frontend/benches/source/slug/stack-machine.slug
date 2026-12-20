@@ -2,36 +2,36 @@
 // then run by a dispatch on each instruction, with the stack and the
 // variables in lists. Many small calls and a `match` per step, as an
 // interpreter written in Slug does.
-val Num = struct { value:num }
-val Var = struct { name:str }
-val Bin = struct { op:str, left:Node, right:Node }
-val Assign = struct { name:str, value:Node }
-val Seq = struct { items:list<Node> }
-val While = struct { cond:Node, body:Node }
-val If = struct { cond:Node, then:Node, otherwise:Node }
-type Node = struct<Num>|struct<Var>|struct<Bin>|struct<Assign>|struct<Seq>|struct<While>|struct<If>
+type Num = {| kind: "num", value: num |}
+type Var = {| kind: "var", name: str |}
+type Bin = {| kind: "bin", op: str, left: Node, right: Node |}
+type Assign = {| kind: "assign", name: str, value: Node |}
+type Seq = {| kind: "seq", items: list<Node> |}
+type While = {| kind: "while", cond: Node, body: Node |}
+type If = {| kind: "if", cond: Node, then: Node, otherwise: Node |}
+type Node = Num|Var|Bin|Assign|Seq|While|If
 
 // An instruction: its name, and its argument, a number or a slot.
 type Instruction = [str, num]
 
 // Each variable's slot, in the order the program first names it.
 val names = fn(node:Node, slots:map<str, num>):map<str, num> {
-    match node {
-        n: struct<Num> => slots
-        v: struct<Var> => if (slots[v.name] == nil) { slots + {[v.name]: len(slots)} } else { slots }
-        b: struct<Bin> => names(b.right, names(b.left, slots))
-        a: struct<Assign> => names(a.value, names(Var { name: a.name }, slots))
-        s: struct<Seq> => {
+    match node.kind {
+        "num" => slots
+        "var" => if (slots[node.name] == nil) { slots + {[node.name]: len(slots)} } else { slots }
+        "bin" => names(node.right, names(node.left, slots))
+        "assign" => names(node.value, names({kind: "var",  name: node.name }, slots))
+        "seq" => {
             val go = fn(items:list<Node>, slots:map<str, num>):map<str, num> {
                 match items {
                     [] => slots
                     [first, ...rest] => recur(rest, names(first, slots))
                 }
             }
-            go(s.items, slots)
+            go(node.items, slots)
         }
-        w: struct<While> => names(w.body, names(w.cond, slots))
-        i: struct<If> => names(i.otherwise, names(i.then, names(i.cond, slots)))
+        "while" => names(node.body, names(node.cond, slots))
+        "if" => names(node.otherwise, names(node.then, names(node.cond, slots)))
     }
 }
 
@@ -39,33 +39,33 @@ val names = fn(node:Node, slots:map<str, num>):map<str, num> {
 val patch = fn(code:list<Instruction>, at:num, instruction:Instruction):list<Instruction> { code[:at] + [instruction] + code[at + 1:] }
 
 val compile = fn(node:Node, slots:map<str, num>, code:list<Instruction>):list<Instruction> {
-    match node {
-        n: struct<Num> => code :+ ["push", n.value]
-        v: struct<Var> => code :+ ["load", slots[v.name] ?? 0]
-        b: struct<Bin> => compile(b.right, slots, compile(b.left, slots, code)) :+ [b.op, 0]
-        a: struct<Assign> => compile(a.value, slots, code) :+ ["store", slots[a.name] ?? 0]
-        s: struct<Seq> => {
+    match node.kind {
+        "num" => code :+ ["push", node.value]
+        "var" => code :+ ["load", slots[node.name] ?? 0]
+        "bin" => compile(node.right, slots, compile(node.left, slots, code)) :+ [node.op, 0]
+        "assign" => compile(node.value, slots, code) :+ ["store", slots[node.name] ?? 0]
+        "seq" => {
             val go = fn(items:list<Node>, code:list<Instruction>):list<Instruction> {
                 match items {
                     [] => code
                     [first, ...rest] => recur(rest, compile(first, slots, code))
                 }
             }
-            go(s.items, code)
+            go(node.items, code)
         }
-        w: struct<While> => {
+        "while" => {
             val start = len(code)
-            val tested = compile(w.cond, slots, code)
+            val tested = compile(node.cond, slots, code)
             val exit = len(tested)
-            val looped = compile(w.body, slots, tested :+ ["jumpz", 0]) :+ ["jump", start]
+            val looped = compile(node.body, slots, tested :+ ["jumpz", 0]) :+ ["jump", start]
             patch(looped, exit, ["jumpz", len(looped)])
         }
-        i: struct<If> => {
-            val tested = compile(i.cond, slots, code)
+        "if" => {
+            val tested = compile(node.cond, slots, code)
             val skip = len(tested)
-            val then = compile(i.then, slots, tested :+ ["jumpz", 0]) :+ ["jump", 0]
+            val then = compile(node.then, slots, tested :+ ["jumpz", 0]) :+ ["jump", 0]
             val over = len(then) - 1
-            val otherwise = compile(i.otherwise, slots, patch(then, skip, ["jumpz", len(then)]))
+            val otherwise = compile(node.otherwise, slots, patch(then, skip, ["jumpz", len(then)]))
             patch(otherwise, over, ["jump", len(otherwise)])
         }
     }
@@ -113,29 +113,29 @@ val run = fn(code:list<Instruction>, variables:list<num>, stack:list<num>, pc:nu
     }
 }
 
-val v = fn(name:str):Node { Var { name: name } }
-val n = fn(value:num):Node { Num { value: value } }
-val op = fn(name:str, left:Node, right:Node):Node { Bin { op: name, left: left, right: right } }
-val assign = fn(name:str, value:Node):Node { Assign { name: name, value: value } }
+val v = fn(name:str):Node { {kind: "var",  name: name } }
+val n = fn(value:num):Node { {kind: "num",  value: value } }
+val op = fn(name:str, left:Node, right:Node):Node { {kind: "bin",  op: name, left: left, right: right } }
+val assign = fn(name:str, value:Node):Node { {kind: "assign",  name: name, value: value } }
 
 // The sum of i * i % 7 for i below 4000.
-val squares = Seq { items: [
+val squares:Node = {kind: "seq",  items: [
     assign("sum", n(0)),
     assign("i", n(0)),
-    While { cond: op("lt", v("i"), n(4000)), body: Seq { items: [
+    {kind: "while",  cond: op("lt", v("i"), n(4000)), body: {kind: "seq",  items: [
         assign("sum", op("add", v("sum"), op("mod", op("mul", v("i"), v("i")), n(7)))),
         assign("i", op("add", v("i"), n(1))),
     ] } },
 ] }
 
 // The Collatz steps of every start below 150.
-val collatz = Seq { items: [
+val collatz:Node = {kind: "seq",  items: [
     assign("total", n(0)),
     assign("start", n(1)),
-    While { cond: op("lt", v("start"), n(150)), body: Seq { items: [
+    {kind: "while",  cond: op("lt", v("start"), n(150)), body: {kind: "seq",  items: [
         assign("x", v("start")),
-        While { cond: op("ne", v("x"), n(1)), body: Seq { items: [
-            If {
+        {kind: "while",  cond: op("ne", v("x"), n(1)), body: {kind: "seq",  items: [
+            {kind: "if",
                 cond: op("eq", op("mod", v("x"), n(2)), n(0)),
                 then: assign("x", op("div", v("x"), n(2))),
                 otherwise: assign("x", op("add", op("mul", v("x"), n(3)), n(1))),
@@ -147,14 +147,14 @@ val collatz = Seq { items: [
 ] }
 
 // The primes below 600, counted by trial division.
-val primes = Seq { items: [
+val primes:Node = {kind: "seq",  items: [
     assign("count", n(0)),
     assign("p", n(2)),
-    While { cond: op("lt", v("p"), n(600)), body: Seq { items: [
+    {kind: "while",  cond: op("lt", v("p"), n(600)), body: {kind: "seq",  items: [
         assign("d", n(2)),
         assign("prime", n(1)),
-        While { cond: op("lt", op("mul", v("d"), v("d")), op("add", v("p"), n(1))), body: Seq { items: [
-            If { cond: op("eq", op("mod", v("p"), v("d")), n(0)), then: assign("prime", n(0)), otherwise: Seq { items: [] } },
+        {kind: "while",  cond: op("lt", op("mul", v("d"), v("d")), op("add", v("p"), n(1))), body: {kind: "seq",  items: [
+            {kind: "if",  cond: op("eq", op("mod", v("p"), v("d")), n(0)), then: assign("prime", n(0)), otherwise: {kind: "seq",  items: [] } },
             assign("d", op("add", v("d"), n(1))),
         ] } },
         assign("count", op("add", v("count"), v("prime"))),

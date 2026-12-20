@@ -605,16 +605,15 @@ fn constructs_and_compares_struct_values_with_stored_defaults() {
     let path = fixture_path("struct-foundation");
     fs::write(
         &path,
-        "var evaluations = 0\n\
-         val User = struct {\n\
+        "enum UserKind { User {\n\
            name:str,\n\
-           sequence = { evaluations = evaluations + 1; evaluations },\n\
-         }\n\
-         val first = User {name: \"Slug\"}\n\
-         val second = User {name: \"Slug\"}\n\
-         val Other = struct {name:str, sequence = 1}\n\
-         val other = Other {name: \"Slug\"}\n\
-         println(first.name, first[\"sequence\"], evaluations, User == User, first == second, first == other, match first { _ => \"matched\" })\n",
+           sequence = 1,\n\
+         } }\n\
+         val first = UserKind.User {name: \"Slug\"}\n\
+         val second = UserKind.User {name: \"Slug\"}\n\
+         enum OtherKind { Other {name:str, sequence = 1} }\n\
+         val other = OtherKind.Other {name: \"Slug\"}\n\
+         println(first.name, first[\"sequence\"], UserKind.User == UserKind.User, first == second, first == other, match first { _ => \"matched\" })\n",
     )
     .expect("write struct foundation source");
     let output = slug()
@@ -630,7 +629,7 @@ fn constructs_and_compares_struct_values_with_stored_defaults() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).expect("stdout is UTF-8"),
-        "Slug 1 1 true true false matched\n"
+        "Slug 1 true true false matched\n"
     );
     assert!(output.stderr.is_empty());
 }
@@ -640,8 +639,8 @@ fn copies_structs_with_checked_replacement_fields() {
     let path = fixture_path("struct-copy");
     fs::write(
         &path,
-        "val User = struct { name:str, active = true }\n\
-         val first = User { name: \"Slug\" }\n\
+        "enum UserKind { User { name:str, active = true } }\n\
+         val first = UserKind.User { name: \"Slug\" }\n\
          val second = first + { active: false }\n\
          println(first.name, first.active, second.name, second.active, first == second)\n",
     )
@@ -676,17 +675,17 @@ fn reports_checked_struct_schema_construction_and_access_errors() {
     let cases = [
         (
             "missing-struct-field",
-            "val User = struct {name}\nUser {}\n",
+            "enum UserKind { User {name} }\nUser {}\n",
             "slug: runtime error: missing required struct field 'name'",
         ),
         (
             "unknown-struct-field",
-            "val User = struct {name}\nUser {other: 1}\n",
+            "enum UserKind { User {name} }\nUser {other: 1}\n",
             "slug: runtime error: struct schema has no field 'other'",
         ),
         (
             "duplicate-struct-construction-field",
-            "val User = struct {name}\nUser {name: \"a\", name: \"b\"}\n",
+            "enum UserKind { User {name} }\nUser {name: \"a\", name: \"b\"}\n",
             "slug: runtime error: duplicate struct field 'name'",
         ),
         (
@@ -696,7 +695,7 @@ fn reports_checked_struct_schema_construction_and_access_errors() {
         ),
         (
             "unknown-struct-access",
-            "val User = struct {name}\nval user = User {name: \"a\"}\nuser.other\n",
+            "enum UserKind { User {name} }\nval user = UserKind.User {name: \"a\"}\nuser.other\n",
             "slug: runtime error: struct has no field 'other'",
         ),
         (
@@ -965,8 +964,8 @@ fn nil_coalescing_defaults_only_nil_and_short_circuits() {
          var calls = 0\n\
          val side = fn() { calls = calls + 1\n \"side\" }\n\
          val counts = {a: 2}\n\
-         val User = struct { nickname = nil, name:str }\n\
-         val ada = User { name: \"Ada\" }\n\
+         enum UserKind { User { nickname = nil, name:str } }\n\
+         val ada = UserKind.User { name: \"Ada\" }\n\
          println(needStr(maybe(\"x\") ?? \"\"), needStr(maybe(nil) ?? \"empty\"))\n\
          println(maybe(\"kept\") ?? side(), calls, maybe(nil) ?? side(), calls)\n\
          println(counts[\"a\"] ?? 0, counts[\"b\"] ?? 0, ada.nickname ?? ada.name ?? \"anonymous\")\n\
@@ -1008,8 +1007,8 @@ fn reserved_words_are_keys_properties_and_field_names() {
            }\n\
            inner.default\n\
          }\n\
-         val Config = struct { copy = false, return:str }\n\
-         val c = Config { return: \"r\", copy: true }\n\
+         enum ConfigKind { Config { copy = false, return:str } }\n\
+         val c = ConfigKind.Config { return: \"r\", copy: true }\n\
          val picked = match m {\n\
            {nil: one, if: three} => one + three\n\
            _ => 0\n\

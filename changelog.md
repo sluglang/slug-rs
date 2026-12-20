@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
+  `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
+  closed record type, `type P = {| x: num, name: str |}`, and a value of it is a
+  map literal, `val p:P = {x: 1, name: "a"}`. The error for a declaration
+  carries a fix that rewrites it, and each `P {...}` in the file, with literal
+  defaults filled in; one for `struct<S>` writes `S`. A generic schema, or a
+  default computed at run time, is explained without a fix. Enum cases with
+  payloads are unchanged. A payload field's default is now checked against its
+  annotation. The builtin `schema` type is gone.
 - **Breaking:** the tcp `Listener` and `Connection`, the fs `Watcher`, the test
   runner's outcomes, the Markdown `Position`, `Span` and `Document`, and the
   Crawl clutch's tables are closed record types, not structs. A `Connection` is

@@ -13,7 +13,7 @@ expression in either of these cases:
 binary operator, `/>`, `.`, `:`, or `=>`. A `>` that closes type arguments is
 not a binary operator, so `type Rows = list<num>` at the end of a line ends
 its statement. Type arguments are the ones after `list`, `map`, `sink`, `source`,
-`task`, `struct`, or `fn`, any inside those, and those after a name in a type: a name
+`task`, or `fn`, any inside those, and those after a name in a type: a name
 after an annotation's `:`, or in a `type` declaration, as `Pair<T, T>` in
 `type Twin<T> = Pair<T, T>`. A map literal value written with `<`, as in
 `{a: x < y}`, is read the same way, so a `>` at the end of a later line in that
@@ -40,7 +40,7 @@ items[0]
 
 ## Delimited forms
 
-Newlines inside parentheses and brackets are whitespace. Map, struct, list,
+Newlines inside parentheses and brackets are whitespace. Map, list,
 and parameter forms use their own comma-delimited grammar. Match cases are
 separated by newlines or semicolons, and a case body may start after a newline.
 A newline before a pinned match case (`^name => ...`) separates cases even

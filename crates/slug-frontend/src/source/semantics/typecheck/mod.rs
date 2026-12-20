@@ -37,7 +37,6 @@ use self::operators::check_binary;
 use self::operators::check_index;
 use self::structs::check_struct_copy;
 use self::structs::check_struct_init;
-use self::structs::check_struct_schema;
 
 use std::collections::HashMap;
 
@@ -378,9 +377,6 @@ fn check_expression_inner(
             ),
             ExprKind::TypeApply { callee, .. } => {
                 check_expression(callee, environment, type_parameters)
-            }
-            ExprKind::StructSchema(fields, own) => {
-                check_struct_schema(expression, fields, own, environment, type_parameters)
             }
             ExprKind::Value(value) => Ok(value_type(value)),
             ExprKind::List(values) => {

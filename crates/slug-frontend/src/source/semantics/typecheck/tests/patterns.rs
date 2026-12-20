@@ -187,23 +187,6 @@ fn empty_and_rest_only_map_patterns_cover_as_they_match() {
 }
 
 #[test]
-fn field_patterns_cover_a_struct() {
-    // A struct has every field its schema declares, so a pattern of its
-    // fields under its type covers it.
-    compiles(
-        "val Num = struct { value:num }\nval Var = struct { name:str }\n\
-         type Node = struct<Num>|struct<Var>\n\
-         val f = fn(n:Node):num { match n { {value}: struct<Num> => value; {name}: struct<Var> => len(name) } }\n",
-    );
-    refuses(
-        "val Num = struct { value:num }\nval Var = struct { name:str }\n\
-         type Node = struct<Num>|struct<Var>\n\
-         val f = fn(n:Node):num { match n { {value: 0}: struct<Num> => 0; {name}: struct<Var> => len(name) } }\n",
-        "non-exhaustive match",
-    );
-}
-
-#[test]
 fn coverage_of_many_columns_takes_no_exponential_time() {
     // Without the default matrix, checking a wildcard over 24 booleans
     // tries each of their 2^24 combinations.

@@ -1158,7 +1158,7 @@ fn submitted_values_use_the_value_json_form() {
         &mut server,
         3,
         &session,
-        "val Point = struct { y, x }\n[{b: 2.0, a: 0x\"0a\"}, Point {y: 1, x: 2}, fn() { nil }]",
+        "enum PointKind { Point { y, x } }\n[{b: 2.0, a: 0x\"0a\"}, PointKind.Point {y: 1, x: 2}, fn() { nil }]",
     );
     assert_eq!(
         value.result,
