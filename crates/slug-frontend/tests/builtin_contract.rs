@@ -4,7 +4,7 @@
 use slug_frontend::builtin_contract_mismatches;
 use slug_vm::{NativeArity, NativeCall, NativeFunction, NativeModule, NativeStatus};
 
-const ERROR: &str = "export val Error = struct {\n    type:str = \"Error\",\n    msg:str,\n    code = nil,\n    data = nil,\n    cause = nil,\n}\n";
+const ERROR: &str = "export type Error = {| type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil |}\n";
 
 fn returns_nil(call: &mut NativeCall<'_>) -> NativeStatus {
     call.return_value(slug_vm::NativeOwnedValue::nil())
@@ -72,12 +72,13 @@ fn each_difference_is_reported() {
 }
 
 #[test]
-fn an_error_unlike_the_vms_is_reported() {
+fn an_error_unlike_the_checkers_is_reported() {
     for contract in [
         "",
-        "export val Error = struct { type:str = \"Error\", msg:str }\n",
-        "export val Error = struct { type:str = \"Failure\", msg:str, code = nil, data = nil, cause = nil }\n",
-        "export val Error = struct { type:str, msg:str, code = nil, data = nil, cause = nil }\n",
+        "export type Error = {| type: str, msg: str |}\n",
+        "export type Error = {| type: str, msg: str, code: any|nil, data: any|nil |}\n",
+        "export type Error = {type: str, msg: str, code: any|nil, data: any|nil, cause: any|nil}\n",
+        "export type Error = {| type: str, msg: str, code: str, data: any|nil, cause: any|nil |}\n",
     ] {
         assert_eq!(mismatches(contract, &[]).len(), 1, "{contract}");
     }

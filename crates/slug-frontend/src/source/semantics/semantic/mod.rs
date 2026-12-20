@@ -844,6 +844,23 @@ impl Type {
         }
     }
 
+    /// The standard error, `Error`: `{| type: str, msg: str, code: any|nil,
+    /// data: any|nil, cause: any|nil |}`. `lib/slug/builtin.slug` declares it,
+    /// and a test holds the two together.
+    pub(super) fn standard_error() -> Self {
+        Self::record_of_kind(
+            vec![
+                ("type".into(), Self::Str),
+                ("msg".into(), Self::Str),
+                ("code".into(), Self::universal()),
+                ("data".into(), Self::universal()),
+                ("cause".into(), Self::universal()),
+            ],
+            false,
+            true,
+        )
+    }
+
     /// Whether the keys of this record type are exactly its fields: a map
     /// literal's type, or a closed record type.
     pub(super) fn is_exact_record(&self) -> bool {

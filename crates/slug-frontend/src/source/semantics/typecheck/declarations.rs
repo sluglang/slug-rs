@@ -187,6 +187,18 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
             ],
             Type::List(Some(Box::new(declaration))),
         ),
+        // `Error(msg, type = "Error", code = nil, data = nil, cause = nil)`.
+        (
+            "Error",
+            vec![
+                parameter("msg", Type::Str, false),
+                parameter("type", Type::Str, true),
+                parameter("code", Type::universal(), true),
+                parameter("data", Type::universal(), true),
+                parameter("cause", Type::universal(), true),
+            ],
+            Type::standard_error(),
+        ),
     ] {
         if environment.lookup(name).is_none() {
             let mut binding = SemanticBinding::callable(CallableSignature {
@@ -201,6 +213,13 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
             binding.implicit = true;
             environment.declare(name.into(), binding);
         }
+    }
+    // `Error` is a type as well as a function, unless the module declares one.
+    if environment.type_member("Error").is_none() {
+        environment.declare_type(
+            "Error".into(),
+            crate::source::environment::TypeMember::Alias(Type::standard_error()),
+        );
     }
     // `value as Type`, which the parser makes `as<Type>(value)`: its result
     // is unproven, so each call checks it against the type, or, where the

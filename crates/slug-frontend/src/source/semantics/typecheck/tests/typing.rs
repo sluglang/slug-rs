@@ -170,13 +170,13 @@ fn a_spread_into_a_variadic_parameter_binds_its_elements() {
 #[test]
 fn never_is_the_result_of_a_function_that_does_not_return() {
     compiles(
-        "val fail = fn(m:str):never { throw Error { type: \"t\", msg: m } }\n\
+        "val fail = fn(m:str):never { throw Error(type = \"t\", msg = m) }\n\
          val f = fn(v:num|nil):num {\n    if (v == nil) { fail(\"nil\") }\n    v + 1\n}\n",
     );
     compiles("val l:list<never> = []\n");
     refuses("val f = fn():never { 1 }\n", "expected never, got num");
     refuses(
-        "val f = fn(v:num):never { if (v > 0) { throw Error { type: \"t\", msg: \"\" } } }\n",
+        "val f = fn(v:num):never { if (v > 0) { throw Error(type = \"t\", msg = \"\") } }\n",
         "expected never",
     );
     refuses("val f = fn():never<num> { 1 }\n", "never");

@@ -2445,7 +2445,6 @@ impl Vm {
         self.stack
             .push(Value::StructSchema(Rc::new(crate::StructSchema {
                 fields: schema_fields,
-                builtin: None,
                 declared_at: self.active_span().cloned(),
             })));
         Ok(())

@@ -283,10 +283,7 @@ impl Vm {
             crate::INTERFACE_IMPORT.into(),
             Value::Builtin(Builtin::ImportInterface),
         );
-        globals.insert(
-            "Error".into(),
-            Value::StructSchema(Rc::new(crate::StructSchema::error())),
-        );
+        globals.insert("Error".into(), Value::Builtin(Builtin::Error));
     }
 
     #[cfg(not(feature = "concurrency"))]
