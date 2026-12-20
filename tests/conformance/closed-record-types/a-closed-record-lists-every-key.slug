@@ -1,0 +1,3 @@
+// A map literal given a closed type lists exactly its keys.
+type Dep = {| name: str |}
+val dep:Dep = {name: "slug", version: "1"}

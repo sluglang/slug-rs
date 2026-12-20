@@ -118,7 +118,7 @@ pub(in super::super) fn resolve_annotation(
             .map(|member| resolve_annotation(member, type_parameters, span))
             .collect::<Result<Vec<_>, _>>()
             .map(Type::union),
-        TypeAnnotation::Record(fields) => fields
+        TypeAnnotation::Record { fields, closed } => fields
             .iter()
             .map(|(name, annotation)| {
                 Ok((
@@ -127,7 +127,7 @@ pub(in super::super) fn resolve_annotation(
                 ))
             })
             .collect::<Result<Vec<_>, SourceError>>()
-            .map(|fields| Type::record(fields, false)),
+            .map(|fields| Type::record_of_kind(fields, false, *closed)),
     })
 }
 
@@ -201,7 +201,7 @@ pub(super) fn reject_alias_applications(
                     reject_alias_applications(element, span, environment)?;
                 }
             }
-            TypeAnnotation::Record(fields) => {
+            TypeAnnotation::Record { fields, .. } => {
                 for (_, annotation) in fields {
                     reject_alias_applications(annotation, span, environment)?;
                 }
@@ -295,7 +295,11 @@ pub(in super::super) fn resolve_resource_references(
             .map(|value| resolve_resource_references(value, span, environment))
             .collect::<Result<Vec<_>, _>>()
             .map(Type::Tuple),
-        Type::Record { fields, map } => map_record_fields(fields, map, |value| {
+        Type::Record {
+            fields,
+            map,
+            closed,
+        } => map_record_fields(fields, (map, closed), |value| {
             resolve_resource_references(value, span, environment)
         }),
         Type::Struct(identity, arguments) => arguments
@@ -489,7 +493,11 @@ pub(in super::super) fn resolve_schema_references(
             .map(|value| resolve_schema_references(value, span, environment))
             .collect::<Result<Vec<_>, _>>()
             .map(Type::Tuple),
-        Type::Record { fields, map } => map_record_fields(fields, map, |value| {
+        Type::Record {
+            fields,
+            map,
+            closed,
+        } => map_record_fields(fields, (map, closed), |value| {
             resolve_schema_references(value, span, environment)
         }),
         // A union with nothing to resolve in it is unchanged, and already
@@ -516,7 +524,7 @@ pub(super) fn needs_resolution(part: &Type) -> bool {
 /// A record type of `fields`, each with its type resolved by `resolve`.
 pub(super) fn map_record_fields(
     fields: std::rc::Rc<Vec<(String, Type)>>,
-    map: bool,
+    (map, closed): (bool, bool),
     resolve: impl Fn(Type) -> Result<Type, SourceError>,
 ) -> Result<Type, SourceError> {
     std::rc::Rc::unwrap_or_clone(fields)
@@ -526,6 +534,7 @@ pub(super) fn map_record_fields(
         .map(|fields| Type::Record {
             fields: fields.into(),
             map,
+            closed,
         })
 }
 

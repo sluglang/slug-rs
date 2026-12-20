@@ -73,6 +73,43 @@ literals, which gives the right one's type at a shared key, and a record's
 field update, which gives each replaced field its new type. A `var` declared from a map literal
 takes its map type, since later values need not have the same keys.
 
+## Closed record types
+
+A record type lists only the fields it constrains, so a value of the type may
+hold others, and a typed record is not a `map<str, V>` or `json.Json`. Written
+with `{|` and `|}`, as an exact map pattern is, a record type lists every key:
+
+```slug
+type Dep = {| name: str, version: str |}
+type Row = {| id: num, title: str, note: str|nil |}
+```
+
+The rationale is in [Closed record types](../decisions/2026-12-19-closed-record-types.md).
+
+- A map literal conforms to a closed type when it has no key the type does not
+  list; a listed key it lacks reads `nil`, so the field must take `nil`. A
+  literal with an extra key is refused where the type is declared.
+- A closed type conforms to an open record type of the same fields, and to
+  another closed type when it lists no key the other does not, a key it omits
+  needing a field that takes `nil`. An open record type does not conform to a
+  closed one, since its value may hold other keys.
+- A closed type conforms to `map<str, V>` when each of its fields does. So a
+  record of `json.Json` fields is `json.Json`, with no cast and no check, which
+  an open record type is not.
+- A struct does not conform; it is not a map.
+- A merge into a closed type is closed. Since every key is known, `+` may set
+  a key the type lists or add one it does not, and the result lists the new
+  key; a closed type merged with another, or with a map literal, has the right's
+  fields over the left's. An open record still sets only the fields it lists.
+- A closed type keeps the field types it was written with, as a tag
+  `kind: "ok"|"err"`; a map literal's type is widened where it is inferred.
+
+At run time a closed type is checked where an open one is, and a map with a key
+the type does not list fails the check, naming the key: `as Dep` of a map with
+an extra `extra` key fails with ``the part `.extra` is num, but must be
+absent``. The same holds in a match constraint, where a map with an extra key,
+or a struct, does not match. A bound on a type parameter stays an open record.
+
 ## Use
 
 Reading a field of a record type, as `p.name` or `p["name"]`, gives its type.

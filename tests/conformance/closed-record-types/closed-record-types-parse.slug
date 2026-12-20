@@ -1,0 +1,18 @@
+// A closed record type is written `{| ... |}`, as an exact map pattern is. It
+// reads in every place a record type does: an alias, an annotation, a union,
+// and with a union before the closing `|}` whether or not a space separates
+// them.
+type Dep = {| name: str, version: str |}
+type Row = {| id: num, note: str|nil |}
+type Tight = {| a: str|num|}
+type Roomy = {|
+  a: str|num
+  b: list<{| c: num |}>
+|}
+
+val dep:Dep = {name: "slug", version: "1"}
+val row:Row = {id: 7, note: nil}
+val tight:Tight = {a: 1}
+val roomy:Roomy = {a: "x", b: [{c: 2}]}
+
+println(dep.name, row.id, tight.a, roomy.a, roomy.b[0].c)

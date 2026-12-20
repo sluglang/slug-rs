@@ -1,0 +1,6 @@
+// `as` to a closed record type refuses a map with a key it does not list, and
+// names the key.
+type Dep = {| name: str |}
+val raw:map<str, any> = {name: "slug", extra: 1}
+val dep = raw as Dep
+println(dep.name)

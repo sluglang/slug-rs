@@ -14,6 +14,7 @@ use super::{
 use crate::source::ast::Binary;
 
 mod checks;
+mod closed_records;
 mod generics;
 mod inference;
 mod lowering;

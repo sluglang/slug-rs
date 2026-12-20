@@ -45,6 +45,27 @@ val names = guilds /> map(fn(guild) { guild.name })
 A row that does not match throws `annotation_mismatch` at the `as`. Give a
 nullable column `|nil`, as `{note: str|nil}`; unconverted rows are
 `sqlite.Row`, whose values are `sqlite.Value`.
+
+A row type like `Guild` lists the columns it checks and allows others, so a
+value of it is not `json.Json` and may not be passed where one is wanted.
+Write the row type closed, `{| ... |}`, to list every column: its values then
+are `Json` when its fields are (`num`, `str`, `bool`, `nil`, and lists and
+records of them, but not `bytes`), with no cast:
+
+```slug
+val json = import("slug.fmt.json")
+
+type Guild = {| id: str, name: str, created_at: num |}
+
+val guilds = sqlite.query(db, "SELECT id, name, created_at FROM guild") as list<Guild>
+val payload:json.Json = guilds
+val body = json.stringify(payload)
+```
+
+A closed `as` also refuses a row with a column the type does not list, so a
+`SELECT *` that gains a column fails where it is converted, naming the column.
+That catches a schema change, and costs a query that selects columns it does
+not use; select the columns you list, or keep the open row type for those.
 Bind values to `?` placeholders by passing positional parameters after SQL;
 do not interpolate application data into SQL. Supported bindings are `nil`,
 numbers, strings, and bytes. Rows map SQL NULL to `nil`, integer/real to

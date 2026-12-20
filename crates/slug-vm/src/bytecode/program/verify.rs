@@ -559,7 +559,7 @@ impl Program {
             MatchType::Union(members) | MatchType::Tuple(members) => {
                 each(&mut members.iter(), recursive)
             }
-            MatchType::Record(fields) => {
+            MatchType::Record(fields) | MatchType::ExactRecord(fields) => {
                 each(&mut fields.iter().map(|(_, field)| field), recursive)
             }
             MatchType::Recursive(body) => {

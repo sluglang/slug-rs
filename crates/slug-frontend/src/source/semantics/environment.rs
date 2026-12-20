@@ -884,13 +884,18 @@ impl Environment {
             }
             Type::Union(members) => Type::Union(members.iter().map(part).collect()),
             Type::Tuple(elements) => Type::Tuple(elements.iter().map(part).collect()),
-            Type::Record { fields, map } => Type::Record {
+            Type::Record {
+                fields,
+                map,
+                closed,
+            } => Type::Record {
                 fields: fields
                     .iter()
                     .map(|(name, field)| (name.clone(), part(field)))
                     .collect::<Vec<_>>()
                     .into(),
                 map: *map,
+                closed: *closed,
             },
             other => other.clone(),
         }

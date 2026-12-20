@@ -497,10 +497,8 @@ pub(super) fn encode_match_type(
                 encode_match_type(value, depth + 1, output)?;
             }
         }
-        MatchType::Record(fields) => {
-            output.push(16);
-            encode_match_fields(fields, depth, output)?;
-        }
+        MatchType::Record(fields) => encode_record_match(16, fields, depth, output)?,
+        MatchType::ExactRecord(fields) => encode_record_match(26, fields, depth, output)?,
         MatchType::Tuple(elements) => {
             output.push(17);
             uleb(elements.len(), output);
@@ -541,6 +539,17 @@ pub(super) fn encode_match_type(
 }
 
 /// A record's or a struct's fields, each its name and type.
+/// A record match type's `tag`, then its fields.
+fn encode_record_match(
+    tag: u8,
+    fields: &[(String, MatchType)],
+    depth: usize,
+    output: &mut Vec<u8>,
+) -> Result<(), Error> {
+    output.push(tag);
+    encode_match_fields(fields, depth, output)
+}
+
 pub(super) fn encode_match_fields(
     fields: &[(String, MatchType)],
     depth: usize,

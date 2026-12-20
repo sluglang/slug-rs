@@ -714,6 +714,7 @@ fn matches_type_in(
             Ok(matches || matches_type(member, value, operands)?)
         }),
         MatchType::Record(fields) => matches_record(fields, value, operands, recursion),
+        MatchType::ExactRecord(fields) => matches_exact_record(fields, value, operands, recursion),
         MatchType::Tuple(elements) => {
             let Value::List(values) = value else {
                 return Ok(false);
@@ -796,6 +797,49 @@ pub(super) fn first_mismatch(constraint: &MatchType, value: &Value) -> Option<St
 
 type Mismatch = (String, &'static str, String);
 
+/// Where `value`, a map, fails a closed record type of `fields`: a field that
+/// fails, as in any record, else the first key the type does not list, in the
+/// order of their text.
+fn exact_record_mismatch(
+    fields: &[(String, MatchType)],
+    value: &Value,
+    recursion: Option<&Recursion<'_>>,
+) -> Option<Mismatch> {
+    let mismatch = mismatch_in(&MatchType::Record(fields.to_vec()), value, recursion);
+    if mismatch.is_some() {
+        return mismatch;
+    }
+    let Value::Map(values) = value else {
+        return None;
+    };
+    let entries = values.view();
+    let mut extra = entries
+        .iter()
+        .filter(|(key, _)| !lists_key(fields, key))
+        .map(|(key, value)| match key {
+            Value::Str(name) => (field_path(name.as_ref()), value),
+            other => (format!("[{other:?}]"), value),
+        })
+        .collect::<Vec<_>>();
+    extra.sort_by(|(left, _), (right, _)| left.cmp(right));
+    extra.first().map(|(key, value)| {
+        (
+            key.clone(),
+            value.type_name(),
+            "absent, as the closed record type lists no such key".to_owned(),
+        )
+    })
+}
+
+/// A field's name as a path from its record: `.name`, or `["odd name"]`.
+fn field_path(name: &str) -> String {
+    if name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        format!(".{name}")
+    } else {
+        format!("[{name:?}]")
+    }
+}
+
 /// The innermost part of `value` that fails `constraint`, as
 /// [`first_mismatch`] reports it, within `recursion`.
 fn mismatch_in(
@@ -817,13 +861,7 @@ fn mismatch_in(
         }
         None
     };
-    let field = |name: &str| {
-        if name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-            format!(".{name}")
-        } else {
-            format!("[{name:?}]")
-        }
-    };
+    let field = field_path;
     match (constraint, value) {
         (MatchType::List(Some(element)), Value::List(values)) => first(
             &mut values
@@ -847,6 +885,9 @@ fn mismatch_in(
                     .iter()
                     .map(|(key, value)| (format!("[{key:?}]"), entry.as_ref(), value)),
             )
+        }
+        (MatchType::ExactRecord(fields), Value::Map(_)) => {
+            exact_record_mismatch(fields, value, recursion)
         }
         (MatchType::Record(fields), Value::Map(values)) => {
             first(&mut fields.iter().map(|(name, field_type)| {
@@ -952,6 +993,14 @@ fn match_type_text(constraint: &MatchType) -> String {
         MatchType::Union(members) if members.is_empty() => "never".into(),
         MatchType::Union(members) => join(&mut members.iter(), "|"),
         MatchType::Tuple(elements) => format!("[{}]", join(&mut elements.iter(), ", ")),
+        MatchType::ExactRecord(fields) => format!(
+            "{{| {} |}}",
+            fields
+                .iter()
+                .map(|(name, field)| format!("{name}: {}", match_type_text(field)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         MatchType::Record(fields) => format!(
             "{{{}}}",
             fields
@@ -968,6 +1017,30 @@ fn match_type_text(constraint: &MatchType) -> String {
 /// Whether `value` is a map whose value at each field's string key, a
 /// missing key reading `nil`, or a struct whose field of each name, matches
 /// the field's type.
+/// Whether `value` is a map of no key outside `fields` whose value at each
+/// field matches its type, a missing key reading `nil`.
+fn matches_exact_record(
+    fields: &[(String, MatchType)],
+    value: &Value,
+    operands: &[Value],
+    recursion: Option<&Recursion<'_>>,
+) -> Result<bool, (RuntimeErrorKind, String)> {
+    let Value::Map(values) = value else {
+        return Ok(false);
+    };
+    if values.view().iter().any(|(key, _)| !lists_key(fields, key)) {
+        return Ok(false);
+    }
+    matches_record(fields, value, operands, recursion)
+}
+
+/// Whether `key` is one of the string keys `fields` names.
+fn lists_key(fields: &[(String, MatchType)], key: &Value) -> bool {
+    fields
+        .iter()
+        .any(|(name, _)| *key == Value::string(name.as_str()))
+}
+
 fn matches_record(
     fields: &[(String, MatchType)],
     value: &Value,

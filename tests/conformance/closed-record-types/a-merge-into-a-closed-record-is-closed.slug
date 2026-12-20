@@ -1,0 +1,23 @@
+// A closed record lists every key, so a merge may set one it lists or add one
+// it does not, and the result is closed: a merge of two closed types, with the
+// right's fields over the left's, is closed too.
+type Hero = {| name: str, hp: num |}
+val hero:Hero = {name: "ada", hp: 3}
+
+val hurt:Hero = hero + {hp: 2}
+println(hurt)
+
+type Armed = {| name: str, hp: num, weapon: str |}
+val armed:Armed = hero + {weapon: "sword"}
+println(armed)
+
+type Gear = {| weapon: str, hp: str |}
+val gear:Gear = {weapon: "axe", hp: "max"}
+val geared:{| name: str, hp: str, weapon: str |} = hero + gear
+println(geared)
+
+// A closed record is a map of its fields' type, merged or not.
+type Pet = {| name: str |}
+val pet:Pet = {name: "tom"}
+val keyed:map<str, str> = pet + {title: "cat"}
+println(keyed["title"])

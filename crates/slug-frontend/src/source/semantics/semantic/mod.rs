@@ -201,12 +201,17 @@ pub(super) enum Type {
     /// string key, or a struct whose field of that name, conforms to the
     /// field's type, whatever other keys or fields it has. Fields are sorted
     /// by name; build one with [`Type::record`]. With `map`, the type of a
-    /// map literal: a map whose keys are exactly these strings.
+    /// map literal: a map whose keys are exactly these strings. With
+    /// `closed`, a closed record type, `{| name: str |}`, which an annotation
+    /// writes: also a map of exactly these keys, but declared, so its field
+    /// types are kept as written and it is never widened as a literal's is.
+    /// A record is at most one of the two.
     /// The fields are shared, so a large record type, as a program's state,
     /// clones in constant time.
     Record {
         fields: std::rc::Rc<Vec<(String, Type)>>,
         map: bool,
+        closed: bool,
     },
     Generic(usize),
     /// A function type that is generic in type parameters of its own, as a
@@ -419,9 +424,14 @@ impl Clone for Type {
             Self::Schema => Self::Schema,
             Self::Struct(identity, arguments) => Self::Struct(identity.clone(), arguments.clone()),
             Self::Tuple(elements) => Self::Tuple(elements.clone()),
-            Self::Record { fields, map } => Self::Record {
+            Self::Record {
+                fields,
+                map,
+                closed,
+            } => Self::Record {
                 fields: fields.clone(),
                 map: *map,
+                closed: *closed,
             },
             Self::Generic(index) => Self::Generic(*index),
             Self::Union(members) => Self::Union(members.clone()),
@@ -671,7 +681,11 @@ fn replaced(body: &Type, name: &str, replacement: &Type) -> Option<Type> {
         Type::Sink(Some(value)) => boxed(value).map(|value| Type::Sink(Some(value))),
         Type::Source(Some(value)) => boxed(value).map(|value| Type::Source(Some(value))),
         Type::Tuple(elements) => all(elements).map(Type::Tuple),
-        Type::Record { fields, map } => {
+        Type::Record {
+            fields,
+            map,
+            closed,
+        } => {
             let values = fields
                 .iter()
                 .map(|(_, value)| value.clone())
@@ -684,6 +698,7 @@ fn replaced(body: &Type, name: &str, replacement: &Type) -> Option<Type> {
                     .collect::<Vec<_>>()
                     .into(),
                 map: *map,
+                closed: *closed,
             })
         }
         Type::Struct(identity, arguments) => {
@@ -810,19 +825,39 @@ impl Type {
     }
 
     /// A record type of these fields, sorted by name.
-    pub(super) fn record(mut fields: Vec<(String, Self)>, map: bool) -> Self {
+    pub(super) fn record(fields: Vec<(String, Self)>, map: bool) -> Self {
+        Self::record_of_kind(fields, map, false)
+    }
+
+    /// A record of the kind given: a map literal's with `map`, a closed
+    /// record type with `closed`, else an open one.
+    pub(super) fn record_of_kind(mut fields: Vec<(String, Self)>, map: bool, closed: bool) -> Self {
+        debug_assert!(
+            !(map && closed),
+            "a record is not both a literal and closed"
+        );
         fields.sort_by(|(left, _), (right, _)| left.cmp(right));
         Self::Record {
             fields: std::rc::Rc::new(fields),
             map,
+            closed,
         }
+    }
+
+    /// Whether the keys of this record type are exactly its fields: a map
+    /// literal's type, or a closed record type.
+    pub(super) fn is_exact_record(&self) -> bool {
+        matches!(
+            self,
+            Self::Record { map: true, .. } | Self::Record { closed: true, .. }
+        )
     }
 
     /// A map literal's record type as the map type it also is, of string keys
     /// and the union of its fields' types; any other type as it is.
     pub(super) fn as_map(&self) -> Self {
         match self {
-            Self::Record { fields, map: true } => Self::Map(Some((
+            Self::Record { fields, .. } if self.is_exact_record() => Self::Map(Some((
                 Box::new(Self::Str),
                 Box::new(Self::union(fields.iter().map(|(_, value)| value.clone()))),
             ))),
@@ -914,7 +949,9 @@ impl Type {
     /// record type keeps its own, as its tags.
     pub(super) fn widen_literal_record(&self) -> Self {
         match self {
-            Self::Record { fields, map: true } => Self::record(
+            Self::Record {
+                fields, map: true, ..
+            } => Self::record(
                 fields
                     .iter()
                     .map(|(name, value)| (name.clone(), value.widen_literal_record().widen_text()))
@@ -1052,13 +1089,18 @@ impl Type {
             Self::Tuple(elements) => {
                 Self::Tuple(elements.into_iter().map(Self::widen_unknown).collect())
             }
-            Self::Record { fields, map } => Self::Record {
+            Self::Record {
+                fields,
+                map,
+                closed,
+            } => Self::Record {
                 fields: std::rc::Rc::unwrap_or_clone(fields)
                     .into_iter()
                     .map(|(name, value)| (name, value.widen_unknown()))
                     .collect::<Vec<_>>()
                     .into(),
                 map,
+                closed,
             },
             Self::Union(members) => Self::union(members.into_iter().map(Self::widen_unknown)),
             other => other,
@@ -1250,13 +1292,18 @@ pub(super) fn substitute(value_type: &Type, substitutions: &HashMap<usize, Type>
             name: name.clone(),
             body: std::rc::Rc::new(substitute(body, substitutions)),
         },
-        Type::Record { fields, map } => Type::Record {
+        Type::Record {
+            fields,
+            map,
+            closed,
+        } => Type::Record {
             fields: fields
                 .iter()
                 .map(|(name, value)| (name.clone(), substitute(value, substitutions)))
                 .collect::<Vec<_>>()
                 .into(),
             map: *map,
+            closed: *closed,
         },
         Type::Struct(identity, arguments) => Type::Struct(
             identity.clone(),

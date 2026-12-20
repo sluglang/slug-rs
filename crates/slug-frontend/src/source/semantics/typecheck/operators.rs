@@ -232,10 +232,12 @@ pub(super) fn add_result(
         Type::Record {
             fields: left_fields,
             map: true,
+            ..
         },
         Type::Record {
             fields: right_fields,
             map: true,
+            ..
         },
     ) = (left, right)
     {
@@ -329,9 +331,10 @@ pub(super) fn check_field_update(
                 .with_extent(replacement)
             });
         }
+        // A closed record lists every key, so a merge may add one.
         if merge
             && schema.is_none()
-            && matches!(result, Type::Record { .. })
+            && matches!(result, Type::Record { closed: false, .. })
             && result.record_field(name).is_none()
         {
             return Err(SourceError::semantic(
@@ -378,12 +381,21 @@ pub(super) fn check_field_update(
         }
     }
     // A record's copy has the replaced fields' new types.
-    if let Type::Record { fields, map } = &result {
+    if let Type::Record {
+        fields,
+        map,
+        closed,
+    } = &result
+    {
         let kept = fields
             .iter()
             .filter(|(name, _)| !replaced.contains(name))
             .cloned();
-        return Ok(Type::record(kept.chain(record_fields).collect(), *map));
+        return Ok(Type::record_of_kind(
+            kept.chain(record_fields).collect(),
+            *map,
+            *closed,
+        ));
     }
     if let Type::Map(Some((key, value))) = &result {
         Ok(Type::Map(Some((
@@ -395,6 +407,39 @@ pub(super) fn check_field_update(
     } else {
         Ok(result)
     }
+}
+
+/// A closed record type merged with another type of exact keys, a closed one
+/// or a map literal's, is closed: the right's fields over the left's. `None`
+/// when neither is closed, or either is not of exact keys.
+fn closed_merge(left: &Type, right: &Type) -> Option<Type> {
+    let left = left.unfolded();
+    let (
+        Type::Record {
+            fields: left_fields,
+            ..
+        },
+        Type::Record {
+            fields: right_fields,
+            ..
+        },
+    ) = (&left, right)
+    else {
+        return None;
+    };
+    let closed = |side: &Type| matches!(side, Type::Record { closed: true, .. });
+    if !(left.is_exact_record() && right.is_exact_record() && (closed(&left) || closed(right))) {
+        return None;
+    }
+    let kept = left_fields
+        .iter()
+        .filter(|(name, _)| right.record_field(name).is_none())
+        .cloned();
+    Some(Type::record_of_kind(
+        kept.chain(right_fields.iter().cloned()).collect(),
+        false,
+        true,
+    ))
 }
 
 /// `record + {k: v, ...}`, for a record type, which may describe a map or a
@@ -415,6 +460,7 @@ pub(super) fn record_merge(
         && let Type::Record {
             fields: set,
             map: true,
+            ..
         } = right
     {
         for (name, value) in set.iter() {
@@ -440,6 +486,9 @@ pub(super) fn record_merge(
         }
         return Ok(Some(left.clone()));
     }
+    if let Some(merged) = closed_merge(left, right) {
+        return Ok(Some(merged));
+    }
     // A union of record types merges into each member, as `event + {leader:
     // l}` for an event of any kind that lists `leader`.
     if let Type::Union(members) = left.unfolded()
@@ -459,10 +508,13 @@ pub(super) fn record_merge(
     }
     let record = left.unfolded();
     let (
-        Type::Record { fields, map: false },
+        Type::Record {
+            fields, map: false, ..
+        },
         Type::Record {
             fields: set,
             map: true,
+            ..
         },
     ) = (&record, right)
     else {

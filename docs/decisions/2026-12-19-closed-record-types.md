@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed on 2026-12-19; not implemented. It is the "opt-in exact record types"
+Accepted on 2026-12-19, and implemented, stages 1 to 5, in one change; the
+notes under "As implemented" record where the work refined this. It is the "opt-in exact record types"
 that [record width and exact types](../planning/typed-slug.md) parked until a
 second program needed them, and Engineering Adventure is that program. It
 builds on [structural record types](2026-11-22-structural-record-types.md),
@@ -82,8 +83,8 @@ covariant fields, is as in [Record Types](../language/record-types.md).
   closed one, so `val d:Dep = {name: "a", version: "1"}` has the type `Dep`
   and not an open record. Where an annotation is open, nothing changes.
 - **A merge** of closed types is closed: `{| a: num |} + {b: str}` is
-  `{| a: num, b: str |}`, and setting a listed field keeps the type. An open
-  operand makes the result open, as now.
+  `{| a: num, b: str |}`, and setting a listed field keeps the type. Merging
+  with an open record type is refused, as an open type with another is.
 
 ### Run time
 
@@ -119,10 +120,13 @@ pattern, `{|name: "Slug"|}`, is the value-level form of the same idea.
   list, so a `SELECT *` that gains a column fails where it is converted. That
   catches a schema change and costs a program that selects columns it does not
   use; an open row type remains for those.
-- The checker's `Record` already has a closed form (`map: true`), so this is
-  mostly letting an annotation write it and carrying it through declared
-  types, the assignability rules above, and the entry check. A new check, not
-  a new representation.
+- The checker's `Record` already has an exact form, a map literal's type
+  (`map: true`), and a closed type is exact in the same way. It is a separate
+  state of the record, though, not that one: a literal's type is widened where
+  it is inferred (a field `"ok"` to `str`, a `var` of one to a map), and a
+  declared type must keep the types it was written with, as a struct's fields
+  do. Found when the second stage was started; the first draft said the two
+  were one.
 - A program that never writes `{|` is unchanged.
 
 ## Alternatives
@@ -148,12 +152,15 @@ pattern, `{|name: "Slug"|}`, is the value-level form of the same idea.
 1. Parse and print `{| ... |}` as a type; resolve it to the closed record
    form; `type` aliases and generic aliases carry it. No new rule yet:
    it conforms as an open type of the same fields, and is checked as such.
-2. Assignability: closed to open, closed to closed, closed to `map<str, V>`
-   (and so to `Json`), and the literal keeping its closed type under a closed
-   annotation.
+2. A closed state of the record type, kept apart from a literal's, and printed
+   `{| ... |}`, as a literal's is now. Assignability: closed to open, closed
+   to closed, closed to `map<str, V>` (and so to `Json`), and the literal
+   keeping its closed type under a closed annotation.
 3. Run time: the key-set test in entry checks and `as`, with the extra key
    named in the error; the lowering and the VM's record check.
-4. Merge of closed types, and the diagnostics' wording.
+4. Merge of closed types, and the diagnostics' wording: a closed mismatch
+   names the key that is not listed, the field that is missing, or that an
+   open record, a map or a struct may hold or be something else.
 5. `slug.fmt.json` and the sqlite README: say what a closed row type is for.
 
 Each stage is a pull request with its own tests; a stage that finds a rule
@@ -169,3 +176,30 @@ here wrong comes back to this record.
   may not here, as for open types.
 - Reified type arguments for typed queries, `query<Row>(db, sql)`, which a
   closed row type would make checkable by the driver. A separate record.
+
+## As implemented
+
+- **A closed record is a state of its own,** not the map literal's `map: true`
+  as first written. A literal's type is widened where it is inferred, and a
+  declared type must keep the field types it was written with, so the record
+  carries `closed` beside `map`. A literal and a closed type both print as
+  `{| ... |}`, which made the diagnostic that told a literal from an open record
+  type that printed alike unnecessary.
+- **One rule for exact keys.** A type of exactly its keys, a literal's or a
+  closed record's, conforms to a closed type when it lists no key the other
+  does not, and an omitted key needs a field that takes `nil`. This replaced a
+  literal's stricter rule, which wanted the same field list.
+- **A bare `map`, an empty `{}` and a `map<str, V>` do not conform** to a closed
+  type, even when every field takes `nil`: a map may hold keys the type does not
+  list, and `as` is the check. The reason says so.
+- **Run time** is a new match type, `ExactRecord`, compiled module tag 26, which
+  needed no format bump. A map with another key fails `as`, an entry check and
+  a match constraint, naming the key; a struct matches nothing closed.
+- **A merge into a closed record is closed** and may add a key, since every key
+  is known; merging with an open record type is refused, as it is between open
+  types.
+- **Where it shows.** `slug.fmt.json` and the sqlite README say what a closed
+  row type is for, and a sqlite clutch test runs the row to `Json` and the
+  extra-column failure.
+- **Not done:** the empty-record error still says "use `map` or `struct`", which
+  the [removal of structs](2026-12-19-remove-structs.md) would change.

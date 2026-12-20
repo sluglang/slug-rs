@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "slug\nnil\ndep\nother\nother\nother\nother\n"
+stderr = ""

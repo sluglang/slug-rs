@@ -40,3 +40,12 @@ for every level, so untrusted input must not choose how deep it goes. The
 An invalid `maxDepth` throws `json.options`. Narrow the `Json` that `parse`
 returns with `match` before using it as a list or map. `stringify` refuses
 bytes, structs, enums, functions, and maps with keys that are not strings.
+
+A typed record is not `Json` where its type is open: `type Dep = {name: str,
+version: str}` lists the fields it checks, so a value of it may hold others
+that are not `Json`, and passing one where `Json` is wanted is a type error.
+Write the type closed, `type Dep = {| name: str, version: str |}`, to list
+every key: a closed record whose fields are `Json` is `Json`, with no cast and
+no check, so `val value:json.Json = dep` and `json.stringify(dep)` need no
+conversion. A map read back with `parse` becomes a typed record with `as`,
+which for a closed type also refuses a key it does not list.

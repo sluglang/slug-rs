@@ -1,0 +1,16 @@
+// A record type may list fewer keys than a value holds, so a typed record is
+// not a `map<str, V>`. A closed record type lists every key, so one whose
+// fields are all `V` is, with no cast and no check.
+type Dep = {| name: str, version: str |}
+val dep:Dep = {name: "slug", version: "1"}
+val keyed:map<str, str> = dep
+println(keyed["name"])
+
+// A closed type is an open type of the same fields.
+val greet = fn(who:{name: str}):str { who.name }
+println(greet(dep))
+
+// And a closed type that lists a key this one omits, if that key takes `nil`.
+type Wide = {| name: str, version: str, note: str|nil |}
+val wide:Wide = dep
+println(wide.note)

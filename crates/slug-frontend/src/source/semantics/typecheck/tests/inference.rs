@@ -137,7 +137,7 @@ fn a_string_literal_takes_the_literal_type_expected_of_it() {
         (
             "type Item = {kind: \"potion\", type: num}|{kind: \"gold\", amount: num}\n\
              val i:Item = {kind: \"gold\", type: 3}\n",
-            "got {kind: str, type: num}",
+            "got {| kind: str, type: num |}",
         ),
     ] {
         let error = compile_with_builtins(source).expect_err(source);
