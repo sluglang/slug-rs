@@ -14,6 +14,7 @@
 # Development-native clutch staging outputs
 /clutch/*/native/macos-*/
 /clutch/*/native/linux-*/
+/clutch/slug-crypto.clutch/native/argon2-rs/target/
 
 # Host-specific benchmark evidence; scripts recreate these files locally.
 /docs/planning/local/

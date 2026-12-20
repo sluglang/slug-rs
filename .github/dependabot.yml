@@ -1,0 +1,10 @@
+# Proposes updates to the Argon2 crate behind `slug.crypto.argon2`, whose
+# lockfile belongs to the clutch and is read by the Dependencies workflow. A
+# proposal is reviewed on a schedule and a release that fixes an advisory is
+# cut to take it; see docs/decisions/2026-12-20-password-hashing.md.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /clutch/slug-crypto.clutch/native/argon2-rs
+    schedule:
+      interval: weekly
