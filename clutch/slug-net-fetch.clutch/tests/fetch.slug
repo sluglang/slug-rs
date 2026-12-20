@@ -132,7 +132,7 @@ val aMissingCurlIsReported = fn() {
 
 // Serves the current directory on the port given, for the requests the test
 // makes, and ends after the last of them.
-val SERVER = "import http.server,sys\ns=http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),http.server.SimpleHTTPRequestHandler)\nfor _ in range(4): s.handle_request()"
+val SERVER = "import http.server,sys\ns=http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),http.server.SimpleHTTPRequestHandler)\nfor _ in range(int(sys.argv[2])): s.handle_request()"
 
 // Runs `python3` with `code` and the arguments, which makes the same paths on
 // every system, unlike a shell's.
@@ -159,7 +159,7 @@ val theRealCurlFetchesFromALocalServer = fn() {
     match probe {
         {value}: Result.Ok => {
             val port = trim(fromBytes(value.stdout))
-            val made = python("import tempfile,sys;d=tempfile.mkdtemp();open(d+'/hello.txt','w').write('hello');print(d)")
+            val made = python("import tempfile,os;d=tempfile.mkdtemp();open(d+'/hello.txt','w').write('hello');os.mkdir(d+'/dir');open(d+'/dir/index.html','w').write('index');print(d)")
             val directory = match made {
                 {value}: Result.Ok => trim(fromBytes(value.stdout))
                 {error}: Result.Error => throw Error(type = "test", msg = "no directory: ${error}")
@@ -167,7 +167,7 @@ val theRealCurlFetchesFromALocalServer = fn() {
             defer python("import shutil,sys;shutil.rmtree(sys.argv[1])", [directory])
             val url = "http://127.0.0.1:" + port
             val result = nursery {
-                val server = spawn { process.run(["python3", "-c", SERVER, port], {directory: directory, timeoutMs: 20000}) }
+                val server = spawn { process.run(["python3", "-c", SERVER, port, "12"], {directory: directory, timeoutMs: 20000}) }
                 // Fetches until the server answers: that is its first request.
                 val ready = fn(n:num):bool {
                     if (n == 0) { return false }
@@ -184,12 +184,43 @@ val theRealCurlFetchesFromALocalServer = fn() {
                 val missing = fetch.fetch(url + "/nothing.txt", {protocols: ["http"]})
                 val refused = fetch.fetch(url + "/hello.txt")
                 val tooBig = fetch.fetch(url + "/hello.txt", {protocols: ["http"], maxBytes: 3})
-                [found, missing, refused, tooBig]
+                val plain = {protocols: ["http"]}
+                [
+                    found, missing, refused, tooBig,
+                    fetch.get(url + "/hello.txt", {protocols: ["http"], headers: {"X-Test": "1"}}),
+                    fetch.head(url + "/hello.txt", plain),
+                    fetch.get(url + "/nothing.txt", plain),
+                    fetch.post(url + "/hello.txt", "a=1", plain),
+                    fetch.get(url + "/dir", {protocols: ["http"], headers: {"X-Test": "1"}}),
+                    fetch.get(url + "/dir", plain),
+                    fetch.delete(url + "/hello.txt", plain),
+                ]
             }
             assertEqual(body(result[0]), toBytes("hello"))
             assertEqual(failure(result[1]), fetch.FetchError.Status {code: 404})
             assertEqual(failure(result[2]), fetch.FetchError.Protocol {url: url + "/hello.txt"})
             assertEqual(failure(result[3]), fetch.FetchError.TooLarge {limit: 3})
+            // The methods: headers out and in, an error status as a response, a
+            // body, and a redirect.
+            val got = reply(result[4])
+            assertEqual(got.status, 200)
+            assertEqual(got.body, toBytes("hello"))
+            assertEqual(got.headers["content-length"], ["5"])
+            val asked = reply(result[5])
+            assertEqual(asked.status, 200)
+            assertEqual(asked.body, 0x"")
+            assertEqual(asked.headers["content-length"], ["5"])
+            assertEqual(reply(result[6]).status, 404)
+            assertEqual(reply(result[7]).status, 501)
+            // With a header sent, a redirect is returned, not followed.
+            val redirected = reply(result[8])
+            assertEqual(redirected.status, 301)
+            assertEqual(redirected.headers["location"], ["/dir/"])
+            // With none, it is followed, and the answer is the last one.
+            val followed = reply(result[9])
+            assertEqual(followed.status, 200)
+            assertEqual(followed.body, toBytes("index"))
+            assertEqual(reply(result[10]).status, 501)
         }
         _ => nil
     }
@@ -253,71 +284,4 @@ val aHeaderThatCouldChangeTheRequestIsRefused = fn() {
     assertThrows(fn() { fetch.get("https://h/", {headers: {"X-A": "a\r\nX-B: b"}}) })
     assertThrows(fn() { fetch.get("https://h/", {headers: {"Host": "elsewhere"}}) })
     assertThrows(fn() { fetch.post("https://h/", "x", {headers: {"content-length": "0"}}) })
-}
-
-val SERVER_FOR = "import http.server,sys\ns=http.server.HTTPServer(('127.0.0.1',int(sys.argv[1])),http.server.SimpleHTTPRequestHandler)\nfor _ in range(int(sys.argv[2])): s.handle_request()"
-
-// The real `curl` against a local server: headers out and in, a status that is
-// an error as a response, a body, and a redirect.
-@test
-val theRealCurlSendsHeadersAndReadsTheResponses = fn() {
-    val probe = python("import socket;s=socket.socket();s.bind(('127.0.0.1',0));print(s.getsockname()[1])")
-    match probe {
-        {value}: Result.Ok => {
-            val port = trim(fromBytes(value.stdout))
-            val made = python("import tempfile,os;d=tempfile.mkdtemp();open(d+'/hello.txt','w').write('hello');os.mkdir(d+'/dir');open(d+'/dir/index.html','w').write('index');print(d)")
-            val directory = match made {
-                {value}: Result.Ok => trim(fromBytes(value.stdout))
-                {error}: Result.Error => throw Error(type = "test", msg = "no directory: ${error}")
-            }
-            defer python("import shutil,sys;shutil.rmtree(sys.argv[1])", [directory])
-            val url = "http://127.0.0.1:" + port
-            val plain = {protocols: ["http"]}
-            val results = nursery {
-                val server = spawn { process.run(["python3", "-c", SERVER_FOR, port, "9"], {directory: directory, timeoutMs: 20000}) }
-                // Gets until the server answers, which is its first request, and
-                // says what the last try got if it never does.
-                val ready = fn(n:num, last:str):str {
-                    if (n == 0) { return last }
-                    match fetch.get(url + "/hello.txt", {protocols: ["http"], connectTimeoutMs: 2000}) {
-                        {value}: Result.Ok => ""
-                        {error}: Result.Error => {
-                            python("import time;time.sleep(0.1)")
-                            recur(n - 1, "${error}")
-                        }
-                    }
-                }
-                assertEqual(ready(100, "no try"), "")
-                [
-                    fetch.get(url + "/hello.txt", {protocols: ["http"], headers: {"X-Test": "1"}}),
-                    fetch.head(url + "/hello.txt", plain),
-                    fetch.get(url + "/nothing.txt", plain),
-                    fetch.post(url + "/hello.txt", "a=1", plain),
-                    fetch.get(url + "/dir", {protocols: ["http"], headers: {"X-Test": "1"}}),
-                    fetch.get(url + "/dir", plain),
-                    fetch.delete(url + "/hello.txt", plain),
-                ]
-            }
-            val found = reply(results[0])
-            assertEqual(found.status, 200)
-            assertEqual(found.body, toBytes("hello"))
-            assertEqual(found.headers["content-length"], ["5"])
-            val asked = reply(results[1])
-            assertEqual(asked.status, 200)
-            assertEqual(asked.body, 0x"")
-            assertEqual(asked.headers["content-length"], ["5"])
-            assertEqual(reply(results[2]).status, 404)
-            assertEqual(reply(results[3]).status, 501)
-            // With a header sent, a redirect is returned, not followed.
-            val redirected = reply(results[4])
-            assertEqual(redirected.status, 301)
-            assertEqual(redirected.headers["location"], ["/dir/"])
-            // With none, it is followed, and the answer is the last one.
-            val followed = reply(results[5])
-            assertEqual(followed.status, 200)
-            assertEqual(followed.body, toBytes("index"))
-            assertEqual(reply(results[6]).status, 501)
-        }
-        _ => nil
-    }
 }
