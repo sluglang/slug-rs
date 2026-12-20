@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed a rare internal VM error, "code was checked", when several forks ran the
+  same compiled function: one fork could settle the chunk between another's check
+  for native code and its use. The call now falls back to the interpreter.
+
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
   closed record type, `type P = {| x: num, name: str |}`, and a value of it is a
