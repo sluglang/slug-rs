@@ -44,13 +44,37 @@ pub(super) fn is_dynamic_operation_type(value_type: &Type) -> bool {
     }
 }
 
+std::thread_local! {
+    /// The pairs with a recursive type in them that `type_intersection` is
+    /// part way through. Met again, a pair is assumed to intersect, as
+    /// recursive types are compared coinductively: the unfoldings of two
+    /// recursive types lead back to the same pair, as fields of the same
+    /// recursive type do, and without this they were unfolded for ever.
+    static INTERSECTING: std::cell::RefCell<Vec<(Type, Type)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub(super) fn type_intersection(left: &Type, right: &Type) -> Option<Type> {
     // A recursive type meets another as its body does.
-    if matches!(left, Type::Recursive { .. }) {
-        return type_intersection(&left.unfolded(), right);
-    }
-    if matches!(right, Type::Recursive { .. }) {
-        return type_intersection(left, &right.unfolded());
+    if matches!(left, Type::Recursive { .. }) || matches!(right, Type::Recursive { .. }) {
+        let met = INTERSECTING.with(|pairs| {
+            let mut pairs = pairs.borrow_mut();
+            let met = pairs.iter().any(|(l, r)| l == left && r == right);
+            if !met {
+                pairs.push((left.clone(), right.clone()));
+            }
+            met
+        });
+        if met {
+            return Some(left.clone());
+        }
+        let result = if matches!(left, Type::Recursive { .. }) {
+            type_intersection(&left.unfolded(), right)
+        } else {
+            type_intersection(left, &right.unfolded())
+        };
+        INTERSECTING.with(|pairs| pairs.borrow_mut().pop());
+        return result;
     }
     if let Type::Union(members) = left {
         return union_intersections(members, right);

@@ -363,3 +363,27 @@ fn a_matchs_last_tag_case_narrows_to_the_one_member_left() {
         error.message
     );
 }
+
+#[test]
+fn a_match_on_a_recursive_union_whose_members_share_fields_ends() {
+    // Two members with the same recursive fields, as a syntax tree's nodes
+    // have, met each other's fields over and over while a case's pattern was
+    // matched to them: the intersection of the recursive type with itself
+    // was unfolded for ever, and the checker overflowed its stack.
+    for kinds in [
+        "{kind: \"num\", value: num}|{kind: \"x\", a: Node, b: Node}|{kind: \"y\", a: Node, b: Node}",
+        "{| kind: \"num\", value: num |}|{| kind: \"x\", a: Node, b: Node |}|{| kind: \"y\", a: Node, b: Node |}",
+    ] {
+        let source = format!(
+            "type Node = {kinds}\n\
+             val size = fn(node:Node):num {{\n\
+               match node {{\n\
+                 {{kind: \"num\"}} => 1\n\
+                 {{kind: \"x\", a, b}} => size(a) + size(b)\n\
+                 {{kind: \"y\", a, b}} => size(a) + size(b) + 1\n\
+               }}\n\
+             }}\n"
+        );
+        compiles(&source);
+    }
+}

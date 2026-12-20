@@ -35,87 +35,87 @@ export val font =
     0x"00000022140814220000000000222222223e203e0000003e1008043e000018080808040808081800" +
     0x"080808080808080808000c080808100808080c0000000000140a00000000"
 
-export val Monster = struct { letter:str, name:str, level:num, armour:num, damage:list<num>, xp:num, depths:list<num>, flags:list<str> }
+export type Monster = {| letter: str, name: str, level: num, armour: num, damage: list<num>, xp: num, depths: list<num>, flags: list<str> |}
 
 /**
  * Monster kinds, in table order. `armour` is higher-is-better, `damage` is
  * [dice, sides], and `depths` is the inclusive range of depths where the
  * kind is generated.
  */
-export val monsters = [
-    Monster {letter: "K", name: "kobold", level: 1, armour: 3, damage: [1, 4], xp: 1, depths: [1, 5], flags: []},
-    Monster {letter: "J", name: "jackal", level: 1, armour: 3, damage: [1, 2], xp: 2, depths: [1, 4], flags: ["mean"]},
-    Monster {letter: "B", name: "bat", level: 1, armour: 7, damage: [1, 2], xp: 1, depths: [1, 6], flags: ["flies"]},
-    Monster {letter: "S", name: "snake", level: 1, armour: 5, damage: [1, 3], xp: 2, depths: [1, 6], flags: ["mean"]},
-    Monster {letter: "H", name: "hobgoblin", level: 1, armour: 5, damage: [1, 8], xp: 3, depths: [2, 7], flags: ["mean"]},
-    Monster {letter: "E", name: "floating eye", level: 1, armour: 1, damage: [0, 0], xp: 5, depths: [2, 8], flags: ["still", "paralyses"]},
-    Monster {letter: "O", name: "orc", level: 1, armour: 4, damage: [1, 8], xp: 5, depths: [3, 8], flags: []},
-    Monster {letter: "L", name: "leprechaun", level: 3, armour: 2, damage: [1, 1], xp: 10, depths: [3, 8], flags: ["stealsGold"]},
-    Monster {letter: "N", name: "nymph", level: 3, armour: 1, damage: [0, 0], xp: 37, depths: [4, 8], flags: ["stealsItem"]},
-    Monster {letter: "Z", name: "zombie", level: 2, armour: 2, damage: [1, 8], xp: 6, depths: [4, 8], flags: ["mean"]},
-    Monster {letter: "T", name: "troll", level: 6, armour: 6, damage: [2, 6], xp: 120, depths: [6, 8], flags: ["mean", "regenerates"]},
+export val monsters:list<Monster> = [
+    {letter: "K", name: "kobold", level: 1, armour: 3, damage: [1, 4], xp: 1, depths: [1, 5], flags: []},
+    {letter: "J", name: "jackal", level: 1, armour: 3, damage: [1, 2], xp: 2, depths: [1, 4], flags: ["mean"]},
+    {letter: "B", name: "bat", level: 1, armour: 7, damage: [1, 2], xp: 1, depths: [1, 6], flags: ["flies"]},
+    {letter: "S", name: "snake", level: 1, armour: 5, damage: [1, 3], xp: 2, depths: [1, 6], flags: ["mean"]},
+    {letter: "H", name: "hobgoblin", level: 1, armour: 5, damage: [1, 8], xp: 3, depths: [2, 7], flags: ["mean"]},
+    {letter: "E", name: "floating eye", level: 1, armour: 1, damage: [0, 0], xp: 5, depths: [2, 8], flags: ["still", "paralyses"]},
+    {letter: "O", name: "orc", level: 1, armour: 4, damage: [1, 8], xp: 5, depths: [3, 8], flags: []},
+    {letter: "L", name: "leprechaun", level: 3, armour: 2, damage: [1, 1], xp: 10, depths: [3, 8], flags: ["stealsGold"]},
+    {letter: "N", name: "nymph", level: 3, armour: 1, damage: [0, 0], xp: 37, depths: [4, 8], flags: ["stealsItem"]},
+    {letter: "Z", name: "zombie", level: 2, armour: 2, damage: [1, 8], xp: 6, depths: [4, 8], flags: ["mean"]},
+    {letter: "T", name: "troll", level: 6, armour: 6, damage: [2, 6], xp: 120, depths: [6, 8], flags: ["mean", "regenerates"]},
 ]
 
-export val ItemKind = struct { kind:str, weight:num }
+export type ItemKind = {| kind: str, weight: num |}
 
 /**
  * Item kinds and their generation weights out of 100.
  */
-export val itemKinds = [
-    ItemKind {kind: "potion", weight: 27},
-    ItemKind {kind: "scroll", weight: 30},
-    ItemKind {kind: "food", weight: 17},
-    ItemKind {kind: "weapon", weight: 13},
-    ItemKind {kind: "armour", weight: 13},
+export val itemKinds:list<ItemKind> = [
+    {kind: "potion", weight: 27},
+    {kind: "scroll", weight: 30},
+    {kind: "food", weight: 17},
+    {kind: "weapon", weight: 13},
+    {kind: "armour", weight: 13},
 ]
 
-export val Weapon = struct { name:str, weight:num, damage:list<num> }
+export type Weapon = {| name: str, weight: num, damage: list<num> |}
 
 /**
  * Weapon types: weight out of 100 and damage [dice, sides].
  */
-export val weapons = [
-    Weapon {name: "mace", weight: 25, damage: [2, 4]},
-    Weapon {name: "long sword", weight: 25, damage: [3, 4]},
-    Weapon {name: "dagger", weight: 25, damage: [1, 6]},
-    Weapon {name: "two-handed sword", weight: 25, damage: [4, 4]},
+export val weapons:list<Weapon> = [
+    {name: "mace", weight: 25, damage: [2, 4]},
+    {name: "long sword", weight: 25, damage: [3, 4]},
+    {name: "dagger", weight: 25, damage: [1, 6]},
+    {name: "two-handed sword", weight: 25, damage: [4, 4]},
 ]
 
-export val Armour = struct { name:str, weight:num, armour:num }
+export type Armour = {| name: str, weight: num, armour: num |}
 
 /**
  * Armour types: weight out of 100 and armour value.
  */
-export val armours = [
-    Armour {name: "leather armour", weight: 30, armour: 2},
-    Armour {name: "ring mail", weight: 30, armour: 3},
-    Armour {name: "chain mail", weight: 25, armour: 5},
-    Armour {name: "plate mail", weight: 15, armour: 7},
+export val armours:list<Armour> = [
+    {name: "leather armour", weight: 30, armour: 2},
+    {name: "ring mail", weight: 30, armour: 3},
+    {name: "chain mail", weight: 25, armour: 5},
+    {name: "plate mail", weight: 15, armour: 7},
 ]
 
-export val Kind = struct { name:str, weight:num }
+export type Kind = {| name: str, weight: num |}
 
 /**
  * Potion types and their weights out of 100.
  */
-export val potions = [
-    Kind {name: "healing", weight: 25},
-    Kind {name: "poison", weight: 15},
-    Kind {name: "confusion", weight: 15},
-    Kind {name: "blindness", weight: 10},
-    Kind {name: "gain strength", weight: 15},
-    Kind {name: "see monsters", weight: 20},
+export val potions:list<Kind> = [
+    {name: "healing", weight: 25},
+    {name: "poison", weight: 15},
+    {name: "confusion", weight: 15},
+    {name: "blindness", weight: 10},
+    {name: "gain strength", weight: 15},
+    {name: "see monsters", weight: 20},
 ]
 
 /**
  * Scroll types and their weights out of 100.
  */
 export val scrolls = [
-    Kind {name: "identify", weight: 40},
-    Kind {name: "teleportation", weight: 15},
-    Kind {name: "magic mapping", weight: 15},
-    Kind {name: "enchant weapon", weight: 15},
-    Kind {name: "enchant armour", weight: 15},
+    {name: "identify", weight: 40},
+    {name: "teleportation", weight: 15},
+    {name: "magic mapping", weight: 15},
+    {name: "enchant weapon", weight: 15},
+    {name: "enchant armour", weight: 15},
 ]
 
 /**

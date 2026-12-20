@@ -7,12 +7,10 @@
 export resource File
 resource WatchHandle
 
-val WatcherSchema = struct {handle: WatchHandle, ready: source<bool>}
-
 /**
  * A directory subscription. Close it explicitly, normally with `defer`.
  */
-export type Watcher = struct<WatcherSchema>
+export type Watcher = {| handle: WatchHandle, ready: source<bool> |}
 
 /**
  * Paths may have changed; `rescan` means all detail must be rediscovered.
@@ -191,7 +189,7 @@ export val sync = fn(file:File):nil {
 export val close = fn(file:File|Watcher):nil {
     match file {
         handle:File => closeRaw(handle)
-        watcher:Watcher => watchStopRaw(watcher.handle)
+        {handle: handle:WatchHandle} => watchStopRaw(handle)
     }
 }
 
@@ -364,7 +362,7 @@ export val watch = fn(directory:str, recursive:bool = false, exclude:list<str> =
             add(0)
             val [reply, replied] = replies()
             check("watch " + directory, (wait(watchStartRaw(handle, reply), replied) as [0]|Failure))
-            WatcherSchema {handle: handle, ready: ready}
+            {handle: handle, ready: ready}
         }
         _ => throw Error(type = "native.alloc", msg = "cannot create filesystem watch")
     }

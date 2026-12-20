@@ -3,7 +3,8 @@
 ## Status
 
 Proposed on 2026-12-19, revised the same day after an inventory of what uses
-structs; not implemented. It follows
+structs. Stages 1 and 2 are implemented (see [Staging](#staging)); the rest are
+not. It follows
 [closed record types](2026-12-19-closed-record-types.md), which are
 implemented and which this record assumes: a closed record type `{| ... |}` is
 a map with exactly its listed keys. It is a breaking change and belongs to a
@@ -275,6 +276,38 @@ Each stage keeps `make check` green and is its own commit.
    the checker keep what payload cases use. `cargo +esp check` if `slug-vm`
    changes.
 5. **Migrate** the out-of-repo programs (Crawl, Orble, SSG) and re-release.
+
+### Stage 2 results
+
+Ported in the shipped clutches and the library: the tcp `Listener` and
+`Connection`, the fs `Watcher`, the test runner's `Outcome`, the Markdown
+`Position`, `Span` and `Document`, the Crawl clutch's tables and `ItemCommand`,
+and two clutch tests. What that showed:
+
+- **Handles lose two things.** A closed record with resource fields cannot be
+  matched by its type (`conn: Connection`), so `close` matches the handle's own
+  resource type, `{handle: h:ListenerHandle}`. And a map cannot be a map key,
+  so a `Connection` no longer can be: callers key by a value of their own.
+- **Defaults move to a function.** `Outcome` is built by `makeOutcome(kind, msg
+  = "", ...)`; Markdown's `span` is left out of a literal because it takes `nil`.
+- **A sum type is a tagged union, matched on its tag.** Programs that wrote
+  `struct<Num>|struct<Var>|...` write `{| kind: "num", value: num |}|...` and
+  switch with `match node.kind { "num" => node.value ... }`, which narrows by the
+  tag. A type pattern on a recursive closed type (`n: Num`) is refused as not
+  runtime-checkable, so a per-match deep check cannot happen. A tree literal
+  needs an annotation, `val tree:Node = {...}`, to keep its closed type.
+- **Measured** on scratch copies of the source benchmarks with one release
+  binary, interleaved, nine rounds, output equal in every case. Struct to closed
+  record, data only: `queens-knapsack` 0.98x, `invaders-game` 1.00x,
+  `crawl-game` 0.99x, `crawl-ticks` 1.00x, `crawl-pages` 1.00x. Sum types:
+  `stack-machine` 1.05x and `expression-evaluator` 0.83x with the tag switch;
+  matching record patterns on the tag instead cost 1.06x and 1.20x, so the
+  switch is the form to write. `stack-machine`'s time is in its instruction
+  loop, not its tree.
+- **A checker bug the port found:** a `match` on a recursive union whose members
+  share fields of the union's own type overflowed the stack, whatever the
+  records (also open ones, and in older releases). `type_intersection` now
+  assumes a recursive pair it is already part way through intersects.
 
 ## Not decided
 

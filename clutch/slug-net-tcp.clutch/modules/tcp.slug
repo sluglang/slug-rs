@@ -26,25 +26,22 @@ foreign shutdownWriteRaw = fn(connection:ConnectionHandle):[num, num]
 foreign peerRaw = fn(connection:ConnectionHandle):str
 foreign messageRaw = fn(status:num, detail:num):str
 
-val ListenerSchema = struct { handle: ListenerHandle, ready: source<num> }
-val ConnectionSchema = struct {
-    handle: ConnectionHandle,
-    chunks: source<bytes|num>,
-    writable: source<num>,
-}
-
 // Queued bytes above which `write` waits for the writer to catch up.
 val writeLimit = 262144
 
 /**
  * A listening socket, from `listen`.
  */
-export type Listener = struct<ListenerSchema>
+export type Listener = {| handle: ListenerHandle, ready: source<num> |}
 
 /**
  * A connected socket, from `accept` or `connect`.
  */
-export type Connection = struct<ConnectionSchema>
+export type Connection = {|
+    handle: ConnectionHandle,
+    chunks: source<bytes|num>,
+    writable: source<num>,
+|}
 
 val fail = fn(status:num, detail:num) {
     val type = match status {
@@ -64,7 +61,7 @@ val connection = fn(handle:ConnectionHandle):Connection {
     // One tick is enough to wake a waiting write.
     val [written, writable] = chan<num>(1)
     match startRaw(handle, read, written) {
-        [0, _] => ConnectionSchema {handle: handle, chunks: chunks, writable: writable}
+        [0, _] => {handle: handle, chunks: chunks, writable: writable}
         [status, detail] => {
             closeConnectionRaw(handle)
             fail(status, detail)
@@ -98,7 +95,7 @@ export val listen = fn(host:str, port:num, backlog:num = 128):Listener {
     // Each accepted connection is one tick; at 64 untaken, accepting pauses.
     val [accepted, ready] = chan<num>(64)
     val [status, handle, detail] = listenRaw(host, port, backlog, accepted)
-    ListenerSchema {handle: made(status, handle, detail), ready: ready}
+    {handle: made(status, handle, detail), ready: ready}
 }
 
 /**
@@ -281,11 +278,11 @@ val drain = fn(writable:source<num>) {
  */
 export val close = fn(value:Listener|Connection):nil {
     match value {
-        listener:Listener => closeListenerRaw(listener.handle)
+        {handle: handle:ListenerHandle} => closeListenerRaw(handle)
         // A close of a closed handle does nothing; the writer has stopped.
-        connection:Connection => {
-            closeConnectionRaw(connection.handle)
-            drain(connection.writable)
+        {handle: handle:ConnectionHandle, writable: writable} => {
+            closeConnectionRaw(handle)
+            drain(writable)
         }
     }
 }

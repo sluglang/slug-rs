@@ -419,12 +419,10 @@ export val render = fn(document:Document, options:RenderOptions = {}):str {
 
 // --- Typed documents ----------------------------------------------------------
 
-export type Position = {offset:num, line:num, column:num}
-export type Span = {start:Position, end:Position}
-export type Document = {children:list<Node>, span:Span|nil}
+export type Position = {| offset: num, line: num, column: num |}
+export type Span = {| start: Position, end: Position |}
+export type Document = {| children: list<Node>, span: Span|nil |}
 
-export val Position = struct {offset:num, line:num, column:num}
-export val Span = struct {start:Position, end:Position}
 
 export enum Node {
     Text {text:str, span:Span|nil = nil}
@@ -447,7 +445,6 @@ export enum Node {
     Table {aligns:list<str>, head:list<list<Node>>, rows:list<list<list<Node>>>, span:Span|nil = nil}
 }
 
-export val Document = struct {children:list<Node>, span:Span|nil = nil}
 
 val fail = fn(message:str):never { throw Error(type = "markdown.document", msg = message) }
 val limit = fn(kind:str, max:num):never {
@@ -488,7 +485,7 @@ val checkSpan = fn(span:Span|nil) {
 // The synthetic final newline maps to EOF, not beyond the original source.
 val sourceMap = fn(source:str):{text: str, positions: list<Position>} {
     val go = fn(i:num, line:num, column:num, text:list<str>, positions:list<Position>):{text: str, positions: list<Position>} {
-        val position = Position {offset: i, line: line, column: column}
+        val position = {offset: i, line: line, column: column}
         if (i >= len(source)) {
             val trailing = len(text) > 0 && text[len(text) - 1] == "\n"
             {text: join(if (trailing) { text } else { text :+ "\n" }, ""), positions: if (trailing) { positions :+ position } else { positions + [position, position] }}
@@ -518,7 +515,7 @@ export val parse = fn(source:str, options:DocumentOptions = {}):Document {
     val parsed = parseBlocks(normalized.text, o.maxDepth, true)
     var count = 0
     val tick = fn() { count = count + 1; if (count > o.maxNodes) { limit("nodes", o.maxNodes) } }
-    val spanAt = fn(start:num, end:num):Span { Span {start: normalized.positions[start], end: normalized.positions[end]} }
+    val spanAt = fn(start:num, end:num):Span { {start: normalized.positions[start], end: normalized.positions[end]} }
     val location = fn(raw:{sourceStart: num|nil, sourceEnd: num|nil}):Span|nil {
         match [raw.sourceStart, raw.sourceEnd] {
             [start: num, end: num] => spanAt(start, end)
@@ -594,7 +591,7 @@ export val parse = fn(source:str, options:DocumentOptions = {}):Document {
         }
         go(0, [])
     }
-    Document {children: blocks(parsed.document.children ?? []), span: Span {start: normalized.positions[0], end: normalized.positions[len(normalized.positions) - 1]}}
+    {children: blocks(parsed.document.children ?? []), span: {start: normalized.positions[0], end: normalized.positions[len(normalized.positions) - 1]}}
 }
 
 // Validate categories and budgets while lowering into the renderer's private

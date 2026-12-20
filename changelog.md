@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** the tcp `Listener` and `Connection`, the fs `Watcher`, the test
+  runner's outcomes, the Markdown `Position`, `Span` and `Document`, and the
+  Crawl clutch's tables are closed record types, not structs. A `Connection` is
+  a map, so it cannot be a map key any more: key by an id of your own. Markdown
+  documents are map literals, `{children: [...]}`, with `span` optional, and the
+  `md.Document {...}` constructors are gone.
+- A `match` on a recursive union whose members share fields typed with the
+  union, such as a syntax tree's `{kind: "x", a: Node, b: Node}` and `{kind:
+  "y", a: Node, b: Node}`, overflowed the checker's stack. It no longer does.
 - **Breaking:** `Error` is a closed record type and a function, not a struct.
   The type is `{| type: str, msg: str, code: any|nil, data: any|nil, cause:
   any|nil |}`, so a thrown error is a plain map of those five keys, as the
