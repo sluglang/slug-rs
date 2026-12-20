@@ -258,11 +258,20 @@ impl Type {
     /// naming the first field that does not: `None` when `expected` is not a
     /// record type or this type is not a map, struct, or record.
     pub(in super::super) fn record_mismatch(&self, expected: &Self) -> Option<String> {
+        let expected = expected.unfolded();
+        if let Self::Record {
+            fields,
+            closed: true,
+            ..
+        } = &expected
+        {
+            return self.closed_record_mismatch(fields);
+        }
         let Self::Record {
             fields: expected,
             map: false,
             closed: false,
-        } = expected.unfolded()
+        } = expected
         else {
             return None;
         };
@@ -307,8 +316,47 @@ impl Type {
         })
     }
 
-    /// Whether a value of this type conforms to the record type of
-    /// `expected` fields; with `exact`, to a map literal's record type.
+    /// Why a value of this type does not conform to the closed record type of
+    /// `expected` fields: a key it holds that the type does not list, a field
+    /// it lacks, or a field of the wrong type; or that its keys are not known.
+    fn closed_record_mismatch(&self, expected: &[(String, Self)]) -> Option<String> {
+        match self {
+            Self::Record { fields, .. } if self.is_exact_record() => {
+                if let Some((name, _)) = fields
+                    .iter()
+                    .find(|(name, _)| !expected.iter().any(|(listed, _)| listed == name))
+                {
+                    return Some(format!(
+                        "key `{}` is not listed, and a closed record type lists every key",
+                        record_field_name(name)
+                    ));
+                }
+                expected.iter().find_map(|(name, expected)| {
+                    let shown = record_field_name(name);
+                    match self.record_field(name) {
+                        None => (!Self::Nil.is_assignable_to(expected))
+                            .then(|| format!("field `{shown}` is missing")),
+                        Some(actual) => (!actual.is_assignable_to(expected)).then(|| {
+                            format!("field `{shown}` is {actual}, but must be {expected}")
+                        }),
+                    }
+                })
+            }
+            Self::Record { .. } => Some(
+                "an open record type may hold keys a closed one does not list; \
+                 `as` checks that it holds none"
+                    .to_owned(),
+            ),
+            Self::Map(_) => Some(
+                "a map may hold keys a closed record type does not list; \
+                 `as` checks that it holds none"
+                    .to_owned(),
+            ),
+            Self::Struct(..) => Some("a struct is not a map, so not a closed record".to_owned()),
+            _ => None,
+        }
+    }
+
     /// Whether this type is a map of the key and value types `expected`, or a
     /// record of exact keys that is one.
     fn assignable_to_map(&self, expected: Option<&(Box<Self>, Box<Self>)>) -> bool {
@@ -321,6 +369,9 @@ impl Type {
         }
     }
 
+    /// Whether a value of this type conforms to the record type of
+    /// `expected` fields: a map literal's with `map`, a closed record type
+    /// with `closed`, else an open one.
     pub(super) fn conforms_to_record(
         &self,
         expected: &[(String, Self)],

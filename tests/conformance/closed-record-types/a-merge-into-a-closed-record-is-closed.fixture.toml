@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "{\"name\": \"ada\", \"hp\": 2}\n{\"name\": \"ada\", \"hp\": 3, \"weapon\": \"sword\"}\n{\"name\": \"ada\", \"hp\": \"max\", \"weapon\": \"axe\"}\ncat\n"
+stderr = ""

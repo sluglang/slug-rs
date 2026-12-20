@@ -97,6 +97,10 @@ The rationale is in [Closed record types](../decisions/2026-12-19-closed-record-
   record of `json.Json` fields is `json.Json`, with no cast and no check, which
   an open record type is not.
 - A struct does not conform; it is not a map.
+- A merge into a closed type is closed. Since every key is known, `+` may set
+  a key the type lists or add one it does not, and the result lists the new
+  key; a closed type merged with another, or with a map literal, has the right's
+  fields over the left's. An open record still sets only the fields it lists.
 - A closed type keeps the field types it was written with, as a tag
   `kind: "ok"|"err"`; a map literal's type is widened where it is inferred.
 

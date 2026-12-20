@@ -11,7 +11,8 @@
   same fields. It is checked at run time where an open record is, and a map with
   another key fails `as` and an entry check, naming the key; a struct is not a
   closed record. Types print as `{| ... |}` when they are a literal's or a
-  closed record's. The diagnostic that told a literal from an open record type
+  closed record's. A merge into a closed record is closed: `+` sets a listed key
+  or adds one, as every key is known. The diagnostic that told a literal from an open record type
   that printed alike is gone, as they no longer print alike.
 - A generic function literal inside another generic function can name the
   outer function's type parameters: `fn<A>(a:A) { fn<B>(b:B):A { a } }` was

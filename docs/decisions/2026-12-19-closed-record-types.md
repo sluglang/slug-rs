@@ -82,8 +82,8 @@ covariant fields, is as in [Record Types](../language/record-types.md).
   closed one, so `val d:Dep = {name: "a", version: "1"}` has the type `Dep`
   and not an open record. Where an annotation is open, nothing changes.
 - **A merge** of closed types is closed: `{| a: num |} + {b: str}` is
-  `{| a: num, b: str |}`, and setting a listed field keeps the type. An open
-  operand makes the result open, as now.
+  `{| a: num, b: str |}`, and setting a listed field keeps the type. Merging
+  with an open record type is refused, as an open type with another is.
 
 ### Run time
 
@@ -157,7 +157,9 @@ pattern, `{|name: "Slug"|}`, is the value-level form of the same idea.
    keeping its closed type under a closed annotation.
 3. Run time: the key-set test in entry checks and `as`, with the extra key
    named in the error; the lowering and the VM's record check.
-4. Merge of closed types, and the diagnostics' wording.
+4. Merge of closed types, and the diagnostics' wording: a closed mismatch
+   names the key that is not listed, the field that is missing, or that an
+   open record, a map or a struct may hold or be something else.
 5. `slug.fmt.json` and the sqlite README: say what a closed row type is for.
 
 Each stage is a pull request with its own tests; a stage that finds a rule

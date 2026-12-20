@@ -127,3 +127,66 @@ fn a_closed_type_keeps_its_declared_field_types() {
         "expected {| kind: \"err\"|\"ok\" |}",
     );
 }
+
+#[test]
+fn a_merge_into_a_closed_type_is_closed() {
+    compiles(concat!(
+        "type Hero = {| name: str, hp: num |}\n",
+        "val hero:Hero = {name: \"ada\", hp: 3}\n",
+        // Setting a listed field keeps the type.
+        "val hurt:Hero = hero + {hp: 2}\n",
+        // The keys are all known, so a merge may add one.
+        "type Armed = {| name: str, hp: num, weapon: str |}\n",
+        "val armed:Armed = hero + {weapon: \"sword\"}\n",
+        // Another closed type merges in, its fields over the left's.
+        "type Gear = {| weapon: str, hp: str |}\n",
+        "val gear:Gear = {weapon: \"axe\", hp: \"max\"}\n",
+        "val geared:{| name: str, hp: str, weapon: str |} = hero + gear\n",
+        // A literal on the left takes a closed type on the right too.
+        "val extra:{| weapon: str |} = {weapon: \"y\"}\n",
+        "val named:{| name: str, weapon: str |} = {name: \"x\"} + extra\n",
+    ));
+    // The result is a map of its fields' types, as any closed type is.
+    compiles(concat!(
+        "type Hero = {| name: str |}\n",
+        "val hero:Hero = {name: \"ada\"}\n",
+        "val keyed:map<str, str> = hero + {title: \"dame\"}\n",
+    ));
+    // An open record still sets only the fields it lists.
+    refuses(
+        "type Hero = {name: str}\nval hero:Hero = {name: \"a\"}\nval armed = hero + {weapon: \"s\"}\n",
+        "which has no field `weapon`",
+    );
+}
+
+#[test]
+fn a_closed_mismatch_says_what_the_closed_type_lists() {
+    for (source, reason) in [
+        (
+            "type D = {| name: str |}\nval o:{name: str} = {name: \"a\"}\nval d:D = o\n",
+            "an open record type may hold keys a closed one does not list; `as` checks that it holds none",
+        ),
+        (
+            "type D = {| name: str |}\nval m:map<str, str> = {name: \"a\"}\nval d:D = m\n",
+            "a map may hold keys a closed record type does not list",
+        ),
+        (
+            "type D = {| name: str |}\nval d:D = {name: \"a\", x: 1}\n",
+            "key `x` is not listed, and a closed record type lists every key",
+        ),
+        (
+            "type D = {| name: str, v: str |}\nval d:D = {name: \"a\"}\n",
+            "field `v` is missing",
+        ),
+        (
+            "type D = {| name: str |}\nval d:D = {name: 1}\n",
+            "field `name` is num, but must be str",
+        ),
+        (
+            "type D = {| name: str |}\nval P = struct { name: str }\nval d:D = P {name: \"a\"}\n",
+            "a struct is not a map, so not a closed record",
+        ),
+    ] {
+        refuses(source, reason);
+    }
+}
