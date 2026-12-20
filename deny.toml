@@ -1,5 +1,6 @@
 # What `cargo deny` checks: `make deny` locally, `.github/workflows/deny.yml`
-# in CI. It reads both workspaces' lockfiles, this one and the firmware's.
+# in CI. It reads three lockfiles: this workspace's, the firmware's, and the
+# Argon2 crate's in clutch/slug-crypto.clutch/native/argon2-rs.
 #
 # Licences and duplicate crates are not checked yet. Neither is the C code
 # the clutches vendor (raylib, miniaudio, secp256k1) nor the system SQLite:
