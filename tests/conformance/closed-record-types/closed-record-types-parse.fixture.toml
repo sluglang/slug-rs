@@ -1,0 +1,4 @@
+schema = 1
+outcome = "success"
+stdout = "slug 7 1 x 2\n"
+stderr = ""

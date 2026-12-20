@@ -26,14 +26,24 @@ impl Parser {
         annotation
     }
 
-    /// A record type after its `{`: fields `name: Type`, named by
-    /// identifiers or string literals, separated by commas or newlines.
-    pub(super) fn record_type(&mut self, open: &Token) -> Result<TypeAnnotation, SourceError> {
+    /// A record type after its `{`, or after its `{|` when `closed`: fields
+    /// `name: Type`, named by identifiers or string literals, separated by
+    /// commas or newlines.
+    pub(super) fn record_type(
+        &mut self,
+        open: &Token,
+        closed: bool,
+    ) -> Result<TypeAnnotation, SourceError> {
+        let (end, end_text) = if closed {
+            (TokenKind::RExactMap, "expected |} in closed record type")
+        } else {
+            (TokenKind::RBrace, "expected } in record type")
+        };
         let mut fields: Vec<(String, TypeAnnotation)> = Vec::new();
         self.separators();
-        while !self.matches(&TokenKind::RBrace) {
+        while !self.matches(&end) {
             if self.matches(&TokenKind::End) {
-                return Err(self.expected_token(&TokenKind::RBrace, "expected } in record type"));
+                return Err(self.expected_token(&end, end_text));
             }
             let token = self.next();
             let name = match &token.kind {
@@ -69,7 +79,11 @@ impl Parser {
             if self.matches(&TokenKind::Comma) {
                 self.next();
                 self.separators();
-            } else if !newline && !self.matches(&TokenKind::RBrace) {
+            } else if !newline && !self.matches(&end) {
+                // The wrong closing delimiter is that, not a missing comma.
+                if self.matches(&TokenKind::RBrace) || self.matches(&TokenKind::RExactMap) {
+                    return Err(self.expected_token(&end, end_text));
+                }
                 return Err(SourceError::at_token(
                     SourceErrorCode::ExpectedSyntax,
                     "expected comma or newline between record fields",
@@ -86,7 +100,7 @@ impl Parser {
             .with_end(self.peek().end));
         }
         self.next();
-        Ok(TypeAnnotation::Record(fields))
+        Ok(TypeAnnotation::Record { fields, closed })
     }
 
     pub(super) fn type_term(&mut self) -> Result<TypeAnnotation, SourceError> {
@@ -133,7 +147,8 @@ impl Parser {
                     return Ok(TypeAnnotation::Tuple(elements));
                 }
                 TokenKind::Nil => TypeAnnotation::Name("nil".into()),
-                TokenKind::LBrace => return self.record_type(&token),
+                TokenKind::LBrace => return self.record_type(&token, false),
+                TokenKind::LExactMap => return self.record_type(&token, true),
                 // A whole number is the type of that one number.
                 TokenKind::Int(value) => TypeAnnotation::Number(value),
                 TokenKind::Minus if matches!(self.kind(), TokenKind::Int(_)) => {

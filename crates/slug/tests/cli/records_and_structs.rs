@@ -113,6 +113,16 @@ fn record_type_mismatches_name_the_field() {
         ),
         ("type Bad = {}", "a record type needs at least one field"),
         ("type Bad = {a: num, a: str}", "duplicate record field `a`"),
+        ("type Bad = {| |}", "a record type needs at least one field"),
+        (
+            "type Bad = {| a: num, a: str |}",
+            "duplicate record field `a`",
+        ),
+        ("type Bad = {| a: num", "expected |} in closed record type"),
+        (
+            "type Bad = {| a: num }",
+            "expected |} in closed record type",
+        ),
         (
             "val k = fn(v:struct<Pet>):str match { r: {name: num} => \"n\"; _ => \"p\" }",
             "match case cannot match remaining type struct<Pet>",

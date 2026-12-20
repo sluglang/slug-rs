@@ -503,8 +503,12 @@ pub(super) enum TypeAnnotation {
         parameters: Vec<TypeAnnotation>,
         result: Box<TypeAnnotation>,
     },
-    /// `{name: str, hp: num}`: fields in source order.
-    Record(Vec<(String, TypeAnnotation)>),
+    /// `{name: str, hp: num}`: fields in source order. `closed` is the
+    /// `{| name: str, hp: num |}` form, which lists every key.
+    Record {
+        fields: Vec<(String, TypeAnnotation)>,
+        closed: bool,
+    },
     /// `"potion"`: the type of the one string `potion`.
     Literal(String),
     /// A whole number as a type: the type of that one number.
@@ -565,14 +569,18 @@ impl TypeAnnotation {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Record(fields) => format!(
-                "{{{}}}",
-                fields
+            Self::Record { fields, closed } => {
+                let fields = fields
                     .iter()
                     .map(|(name, annotation)| format!("{name}: {}", annotation.text()))
                     .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+                    .join(", ");
+                if *closed {
+                    format!("{{| {fields} |}}")
+                } else {
+                    format!("{{{fields}}}")
+                }
+            }
             Self::Union(members) => {
                 let last = members.len().saturating_sub(1);
                 members

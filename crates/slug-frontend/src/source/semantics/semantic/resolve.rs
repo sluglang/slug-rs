@@ -118,7 +118,9 @@ pub(in super::super) fn resolve_annotation(
             .map(|member| resolve_annotation(member, type_parameters, span))
             .collect::<Result<Vec<_>, _>>()
             .map(Type::union),
-        TypeAnnotation::Record(fields) => fields
+        // Stage 1 of closed records: a closed type is checked as an open one
+        // of the same fields until its own rules land.
+        TypeAnnotation::Record { fields, .. } => fields
             .iter()
             .map(|(name, annotation)| {
                 Ok((
@@ -201,7 +203,7 @@ pub(super) fn reject_alias_applications(
                     reject_alias_applications(element, span, environment)?;
                 }
             }
-            TypeAnnotation::Record(fields) => {
+            TypeAnnotation::Record { fields, .. } => {
                 for (_, annotation) in fields {
                     reject_alias_applications(annotation, span, environment)?;
                 }

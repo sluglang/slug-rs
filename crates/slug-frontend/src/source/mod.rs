@@ -823,13 +823,17 @@ fn annotation_text(annotation: &ast::TypeAnnotation) -> String {
             join(parameters),
             annotation_text(result)
         ),
-        ast::TypeAnnotation::Record(fields) => {
+        ast::TypeAnnotation::Record { fields, closed } => {
             let mut fields = fields
                 .iter()
                 .map(|(name, annotation)| format!("{name}:{}", annotation_text(annotation)))
                 .collect::<Vec<_>>();
             fields.sort();
-            format!("{{{}}}", fields.join(","))
+            if *closed {
+                format!("{{|{}|}}", fields.join(","))
+            } else {
+                format!("{{{}}}", fields.join(","))
+            }
         }
         ast::TypeAnnotation::Union(members) => {
             let mut members = members.iter().map(annotation_text).collect::<Vec<_>>();
