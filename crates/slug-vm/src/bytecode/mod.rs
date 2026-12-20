@@ -14,8 +14,8 @@ pub use chunk::Chunk;
 pub use metadata::{
     CallableIdentity, Capture, CaptureDetail, CaptureListId, Constant, ForeignResourceSignature,
     ForeignResultCheck, GlobalNameId, MatchMapKey, MatchPattern, MatchPatternId, MatchRest,
-    MatchType, ModuleDeclaration, ModuleTag, ParameterSignature, SchemaField, SchemaFieldsId,
-    SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
+    MatchType, ModuleDeclaration, ModuleTag, ParameterSignature, SchemaField, SchemaFields,
+    SchemaFieldsId, SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
 };
 pub use op::{
     BinaryOperator, CallArgumentKind, DeferMode, GlobalUpdate, Instruction, Op, ReadSource,

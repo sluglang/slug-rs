@@ -54,6 +54,9 @@ pub struct StructSchema {
     /// source position, which an annotation check of `struct<S>` compares,
     /// as the checker identifies a schema by its declaration.
     pub(crate) declared_at: Option<crate::SourceSpan>,
+    /// For an enum's payload case, its name: the enum's cases share where
+    /// they were declared.
+    pub(crate) case: Option<Rc<str>>,
 }
 
 impl StructSchema {

@@ -262,6 +262,7 @@ pub(super) fn declare_enum(
     if let Some(module) = module_name {
         identity.set_runtime_module(module.into());
     }
+    identity.set_position(expression.span.line, expression.span.column);
     let mut binding = SemanticBinding::value(Type::Map(None));
     for case in cases {
         binding.members.insert(

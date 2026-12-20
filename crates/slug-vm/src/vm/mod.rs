@@ -2413,9 +2413,10 @@ impl Vm {
     #[cold]
     #[inline(never)]
     fn struct_schema(&mut self, program: &Program, id: SchemaFieldsId) -> VmResult<()> {
-        let fields = program
+        let layout = program
             .schema_fields(id)
             .expect("validated schema field metadata");
+        let fields = &layout.fields;
         let default_count = fields.iter().filter(|field| field.has_default).count();
         let defaults = self.pop_values(default_count)?;
         let mut defaults = defaults.into_iter();
@@ -2446,6 +2447,7 @@ impl Vm {
             .push(Value::StructSchema(Rc::new(crate::StructSchema {
                 fields: schema_fields,
                 declared_at: self.active_span().cloned(),
+                case: layout.case.as_deref().map(Rc::from),
             })));
         Ok(())
     }

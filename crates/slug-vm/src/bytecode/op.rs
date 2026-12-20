@@ -69,7 +69,10 @@ pub enum Op {
     ListSpread(Vec<bool>),
     ListSpreadPooled(ListSpreadId),
     Map(usize),
-    StructSchema(Vec<SchemaField>),
+    StructSchema {
+        case: Option<String>,
+        fields: Vec<SchemaField>,
+    },
     StructSchemaPooled(SchemaFieldsId),
     Struct(Vec<String>),
     StructPooled(StructFieldsId),

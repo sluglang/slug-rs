@@ -326,12 +326,15 @@ tests found:
   no type yet and is left to the run.
 - **A payload default cannot name a module `var`:** payload cases are declared
   before module values, so `sequence = { count = count + 1 }` is `untyped_value`.
-- **A payload case's type name is not module-qualified** in a cross-module
-  mismatch: `expected SchemaKind.Schema, got SchemaKind.Schema` where the
-  struct form said `b.Schema`, `a.Schema`.
-- **An alias of a private enum's case does not check at an `as`** in another
-  module (`export type Pet = PetKind.Pet` then `x as pets.Pet`); naming the
-  exported enum's case directly does. The struct form checked both. Open.
+- **A payload case had no run-time identity of its own,** so an annotation
+  check named it by a path the importer could reach, and an alias of a private
+  enum's case (`export type Pet = PetKind.Pet`) degraded to "any struct". A
+  payload schema now records its case name beside the enum's declaration
+  position, and `DeclaredStruct` matches both, as it did a struct's position.
+  `.cslug` format version 4 carries the case. Cases of one enum share a
+  position, so the name tells them apart.
+- **A cross-module mismatch names the module** when both sides spell alike:
+  `expected b.SchemaKind.Schema, got a.SchemaKind.Schema`.
 
 ## Not decided
 

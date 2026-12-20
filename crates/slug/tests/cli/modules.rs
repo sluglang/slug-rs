@@ -1763,8 +1763,10 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
     fs::create_dir_all(&root).expect("create fixture");
     fs::write(
         root.join("pets.slug"),
-        "export enum PetSchemaKind { PetSchema { name: str } }\n\
-         export val make = fn(name:str):PetSchemaKind.PetSchema { PetSchemaKind.PetSchema { name: name } }\n",
+        "enum PetSchemaKind { PetSchema { name: str }, Other { name: str } }\n\
+         export type Pet = PetSchemaKind.PetSchema\n\
+         export val make = fn(name:str):Pet { PetSchemaKind.PetSchema { name: name } }\n\
+         export val sibling = fn(name:str):any|nil { PetSchemaKind.Other { name: name } }\n",
     )
     .expect("write pets");
     let path = root.join("main.slug");
@@ -1773,9 +1775,15 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
         "val pets = import(\"pets\")\n\
          val dynamic = fn(x:any|nil):any|nil { x }\n\
          enum OtherKind { Other { name: str } }\n\
-         val named = fn(p:pets.PetSchemaKind.PetSchema):str { p.name }\n\
-         println(named(dynamic(pets.make(\"Rex\")) as pets.PetSchemaKind.PetSchema))\n\
-         named(dynamic(OtherKind.Other { name: \"fake\" }) as pets.PetSchemaKind.PetSchema)\n",
+         val named = fn(p:pets.Pet):str { p.name }\n\
+         val failed = fn(v:any|nil):bool {\n\
+           defer onerror(e) { return true }\n\
+           named(v as pets.Pet)\n\
+           false\n\
+         }\n\
+         println(named(dynamic(pets.make(\"Rex\")) as pets.Pet))\n\
+         println(failed(pets.sibling(\"x\")))\n\
+         named(dynamic(OtherKind.Other { name: \"fake\" }) as pets.Pet)\n",
     )
     .expect("write program");
     let artifact = path.with_extension("cslug");
@@ -1798,10 +1806,10 @@ fn an_annotation_checks_a_schema_private_to_another_module_by_its_declaration() 
         .expect("run artifact");
     fs::remove_dir_all(&root).expect("remove fixture");
     for output in [source, compiled] {
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "Rex\n");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "Rex\ntrue\n");
         assert!(
             String::from_utf8_lossy(&output.stderr)
-                .contains("expected pets.PetSchemaKind.PetSchema, got struct"),
+                .contains("expected PetSchemaKind.PetSchema, got struct"),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );

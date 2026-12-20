@@ -462,7 +462,7 @@ impl Program {
             | Op::SetGlobal(_)
             | Op::CallGlobal { .. }
             | Op::MakeClosure { .. }
-            | Op::StructSchema(_)
+            | Op::StructSchema { .. }
             | Op::Struct(_)
             | Op::StructCopy(_)
             | Op::UpdateGlobal { .. }
@@ -871,12 +871,13 @@ impl Program {
                 1,
             ),
             Op::Map(count) => (count.saturating_mul(2), 1),
-            Op::StructSchema(fields) => {
+            Op::StructSchema { fields, .. } => {
                 (fields.iter().filter(|field| field.has_default).count(), 1)
             }
             Op::StructSchemaPooled(id) => (
                 self.schema_fields(*id)
                     .expect("validated schema field metadata")
+                    .fields
                     .iter()
                     .filter(|field| field.has_default)
                     .count(),

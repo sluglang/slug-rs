@@ -10,7 +10,11 @@
   defaults filled in; one for `struct<S>` writes `S`. A generic schema, or a
   default computed at run time, is explained without a fix. Enum cases with
   payloads are unchanged. A payload field's default is now checked against its
-  annotation. The builtin `schema` type is gone.
+  annotation. The builtin `schema` type is gone. A payload case now has a
+  run-time identity of its own, so `x as pets.Pet` checks an alias of a private
+  enum's case, and a mismatch between modules names them: `expected
+  b.SchemaKind.Schema, got a.SchemaKind.Schema`. The `.cslug` format version
+  is 4.
 - **Breaking:** the tcp `Listener` and `Connection`, the fs `Watcher`, the test
   runner's outcomes, the Markdown `Position`, `Span` and `Document`, and the
   Crawl clutch's tables are closed record types, not structs. A `Connection` is

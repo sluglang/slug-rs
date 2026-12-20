@@ -229,7 +229,7 @@ fn nominal_types_remain_distinct_between_modules() {
         ),
         (
             "val a = import(\"a\")\nval b = import(\"b\")\nb.acceptSchema(a.SchemaKind.Schema { value: 1 })\n",
-            "expected SchemaKind.Schema, got SchemaKind.Schema",
+            "expected b.SchemaKind.Schema, got a.SchemaKind.Schema",
         ),
     ] {
         let error = loader

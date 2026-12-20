@@ -327,11 +327,14 @@ fn pipes_values_through_private_call_bytecode() {
 fn matches_structs_through_private_pattern_bytecode() {
     let mut main = Chunk::new("main", 0);
     let name = main.constant(Value::string("Slug"));
-    main.emit(Op::StructSchema(vec![SchemaField {
-        name: "name".into(),
-        has_default: false,
-        check: None,
-    }]))
+    main.emit(Op::StructSchema {
+        case: None,
+        fields: vec![SchemaField {
+            name: "name".into(),
+            has_default: false,
+            check: None,
+        }],
+    })
     .emit(Op::DefineGlobal("User".into()))
     .emit(Op::GetGlobal("User".into()))
     .emit(Op::Constant(name))
@@ -363,16 +366,19 @@ fn matches_structs_through_private_pattern_bytecode() {
 #[test]
 fn matches_schema_values_through_private_pattern_bytecode() {
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::StructSchema(vec![]))
-        .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Constrained {
-                pattern: Box::new(slug_vm::MatchPattern::Wildcard),
-                constraint: slug_vm::MatchType::Schema,
-            },
-            bindings: 0,
-            operands: 0,
-        })
-        .emit(Op::Return);
+    main.emit(Op::StructSchema {
+        case: None,
+        fields: vec![],
+    })
+    .emit(Op::TryMatch {
+        pattern: slug_vm::MatchPattern::Constrained {
+            pattern: Box::new(slug_vm::MatchPattern::Wildcard),
+            constraint: slug_vm::MatchType::Schema,
+        },
+        bindings: 0,
+        operands: 0,
+    })
+    .emit(Op::Return);
 
     assert_eq!(
         Vm::new().run(&program_with_main(main), 0).unwrap(),

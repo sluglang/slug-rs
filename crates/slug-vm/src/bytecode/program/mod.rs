@@ -17,7 +17,7 @@ use super::chunk::{Chunk, CompiledChunk, PackedInstruction};
 use super::liveness;
 use super::metadata::{
     CallArgumentsId, Capture, CaptureListId, Constant, GlobalNameId, InterpolationId, ListSpreadId,
-    MatchPattern, MatchPatternId, ModuleDeclaration, ParameterSignature, SchemaField,
+    MatchPattern, MatchPatternId, ModuleDeclaration, ParameterSignature, SchemaFields,
     SchemaFieldsId, SelectCase, SelectCasesId, SelectedCallId, SourceId, SourceSpan, SpanId,
     StructFieldsId,
 };
@@ -49,7 +49,7 @@ pub struct Program {
     span_ids: HashMap<SourceSpan, SpanId>,
     global_names: Vec<String>,
     capture_lists: Vec<Vec<Capture>>,
-    schema_fields: Vec<Vec<SchemaField>>,
+    schema_fields: Vec<SchemaFields>,
     struct_fields: Vec<Vec<String>>,
     match_patterns: Vec<MatchPattern>,
     interpolations: Vec<Vec<String>>,
@@ -133,7 +133,7 @@ impl Program {
         spans: Vec<SourceSpan>,
         global_names: Vec<String>,
         capture_lists: Vec<Vec<Capture>>,
-        schema_fields: Vec<Vec<SchemaField>>,
+        schema_fields: Vec<SchemaFields>,
         struct_fields: Vec<Vec<String>>,
         match_patterns: Vec<MatchPattern>,
         interpolations: Vec<Vec<String>>,
@@ -235,7 +235,7 @@ impl Program {
         &[SourceSpan],
         &[String],
         &[Vec<Capture>],
-        &[Vec<SchemaField>],
+        &[SchemaFields],
         &[Vec<String>],
         &[MatchPattern],
         &[Vec<String>],
@@ -429,7 +429,7 @@ impl Program {
             * mem::size_of::<CallableIdentity>()
             + self.global_names.capacity() * mem::size_of::<String>()
             + self.capture_lists.capacity() * mem::size_of::<Vec<Capture>>()
-            + self.schema_fields.capacity() * mem::size_of::<Vec<SchemaField>>()
+            + self.schema_fields.capacity() * mem::size_of::<SchemaFields>()
             + self.struct_fields.capacity() * mem::size_of::<Vec<String>>()
             + self.match_patterns.capacity() * mem::size_of::<MatchPattern>()
             + self.interpolations.capacity() * mem::size_of::<Vec<String>>()
@@ -545,8 +545,8 @@ impl Program {
         self.capture_lists.get(id.index()).map(Vec::as_slice)
     }
 
-    pub(crate) fn schema_fields(&self, id: SchemaFieldsId) -> Option<&[SchemaField]> {
-        self.schema_fields.get(id.index()).map(Vec::as_slice)
+    pub(crate) fn schema_fields(&self, id: SchemaFieldsId) -> Option<&SchemaFields> {
+        self.schema_fields.get(id.index())
     }
 
     pub(crate) fn struct_fields(&self, id: StructFieldsId) -> Option<&[String]> {
@@ -612,8 +612,11 @@ impl Program {
                 chunk: *chunk,
                 captures: self.push_capture_list(mem::take(captures)),
             }),
-            Op::StructSchema(fields) => Some(Op::StructSchemaPooled(
-                self.push_schema_fields(mem::take(fields)),
+            Op::StructSchema { case, fields } => Some(Op::StructSchemaPooled(
+                self.push_schema_fields(SchemaFields {
+                    case: case.take(),
+                    fields: mem::take(fields),
+                }),
             )),
             Op::Struct(fields) => {
                 Some(Op::StructPooled(self.push_struct_fields(mem::take(fields))))
@@ -717,7 +720,7 @@ impl Program {
         id
     }
 
-    fn push_schema_fields(&mut self, fields: Vec<SchemaField>) -> SchemaFieldsId {
+    fn push_schema_fields(&mut self, fields: SchemaFields) -> SchemaFieldsId {
         let id = SchemaFieldsId(
             u32::try_from(self.schema_fields.len())
                 .expect("private program has too many schema field lists"),
