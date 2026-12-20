@@ -275,17 +275,19 @@ val theRealCurlSendsHeadersAndReadsTheResponses = fn() {
             val plain = {protocols: ["http"]}
             val results = nursery {
                 val server = spawn { process.run(["python3", "-c", SERVER_FOR, port, "9"], {directory: directory, timeoutMs: 20000}) }
-                val ready = fn(n:num):bool {
-                    if (n == 0) { return false }
-                    match fetch.head(url + "/hello.txt", plain) {
-                        {value}: Result.Ok => true
-                        _ => {
+                // Gets until the server answers, which is its first request, and
+                // says what the last try got if it never does.
+                val ready = fn(n:num, last:str):str {
+                    if (n == 0) { return last }
+                    match fetch.get(url + "/hello.txt", {protocols: ["http"], connectTimeoutMs: 2000}) {
+                        {value}: Result.Ok => ""
+                        {error}: Result.Error => {
                             python("import time;time.sleep(0.1)")
-                            recur(n - 1)
+                            recur(n - 1, "${error}")
                         }
                     }
                 }
-                assertTrue(ready(100))
+                assertEqual(ready(100, "no try"), "")
                 [
                     fetch.get(url + "/hello.txt", {protocols: ["http"], headers: {"X-Test": "1"}}),
                     fetch.head(url + "/hello.txt", plain),
