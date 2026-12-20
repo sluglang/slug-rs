@@ -260,9 +260,14 @@ fn names_another(argument: &str) -> Result<bool, String> {
 ///
 /// # Errors
 ///
+/// A clutch the project already pins, under any label, is reported and left as
+/// it is.
+///
+/// # Errors
+///
 /// Returns a message when not in a project, the name is not in the catalogue,
-/// the archive cannot be read or is not a clutch, the label or archive is
-/// already a dependency, or the closure would conflict; `project.toml` is left
+/// the archive cannot be read or is not a clutch, the label already names
+/// another dependency, or the closure would conflict; `project.toml` is left
 /// alone then.
 fn add(source: &str, label: Option<&str>, used: &mut Used) -> Result<String, String> {
     let root = project_root()?;
@@ -284,8 +289,8 @@ fn add(source: &str, label: Option<&str>, used: &mut Used) -> Result<String, Str
             .pinned()
             .is_some_and(|_| other.id(existing) == declared.id(&label))
     }) {
-        return Err(format!(
-            "{} is already a dependency, as `{existing}`",
+        return Ok(format!(
+            "{} is already a dependency, as `{existing}`; not added",
             info.name
         ));
     }
