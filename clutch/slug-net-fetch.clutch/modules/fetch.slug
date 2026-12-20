@@ -4,8 +4,8 @@
  * The clutch's docs/ describes it in full.
  */
 
-val {Result} = import("slug.std")
-val {fromBytes, trim, join, toInt} = import("slug.string")
+val {Result, filter, contains} = import("slug.std")
+val {fromBytes, trim, join, toInt, split, lower, indexOf, endsWith, contains: textHas, isDigit, isLetter, chr, chars} = import("slug.string")
 val {run, RunError} = import("slug.os.process")
 
 /**
@@ -23,7 +23,7 @@ export enum FetchError {
 }
 
 /**
- * What `fetch` may be told, each optional, as `fetch` describes.
+ * What a request may be told, each optional, as `fetch` describes.
  */
 export type Options = {
     protocols: list<str>|nil,
@@ -32,7 +32,14 @@ export type Options = {
     connectTimeoutMs: num|nil,
     timeoutMs: num|nil,
     curl: str|nil,
+    headers: map<str, str>|nil,
 }
+
+/**
+ * What a request got: the server's status, whatever it was, its headers with
+ * lowercased names and each value of a repeated one in order, and the body.
+ */
+export type Response = {| status: num, headers: map<str, list<str>>, body: bytes |}
 
 val DEFAULT_MAX_BYTES = 16777216
 val DEFAULT_REDIRECTS = 10
@@ -60,16 +67,152 @@ val allowed = fn(protocols:list<str>):bool {
     ok(0)
 }
 
-// The status code `curl` wrote last on its standard error, and what it said
-// before it. A code of 0 means it wrote none.
-val parseStderr = fn(stderr:bytes):[num, str] {
+// Headers `curl` frames itself, which a caller cannot set.
+val FRAMING = ["host", "content-length", "transfer-encoding", "connection"]
+val TOKEN_SYMBOLS = "!#$%&'*+-.^_`|~"
+
+val isToken = fn(name:str):bool {
+    if (len(name) == 0) { return false }
+    val letters = chars(name)
+    val ok = fn(i:num):bool {
+        if (i == len(letters)) { return true }
+        if (!isLetter(letters[i]) && !isDigit(letters[i]) && !textHas(TOKEN_SYMBOLS, letters[i])) { return false }
+        recur(i + 1)
+    }
+    ok(0)
+}
+
+val argumentError = fn(message:str):never {
+    throw Error(type = "fetch.argument", msg = message)
+}
+
+// The `--header` arguments for `headers`, each one argument, so no value can
+// add an option. Throws for a name that is not a token, a value that holds a
+// line break or NUL, and a header `curl` frames itself.
+val headerArguments = fn(headers:map<str, str>):list<str> {
+    val names = keys(headers)
+    val build = fn(i:num, found:list<str>):list<str> {
+        if (i == len(names)) { return found }
+        val name = names[i]
+        val value = headers[name] ?? ""
+        if (!isToken(name)) { argumentError("header name `" + name + "` is not a token") }
+        if (contains(FRAMING, lower(name))) { argumentError("header `" + name + "` is set by curl, not by the caller") }
+        if (textHas(value, "\r") || textHas(value, "\n") || textHas(value, chr(0))) {
+            argumentError("header `" + name + "` has a line break or NUL in its value")
+        }
+        recur(i + 1, found + ["--header", name + ": " + value])
+    }
+    build(0, [])
+}
+
+// Text from bytes that may not be UTF-8: empty where they are not.
+val decode = fn(data:bytes):str {
+    defer onerror(e) { return "" }
+    fromBytes(data)
+}
+
+// `curl`'s standard error: the status code it wrote last, the size of the
+// headers before it when it wrote one on a line of its own (`N CCC`), and what
+// it said before that. A code of 0 means it wrote none.
+val parseStderr = fn(stderr:bytes):[num, num, str] {
     val text = fromBytes(stderr)
     val size = len(text)
-    if (size < 3) { return [0, trim(text)] }
+    if (size < 3) { return [0, 0, trim(text)] }
     val code = toInt(text[size - 3:size])
     match code {
-        known:num => [known, trim(text[0:size - 3])]
-        _ => [0, trim(text)]
+        known:num => {
+            val before = text[0:size - 3]
+            if (!endsWith(before, " ")) { return [known, 0, trim(before)] }
+            val lines = split(before[0:len(before) - 1], "\n")
+            val last = lines[len(lines) - 1]
+            [known, toInt(last) ?? 0, trim(join(lines[0:len(lines) - 1], "\n"))]
+        }
+        _ => [0, 0, trim(text)]
+    }
+}
+
+// The headers of the last response in `text`, which holds one block for each
+// response `curl` met, each ended by a blank line.
+val parseHeaders = fn(text:str):map<str, list<str>> {
+    val blocks = split(text, "\r\n\r\n")
+    val present = blocks /> filter(fn(block) { len(trim(block)) > 0 })
+    if (len(present) == 0) { return {} }
+    val lines = split(present[len(present) - 1], "\r\n")
+    val add = fn(i:num, found:map<str, list<str>>):map<str, list<str>> {
+        if (i >= len(lines)) { return found }
+        val line = lines[i]
+        match indexOf(line, ":") {
+            colon:num if colon > 0 => {
+                val name = lower(trim(line[0:colon]))
+                val value = trim(line[colon + 1:])
+                recur(i + 1, found + {[name]: (found[name] ?? []) :+ value})
+            }
+            _ => recur(i + 1, found)
+        }
+    }
+    add(1, {})
+}
+
+// What a request for `method` got, whatever its status, or why it got nothing.
+// `structured` asks for the headers; `fetch` does not, so its `curl` command
+// is as it was.
+val perform = fn(method:str, url:str, body:bytes|str|nil, options:Options, structured:bool):Result<Response, FetchError> {
+    val protocols = options.protocols ?? ["https"]
+    if (!allowed(protocols)) {
+        throw Error(type = "fetch.argument", msg = "protocols may hold only \"https\" and \"http\"")
+    }
+    val headers = options.headers ?? {}
+    val sends = len(headers) > 0 || body != nil
+    val limit = options.maxBytes ?? DEFAULT_MAX_BYTES
+    val connect = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
+    val timeout = options.timeoutMs
+    // A request that sends something does not follow a redirect unless asked:
+    // `curl` would send each header to every host the chain visits.
+    val redirects = options.maxRedirects ?? (if (sends) { 0 } else { DEFAULT_REDIRECTS })
+    val list = "=" + join(protocols, ",")
+    val argv = [
+        options.curl ?? "curl",
+        "--disable", "--silent", "--show-error",
+        "--proto", list,
+        "--connect-timeout", seconds(connect),
+        "--speed-limit", "1024", "--speed-time", "30",
+        "--max-filesize", "" + limit,
+        "--write-out", if (structured) { "%{stderr}\n%{size_header} %{http_code}" } else { "%{stderr}%{http_code}" },
+    ] + (if (redirects > 0) { ["--location", "--proto-redir", list, "--max-redirs", "" + redirects] } else { [] })
+      + (match method { "GET" => []; "HEAD" => ["--head"]; other => ["--request", other] })
+      + (if (structured && method != "HEAD") { ["--dump-header", "-"] } else { [] })
+      + (if (body != nil) { ["--data-binary", "@-", "--header", "Expect:"] } else { [] })
+      + headerArguments(headers)
+      + (match timeout { ms:num => ["--max-time", seconds(ms)]; _ => [] }) + ["--url", url]
+    // The transfer's own limits come first; `run`'s stand behind them.
+    val ran = run(argv, {
+        input: body,
+        timeoutMs: match timeout { ms:num => ms + 1000; _ => 0 },
+        maxBytes: limit,
+    })
+    match ran {
+        {error}: Result.Error => match error {
+            _: RunError.NotFound => Result.Error {error: FetchError.NoCurl}
+            _: RunError.TimedOut => Result.Error {error: FetchError.TimedOut}
+            {limit}: RunError.TooLarge => Result.Error {error: FetchError.TooLarge {limit: limit}}
+            {message}: RunError.Failed => Result.Error {error: FetchError.Failed {exit: 0, message: message}}
+        }
+        {value}: Result.Ok => {
+            val [code, headerSize, said] = parseStderr(value.stderr)
+            if (value.status == 0) {
+                val head = value.stdout[0:headerSize]
+                val rest = value.stdout[headerSize:]
+                Result.Ok {value: {status: code, headers: parseHeaders(decode(head)), body: rest}}
+            } else if (value.status == UNSUPPORTED_PROTOCOL) {
+                Result.Error {error: FetchError.Protocol {url: url}}
+            } else if (value.status == TIMED_OUT) {
+                Result.Error {error: FetchError.TimedOut}
+            } else if (value.status == TOO_LARGE) {
+                Result.Error {error: FetchError.TooLarge {limit: limit}}
+            } else {
+                Result.Error {error: FetchError.Failed {exit: value.status, message: said}}
+            }
+        }
     }
 }
 
@@ -83,63 +226,67 @@ val parseStderr = fn(stderr:bytes):[num, str] {
  * - `protocols`: allowed for the address and its redirects; `["https"]` by
  *   default, and `"http"` may be added. Nothing else is ever allowed.
  * - `maxBytes`: a larger body is refused; 16 MiB by default.
- * - `maxRedirects`: 10 by default.
+ * - `maxRedirects`: 10 by default, and 0 where `headers` are sent.
  * - `connectTimeoutMs`: 30,000 by default.
  * - `timeoutMs`: for the whole transfer; none by default. A transfer under
  *   1 KiB a second for 30 seconds is given up either way.
  * - `curl`: the program to run; `"curl"` by default.
+ * - `headers`: request headers, a map of name to value, which must not hold a
+ *   line break. `Host`, `Content-Length`, `Transfer-Encoding` and `Connection`
+ *   are `curl`'s own.
  *
- * A status of 400 or more is `FetchError.Status`. Proxy variables and the
+ * A status of 400 or more is `FetchError.Status`; the methods below return it
+ * as a `Response`, with the headers and the body. Proxy variables and the
  * system's certificates apply, as `curl` reads them; `curl` 7.63 or later.
  * Fetch does not check what it fetched: a caller who knows what to expect
  * checks it, as with `slug.crypto.hash`.
  */
 export val fetch = fn(url:str, options:Options = {}):Result<bytes, FetchError> {
-    val protocols = options.protocols ?? ["https"]
-    if (!allowed(protocols)) {
-        throw Error(type = "fetch.argument", msg = "protocols may hold only \"https\" and \"http\"")
-    }
-    val limit = options.maxBytes ?? DEFAULT_MAX_BYTES
-    val connect = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
-    val timeout = options.timeoutMs
-    val list = "=" + join(protocols, ",")
-    val argv = [
-        options.curl ?? "curl",
-        "--disable", "--silent", "--show-error", "--location",
-        "--proto", list, "--proto-redir", list,
-        "--max-redirs", "" + (options.maxRedirects ?? DEFAULT_REDIRECTS),
-        "--connect-timeout", seconds(connect),
-        "--speed-limit", "1024", "--speed-time", "30",
-        "--max-filesize", "" + limit,
-        "--write-out", "%{stderr}%{http_code}",
-    ] + (match timeout { ms:num => ["--max-time", seconds(ms)]; _ => [] }) + ["--url", url]
-    // The transfer's own limits come first; `run`'s stand behind them.
-    val ran = run(argv, {
-        timeoutMs: match timeout { ms:num => ms + 1000; _ => 0 },
-        maxBytes: limit,
-    })
-    match ran {
-        {error}: Result.Error => match error {
-            _: RunError.NotFound => Result.Error {error: FetchError.NoCurl}
-            _: RunError.TimedOut => Result.Error {error: FetchError.TimedOut}
-            {limit}: RunError.TooLarge => Result.Error {error: FetchError.TooLarge {limit: limit}}
-            {message}: RunError.Failed => Result.Error {error: FetchError.Failed {exit: 0, message: message}}
-        }
-        {value}: Result.Ok => {
-            val [code, said] = parseStderr(value.stderr)
-            if (value.status == 0 && code >= 400) {
-                Result.Error {error: FetchError.Status {code: code}}
-            } else if (value.status == 0) {
-                Result.Ok {value: value.stdout}
-            } else if (value.status == UNSUPPORTED_PROTOCOL) {
-                Result.Error {error: FetchError.Protocol {url: url}}
-            } else if (value.status == TIMED_OUT) {
-                Result.Error {error: FetchError.TimedOut}
-            } else if (value.status == TOO_LARGE) {
-                Result.Error {error: FetchError.TooLarge {limit: limit}}
-            } else {
-                Result.Error {error: FetchError.Failed {exit: value.status, message: said}}
-            }
+    match perform("GET", url, nil, options, false) {
+        {error}: Result.Error => Result.Error {error: error}
+        {value}: Result.Ok => if (value.status >= 400) {
+            Result.Error {error: FetchError.Status {code: value.status}}
+        } else {
+            Result.Ok {value: value.body}
         }
     }
+}
+
+/** A `GET` of `url`, with the response's status, headers and body. */
+export val get = fn(url:str, options:Options = {}):Result<Response, FetchError> {
+    perform("GET", url, nil, options, true)
+}
+
+/** A `HEAD` of `url`: the status and headers, and an empty body. */
+export val head = fn(url:str, options:Options = {}):Result<Response, FetchError> {
+    perform("HEAD", url, nil, options, true)
+}
+
+/** A `DELETE` of `url`. */
+export val delete = fn(url:str, options:Options = {}):Result<Response, FetchError> {
+    perform("DELETE", url, nil, options, true)
+}
+
+/** An `OPTIONS` request to `url`. */
+export val options = fn(url:str, options:Options = {}):Result<Response, FetchError> {
+    perform("OPTIONS", url, nil, options, true)
+}
+
+/**
+ * A `POST` of `body` to `url`. The body goes through `curl`'s standard input,
+ * so it is never in a process list; without a `Content-Type` header `curl`
+ * sends `application/x-www-form-urlencoded`.
+ */
+export val post = fn(url:str, body:bytes|str, options:Options = {}):Result<Response, FetchError> {
+    perform("POST", url, body, options, true)
+}
+
+/** A `PUT` of `body` to `url`, as `post` sends one. */
+export val put = fn(url:str, body:bytes|str, options:Options = {}):Result<Response, FetchError> {
+    perform("PUT", url, body, options, true)
+}
+
+/** A `PATCH` of `body` to `url`, as `post` sends one. */
+export val patch = fn(url:str, body:bytes|str, options:Options = {}):Result<Response, FetchError> {
+    perform("PATCH", url, body, options, true)
 }

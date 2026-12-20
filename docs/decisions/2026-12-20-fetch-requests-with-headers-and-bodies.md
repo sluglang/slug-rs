@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Revised 2026-12-20: a function for each method.
+Accepted (2026-12-20). A function for each method.
 
 ## Context
 
@@ -61,10 +61,11 @@ Three facts about `curl`, checked against 8.7.1, shape the design:
   `Response`: a 404, a 429 with `Retry-After`, and a 304 are the caller's to
   read, as is an error body, which APIs put detail in. `FetchError.Status` is
   not produced by them. `FetchError`'s other cases apply as they do now.
-- **`fetch` is unchanged.** It stays the simple GET that returns the body, or a
-  `Status` error at 400 or more, with its options as they are. Existing
-  programs run as they do. It and the methods share one implementation, so the
-  `curl` floor does not move.
+- **`fetch` keeps its behaviour.** It stays the simple GET that returns the body,
+  or a `Status` error at 400 or more. Existing programs run as they do. It and
+  the methods share one implementation, so the `curl` floor does not move, and
+  it takes `headers` too, since an option it ignored would be a trap; it asks
+  for no response headers, so its `curl` command is as it was.
 - **Options** for the methods add to `fetch`'s:
   - `headers: map<str, str>|nil`: a name is a token, a value has no CR, LF or
     NUL, and `Host`, `Content-Length`, `Transfer-Encoding` and `Connection`
@@ -116,5 +117,3 @@ None. `fetch` and `FetchError` do not change.
   until a program needs it.
 - **A JSON helper,** such as `postJson`, which would set the type and
   stringify. Left until the first users show how they write it.
-- **Whether `fetch` should take `headers`** too. It does not here; a program
-  that sends one uses `get`.
