@@ -24,6 +24,13 @@
   body take it as `bytes` or `str`; a request that sends either follows no
   redirect unless given `maxRedirects`. `fetch` is as it was, and now takes
   `headers` too. `maxRedirects: 0` now follows none, where `curl` had failed.
+- `slug pack` writes `packed-with`, the version of Slug that packed an archive,
+  into its manifest, and `slug deps tree`, `slug repo list` and `slug repo find`
+  show it as `(packed with Slug 0.10.0)`, so a catalogue's mix of clutch versions
+  says which Slug each was made for. It is information; `requires-slug` is still
+  the limit. An archive packed by a different Slug now has a different hash, and
+  a directory manifest that sets `packed-with` is refused.
+
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
   closed record type, `type P = {| x: num, name: str |}`, and a value of it is a

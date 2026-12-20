@@ -574,6 +574,8 @@ struct ClutchManifest {
     name: Option<String>,
     version: Option<ClutchVersion>,
     requires_slug: Option<ClutchVersion>,
+    /// The Slug that packed the archive, written by `slug pack`.
+    packed_with: Option<ClutchVersion>,
     /// `[programs]`: each program name and the module it runs.
     programs: BTreeMap<String, String>,
     default_program: Option<String>,
@@ -799,6 +801,8 @@ pub struct ClutchInfo {
     pub name: String,
     pub version: Option<ClutchVersion>,
     pub requires_slug: Option<ClutchVersion>,
+    /// The version of Slug that packed the archive; none for a directory.
+    pub packed_with: Option<ClutchVersion>,
     /// Each program name and the module identity it runs.
     pub programs: BTreeMap<String, String>,
     /// The program that runs when none is named: `default-program`, or the
@@ -1191,10 +1195,16 @@ fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
 /// writes the archive.
 fn finish_pack(
     root: &Path,
-    info: ClutchInfo,
+    mut info: ClutchInfo,
     library_only: bool,
     mut files: BTreeMap<String, Vec<u8>>,
 ) -> Result<PackedClutch, String> {
+    let packed_with = ClutchVersion::slug();
+    let manifest = files
+        .get_mut("clutch.toml")
+        .expect("a packed clutch has a manifest");
+    *manifest = with_packed_with(manifest, packed_with)?;
+    info.packed_with = Some(packed_with);
     if root.join("slug.toml").is_file() {
         let contents = fs::read(root.join("slug.toml"))
             .map_err(|error| format!("cannot read slug.toml: {error}"))?;
@@ -1231,6 +1241,50 @@ fn finish_pack(
         bytes: archive::write_archive(prefix, &files),
         info,
     })
+}
+
+/// `manifest` with `packed-with = "<version>"` among its top-level keys, before
+/// the first table. The key is `slug pack`'s to write, so a manifest that has
+/// one is refused.
+fn with_packed_with(manifest: &[u8], version: ClutchVersion) -> Result<Vec<u8>, String> {
+    let text = std::str::from_utf8(manifest).map_err(|_| "clutch.toml is not UTF-8".to_owned())?;
+    let table = text
+        .parse::<toml::Table>()
+        .map_err(|error| format!("invalid TOML: {error}"))?;
+    if table.contains_key("packed-with") {
+        return Err(
+            "`packed-with` is written by `slug pack`; remove it from the manifest".to_owned(),
+        );
+    }
+    let line = format!("packed-with = \"{version}\"\n");
+    let mut lines = text.split_inclusive('\n').peekable();
+    let mut packed = String::with_capacity(text.len() + line.len());
+    let mut inserted = false;
+    while let Some(next) = lines.next() {
+        if !inserted && next.trim_start().starts_with('[') {
+            packed.push_str(&line);
+            inserted = true;
+        }
+        packed.push_str(next);
+        if lines.peek().is_none() && !inserted {
+            if !next.ends_with('\n') {
+                packed.push('\n');
+            }
+            packed.push_str(&line);
+            inserted = true;
+        }
+    }
+    if !inserted {
+        packed.push_str(&line);
+    }
+    // Written where a top-level key reads back as one.
+    let check = packed
+        .parse::<toml::Table>()
+        .map_err(|error| format!("cannot add `packed-with`: {error}"))?;
+    if check.get("packed-with").and_then(toml::Value::as_str) != Some(&version.to_string()) {
+        return Err("cannot add `packed-with` to the manifest".to_owned());
+    }
+    Ok(packed.into_bytes())
 }
 
 /// Adds every file under `folder` whose name `keep` accepts, named under
@@ -1380,6 +1434,7 @@ fn clutch_info(
         name,
         version: manifest.version,
         requires_slug: manifest.requires_slug,
+        packed_with: manifest.packed_with,
         programs: manifest.programs,
         default_program,
         configuration,
@@ -1577,6 +1632,7 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
             "name",
             "version",
             "requires-slug",
+            "packed-with",
             "programs",
             "default-program",
             "dependencies",
@@ -1621,6 +1677,12 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
         .transpose()?
         .unwrap_or_default();
     let (name, version, requires_slug) = parse_identity(table)?;
+    let packed_with = optional_string(table, "packed-with")?
+        .map(|text| {
+            ClutchVersion::parse(&text, false)
+                .ok_or_else(|| format!("`packed-with` `{text}` must be MAJOR.MINOR.PATCH"))
+        })
+        .transpose()?;
     let programs = table
         .get("programs")
         .map(|programs| parse_programs(programs, &result))
@@ -1644,6 +1706,7 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
         name,
         version,
         requires_slug,
+        packed_with,
         programs,
         default_program,
         dependencies,

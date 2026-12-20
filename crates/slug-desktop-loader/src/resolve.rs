@@ -29,6 +29,8 @@ pub struct ResolvedClutch {
     pub via: String,
     pub name: String,
     pub version: Option<ClutchVersion>,
+    /// The version of Slug that packed the archive.
+    pub packed_with: Option<ClutchVersion>,
     /// The archive's hash, or `local:<name>` for a directory, which has
     /// none.
     pub id: String,
@@ -370,6 +372,7 @@ pub fn resolve_with(
             via,
             name: info.name,
             version: info.version,
+            packed_with: info.packed_with,
             id,
             path,
             dependencies: info

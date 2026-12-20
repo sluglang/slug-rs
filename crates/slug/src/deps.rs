@@ -547,6 +547,12 @@ pub fn deps_tree() -> Result<String, String> {
     Ok(out.trim_end().to_owned())
 }
 
+/// ` (packed with Slug 0.10.0)`, or nothing for a directory or an archive
+/// that does not say.
+fn packed_with(version: Option<ClutchVersion>) -> String {
+    version.map_or_else(String::new, |v| format!(" (packed with Slug {v})"))
+}
+
 fn tree_line(
     out: &mut String,
     depth: usize,
@@ -559,6 +565,7 @@ fn tree_line(
         return;
     };
     let version = clutch.version.map_or_else(String::new, |v| format!(" {v}"));
+    let version = format!("{version}{}", packed_with(clutch.packed_with));
     let indent = "  ".repeat(depth);
     let first = shown.insert(sha256.to_owned());
     let repeat = if first { "" } else { " (shown above)" };
@@ -604,6 +611,7 @@ pub fn repo_install(source: &str) -> Result<String, String> {
         format!("{source}: {message}")
     })?;
     let version = info.version.map_or_else(String::new, |v| format!(" {v}"));
+    let version = format!("{version}{}", packed_with(info.packed_with));
     Ok(format!("{}{version} sha256:{sha256}", info.name))
 }
 
@@ -623,7 +631,11 @@ pub fn repo_list(name: Option<&str>) -> Result<String, String> {
             |info| {
                 (
                     info.name,
-                    info.version.map_or_else(String::new, |v| format!(" {v}")),
+                    format!(
+                        "{}{}",
+                        info.version.map_or_else(String::new, |v| format!(" {v}")),
+                        packed_with(info.packed_with)
+                    ),
                 )
             },
         );
