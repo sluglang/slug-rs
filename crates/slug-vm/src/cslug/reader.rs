@@ -297,6 +297,19 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A record match type's fields, each a name and its type.
+    fn match_fields(&mut self, depth: usize) -> Result<Vec<(String, MatchType)>, Error> {
+        let count = self.count("match record field count")?;
+        let mut fields = Vec::with_capacity(count);
+        for _ in 0..count {
+            fields.push((
+                self.string("match record field name")?,
+                self.match_type(depth + 1)?,
+            ));
+        }
+        Ok(fields)
+    }
+
     pub(super) fn match_type(&mut self, depth: usize) -> Result<MatchType, Error> {
         if depth >= 128 {
             return Err(Error::LimitExceeded {
@@ -349,17 +362,8 @@ impl<'a> Reader<'a> {
                 }
                 Ok(MatchType::Union(types))
             }
-            16 => {
-                let count = self.count("match record field count")?;
-                let mut fields = Vec::with_capacity(count);
-                for _ in 0..count {
-                    fields.push((
-                        self.string("match record field name")?,
-                        self.match_type(depth + 1)?,
-                    ));
-                }
-                Ok(MatchType::Record(fields))
-            }
+            16 => Ok(MatchType::Record(self.match_fields(depth)?)),
+            26 => Ok(MatchType::ExactRecord(self.match_fields(depth)?)),
             17 => {
                 let count = self.count("match tuple element count")?;
                 let mut elements = Vec::with_capacity(count);

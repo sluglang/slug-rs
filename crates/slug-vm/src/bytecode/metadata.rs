@@ -372,6 +372,10 @@ pub enum MatchType {
     /// reading `nil`, or a struct whose field of each name, matches the
     /// field's type.
     Record(Vec<(String, MatchType)>),
+    /// A closed record type: a map of exactly these keys, a missing key
+    /// reading `nil` and each key's value matching the field's type. A map
+    /// with any other key does not match, and nor does a struct.
+    ExactRecord(Vec<(String, MatchType)>),
     /// A tuple type: a list of exactly these elements' count, each matching
     /// the type at its position.
     Tuple(Vec<MatchType>),

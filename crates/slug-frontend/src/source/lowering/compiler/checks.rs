@@ -23,6 +23,31 @@ pub(super) fn lower_check_type(
     lower_check_type_in(value_type, operands, reachable, &mut Vec::new())
 }
 
+/// A record type's check: of exactly its keys when it is closed.
+fn lower_check_record(
+    fields: &[(String, super::super::semantic::Type)],
+    closed: bool,
+    operands: &mut Vec<PatternOperand>,
+    reachable: &mut dyn FnMut(&str) -> bool,
+    recursion: &mut Vec<String>,
+) -> MatchType {
+    let fields = fields
+        .iter()
+        .map(|(name, field)| {
+            let field = lower_check_type_in(field, operands, reachable, recursion);
+            (
+                name.clone(),
+                field.unwrap_or_else(|| MatchType::Union(vec![MatchType::Any, MatchType::Nil])),
+            )
+        })
+        .collect();
+    if closed {
+        MatchType::ExactRecord(fields)
+    } else {
+        MatchType::Record(fields)
+    }
+}
+
 /// [`lower_check_type`] inside the recursive types `recursion` names,
 /// innermost last.
 pub(super) fn lower_check_type_in(
@@ -92,16 +117,8 @@ pub(super) fn lower_check_type_in(
             .map(|member| part(member, operands, reachable, recursion))
             .collect::<Option<Vec<_>>>()
             .map(MatchType::Union),
-        Type::Record { fields, .. } => Some(MatchType::Record(
-            fields
-                .iter()
-                .map(|(name, field)| {
-                    (
-                        name.clone(),
-                        part(field, operands, reachable, recursion).unwrap_or_else(anything),
-                    )
-                })
-                .collect(),
+        Type::Record { fields, closed, .. } => Some(lower_check_record(
+            fields, *closed, operands, reachable, recursion,
         )),
         Type::Struct(Some(identity), arguments) => {
             // A schema is identified by where it was declared, which the
@@ -182,7 +199,7 @@ pub(super) fn shallow_check_kinds(constraint: &MatchType) -> Option<u32> {
     use slug_vm::check_kinds as k;
     Some(match constraint {
         MatchType::List(_) | MatchType::Tuple(_) => k::LIST,
-        MatchType::Map(_) => k::MAP,
+        MatchType::Map(_) | MatchType::ExactRecord(_) => k::MAP,
         MatchType::Record(_) => k::MAP | k::STRUCT,
         MatchType::Struct(_) => k::STRUCT,
         MatchType::Enum { .. } => k::ENUM,

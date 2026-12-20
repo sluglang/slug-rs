@@ -1,0 +1,25 @@
+// A closed record type is checked where an open one is, with one more test:
+// no key outside the type's list. A key it lists but a map lacks reads `nil`.
+type Dep = {| name: str, version: str |}
+type Row = {| id: num, note: str|nil |}
+
+val raw:map<str, any> = {name: "slug", version: "1"}
+val dep = raw as Dep
+println(dep.name)
+
+val bare:map<str, any> = {id: 1}
+val row = bare as Row
+println(row.note)
+
+val kind = fn(value:any):str match {
+  d: Dep => "dep"
+  _ => "other"
+}
+println(kind({name: "a", version: "1"}))
+println(kind({name: "a", version: "1", extra: 2}))
+println(kind({name: "a"}))
+println(kind({name: "a", version: 1}))
+
+// A struct is not a map, so it is not a closed record.
+val Pair = struct { name: str, version: str }
+println(kind(Pair {name: "a", version: "1"}))
