@@ -166,11 +166,12 @@ docs-generate:
 docs-check:
 	sh scripts/docs-check.sh
 
-# Advisories against, and the sources of, both lockfiles; needs `cargo-deny`.
+# Advisories against, and the sources of, each lockfile; needs `cargo-deny`.
 # Not part of `check`: an advisory published today would fail unrelated work.
 deny:
 	cargo deny check advisories sources
 	cargo deny --manifest-path firmware/slug-esp32-s3/Cargo.toml check advisories sources
+	cargo deny --manifest-path clutch/slug-crypto.clutch/native/argon2-rs/Cargo.toml check advisories sources
 
 # CI runs the two halves as parallel jobs: what Cargo builds and tests, and
 # the whole Slug programs run on the checked binary.
