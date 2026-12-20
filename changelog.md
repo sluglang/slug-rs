@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `slug.time.calendar` converts the milliseconds `nowMs()` returns to and from
+  calendar dates: `toParts` and `fromParts` with a fixed offset, RFC 3339
+  `format` and `parse`, HTTP-date `formatHttp` and `parseHttp`, `isLeapYear`
+  and `daysInMonth`. It is written in Slug, covers years 0001 to 9999, and has
+  no time zone names.
+
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
   closed record type, `type P = {| x: num, name: str |}`, and a value of it is a

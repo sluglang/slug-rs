@@ -11,7 +11,7 @@ seeded random numbers, standard input, and stop signals.
 | `slug.fmt.json` | [JSON](json.md) |
 | `slug.fmt.toml` | [TOML](toml.md) |
 | `slug.test` | [Tests](testing.md) |
-| `slug.time`, `slug.random` | [Time and seeded randomness](time-and-random.md) |
+| `slug.time`, `slug.time.calendar`, `slug.random` | [Time, dates and seeded randomness](time-and-random.md) |
 | `slug.io.stdin` | [Standard input](standard-input.md) |
 | `slug.os.signal` | [Signals](signals.md) |
 
