@@ -8,6 +8,9 @@
   `argon2` crate built into `slug-crypto`, whose own lockfile `cargo deny`
   checks, so building this clutch needs `cargo`.
   `slug-crypto` now needs `slug-random-secure` and the `events` native profile.
+- Fixed a rare internal VM error, "code was checked", when several forks ran the
+  same compiled function: one fork could settle the chunk between another's check
+  for native code and its use. The call now falls back to the interpreter.
 
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
