@@ -45,7 +45,7 @@ val connection = tcp.connect("127.0.0.1", 8080)
 defer tcp.close(connection)
 tcp.write(connection, "hello")
 tcp.shutdownWrite(connection)
-println(fromBytes(tcp.read(connection) ?? 0x""))
+(tcp.read(connection) ?? 0x"") /> fromBytes() /> println()
 ```
 
 Waiting, in `accept`, `connect`, `read`, a `write` that has to wait, and

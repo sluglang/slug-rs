@@ -22,7 +22,7 @@ val shell = fn(script:str):process.Output {
 // each a shell script that is the text given for it; the directory is removed
 // afterwards.
 val withStandIns = fn(scripts:map<str, str>, work:fn(str):any|nil) {
-    val directory = trim(fromBytes(shell("mktemp -d").stdout))
+    val directory = shell("mktemp -d").stdout /> fromBytes() /> trim()
     defer shell("rm -rf '" + directory + "'")
     val names = keys(scripts)
     val write = fn(i:num) {
@@ -79,9 +79,9 @@ val curlGetsTheAddressAfterUrlAndNothingElseAddsOptions = fn() {
 val protocolsLimitTheAddressAndItsRedirects = fn() {
     if (onWindows) { return nil }
     withStandIns(STAND_INS, fn(directory) {
-        val args = split(trim(fromBytes(body(fetch.fetch("https://h/", {curl: directory + "/echo"})))), "\n")
+        val args = fetch.fetch("https://h/", {curl: directory + "/echo"}) /> body() /> fromBytes() /> trim() /> split("\n")
         assertTrue(contains(args, "=https"))
-        val both = split(trim(fromBytes(body(fetch.fetch("https://h/", {curl: directory + "/echo", protocols: ["https", "http"]})))), "\n")
+        val both = fetch.fetch("https://h/", {curl: directory + "/echo", protocols: ["https", "http"]}) /> body() /> fromBytes() /> trim() /> split("\n")
         assertTrue(contains(both, "=https,http"))
         assertTrue(!contains(both, "=https"))
     })
@@ -234,7 +234,7 @@ val reply = fn(result:Result<fetch.Response, fetch.FetchError>):fetch.Response {
 }
 
 val argumentsOf = fn(result:Result<fetch.Response, fetch.FetchError>):list<str> {
-    split(trim(fromBytes(reply(result).body)), "\n")
+    reply(result).body /> fromBytes() /> trim() /> split("\n")
 }
 
 @test

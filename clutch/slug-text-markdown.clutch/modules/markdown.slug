@@ -176,7 +176,7 @@ val ESCAPES = {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"}
 val ESCAPED = toBytes("&<>\"")
 
 val escape = fn(text:str):str {
-    if (bytes.findAny(toBytes(text), ESCAPED) == nil) { return text }
+    if (toBytes(text) /> bytes.findAny(ESCAPED) == nil) { return text }
     val go = fn(i:num, start:num, out:str):str {
         if (i >= len(text)) { return if (start == 0) { text } else { out + text[start:] } }
         val e = ESCAPES[text[i]]
