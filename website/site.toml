@@ -19,7 +19,7 @@ sitemap = true
 collapse_navigation = true
 
 [theme]
-url = "https://github.com/sluglang/ssg/releases/download/v0.3.0/slug-docs-0.3.0.ssg-theme"
+url = "https://github.com/sluglang/ssg/releases/download/v0.4.0/slug-docs-0.4.0.ssg-theme"
 sha256 = "c728946c08862c1505fdafa0de11dc6992339151d26b90e40adf8053240ffe64"
 
 [menus]
