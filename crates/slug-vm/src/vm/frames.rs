@@ -28,6 +28,11 @@ pub(super) struct Frame {
     /// Lexical scope depth, including the function's root scope.
     pub(super) scope_depth: u32,
     pub(super) cleanup_owner_depth: Option<usize>,
+    /// Set when a full positional `recur` rewinds to the first instruction
+    /// to reach native code: its arguments are checked, so neither the code
+    /// nor the interpreter may run the entry checks on them again.
+    #[cfg(feature = "native-hooks")]
+    pub(super) recur_checked: bool,
 }
 
 impl Frame {

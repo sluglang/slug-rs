@@ -189,6 +189,8 @@ impl Vm {
                     cleanup_action: false,
                     cleanup_recovers: false,
                     cleanup_owner_depth: None,
+                    #[cfg(feature = "native-hooks")]
+                    recur_checked: false,
                 });
             }
             Value::Native(function) => self.call_native_at(base, &function, None)?,
@@ -726,6 +728,8 @@ impl Vm {
             cleanup_action: false,
             cleanup_recovers: false,
             cleanup_owner_depth: None,
+            #[cfg(feature = "native-hooks")]
+            recur_checked: false,
         });
         Ok(None)
     }

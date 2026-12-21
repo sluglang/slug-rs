@@ -3448,3 +3448,23 @@ So the typed line closes here: candidate 1 took `tiny-interpreter` to
 0.66x; candidates 2 and 3 measured too small to build. Left open: checking
 function values at the boundary (1b, its own decision), pricing record
 construction and merging, and the tiering item above.
+
+## Compiled code re-checking parameters (2026-12-21)
+
+Profiling `slug.text.regex` found three routes on which compiled code ran a
+function's parameter checks where the interpreter skips them. A `list<T>` check
+reads the whole list.
+
+- A function with a captured parameter had no re-entry past its checks, so
+  proven calls and full `recur`s checked everything (quadratic).
+- A call past the checks into a function with defaults was ignored, for the
+  same reason (quadratic).
+- A full `recur` rewinding to instruction 0 to reach native code checked again,
+  whether native code took the frame or declined it.
+
+A/B against f1ff7a005 (PGO, 7 rounds, load 4-6): crawl-crowd 0.42x,
+crawl-history 0.57x, crawl-pages 0.59x (hold-out), tiny-interpreter 0.85x,
+nothing slower beyond its spread. Geomean tuned 0.91x, hold-out 0.88x.
+
+Open: a compiled call to an uncompiled callee still leaves compiled code
+(`slug.string.ord` is uncompiled for its `CallSpreadPooled`).

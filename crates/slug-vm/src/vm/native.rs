@@ -987,12 +987,14 @@ impl Vm {
 }
 
 impl Vm {
-    /// Runs the active frame's native code from its first instruction.
+    /// Runs the active frame's native code from its first instruction, or
+    /// with `past_checks` from where the parameter checks end.
     /// A frame with a captured local stays interpreted.
     #[cfg(feature = "native-hooks")]
     pub(super) fn enter_native(
         &mut self,
         native: &alloc::sync::Arc<dyn crate::tiering::NativeCode>,
+        past_checks: bool,
     ) -> VmResult<NativeEntry> {
         let frame = self.frames.last_mut().expect("active frame was checked");
         // Native code takes every parameter as passed, so it skips each
@@ -1023,7 +1025,7 @@ impl Vm {
             }
         }
         let closure = Value::Closure(frame.closure.clone());
-        let outcome = native.run(self, &closure, &mut locals, false);
+        let outcome = native.run(self, &closure, &mut locals, past_checks);
         locals.clear();
         self.native_arguments = locals;
         match outcome {
@@ -1162,6 +1164,8 @@ impl Vm {
                     cleanup_action: cleanup.is_some(),
                     cleanup_recovers: cleanup.is_some_and(|cleanup| cleanup.recovers),
                     cleanup_owner_depth: cleanup.map(|cleanup| cleanup.owner_depth),
+                    #[cfg(feature = "native-hooks")]
+                    recur_checked: false,
                 });
                 self.stack.extend(stack);
                 self.push_native_frames(frames, unwinding)?;
@@ -1260,6 +1264,8 @@ impl Vm {
             cleanup_action: owner.is_some(),
             cleanup_recovers: false,
             cleanup_owner_depth: owner,
+            #[cfg(feature = "native-hooks")]
+            recur_checked: false,
         });
         self.stack.extend(stack);
         Ok(())

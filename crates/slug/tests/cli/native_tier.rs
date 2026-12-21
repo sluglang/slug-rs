@@ -1251,3 +1251,167 @@ fn a_compiled_recur_with_defaults_does_not_recheck_its_parameters() {
     // Linear: well under a second. Quadratic checks took minutes.
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
+
+#[test]
+fn compiled_functions_with_captured_parameters_match_the_interpreter() {
+    // A captured parameter is a cell. A proven call and a full `recur` still
+    // start past the checks, each with fresh cells: a closure keeps the value
+    // of the iteration that made it.
+    let trace = same_with_and_without_native_code(
+        "captured-parameters",
+        "val at = fn(xs:list<num>, i:num):num {\n\
+             val get = fn():num { xs[i] }\n\
+             get()\n\
+         }\n\
+         val total = fn(xs:list<num>, i:num, sum:num):num {\n\
+             if (i == len(xs)) { sum } else { recur(xs, i + 1, sum + at(xs, i)) }\n\
+         }\n\
+         val makers = fn(limit:num, k:num, out:list<fn():num>):list<fn():num> {\n\
+             if (k == limit) { out } else { recur(limit, k + 1, out :+ fn():num { k }) }\n\
+         }\n\
+         val scaled = fn(xs:list<num>, by:num = 3, i:num = 0, out:list<num> = []):list<num> {\n\
+             val times = fn():num { xs[i] * by }\n\
+             if (i == len(xs)) { out } else { recur(xs, by, i + 1, out :+ times()) }\n\
+         }\n\
+         val build = fn(n:num, out:list<num>):list<num> {\n\
+             if (n == 0) { out } else { recur(n - 1, out :+ n) }\n\
+         }\n\
+         val main = fn() {\n\
+             val xs = build(3000, [])\n\
+             println(total(xs, 0, 0))\n\
+             val made = makers(3000, 0, [])\n\
+             println(made[0](), made[1500](), made[2999]())\n\
+             println(scaled(xs)[2999], scaled(xs, 5)[0], scaled([1, 2], 2, 1, [9]))\n\
+         }\n",
+    );
+    assert!(trace.matches("native: compiled").count() >= 3, "{trace}");
+}
+
+#[test]
+fn a_compiled_function_with_captured_parameters_does_not_recheck_them() {
+    // Neither a proven call nor a full `recur` may check a list parameter
+    // again because a closure captures a parameter: quadratic.
+    let path = fixture_path("native-captured-parameters-cost");
+    fs::write(
+        &path,
+        "type Item = {| n: num |}\n\
+         val at = fn(items:list<Item>, k:num):num {\n\
+             val get = fn():num { items[k].n }\n\
+             get()\n\
+         }\n\
+         val total = fn(items:list<Item>, k:num, sum:num):num {\n\
+             val more = fn():bool { k < len(items) }\n\
+             if (more()) { recur(items, k + 1, sum + at(items, k)) } else { sum }\n\
+         }\n\
+         val build = fn(n:num, out:list<Item>):list<Item> {\n\
+             if (n == 0) { out } else { recur(n - 1, out :+ {n: 1}) }\n\
+         }\n\
+         val main = fn() { println(total(build(40000, []), 0, 0)) }\n",
+    )
+    .expect("write native tier fixture");
+    let started = std::time::Instant::now();
+    let output = slug()
+        .env("SLUG_NATIVE", "all")
+        .env_remove("SLUG_NATIVE_TRACE")
+        .arg(&path)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&path).expect("remove native tier fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "40000\n");
+    // Linear: well under a second. Quadratic checks took minutes.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_recur_after_leaving_compiled_code_does_not_recheck_its_parameters() {
+    // `pick` stays interpreted, so compiled `walk` leaves at its first call.
+    // The frame, holding a captured local, stays interpreted: a `recur`
+    // looking for native code must not send it back to the parameter checks.
+    let path = fixture_path("native-recur-left-cost");
+    fs::write(
+        &path,
+        "type Item = {| n: num |}\n\
+         val pick = fn(item:Item):Item {\n\
+             if (item.n < 0) { throw Error(type = \"a\", msg = \"b\") }\n\
+             item\n\
+         }\n\
+         val walk = fn(items:list<Item>, k:num, out:list<Item>):list<Item> {\n\
+             val get = fn():Item { items[k] }\n\
+             if (k == len(items)) { out } else { recur(items, k + 1, out :+ pick(get())) }\n\
+         }\n\
+         val build = fn(n:num, out:list<Item>):list<Item> {\n\
+             if (n == 0) { out } else { recur(n - 1, out :+ {n: 1}) }\n\
+         }\n\
+         val main = fn() { println(len(walk(build(160000, []), 0, []))) }\n",
+    )
+    .expect("write native tier fixture");
+    let started = std::time::Instant::now();
+    let output = slug()
+        .env("SLUG_NATIVE", "all")
+        .env_remove("SLUG_NATIVE_TRACE")
+        .arg(&path)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&path).expect("remove native tier fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "160000\n");
+    // About a second. Checking on each retry of the compiled code took
+    // minutes in a debug build.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_compiled_proven_call_to_a_function_with_defaults_starts_past_the_checks() {
+    // Giving every argument skips the defaults and the parameter checks. The
+    // arguments must still reach the values read after the defaults join.
+    let trace = same_with_and_without_native_code(
+        "proven-defaults",
+        "val tail = fn(xs:list<str>, from:num = 0, sep:str = \"-\"):str {\n\
+             if (from >= len(xs)) { sep } else { xs[from] + sep + tail(xs, from + 1, sep) }\n\
+         }\n\
+         val main = fn() {\n\
+             println(tail([\"a\", \"b\", \"c\"], 0, \"+\"), tail([\"a\", \"b\"], 1), tail([\"a\"]))\n\
+         }\n",
+    );
+    assert!(trace.contains("native: compiled tail"), "{trace}");
+
+    let path = fixture_path("native-proven-defaults-cost");
+    fs::write(
+        &path,
+        "type Item = {| n: num |}\n\
+         val get = fn(items:list<Item>, k:num, scale:num = 1):num { items[k].n * scale }\n\
+         val total = fn(items:list<Item>, k:num, sum:num):num {\n\
+             if (k == len(items)) { sum } else { recur(items, k + 1, sum + get(items, k, 1)) }\n\
+         }\n\
+         val build = fn(n:num, out:list<Item>):list<Item> {\n\
+             if (n == 0) { out } else { recur(n - 1, out :+ {n: 1}) }\n\
+         }\n\
+         val main = fn() { println(total(build(40000, []), 0, 0)) }\n",
+    )
+    .expect("write native tier fixture");
+    let started = std::time::Instant::now();
+    let output = slug()
+        .env("SLUG_NATIVE", "all")
+        .env_remove("SLUG_NATIVE_TRACE")
+        .arg(&path)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&path).expect("remove native tier fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "40000\n");
+    // Linear: well under a second. Quadratic checks took minutes.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}

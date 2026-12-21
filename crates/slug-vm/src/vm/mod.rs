@@ -888,6 +888,8 @@ impl Vm {
             cleanup_action: false,
             cleanup_recovers: false,
             cleanup_owner_depth: None,
+            #[cfg(feature = "native-hooks")]
+            recur_checked: false,
         });
         let root = RootWaiter::new();
         self.current_waiter = Some(Waiter::root(root.clone()));
@@ -1397,6 +1399,15 @@ impl Vm {
             // it for the native tier, and run its native code if it has
             // some. `recur` counts its own entries.
             #[cfg(feature = "native-hooks")]
+            let recur_checked = ip == 0
+                && core::mem::take(
+                    &mut self
+                        .frames
+                        .last_mut()
+                        .expect("active frame was checked")
+                        .recur_checked,
+                );
+            #[cfg(feature = "native-hooks")]
             if ip == 0
                 && !core::mem::take(&mut interpret_entry)
                 && !core::mem::take(&mut self.native_resumed)
@@ -1408,7 +1419,7 @@ impl Vm {
                     .closure
                     .chunk;
                 if let Some(native) = chunk.native.tick(program, index) {
-                    let entry = self.enter_native(native)?;
+                    let entry = self.enter_native(native, recur_checked)?;
                     // An exit for a profile sample says nothing of the function.
                     let sampled = self.attention.sample_pending();
                     if sampled && matches!(entry, NativeEntry::Exited) {
@@ -1438,6 +1449,11 @@ impl Vm {
                         }
                     }
                 }
+            }
+            // Interpreted after all: carry on where the `recur` would have.
+            #[cfg(feature = "native-hooks")]
+            if recur_checked {
+                ip = chunk.recur_entry;
             }
             loop {
                 let Some(instruction) = code.get(ip) else {
@@ -2016,7 +2032,14 @@ impl Vm {
                     0
                 };
                 #[cfg(feature = "native-hooks")]
-                let target = if self.count_recur(chunk) { 0 } else { target };
+                let target = if self.count_recur(chunk) {
+                    if let Some(frame) = self.frames.last_mut() {
+                        frame.recur_checked = operand == chunk.arity;
+                    }
+                    0
+                } else {
+                    target
+                };
                 #[cfg(all(feature = "threads", not(target_os = "none")))]
                 self.check_attention()?;
                 #[cfg(all(
@@ -3143,6 +3166,8 @@ impl Vm {
             cleanup_action: false,
             cleanup_recovers: false,
             cleanup_owner_depth: None,
+            #[cfg(feature = "native-hooks")]
+            recur_checked: false,
         });
         vm
     }

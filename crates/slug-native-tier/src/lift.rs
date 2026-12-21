@@ -220,16 +220,20 @@ impl<'a> Lifter<'a> {
             return None;
         }
         let first = self.function.blocks[block.index()].insts.first()?;
+        // A captured parameter is a cell, filled from the arguments at entry
+        // and afresh at each `recur`; its value is the entry block's.
+        let arguments = &self.function.blocks[0].params;
         let values = first
             .snapshot
             .locals
             .get(..self.chunk.arity)?
             .iter()
-            .map(|local| match local {
-                crate::ir::Local::Value(value) => Some(*value),
-                crate::ir::Local::Cell => None,
+            .zip(arguments)
+            .map(|(local, argument)| match local {
+                crate::ir::Local::Value(value) => *value,
+                crate::ir::Local::Cell => *argument,
             })
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Vec<_>>();
         Some((block, values))
     }
 

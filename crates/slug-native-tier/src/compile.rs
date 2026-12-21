@@ -579,11 +579,11 @@ impl<'a> Lowering<'a> {
         // chosen: it starts there. Any other function starts at its re-entry,
         // past checks the leading ones may be only the first of.
         let kernel = !numeric::versions(function, &self.kinds).is_empty();
-        // (A re-entry past a default's join starts only a `recur`: a call
-        // puts its arguments in the entry block's parameters.)
+        // (A numeric kernel enters its re-entry from within the entry block,
+        // so it must read the parameters the entry block takes.)
         let checked = function
             .recur_entry
-            .filter(|_| self.recur_in_params())
+            .filter(|_| !kernel || self.recur_in_params())
             .map(|_| self.builder.create_block());
         if let Some(checked) = checked {
             let flags = MemFlags::trusted();
@@ -629,6 +629,7 @@ impl<'a> Lowering<'a> {
         if let (Some(checked), Some(entry), false) = (checked, function.recur_entry, checked_placed)
         {
             self.builder.switch_to_block(checked);
+            self.arguments_to_recur_values();
             self.builder.ins().jump(self.blocks[entry.index()], &[]);
         }
 
@@ -2256,6 +2257,22 @@ impl<'a> Lowering<'a> {
     /// no default joined before it.
     fn recur_in_params(&self) -> bool {
         self.function.recur_values == self.function.blocks[0].params
+    }
+
+    /// Moves a call's arguments from the entry block's parameters to the
+    /// values the re-entry reads, which differ where a default joined before
+    /// it: a call past the checks gives every parameter, skipping the join.
+    fn arguments_to_recur_values(&mut self) {
+        let params = self.function.blocks[0].params.clone();
+        let values = self.function.recur_values.clone();
+        for (param, value) in params.iter().zip(&values) {
+            if param != value {
+                let source = self.slot(param.index());
+                let target = self.slot(value.index());
+                self.copy_words(source, target);
+                self.store_tag(source, layout::NIL);
+            }
+        }
     }
 
     /// Where `inst`, a `recur` with `arguments`, re-enters: past the entry
