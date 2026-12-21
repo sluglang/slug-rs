@@ -1,0 +1,38 @@
+/**
+ * slug.crypto.hmac — HMAC-SHA256 message authentication codes.
+ *
+ * The clutch's docs/ describes it in full.
+ */
+
+val {toBytes} = import("slug.string")
+
+// Typed native bindings, declared in this clutch's manifest.
+foreign sha256Raw = fn(key:bytes, data:bytes):[bytes|nil]
+foreign verifyRaw = fn(key:bytes, data:bytes, tag:bytes):bool
+
+val bytesOf = fn(value:bytes|str):bytes {
+    match value {
+        text:str => toBytes(text)
+        raw:bytes => raw
+    }
+}
+
+/**
+ * The 32-byte HMAC-SHA256 tag of `data` under `key`, each bytes or text (as
+ * UTF-8). A key may be any length. Anyone who holds the key can make the same
+ * tag, and nobody else can, so a tag shows that `data` came from a holder and
+ * was not changed.
+ */
+export val sha256 = fn(key:bytes|str, data:bytes|str):bytes {
+    val [tag] = sha256Raw(bytesOf(key), bytesOf(data))
+    tag ?? 0x""
+}
+
+/**
+ * Whether `tag` is the HMAC-SHA256 of `data` under `key`, comparing in
+ * constant time. A tag that is not 32 bytes is false, not an error. Use this,
+ * not `==`, to check a tag.
+ */
+export val verify = fn(key:bytes|str, data:bytes|str, tag:bytes):bool {
+    verifyRaw(bytesOf(key), bytesOf(data), tag)
+}

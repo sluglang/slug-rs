@@ -1,5 +1,5 @@
 # Cryptographic primitives: an incremental SHA-256, for naming data by what it
-# holds; BIP-340 Schnorr signature verification over secp256k1, by
+# holds, and HMAC-SHA256 over it, for authenticating data with a secret key; BIP-340 Schnorr signature verification over secp256k1, by
 # bitcoin-core's libsecp256k1, vendored in native/vendor (see VENDOR.md); and
 # Argon2id password hashing, by RustCrypto's argon2 crate in native/argon2-rs,
 # whose own lockfile `cargo deny` reads.
@@ -8,11 +8,12 @@ version = "0.11.0"
 
 [modules]
 "slug.crypto.hash" = { source = "modules/hash.slug" }
+"slug.crypto.hmac" = { source = "modules/hmac.slug" }
 "slug.crypto.schnorr" = { source = "modules/schnorr.slug" }
 "slug.crypto.argon2" = { source = "modules/argon2.slug" }
 
 [tests]
-files = ["tests/hash.slug", "tests/schnorr.slug", "tests/argon2.slug"]
+files = ["tests/hash.slug", "tests/hmac.slug", "tests/schnorr.slug", "tests/argon2.slug"]
 
 [native]
 profile = "events"
@@ -43,6 +44,10 @@ updateRaw = { symbol = "slug_hash_sha256_update", signature = "(handle<Sha256> h
 updateTextRaw = { symbol = "slug_hash_sha256_update_text", signature = "(handle<Sha256> hash, str text) -> i32" }
 finishRaw = { symbol = "slug_hash_sha256_finish", signature = "(handle<Sha256> hash, out bytes digest) -> i32" }
 ofRaw = { symbol = "slug_hash_sha256_of", signature = "(bytes data, out bytes digest) -> void", thread_safe = true }
+
+[native.functions."slug.crypto.hmac"]
+sha256Raw = { symbol = "slug_hmac_sha256", signature = "(bytes key, bytes data, out bytes tag) -> void", thread_safe = true }
+verifyRaw = { symbol = "slug_hmac_sha256_verify", signature = "(bytes key, bytes data, bytes tag) -> bool", thread_safe = true }
 
 [native.functions."slug.crypto.schnorr"]
 verifyRaw = { symbol = "slug_schnorr_verify", signature = "(bytes publicKey, bytes message, bytes signature) -> bool", thread_safe = true }

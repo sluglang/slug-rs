@@ -1,6 +1,7 @@
 #ifndef SLUG_CRYPTO_HASH_H
 #define SLUG_CRYPTO_HASH_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -34,5 +35,17 @@ void slug_hash_sha256_release(slug_hash_sha256 *hash);
  * the thread's next call; the host copies it at once. */
 void slug_hash_sha256_of(const uint8_t *data, size_t length, const uint8_t **digest,
                          size_t *digest_length);
+
+/* Writes the 32-byte HMAC-SHA256 of `data` under `key`, of any length (one
+ * over 64 bytes is hashed first), in a per-thread buffer until the thread's
+ * next call; the host copies it at once. Uses no shared state. */
+void slug_hmac_sha256(const uint8_t *key, size_t key_length, const uint8_t *data,
+                      size_t data_length, const uint8_t **tag, size_t *tag_length);
+
+/* Whether `tag` is the HMAC-SHA256 of `data` under `key`. The comparison takes
+ * the same time wherever a wrong tag differs; a tag of any length but 32 is
+ * false at once. */
+bool slug_hmac_sha256_verify(const uint8_t *key, size_t key_length, const uint8_t *data,
+                             size_t data_length, const uint8_t *tag, size_t tag_length);
 
 #endif
