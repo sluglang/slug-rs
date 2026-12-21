@@ -579,7 +579,12 @@ impl<'a> Lowering<'a> {
         // chosen: it starts there. Any other function starts at its re-entry,
         // past checks the leading ones may be only the first of.
         let kernel = !numeric::versions(function, &self.kinds).is_empty();
-        let checked = function.recur_entry.map(|_| self.builder.create_block());
+        // (A re-entry past a default's join starts only a `recur`: a call
+        // puts its arguments in the entry block's parameters.)
+        let checked = function
+            .recur_entry
+            .filter(|_| self.recur_in_params())
+            .map(|_| self.builder.create_block());
         if let Some(checked) = checked {
             let flags = MemFlags::trusted();
             let past = self.builder.ins().load(
@@ -2058,13 +2063,13 @@ impl<'a> Lowering<'a> {
                         &[self.context, arguments],
                     );
                 }
-                let params = self.function.blocks[0].params.clone();
+                let first = self.recur_target(inst, arguments);
+                let params = self.recur_parameters(first);
                 for (index, param) in params.iter().enumerate() {
                     let source = self.slot(scratch_base + index);
                     let target = self.slot(param.index());
                     self.copy_words(source, target);
                 }
-                let first = self.recur_target(inst, arguments);
                 self.builder.ins().jump(first, &[]);
             }
             Terminator::Choose {
@@ -2231,6 +2236,26 @@ impl<'a> Lowering<'a> {
         let byte = self.load(types::I8, slot, layout::PAYLOAD);
         let bool_true = self.builder.ins().icmp_imm(IntCC::NotEqual, byte, 0);
         self.builder.ins().select(is_bool, bool_true, not_nil)
+    }
+
+    /// The values a `recur` that jumps to `target` writes its arguments to:
+    /// those at the chunk's re-entry, or the entry block's parameters.
+    fn recur_parameters(&self, target: CodeBlock) -> Vec<ValueId> {
+        let at_entry = self
+            .function
+            .recur_entry
+            .is_some_and(|entry| target == self.blocks[entry.index()]);
+        if at_entry && target != self.blocks[0] {
+            self.function.recur_values.clone()
+        } else {
+            self.function.blocks[0].params.clone()
+        }
+    }
+
+    /// Whether the parameters at the chunk's re-entry are the entry block's:
+    /// no default joined before it.
+    fn recur_in_params(&self) -> bool {
+        self.function.recur_values == self.function.blocks[0].params
     }
 
     /// Where `inst`, a `recur` with `arguments`, re-enters: past the entry

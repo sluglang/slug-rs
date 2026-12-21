@@ -202,6 +202,11 @@ pub struct Function {
     /// against: when the chunk has one, and the block reads the parameters
     /// the entry block takes, nothing before it having set a local.
     pub recur_entry: Option<BlockId>,
+    /// The values the parameters are at `recur_entry`, in order: a `recur`
+    /// that re-enters there writes its arguments to them. They are the entry
+    /// block's parameters unless a default joined before the entry, which
+    /// makes a defaulted parameter's value a join's.
+    pub recur_values: Vec<ValueId>,
     pub constants: Vec<Constant>,
     pub values: Vec<ValueDef>,
     /// The entry block is first; its parameters are the arguments.

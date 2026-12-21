@@ -4,6 +4,12 @@
 
 ## 0.11.0 (2026-12-20)
 
+- Compiled code no longer re-checks a function's parameters on every `recur`
+  when the function has a default argument. The check of a `list<T>` parameter
+  reads the whole list, so a loop that appended to one and had a default
+  (`fn(items:list<T>, k:num = 0, out:list<T> = [])`) took time in proportion to
+  the square of its length once it was hot: about a second for 4,000 elements
+  and 4 seconds for 8,000, against milliseconds when interpreted.
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
   `struct<P>` and `_: struct` are compile errors. A fixed set of fields is a
   closed record type, `type P = {| x: num, name: str |}`, and a value of it is a
