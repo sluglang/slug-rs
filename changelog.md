@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `slug.fmt.xml` in `slug-core` reads and writes XML: `parse` returns the root
+  element as plain data (a record with `name`, `attributes` and `children`, where
+  a child is an element or a string) and `stringify` writes one back, with
+  escaping, sorted attributes and optional indentation. It is strict about
+  well-formedness, reports errors with line and column, limits nesting, and
+  cannot read a file or the network or expand an entity: a DOCTYPE with an
+  internal subset is refused and only the five predefined entities and numeric
+  references are defined. It is checked against the W3C XML Conformance Test
+  Suite.
 - `slug.text.regex` in `slug-core` matches regular expressions in time
   proportional to the text: `compile`, `test`, `find`, `findAll`, `replace`,
   `split` and `escape`, with groups, named groups, lazy repeats, flags and

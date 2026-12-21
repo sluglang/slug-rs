@@ -10,6 +10,7 @@ seeded random numbers, standard input, and stop signals.
 | `slug.math` | [Numbers](numbers.md) |
 | `slug.fmt.json` | [JSON](json.md) |
 | `slug.fmt.toml` | [TOML](toml.md) |
+| `slug.fmt.xml` | [XML](xml.md) |
 | `slug.text.regex` | [Regular expressions](text-patterns.md) |
 | `slug.test` | [Tests](testing.md) |
 | `slug.time`, `slug.time.calendar`, `slug.random` | [Time, dates and seeded randomness](time-and-random.md) |

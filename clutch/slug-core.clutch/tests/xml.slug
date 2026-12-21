@@ -1,0 +1,207 @@
+// Tests for slug.fmt.xml: what a document becomes, every refusal with where it
+// is reported, hostile input, and writing then reading back. The W3C suite is
+// in xml_corpus.slug.
+
+val xml = import("slug.fmt.xml")
+val {assertEqual, assertThrows} = import("slug.test")
+
+val element = fn(name:str, attributes:map<str, str>, children:list<xml.Node>):xml.Element {
+    {name: name, attributes: attributes, children: children}
+}
+
+@test
+val readsElementsAttributesAndText = fn() {
+    assertEqual(
+        xml.parse("<a x=\"1\" y='two'><b>hi</b><c/></a>"),
+        element("a", {x: "1", y: "two"}, [element("b", {}, ["hi"]), element("c", {}, [])])
+    )
+}
+
+@test
+val replacesEntitiesAndReferences = fn() {
+    assertEqual(xml.parse("<a>&lt;&gt;&amp;&apos;&quot;&#65;&#x1F600;</a>").children, ["<>&'\"A😀"])
+    assertEqual(xml.parse('<a v="&lt;&#9;x"/>').attributes, {v: "<\tx"})
+    assertEqual(xml.parse('<a v="&#9;"/>').attributes, {v: "\t"})
+}
+
+@test
+val readsCdataAndMergesItWithText = fn() {
+    assertEqual(xml.parse("<a>x<![CDATA[<b>&amp;]]>y</a>").children, ["x<b>&amp;y"])
+}
+
+@test
+val dropsCommentsInstructionsAndTheDeclaration = fn() {
+    val text = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><!-- c --><?pi data?><a>x<!-- c -->y<?pi?></a><!-- end -->"
+    assertEqual(xml.parse(text), element("a", {}, ["xy"]))
+}
+
+@test
+val makesLineEndsAndAttributeWhitespaceNormal = fn() {
+    assertEqual(xml.parse("<a>x\r\ny\rz</a>").children, ["x\ny\nz"])
+    assertEqual(xml.parse("<a v=\"1\r\n2\t3\n4\"/>").attributes, {v: "1 2 3 4"})
+}
+
+@test
+val keepsNamesAsWritten = fn() {
+    assertEqual(xml.parse('<x:a xmlns:x="u" x:k="v"/>'), element("x:a", {"xmlns:x": "u", "x:k": "v"}, []))
+    assertEqual(xml.parse("<é-α.1/>").name, "é-α.1")
+}
+
+@test
+val dropsWhitespaceBetweenElementsUnlessAsked = fn() {
+    val text = "<a>\n  <b/>\n  <c/>\n</a>"
+    assertEqual(xml.parse(text).children, [element("b", {}, []), element("c", {}, [])])
+    assertEqual(
+        xml.parse(text, {keepWhitespace: true}).children,
+        ["\n  ", element("b", {}, []), "\n  ", element("c", {}, []), "\n"]
+    )
+    assertEqual(xml.parse("<a>  </a>").children, ["  "])
+    assertEqual(xml.parse("<a> x <b/></a>").children, [" x ", element("b", {}, [])])
+}
+
+@test
+val skipsADoctypeWithNoInternalSubset = fn() {
+    assertEqual(xml.parse("<!DOCTYPE a><a/>").name, "a")
+    assertEqual(xml.parse("<!DOCTYPE a SYSTEM \"a.dtd\"><a/>").name, "a")
+    assertEqual(xml.parse("<!DOCTYPE a PUBLIC \"-//W3C//DTD XHTML 1.0//EN\" \"http://example.invalid/x.dtd\"><a/>").name, "a")
+    assertEqual(xml.parse("<?xml version=\"1.0\"?>\n<!-- c -->\n<!DOCTYPE html>\n<html/>").name, "html")
+}
+
+// A refusal's line and column, counted from 1.
+@testWith(
+    ["<!DOCTYPE a [<!ENTITY x \"y\">]><a/>"], [1, 13],
+    ["<!DOCTYPE a [\n]>\n<a/>"], [1, 13],
+    ["<a>&nbsp;</a>"], [1, 4],
+    ["<a>&x;</a>"], [1, 4],
+    ["<a></b>"], [1, 6],
+    ["<a>"], [1, 4],
+    ["<a></a></a>"], [1, 8],
+    ["<a x=\"1\" x=\"2\"/>"], [1, 10],
+    ["<a x=1/>"], [1, 6],
+    ["<a x=\"<\"/>"], [1, 7],
+    ["<a/><b/>"], [1, 5],
+    ["<a/>text"], [1, 5],
+    ["text<a/>"], [1, 1],
+    ["<a>\001</a>"], [1, 4],
+    ["<a>]]></a>"], [1, 4],
+    ["<a><!-- -- --></a>"], [1, 9],
+    ["<a><1/></a>"], [1, 5],
+    ["<a>\n\n  <b>\n</a>"], [4, 3],
+    ["<a>&#0;</a>"], [1, 4],
+    ["<a>&#xD800;</a>"], [1, 4],
+    ["<a>&#x110000;</a>"], [1, 4],
+    ["<a>&#65</a>"], [1, 4],
+    ["<a><![CDATA[x</a>"], [1, 4],
+    ["<a><!-- x</a>"], [1, 4],
+    ["<a><?x </a>"], [1, 4],
+    ["<?xml version=\"1.1\"?><a/>"], [1, 7],
+    ["<?xml version=\"1.0\" encoding=\"latin1\"?><a/>"], [1, 21],
+    [""], [1, 1],
+    ["   "], [1, 4],
+    ["<a b=\"x\"c=\"y\"/>"], [1, 9]
+)
+val refusesWithTheirPosition = fn(text:str):[num, num] {
+    val e = assertThrows(fn() { xml.parse(text) }, "xml.parse") as {data: {line: num, column: num, offset: num}}
+    [e.data.line, e.data.column]
+}
+
+@test
+val countsPositionsInCharactersAndReportsTheOffset = fn() {
+    val e = assertThrows(fn() { xml.parse("<a>é😀&x;</a>") }, "xml.parse") as {data: {line: num, column: num, offset: num}}
+    assertEqual([e.data.line, e.data.column, e.data.offset], [1, 6, 5])
+}
+
+@test
+val neverReadsWhatADoctypeNames = fn() {
+    val bomb = "<!DOCTYPE lolz [<!ENTITY lol \"lol\"><!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">]><lolz>&lol2;</lolz>"
+    val e = assertThrows(fn() { xml.parse(bomb) }, "xml.parse") as {msg: str}
+    assertEqual(e.msg, "a DOCTYPE with an internal subset is not supported at line 1, column 16")
+    val xxe = "<?xml version=\"1.0\"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><foo>&xxe;</foo>"
+    assertThrows(fn() { xml.parse(xxe) }, "xml.parse")
+    // Naming a file is harmless: it is never opened, and what it would define is an error.
+    val named = "<!DOCTYPE foo SYSTEM \"file:///etc/passwd\"><foo>&xxe;</foo>"
+    val undefined = assertThrows(fn() { xml.parse(named) }, "xml.parse") as {msg: str}
+    assertEqual(undefined.msg, "the entity &xxe; is not defined at line 1, column 48")
+}
+
+@test
+val limitsNestingWithoutGrowingTheStack = fn() {
+    val deep = fn(count:num):str { ("<a>" * count) + ("</a>" * count) }
+    assertEqual(xml.parse(deep(1000)).name, "a")
+    assertThrows(fn() { xml.parse(deep(1001)) }, "xml.limit")
+    assertEqual(xml.parse(deep(5), {maxDepth: 5}).name, "a")
+    assertThrows(fn() { xml.parse(deep(6), {maxDepth: 5}) }, "xml.limit")
+    assertThrows(fn() { xml.parse(("<a>" * 100000)) }, "xml.limit")
+    assertThrows(fn() { xml.parse(("<a>" * 100000) + ("</a>" * 100000)) }, "xml.limit")
+}
+
+@test
+val refusesBadOptions = fn() {
+    assertThrows(fn() { xml.parse("<a/>", {maxDepth: 0}) }, "xml.options")
+    assertThrows(fn() { xml.parse("<a/>", {maxDepth: 1.5}) }, "xml.options")
+    assertThrows(fn() { xml.parse("<a/>", {maxDepth: -1}) }, "xml.options")
+    assertThrows(fn() { xml.stringify(element("a", {}, []), -1) }, "xml.options")
+    assertThrows(fn() { xml.stringify(element("a", {}, []), 1.5) }, "xml.options")
+}
+
+@test
+val writesEscapedSortedCanonicalText = fn() {
+    val tree = element("a", {z: "1", b: "a<\"&>\n\t\r", m: ""}, ["x<y>&z", element("e", {}, []), "\r"])
+    assertEqual(
+        xml.stringify(tree),
+        "<a b=\"a&lt;&quot;&amp;&gt;&#10;&#9;&#13;\" m=\"\" z=\"1\">x&lt;y&gt;&amp;z<e/>&#13;</a>"
+    )
+}
+
+@test
+val indentsOnlyBetweenElements = fn() {
+    val tree = element("a", {}, [element("b", {}, [element("c", {}, [])]), element("d", {}, ["t"]), element("e", {}, ["x", element("f", {}, [])])])
+    assertEqual(
+        xml.stringify(tree, 2),
+        "<a>\n  <b>\n    <c/>\n  </b>\n  <d>t</d>\n  <e>x<f/></e>\n</a>"
+    )
+    assertEqual(xml.stringify(tree, 0), "<a><b><c/></b><d>t</d><e>x<f/></e></a>")
+    assertEqual(xml.stringify(element("a", {}, []), 2, true), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<a/>")
+}
+
+@test
+val refusesWhatXmlCannotHold = fn() {
+    assertThrows(fn() { xml.stringify(element("1a", {}, [])) }, "xml.type")
+    assertThrows(fn() { xml.stringify(element("a b", {}, [])) }, "xml.type")
+    assertThrows(fn() { xml.stringify(element("", {}, [])) }, "xml.type")
+    assertThrows(fn() { xml.stringify(element("a", {"x y": "1"}, [])) }, "xml.type")
+    assertThrows(fn() { xml.stringify(element("a", {}, ["\001"])) }, "xml.type")
+    assertThrows(fn() { xml.stringify(element("a", {x: "\000"}, [])) }, "xml.type")
+    assertThrows(fn() { xml.stringify(element("a", {}, [element("b>", {}, [])])) }, "xml.type")
+}
+
+// Texts (an empty string is no text node, so it is not here) that stress the escapes: every character class the writer treats
+// differently.
+@testWith(
+    ["plain"], true,
+    ["a & b < c > d"], true,
+    ["]]>"], true,
+    ["\"quoted\" 'single'"], true,
+    ["line\none\rtwo\r\nthree"], true,
+    ["tab\there"], true,
+    ["é 😀 �"], true,
+    ["&amp; &#38; &lt;"], true,
+    ["  leading and trailing  "], true
+)
+val writesThenReadsBackText = fn(text:str):bool {
+    val tree = element("a", {k: text}, [element("b", {}, [text]), element("c", {}, [])])
+    val back = xml.parse(xml.stringify(tree), {keepWhitespace: true})
+    assertEqual(back, tree)
+    assertEqual(xml.parse(xml.stringify(tree, 2), {keepWhitespace: true}).name, "a")
+    true
+}
+
+@test
+val writesThenReadsBackTrees = fn() {
+    val tree = element("feed", {xmlns: "u", "xml:lang": "en"}, [
+        element("entry", {id: "1"}, [element("title", {}, ["A & B"]), element("body", {}, ["x", element("em", {}, ["y"]), "z"])]),
+        element("entry", {id: "2"}, []),
+    ])
+    assertEqual(xml.parse(xml.stringify(tree)), tree)
+    assertEqual(xml.parse(xml.stringify(tree, 4, true)), tree)
+}
