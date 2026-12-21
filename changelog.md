@@ -6,6 +6,9 @@
   a 32-byte tag and `verify(key, data, tag)` checks one in constant time, for
   signed cookies, webhooks and tokens. The key and data are bytes or text, and a
   key may be any length. It is checked against RFC 4231's test vectors.
+- `slug.string.ord` and `slug.math.div` now run as compiled code, which they
+  could not because of how they built their errors, so a loop that calls them
+  no longer drops back to the interpreter at each call.
 - Compiled code no longer re-checks a function's parameters where they need no
   check, in three more cases: a function whose parameter a closure captures, a
   call that gives every argument to a function with defaults, and a `recur`

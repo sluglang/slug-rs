@@ -22,6 +22,12 @@ export val add = fn(left:num, right:num):num {
     }
 }
 
+// Thrown from here because compiled code cannot yet build an `Error` with
+// named arguments, and `div` runs in hot loops.
+val fail = fn(kind:str, message:str):never {
+    throw Error(type = kind, msg = message)
+}
+
 /**
  * Returns the quotient of `left` and `right` rounded toward zero, exact for
  * integers of any size: `div(7, 2)` is 3 and `div(-7, 2)` is -3. With `%`,
@@ -42,10 +48,10 @@ export val add = fn(left:num, right:num):num {
 )
 export val div = fn(left:num, right:num):num {
     if (right == 0) {
-        throw Error(type = "math.domain", msg = "div requires a non-zero divisor")
+        fail("math.domain", "div requires a non-zero divisor")
     }
     if (right == -1 && left == -9223372036854775807 - 1) {
-        throw Error(type = "math.range", msg = "integer division overflowed")
+        fail("math.range", "integer division overflowed")
     }
     // Removing the remainder, which has the sign of `left` and is smaller
     // than `right`, moves `left` toward zero to an exact multiple of `right`,

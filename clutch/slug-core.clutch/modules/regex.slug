@@ -204,17 +204,31 @@ val foldRanges = fn(ranges:list<Range>):list<Range> {
     normalize(ranges + go(0, []))
 }
 
-val inRanges = fn(ranges:list<Range>, code:num):bool {
-    val go = fn(lo:num, hi:num):bool {
-        if (lo >= hi) {
-            false
+// A binary search of `ranges[lo:hi]`. The matcher runs this for every
+// character, so it takes its bounds as parameters rather than closing over them.
+val searchRanges = fn(ranges:list<Range>, code:num, lo:num, hi:num):bool {
+    if (lo >= hi) {
+        false
+    } else {
+        val mid = lo + div(hi - lo, 2)
+        val r = ranges[mid]
+        if (code < r[0]) {
+            recur(ranges, code, lo, mid)
+        } else if (code > r[1]) {
+            recur(ranges, code, mid + 1, hi)
         } else {
-            val mid = lo + div(hi - lo, 2)
-            val r = ranges[mid]
-            if (code < r[0]) { recur(lo, mid) } else if (code > r[1]) { recur(mid + 1, hi) } else { true }
+            true
         }
     }
-    go(0, len(ranges))
+}
+
+// Most classes are one range, which needs no search.
+val inRanges = fn(ranges:list<Range>, code:num):bool {
+    if (len(ranges) == 1) {
+        code >= ranges[0][0] && code <= ranges[0][1]
+    } else {
+        searchRanges(ranges, code, 0, len(ranges))
+    }
 }
 
 val isWordCode = fn(code:num):bool { inRanges(WORD, code) }
@@ -782,42 +796,55 @@ val holds = fn(kind:num, cps:list<num>, pos:num):bool {
     }
 }
 
-// Follows the jumps, splits, saves and assertions from the threads on `stack`
-// at `pos`, adding each thread that waits for a character, or has matched, to
+// Follows the jumps, splits, saves and assertions from the thread at `pc` at
+// `pos`, adding each thread that waits for a character, or has matched, to
 // `list` in priority order. `seen` holds the instructions already reached at
-// this position, so each is reached once.
+// this position, so each is reached once. A split goes on with its first branch
+// and leaves the other in `pending`; a `pc` of -1 takes the next one from there.
+// A save to a slot the caller did not ask for is passed over.
 val addThreads = fn(
     program:list<Op>, cps:list<num>, pos:num,
-    list:list<Thread>, seen:map<num, bool>, stack:list<Thread>
+    list:list<Thread>, seen:map<num, bool>, pc:num, caps:list<num>, pending:list<Thread>
 ):Added {
-    if (len(stack) == 0) {
-        {list: list, seen: seen}
-    } else {
-        val top = stack[len(stack) - 1]
-        val rest = stack[0:len(stack) - 1]
-        if (hasKey(seen, top.pc)) {
-            recur(program, cps, pos, list, seen, rest)
+    if (pc < 0) {
+        if (len(pending) == 0) {
+            {list: list, seen: seen}
         } else {
-            val marked = seen + {[top.pc]: true}
-            val ins = program[top.pc]
-            if (ins.op == SPLIT) {
-                recur(program, cps, pos, list, marked,
-                    rest :+ {pc: top.pc + ins.y, caps: top.caps} :+ {pc: top.pc + ins.x, caps: top.caps})
-            } else if (ins.op == JMP) {
-                recur(program, cps, pos, list, marked, rest :+ {pc: top.pc + ins.x, caps: top.caps})
-            } else if (ins.op == SAVE) {
-                val caps = top.caps[0:ins.x] + [pos] + top.caps[ins.x + 1:]
-                recur(program, cps, pos, list, marked, rest :+ {pc: top.pc + 1, caps: caps})
-            } else if (ins.op == ASSERT) {
-                if (holds(ins.x, cps, pos)) {
-                    recur(program, cps, pos, list, marked, rest :+ {pc: top.pc + 1, caps: top.caps})
-                } else {
-                    recur(program, cps, pos, list, marked, rest)
-                }
-            } else {
-                recur(program, cps, pos, list :+ top, marked, rest)
-            }
+            val top = pending[len(pending) - 1]
+            recur(program, cps, pos, list, seen, top.pc, top.caps, pending[0:len(pending) - 1])
         }
+    } else if (seen[pc] ?? false) {
+        recur(program, cps, pos, list, seen, -1, caps, pending)
+    } else {
+        val marked = seen + {[pc]: true}
+        val ins = program[pc]
+        if (ins.op == CHAR || ins.op == CLASS || ins.op == MATCH) {
+            recur(program, cps, pos, list :+ {pc: pc, caps: caps}, marked, -1, caps, pending)
+        } else if (ins.op == SPLIT) {
+            recur(program, cps, pos, list, marked, pc + ins.x, caps, pending :+ {pc: pc + ins.y, caps: caps})
+        } else if (ins.op == JMP) {
+            recur(program, cps, pos, list, marked, pc + ins.x, caps, pending)
+        } else if (ins.op == SAVE) {
+            val saved = if (ins.x < len(caps)) { caps[0:ins.x] + [pos] + caps[ins.x + 1:] } else { caps }
+            recur(program, cps, pos, list, marked, pc + 1, saved, pending)
+        } else {
+            val next = if (holds(ins.x, cps, pos)) { pc + 1 } else { -1 }
+            recur(program, cps, pos, list, marked, next, caps, pending)
+        }
+    }
+}
+
+// The next position at or after `pos` holding a character that `head`, a
+// pattern's first instruction, accepts, or the end of the text.
+val nextStart = fn(head:Op, cps:list<num>, pos:num):num {
+    if (pos >= len(cps)) {
+        pos
+    } else if (head.op == CHAR) {
+        if (cps[pos] == head.x) { pos } else { recur(head, cps, pos + 1) }
+    } else if (inRanges(head.ranges, cps[pos])) {
+        pos
+    } else {
+        recur(head, cps, pos + 1)
     }
 }
 
@@ -826,7 +853,7 @@ val addThreads = fn(
 val search = fn(program:list<Op>, slots:num, cps:list<num>, from:num):list<num>|nil {
     val n = len(cps)
     val unset = fn(k:num, out:list<num> = []):list<num> { if (k == 0) { out } else { recur(k - 1, out :+ -1) } }
-    val first = {pc: 0, caps: unset(slots)}
+    val unmatched = unset(slots)
 
     // Runs the threads in `list` over the character at `pos`.
     val advance = fn(
@@ -840,7 +867,7 @@ val search = fn(program:list<Op>, slots:num, cps:list<num>, from:num):list<num>|
             if (ins.op == MATCH) {
                 {list: next, seen: seen, best: t.caps}
             } else if (pos < n && ((ins.op == CHAR && ins.x == cps[pos]) || (ins.op == CLASS && inRanges(ins.ranges, cps[pos])))) {
-                val added = addThreads(program, cps, pos + 1, next, seen, [{pc: t.pc + 1, caps: t.caps}])
+                val added = addThreads(program, cps, pos + 1, next, seen, t.pc + 1, t.caps, [])
                 recur(list, pos, i + 1, added.list, added.seen, best)
             } else {
                 recur(list, pos, i + 1, next, seen, best)
@@ -853,28 +880,17 @@ val search = fn(program:list<Op>, slots:num, cps:list<num>, from:num):list<num>|
     // the next position holding one it accepts; otherwise `pos` itself.
     val firstAt = fn(pc:num):num { if (program[pc].op == SAVE) { recur(pc + 1) } else { pc } }
     val head = program[firstAt(0)]
-    val canStart = fn(code:num):bool {
-        if (head.op == CHAR) { head.x == code } else { inRanges(head.ranges, code) }
-    }
-    val candidate = fn(pos:num):num {
-        if (head.op != CHAR && head.op != CLASS) {
-            pos
-        } else if (pos >= n || canStart(cps[pos])) {
-            pos
-        } else {
-            recur(pos + 1)
-        }
-    }
+    val filtered = head.op == CHAR || head.op == CLASS
 
     val go = fn(pos:num, list:list<Thread>, seen:map<num, bool>, best:list<num>|nil):list<num>|nil {
-        val at = if (len(list) == 0 && best == nil) { candidate(pos) } else { pos }
+        val at = if (filtered && len(list) == 0 && best == nil) { nextStart(head, cps, pos) } else { pos }
         if (at != pos) {
             recur(at, list, {}, best)
-        } else if (len(list) == 0 && best == nil && at >= n && (head.op == CHAR || head.op == CLASS)) {
+        } else if (filtered && len(list) == 0 && best == nil && at >= n) {
             nil
         } else {
             val withFirst = if (best == nil) {
-                addThreads(program, cps, pos, list, seen, [first])
+                addThreads(program, cps, pos, list, seen, 0, unmatched, [])
             } else {
                 {list: list, seen: seen}
             }
@@ -918,7 +934,7 @@ val matchFrom = fn(cs:list<str>, re:Regex, caps:list<num>):Match {
  */
 export val test = fn(text:str, re:Regex):bool {
     val cps = codes(chars(text))
-    search(re.program, 2 * (re.groups + 1), cps, 0) != nil
+    search(re.program, 0, cps, 0) != nil
 }
 
 /**
@@ -940,8 +956,7 @@ export val find = fn(text:str, re:Regex, from:num = 0):Match|nil {
 
 // Every non-overlapping match, left to right, as capture lists. An empty match
 // right where the one before it ended is skipped.
-val allCaptures = fn(re:Regex, cps:list<num>, limit:num):list<list<num>> {
-    val slots = 2 * (re.groups + 1)
+val allCaptures = fn(re:Regex, slots:num, cps:list<num>, limit:num):list<list<num>> {
     val go = fn(pos:num, lastEnd:num, out:list<list<num>>):list<list<num>> {
         if (pos > len(cps) || (limit > 0 && len(out) >= limit)) {
             out
@@ -969,7 +984,7 @@ val allCaptures = fn(re:Regex, cps:list<num>, limit:num):list<list<num>> {
  */
 export val findAll = fn(text:str, re:Regex):list<Match> {
     val cs = chars(text)
-    mapList(allCaptures(re, codes(cs), 0), fn(caps:list<num>):Match { matchFrom(cs, re, caps) })
+    mapList(allCaptures(re, 2 * (re.groups + 1), codes(cs), 0), fn(caps:list<num>):Match { matchFrom(cs, re, caps) })
 }
 
 // The replacement text for one match: `$name`, `${name}` and `$1` are groups,
@@ -1035,7 +1050,7 @@ val toNumber = fn(name:str):num|nil {
  */
 export val replace = fn(text:str, re:Regex, replacement:str, limit:num = 0):str {
     val cs = chars(text)
-    val found = allCaptures(re, codes(cs), limit)
+    val found = allCaptures(re, 2 * (re.groups + 1), codes(cs), limit)
     val go = fn(i:num, last:num, out:str):str {
         if (i == len(found)) {
             out + join(cs[last:])
@@ -1054,7 +1069,7 @@ export val replace = fn(text:str, re:Regex, replacement:str, limit:num = 0):str 
  */
 export val split = fn(text:str, re:Regex, limit:num = 0):list<str> {
     val cs = chars(text)
-    val found = allCaptures(re, codes(cs), if (limit > 0) { limit - 1 } else { 0 })
+    val found = allCaptures(re, 2, codes(cs), if (limit > 0) { limit - 1 } else { 0 })
     val go = fn(i:num, last:num, out:list<str>):list<str> {
         if (i == len(found)) {
             out :+ join(cs[last:])

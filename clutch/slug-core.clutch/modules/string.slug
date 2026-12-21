@@ -19,6 +19,12 @@ foreign toBytesRaw = fn(text:str):[bytes|nil]
 // the module costs a call for every part.
 foreign findRaw = fn(data:bytes, needle:bytes, from:num):num
 
+// Thrown from here because compiled code cannot yet build an `Error` with
+// named arguments, and `ord` runs in hot loops.
+val rangeError = fn(message:str):never {
+    throw Error(type = "string.range", msg = message)
+}
+
 /**
  * Returns the Unicode scalar value of `character`, which must be a string of
  * exactly one character: `ord("A")` is 65 and `ord("é")` is 233.
@@ -28,7 +34,7 @@ foreign findRaw = fn(data:bytes, needle:bytes, from:num):num
 @testWith(["A"], 65, ["é"], 233, ["€"], 8364)
 export val ord = fn(character:str):num {
     if (len(character) != 1) {
-        throw Error(type = "string.range", msg = "ord requires a string of exactly one character")
+        rangeError("ord requires a string of exactly one character")
     }
     ordRaw(character)
 }
