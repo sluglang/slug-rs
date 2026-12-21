@@ -1,0 +1,1082 @@
+/**
+ * slug.text.regex — regular expressions that match in time proportional to the
+ * text.
+ *
+ * A pattern is written in the dialect of RE2 and Rust's `regex` crate: no
+ * backreferences and no look-around. It compiles to a small program that a
+ * Pike VM runs over the text once, so no pattern takes exponential time.
+ * Positions are in characters, as Slug indexes a string. The clutch's docs/
+ * describes the syntax and the cost in full.
+ */
+
+val {ord, chr, chars, lower, upper, join} = import("slug.string")
+val {max, min, div} = import("slug.math")
+val {sort, hasKey} = import("slug.std")
+
+// `map` and `reduce` over a list by index, which do not copy the rest of the
+// list at every step.
+val mapList = fn<T, U>(xs:list<T>, f:fn(T):U, i:num = 0, out:list<U> = []):list<U> {
+    if (i == len(xs)) { out } else { recur(xs, f, i + 1, out :+ f(xs[i])) }
+}
+
+val foldList = fn<T, A>(xs:list<T>, acc:A, f:fn(A, T):A, i:num = 0):A {
+    if (i == len(xs)) { acc } else { recur(xs, f(acc, xs[i]), f, i + 1) }
+}
+
+/** What `find` and `findAll` return for one match. */
+export type Match = {|
+    text: str, start: num, end: num,
+    groups: list<str|nil>, named: map<str, str|nil>
+|}
+
+type Range = list<num>
+
+type Flags = {| i: bool, s: bool, m: bool, x: bool |}
+
+// One node of a parsed pattern. `kind` says which of the other fields mean
+// anything: a char has its code in `n`, a class its `ranges`, a cat or alt its
+// `items`, a repeat its one item with `n` to `m` repeats (`m` is -1 for no
+// limit) and `greedy`, a group its one item and its number in `n`, and an
+// assertion its kind in `n`.
+type Node = {|
+    kind: str, n: num, m: num, greedy: bool,
+    ranges: list<Range>, items: list<Node>
+|}
+
+// One instruction of a compiled program. A jump's offsets are relative to its
+// own place, so a piece of program can be copied.
+type Op = {| op: num, x: num, y: num, ranges: list<Range> |}
+
+/** A compiled pattern, as `compile` returns it. Treat it as opaque. */
+export type Regex = {|
+    pattern: str, flags: str, groups: num,
+    names: map<str, num>, program: list<Op>
+|}
+
+type Parsed = {| node: Node, next: num, flags: Flags, rep: bool |}
+
+type Thread = {| pc: num, caps: list<num> |}
+
+// What a piece of the parser found: its ranges, or a character, and where it ends.
+type Escaped = {| kind: num, value: num, next: num |}
+type Ranged = {| ranges: list<Range>, next: num |}
+type FlagsAt = {| flags: Flags, next: num, colon: bool |}
+type Greedy = {| greedy: bool, next: num |}
+type Added = {| list: list<Thread>, seen: map<num, bool> |}
+type Stepped = {| list: list<Thread>, seen: map<num, bool>, best: list<num>|nil |}
+
+val CHAR = 0
+val CLASS = 1
+val SPLIT = 2
+val JMP = 3
+val SAVE = 4
+val ASSERT = 5
+val MATCH = 6
+
+val BOT = 0
+val EOT = 1
+val BOL = 2
+val EOL = 3
+val WORDB = 4
+val NOT_WORDB = 5
+
+val MAX_CODE = 1114111
+val MAX_PATTERN = 10000
+val MAX_REPEAT = 1000
+val MAX_PROGRAM = 100000
+
+val syntaxError = fn(message:str, at:num):never {
+    throw Error(type = "regex.syntax", msg = "${message} at ${at}")
+}
+
+val limitError = fn(message:str):never {
+    throw Error(type = "regex.limit", msg = message)
+}
+
+val argumentError = fn(message:str):never {
+    throw Error(type = "regex.argument", msg = message)
+}
+
+// ---- character classes -----------------------------------------------------
+
+val DIGIT = [[48, 57]]
+val WORD = [[48, 57], [65, 90], [95, 95], [97, 122]]
+val SPACE = [[9, 13], [32, 32]]
+
+val POSIX = {
+    alpha: [[65, 90], [97, 122]],
+    alnum: [[48, 57], [65, 90], [97, 122]],
+    ascii: [[0, 127]],
+    blank: [[9, 9], [32, 32]],
+    cntrl: [[0, 31], [127, 127]],
+    digit: DIGIT,
+    graph: [[33, 126]],
+    lower: [[97, 122]],
+    print: [[32, 126]],
+    punct: [[33, 47], [58, 64], [91, 96], [123, 126]],
+    space: SPACE,
+    upper: [[65, 90]],
+    word: WORD,
+    xdigit: [[48, 57], [65, 70], [97, 102]],
+}
+
+val byStart = fn(a:Range, b:Range):bool { a[0] < b[0] }
+
+// The ranges in order, with overlapping and touching ones merged.
+val normalize = fn(ranges:list<Range>):list<Range> {
+    val sorted = sort(ranges, byStart)
+    val merge = fn(i:num, out:list<Range>):list<Range> {
+        if (i == len(sorted)) {
+            out
+        } else if (len(out) > 0 && sorted[i][0] <= out[len(out) - 1][1] + 1) {
+            val last = out[len(out) - 1]
+            recur(i + 1, out[0:len(out) - 1] :+ [last[0], max(last[1], sorted[i][1])])
+        } else {
+            recur(i + 1, out :+ sorted[i])
+        }
+    }
+    merge(0, [])
+}
+
+// Every code point the ranges leave out.
+val complement = fn(ranges:list<Range>):list<Range> {
+    val r = normalize(ranges)
+    val go = fn(i:num, next:num, out:list<Range>):list<Range> {
+        if (i == len(r)) {
+            if (next <= MAX_CODE) { out :+ [next, MAX_CODE] } else { out }
+        } else if (r[i][0] > next) {
+            recur(i + 1, r[i][1] + 1, out :+ [next, r[i][0] - 1])
+        } else {
+            recur(i + 1, r[i][1] + 1, out)
+        }
+    }
+    go(0, 0, [])
+}
+
+// The other-case code of `code`, when it has exactly one.
+val counterparts = fn(code:num):list<num> {
+    val c = chr(code)
+    val l = ord(lower(c))
+    val u = ord(upper(c))
+    if (len(lower(c)) != 1 || len(upper(c)) != 1) {
+        []
+    } else if (l != code && u != code) {
+        [l, u]
+    } else if (l != code) {
+        [l]
+    } else if (u != code) {
+        [u]
+    } else {
+        []
+    }
+}
+
+// `ranges` with the other-case counterparts of their characters added. The
+// ASCII letters are shifted as ranges; elsewhere a range is folded
+// character by character when it is small, and left alone when it is not.
+val foldRanges = fn(ranges:list<Range>):list<Range> {
+    val shifted = fn(lo:num, hi:num, from:num, to:num, by:num):list<Range> {
+        val a = max(lo, from)
+        val b = min(hi, to)
+        if (a <= b) { [[a + by, b + by]] } else { [] }
+    }
+    val each = fn(r:Range):list<Range> {
+        val lo = r[0]
+        val hi = r[1]
+        val ascii = shifted(lo, hi, 97, 122, -32) + shifted(lo, hi, 65, 90, 32)
+        if (hi > 127 && hi - max(lo, 128) < 1000) {
+            val go = fn(c:num, out:list<Range>):list<Range> {
+                if (c > hi) {
+                    out
+                } else {
+                    val others = counterparts(c)
+                    recur(c + 1, out + mapList(others, fn(o) { [o, o] }))
+                }
+            }
+            go(max(lo, 128), ascii)
+        } else {
+            ascii
+        }
+    }
+    val go = fn(i:num, out:list<Range>):list<Range> {
+        if (i == len(ranges)) { out } else { recur(i + 1, out + each(ranges[i])) }
+    }
+    normalize(ranges + go(0, []))
+}
+
+val inRanges = fn(ranges:list<Range>, code:num):bool {
+    val go = fn(lo:num, hi:num):bool {
+        if (lo >= hi) {
+            false
+        } else {
+            val mid = lo + div(hi - lo, 2)
+            val r = ranges[mid]
+            if (code < r[0]) { recur(lo, mid) } else if (code > r[1]) { recur(mid + 1, hi) } else { true }
+        }
+    }
+    go(0, len(ranges))
+}
+
+val isWordCode = fn(code:num):bool { inRanges(WORD, code) }
+
+// ---- the parser ------------------------------------------------------------
+
+val NONE = {kind: "empty", n: 0, m: 0, greedy: true, ranges: [], items: []}
+
+val node = fn(kind:str, n:num = 0):Node { NONE + {kind: kind, n: n} }
+
+val charNode = fn(code:num, f:Flags):Node {
+    if (f.i) {
+        val others = counterparts(code)
+        if (len(others) == 0) {
+            node("char", code)
+        } else {
+            NONE + {kind: "class", ranges: normalize([[code, code]] + mapList(others, fn(o) { [o, o] }))}
+        }
+    } else {
+        node("char", code)
+    }
+}
+
+val hexValue = fn(c:str):num {
+    if (c >= "0" && c <= "9") {
+        ord(c) - 48
+    } else if (c >= "a" && c <= "f") {
+        ord(c) - 87
+    } else if (c >= "A" && c <= "F") {
+        ord(c) - 55
+    } else {
+        -1
+    }
+}
+
+/**
+ * Compiles `pattern` for `find`, `findAll`, `replace`, `split` and `test`.
+ * `flags` is any of `i` (ignore case), `s` (`.` matches a newline), `m`
+ * (`^` and `$` match at lines) and `x` (ignore spaces and `#` comments), as if
+ * the pattern began `(?flags)`.
+ *
+ * Throws `regex.syntax` for a pattern it cannot read, with the position, and
+ * `regex.limit` for one that would compile to too large a program.
+ */
+export val compile = fn(pattern:str, flags:str = ""):Regex {
+    val cs = chars(pattern)
+    val n = len(cs)
+    if (n > MAX_PATTERN) {
+        limitError("a pattern is at most ${MAX_PATTERN} characters, not ${n}")
+    }
+    val start = foldList(
+        chars(flags),
+        {i: false, s: false, m: false, x: false},
+        fn(f:Flags, c:str):Flags {
+            if (c == "i") { f + {i: true} }
+            else if (c == "s") { f + {s: true} }
+            else if (c == "m") { f + {m: true} }
+            else if (c == "x") { f + {x: true} }
+            else { argumentError("`${c}` is not a flag; use i, s, m or x") }
+        }
+    )
+    var groupCount = 0
+    var groupNames:map<str, num> = {}
+
+    val at = fn(i:num):str { if (i < n) { cs[i] } else { "" } }
+
+    // Skips spaces and comments when the x flag is on.
+    val skip = fn(i:num, f:Flags):num {
+        if (!f.x) {
+            i
+        } else if (at(i) == " " || at(i) == "\t" || at(i) == "\n" || at(i) == "\r" || at(i) == "\f" || at(i) == "\v") {
+            recur(i + 1, f)
+        } else if (at(i) == "#") {
+            val eol = fn(j:num):num { if (j >= n || cs[j] == "\n") { j } else { recur(j + 1) } }
+            recur(eol(i), f)
+        } else {
+            i
+        }
+    }
+
+    // A decimal number at `i`: [value, next], or [-1, i] when there is none.
+    val decimal = fn(i:num):list<num> {
+        val go = fn(j:num, value:num):list<num> {
+            val c = at(j)
+            if (c >= "0" && c <= "9" && c != "") { recur(j + 1, value * 10 + ord(c) - 48) } else { [value, j] }
+        }
+        if (at(i) >= "0" && at(i) <= "9" && at(i) != "") { go(i, 0) } else { [-1, i] }
+    }
+
+    // `digits` hexadecimal digits at `i`, as [code, next].
+    val hexDigits = fn(i:num, digits:num):list<num> {
+        val go = fn(j:num, value:num):list<num> {
+            if (j == i + digits) {
+                [value, j]
+            } else if (hexValue(at(j)) < 0 || at(j) == "") {
+                syntaxError("expected ${digits} hexadecimal digits", i)
+            } else {
+                recur(j + 1, value * 16 + hexValue(at(j)))
+            }
+        }
+        go(i, 0)
+    }
+
+    // A code in braces, `{1F600}`, as [code, next]; `i` is at the brace.
+    val hexBraced = fn(i:num):list<num> {
+        val go = fn(j:num, value:num, count:num):list<num> {
+            val c = at(j)
+            if (c == "}" && count > 0) {
+                if (value > MAX_CODE || (value >= 55296 && value <= 57343)) {
+                    syntaxError("not a character", i)
+                } else {
+                    [value, j + 1]
+                }
+            } else if (c != "" && hexValue(c) >= 0 && count < 8) {
+                recur(j + 1, value * 16 + hexValue(c), count + 1)
+            } else {
+                syntaxError("expected hexadecimal digits in braces", i)
+            }
+        }
+        go(i + 1, 0, 0)
+    }
+
+    // The escape at `i`, which is just after the backslash: kind 0 is a
+    // character (`value` is its code), 1 a class (`escapedRanges` holds it), 2
+    // an assertion (`value` is its kind).
+    var escapedRanges:list<Range> = []
+    val letter = fn(code:num, next:num):Escaped { {kind: 0, value: code, next: next} }
+    val shorthand = fn(ranges:list<Range>, next:num):Escaped {
+        escapedRanges = ranges
+        {kind: 1, value: 0, next: next}
+    }
+    val boundary = fn(kind:num, next:num):Escaped { {kind: 2, value: kind, next: next} }
+    val escape = fn(i:num, inClass:bool):Escaped {
+        val c = at(i)
+        if (c == "") {
+            syntaxError("a backslash with nothing after it", i - 1)
+        } else if (c == "d") {
+            shorthand(DIGIT, i + 1)
+        } else if (c == "D") {
+            shorthand(complement(DIGIT), i + 1)
+        } else if (c == "w") {
+            shorthand(WORD, i + 1)
+        } else if (c == "W") {
+            shorthand(complement(WORD), i + 1)
+        } else if (c == "s") {
+            shorthand(SPACE, i + 1)
+        } else if (c == "S") {
+            shorthand(complement(SPACE), i + 1)
+        } else if (!inClass && c == "b") {
+            boundary(WORDB, i + 1)
+        } else if (!inClass && c == "B") {
+            boundary(NOT_WORDB, i + 1)
+        } else if (!inClass && c == "A") {
+            boundary(BOT, i + 1)
+        } else if (!inClass && c == "z") {
+            boundary(EOT, i + 1)
+        } else if (c == "n") {
+            letter(10, i + 1)
+        } else if (c == "t") {
+            letter(9, i + 1)
+        } else if (c == "r") {
+            letter(13, i + 1)
+        } else if (c == "f") {
+            letter(12, i + 1)
+        } else if (c == "v") {
+            letter(11, i + 1)
+        } else if (c == "a") {
+            letter(7, i + 1)
+        } else if (c == "x" || c == "u" || c == "U") {
+            val digits = if (c == "x") { 2 } else if (c == "u") { 4 } else { 8 }
+            val got = if (c != "U" && at(i + 1) == "{") { hexBraced(i + 1) } else { hexDigits(i + 1, digits) }
+            if (got[0] > MAX_CODE || (got[0] >= 55296 && got[0] <= 57343)) {
+                syntaxError("not a character", i - 1)
+            } else {
+                letter(got[0], got[1])
+            }
+        } else if ((c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")) {
+            syntaxError("`\\${c}` is not supported", i - 1)
+        } else {
+            letter(ord(c), i + 1)
+        }
+    }
+
+    // A POSIX class name at `i`, which is just after `[:`, or nil when it is not
+    // one.
+    val posixClass = fn(i:num):Ranged|nil {
+        val negated = at(i) == "^"
+        val from = if (negated) { i + 1 } else { i }
+        val go = fn(j:num):num { if (at(j) >= "a" && at(j) <= "z" && at(j) != "") { recur(j + 1) } else { j } }
+        val end = go(from)
+        if (at(end) == ":" && at(end + 1) == "]") {
+            val name = join(cs[from:end])
+            if (hasKey(POSIX, name)) {
+                val ranges = POSIX[name] ?? []
+                {ranges: if (negated) { complement(ranges) } else { normalize(ranges) }, next: end + 2}
+            } else {
+                syntaxError("`${name}` is not a class name", i)
+            }
+        } else {
+            nil
+        }
+    }
+
+    // The bracketed class whose `[` is at `i - 1`.
+    val parseClass = fn(i:num, f:Flags):Ranged {
+        val negated = at(i) == "^"
+        val first = if (negated) { i + 1 } else { i }
+        val items = fn(j:num, acc:list<Range>, atStart:bool):Ranged {
+            val c = at(j)
+            if (c == "") {
+                syntaxError("a class that is never closed", i - 1)
+            } else if (c == "]" && !atStart) {
+                {ranges: acc, next: j + 1}
+            } else if (c == "[" && at(j + 1) == ":") {
+                val posix = posixClass(j + 2)
+                if (posix == nil) {
+                    recur(j + 1, acc :+ [91, 91], false)
+                } else {
+                    val found = posix as Ranged
+                    recur(found.next, acc + found.ranges, false)
+                }
+            } else if (c == "[") {
+                val inner = parseClass(j + 1, f)
+                recur(inner.next, acc + inner.ranges, false)
+            } else {
+                // One character or escape, then perhaps `-` and another.
+                val low = single(j)
+                val dash = low.next
+                if (low.kind == 1) {
+                    recur(low.next, acc + escapedRanges, false)
+                } else if (at(dash) == "-" && at(dash + 1) != "]" && at(dash + 1) != "") {
+                    val high = single(dash + 1)
+                    if (high.kind == 1) {
+                        syntaxError("a class cannot end a range", dash)
+                    } else if (high.value < low.value) {
+                        syntaxError("the range ends before it starts", j)
+                    } else {
+                        recur(high.next, acc :+ [low.value, high.value], false)
+                    }
+                } else {
+                    recur(low.next, acc :+ [low.value, low.value], false)
+                }
+            }
+        }
+        val got = items(first, [], true)
+        val positive = if (f.i) { foldRanges(got.ranges) } else { normalize(got.ranges) }
+        {ranges: if (negated) { complement(positive) } else { positive }, next: got.next}
+    }
+
+    // One character of a class, or an escape in it.
+    val single = fn(k:num):Escaped {
+        if (at(k) == "\\") {
+            val e = escape(k + 1, true)
+            if (e.kind == 2) { syntaxError("an assertion in a class", k) } else { e }
+        } else {
+            letter(ord(at(k)), k + 1)
+        }
+    }
+
+    // The flags after `(?` at `i`, up to `)` or `:`.
+    val parseFlags = fn(i:num, f:Flags):FlagsAt {
+        val go = fn(j:num, on:Flags, adding:bool, count:num = 0):FlagsAt {
+            val c = at(j)
+            val set = fn(flag:str, value:bool):Flags {
+                if (flag == "i") { on + {i: value} } else if (flag == "s") { on + {s: value} } else if (flag == "m") { on + {m: value} } else { on + {x: value} }
+            }
+            if (c == ")") {
+                if (count == 0) { syntaxError("a flag group needs a flag", j) }
+                {flags: on, next: j + 1, colon: false}
+            } else if (c == ":") {
+                {flags: on, next: j + 1, colon: true}
+            } else if (c == "-" && adding) {
+                recur(j + 1, on, false, count)
+            } else if (c == "i" || c == "s" || c == "m" || c == "x") {
+                recur(j + 1, set(c, adding), adding, count + 1)
+            } else {
+                syntaxError("unrecognized flag", j)
+            }
+        }
+        go(i, f, true)
+    }
+
+    val parseAtom = fn(i:num, f:Flags):Parsed {
+        val c = at(i)
+        if (c == "(") {
+            if (at(i + 1) == "?") {
+                if (at(i + 2) == "<" || (at(i + 2) == "P" && at(i + 3) == "<")) {
+                    val nameStart = if (at(i + 2) == "P") { i + 4 } else { i + 3 }
+                    val upTo = fn(j:num):num { if (at(j) == ">" || at(j) == "") { j } else { recur(j + 1) } }
+                    val nameEnd = upTo(nameStart)
+                    if (at(nameEnd) == "") {
+                        syntaxError("a group name that is never closed", i)
+                    }
+                    val name = join(cs[nameStart:nameEnd])
+                    if (name == "") {
+                        syntaxError("a group needs a name", nameStart)
+                    }
+                    if (hasKey(groupNames, name)) {
+                        syntaxError("the group name `${name}` is already used", nameStart)
+                    }
+                    groupCount = groupCount + 1
+                    val index = groupCount
+                    groupNames = groupNames + {[name]: index}
+                    val inner = parseAlt(nameEnd + 1, f, [])
+                    if (at(inner.next) != ")") {
+                        syntaxError("a group that is never closed", i)
+                    }
+                    {node: node("group", index) + {items: [inner.node]}, next: inner.next + 1, flags: f, rep: true}
+                } else {
+                    val g = parseFlags(i + 2, f)
+                    if (g.colon) {
+                        val inner = parseAlt(g.next, g.flags, [])
+                        if (at(inner.next) != ")") {
+                            syntaxError("a group that is never closed", i)
+                        }
+                        {node: inner.node, next: inner.next + 1, flags: f, rep: true}
+                    } else {
+                        {node: NONE, next: g.next, flags: g.flags, rep: false}
+                    }
+                }
+            } else {
+                groupCount = groupCount + 1
+                val index = groupCount
+                val inner = parseAlt(i + 1, f, [])
+                if (at(inner.next) != ")") {
+                    syntaxError("a group that is never closed", i)
+                }
+                {node: node("group", index) + {items: [inner.node]}, next: inner.next + 1, flags: f, rep: true}
+            }
+        } else if (c == "[") {
+            val got = parseClass(i + 1, f)
+            {node: NONE + {kind: "class", ranges: got.ranges}, next: got.next, flags: f, rep: true}
+        } else if (c == ".") {
+            val ranges = if (f.s) { [[0, MAX_CODE]] } else { [[0, 9], [11, MAX_CODE]] }
+            {node: NONE + {kind: "class", ranges: ranges}, next: i + 1, flags: f, rep: true}
+        } else if (c == "^") {
+            {node: node("assert", if (f.m) { BOL } else { BOT }), next: i + 1, flags: f, rep: true}
+        } else if (c == "$") {
+            {node: node("assert", if (f.m) { EOL } else { EOT }), next: i + 1, flags: f, rep: true}
+        } else if (c == "\\") {
+            val e = escape(i + 1, false)
+            if (e.kind == 1) {
+                val ranges = if (f.i) { foldRanges(escapedRanges) } else { escapedRanges }
+                {node: NONE + {kind: "class", ranges: normalize(ranges)}, next: e.next, flags: f, rep: true}
+            } else if (e.kind == 2) {
+                {node: node("assert", e.value), next: e.next, flags: f, rep: true}
+            } else {
+                {node: charNode(e.value, f), next: e.next, flags: f, rep: true}
+            }
+        } else if (c == "*" || c == "+" || c == "?") {
+            syntaxError("a repeat with nothing to repeat", i)
+        } else {
+            {node: charNode(ord(c), f), next: i + 1, flags: f, rep: true}
+        }
+    }
+
+    // The repeat operators after the atom that ends at `p.next`.
+    val parseRepeats = fn(p:Parsed):Parsed {
+        val i = skip(p.next, p.flags)
+        val c = at(i)
+        val lazyAfter = fn(j:num):Greedy {
+            val k = skip(j, p.flags)
+            if (at(k) == "?") { {greedy: false, next: k + 1} } else { {greedy: true, next: j} }
+        }
+        val wrap = fn(low:num, high:num, after:num):Parsed {
+            if (!p.rep) {
+                syntaxError("a repeat with nothing to repeat", i)
+            }
+            val lazy = lazyAfter(after)
+            parseRepeats({
+                node: NONE + {kind: "repeat", n: low, m: high, greedy: lazy.greedy, items: [p.node]},
+                next: lazy.next, flags: p.flags, rep: true
+            })
+        }
+        if (c == "*") {
+            wrap(0, -1, i + 1)
+        } else if (c == "+") {
+            wrap(1, -1, i + 1)
+        } else if (c == "?") {
+            wrap(0, 1, i + 1)
+        } else if (c == "{") {
+            val [low, afterLow] = decimal(i + 1)
+            if (low < 0) {
+                syntaxError("a count after `{`", i)
+            }
+            if (at(afterLow) == "}") {
+                if (low > MAX_REPEAT) { limitError("a count is at most ${MAX_REPEAT}, not ${low}") }
+                wrap(low, low, afterLow + 1)
+            } else if (at(afterLow) == ",") {
+                val [high, afterHigh] = decimal(afterLow + 1)
+                if (at(afterHigh) != "}") {
+                    syntaxError("a repeat count that is never closed", i)
+                }
+                if (low > MAX_REPEAT || high > MAX_REPEAT) {
+                    limitError("a count is at most ${MAX_REPEAT}")
+                }
+                if (high >= 0 && high < low) {
+                    syntaxError("the repeat count ends before it starts", i)
+                }
+                wrap(low, high, afterHigh + 1)
+            } else {
+                syntaxError("a repeat count that is never closed", i)
+            }
+        } else {
+            p
+        }
+    }
+
+    val parseCat = fn(i:num, f:Flags, items:list<Node>):Parsed {
+        val j = skip(i, f)
+        val c = at(j)
+        if (c == "" || c == "|" || c == ")") {
+            {
+                node: if (len(items) == 1) { items[0] } else { NONE + {kind: "cat", items: items} },
+                next: j, flags: f, rep: true
+            }
+        } else {
+            val atom = parseRepeats(parseAtom(j, f))
+            recur(atom.next, atom.flags, if (atom.node.kind == "empty") { items } else { items :+ atom.node })
+        }
+    }
+
+    val parseAlt = fn(i:num, f:Flags, branches:list<Node>):Parsed {
+        val branch = parseCat(i, f, [])
+        val all = branches :+ branch.node
+        if (at(branch.next) == "|") {
+            recur(branch.next + 1, branch.flags, all)
+        } else {
+            {
+                node: if (len(all) == 1) { all[0] } else { NONE + {kind: "alt", items: all} },
+                next: branch.next, flags: branch.flags, rep: true
+            }
+        }
+    }
+
+    val parsed = parseAlt(0, start, [])
+    if (parsed.next < n) {
+        syntaxError("an unmatched `)`", parsed.next)
+    }
+
+    // ---- the compiler ------------------------------------------------------
+
+    val ch = fn(code:num):Op { {op: CHAR, x: code, y: 0, ranges: []} }
+    val cls = fn(ranges:list<Range>):Op { {op: CLASS, x: 0, y: 0, ranges: ranges} }
+    val split = fn(x:num, y:num):Op { {op: SPLIT, x: x, y: y, ranges: []} }
+    val jmp = fn(x:num):Op { {op: JMP, x: x, y: 0, ranges: []} }
+    val save = fn(slot:num):Op { {op: SAVE, x: slot, y: 0, ranges: []} }
+    val assertion = fn(kind:num):Op { {op: ASSERT, x: kind, y: 0, ranges: []} }
+
+    // How many instructions a node compiles to.
+    val sizeOf = fn(nd:Node):num {
+        if (nd.kind == "char" || nd.kind == "class" || nd.kind == "assert") {
+            1
+        } else if (nd.kind == "empty") {
+            0
+        } else if (nd.kind == "cat") {
+            foldList(nd.items, 0, fn(total:num, item:Node):num { total + sizeOf(item) })
+        } else if (nd.kind == "alt") {
+            foldList(nd.items, 2 * (len(nd.items) - 1), fn(total:num, item:Node):num { total + sizeOf(item) })
+        } else if (nd.kind == "group") {
+            sizeOf(nd.items[0]) + 2
+        } else {
+            val s = sizeOf(nd.items[0])
+            val size = if (nd.m < 0) {
+                if (nd.n == 0) { s + 2 } else { nd.n * s + 1 }
+            } else {
+                nd.n * s + (nd.m - nd.n) * (s + 1)
+            }
+            if (size > MAX_PROGRAM) {
+                limitError("a pattern compiles to at most ${MAX_PROGRAM} instructions")
+            }
+            size
+        }
+    }
+
+    val copies = fn(code:list<Op>, count:num, out:list<Op> = []):list<Op> {
+        if (count <= 0) { out } else { recur(code, count - 1, out + code) }
+    }
+
+    val emit = fn(nd:Node):list<Op> {
+        if (nd.kind == "char") {
+            [ch(nd.n)]
+        } else if (nd.kind == "class") {
+            [cls(nd.ranges)]
+        } else if (nd.kind == "assert") {
+            [assertion(nd.n)]
+        } else if (nd.kind == "empty") {
+            []
+        } else if (nd.kind == "cat") {
+            foldList(nd.items, [], fn(code:list<Op>, item:Node):list<Op> { code + emit(item) })
+        } else if (nd.kind == "alt") {
+            emitAlt(nd.items)
+        } else if (nd.kind == "group") {
+            [save(2 * nd.n)] + emit(nd.items[0]) + [save(2 * nd.n + 1)]
+        } else {
+            emitRepeat(nd)
+        }
+    }
+
+    val emitAlt = fn(items:list<Node>):list<Op> {
+        if (len(items) == 1) {
+            emit(items[0])
+        } else {
+            val a = emit(items[0])
+            val b = emitAlt(items[1:])
+            [split(1, len(a) + 2)] + a + [jmp(len(b) + 1)] + b
+        }
+    }
+
+    // `k` optional copies of `code`: each may be skipped, and skipping one
+    // skips the rest.
+    val optionals = fn(code:list<Op>, k:num, greedy:bool, j:num = 0, out:list<Op> = []):list<Op> {
+        if (j == k) {
+            out
+        } else {
+            val toEnd = (k - j) * (len(code) + 1)
+            val head = if (greedy) { split(1, toEnd) } else { split(toEnd, 1) }
+            recur(code, k, greedy, j + 1, out + [head] + code)
+        }
+    }
+
+    val emitRepeat = fn(nd:Node):list<Op> {
+        val code = emit(nd.items[0])
+        val size = len(code)
+        if (nd.m < 0 && nd.n == 0) {
+            // `x*` is `(x+)?`, so that a loop whose body can match nothing
+            // still sets the groups inside it, as RE2 and Rust do.
+            val head = if (nd.greedy) { split(1, size + 2) } else { split(size + 2, 1) }
+            val tail = if (nd.greedy) { split(-size, 1) } else { split(1, -size) }
+            [head] + code + [tail]
+        } else if (nd.m < 0) {
+            val tail = if (nd.greedy) { split(-size, 1) } else { split(1, -size) }
+            copies(code, nd.n - 1) + code + [tail]
+        } else {
+            copies(code, nd.n) + optionals(code, nd.m - nd.n, nd.greedy)
+        }
+    }
+
+    sizeOf(parsed.node)
+    val program = [save(0)] + emit(parsed.node) + [save(1), {op: MATCH, x: 0, y: 0, ranges: []}]
+    if (len(program) > MAX_PROGRAM) {
+        limitError("a pattern compiles to at most ${MAX_PROGRAM} instructions")
+    }
+    {pattern: pattern, flags: flags, groups: groupCount, names: groupNames, program: program}
+}
+
+// ---- the matcher -----------------------------------------------------------
+
+// Whether the assertion `kind` holds between characters `pos - 1` and `pos`.
+val holds = fn(kind:num, cps:list<num>, pos:num):bool {
+    val n = len(cps)
+    val wordAt = fn(i:num):bool { i >= 0 && i < n && isWordCode(cps[i]) }
+    if (kind == BOT) {
+        pos == 0
+    } else if (kind == EOT) {
+        pos == n
+    } else if (kind == BOL) {
+        pos == 0 || cps[pos - 1] == 10
+    } else if (kind == EOL) {
+        pos == n || cps[pos] == 10
+    } else if (kind == WORDB) {
+        wordAt(pos - 1) != wordAt(pos)
+    } else {
+        wordAt(pos - 1) == wordAt(pos)
+    }
+}
+
+// Follows the jumps, splits, saves and assertions from the threads on `stack`
+// at `pos`, adding each thread that waits for a character, or has matched, to
+// `list` in priority order. `seen` holds the instructions already reached at
+// this position, so each is reached once.
+val addThreads = fn(
+    program:list<Op>, cps:list<num>, pos:num,
+    list:list<Thread>, seen:map<num, bool>, stack:list<Thread>
+):Added {
+    if (len(stack) == 0) {
+        {list: list, seen: seen}
+    } else {
+        val top = stack[len(stack) - 1]
+        val rest = stack[0:len(stack) - 1]
+        if (hasKey(seen, top.pc)) {
+            recur(program, cps, pos, list, seen, rest)
+        } else {
+            val marked = seen + {[top.pc]: true}
+            val ins = program[top.pc]
+            if (ins.op == SPLIT) {
+                recur(program, cps, pos, list, marked,
+                    rest :+ {pc: top.pc + ins.y, caps: top.caps} :+ {pc: top.pc + ins.x, caps: top.caps})
+            } else if (ins.op == JMP) {
+                recur(program, cps, pos, list, marked, rest :+ {pc: top.pc + ins.x, caps: top.caps})
+            } else if (ins.op == SAVE) {
+                val caps = top.caps[0:ins.x] + [pos] + top.caps[ins.x + 1:]
+                recur(program, cps, pos, list, marked, rest :+ {pc: top.pc + 1, caps: caps})
+            } else if (ins.op == ASSERT) {
+                if (holds(ins.x, cps, pos)) {
+                    recur(program, cps, pos, list, marked, rest :+ {pc: top.pc + 1, caps: top.caps})
+                } else {
+                    recur(program, cps, pos, list, marked, rest)
+                }
+            } else {
+                recur(program, cps, pos, list :+ top, marked, rest)
+            }
+        }
+    }
+}
+
+// The leftmost-first match at or after `from`, as the positions saved by the
+// instructions, or nil.
+val search = fn(program:list<Op>, slots:num, cps:list<num>, from:num):list<num>|nil {
+    val n = len(cps)
+    val unset = fn(k:num, out:list<num> = []):list<num> { if (k == 0) { out } else { recur(k - 1, out :+ -1) } }
+    val first = {pc: 0, caps: unset(slots)}
+
+    // Runs the threads in `list` over the character at `pos`.
+    val advance = fn(
+        list:list<Thread>, pos:num, i:num, next:list<Thread>, seen:map<num, bool>, best:list<num>|nil
+    ):Stepped {
+        if (i == len(list)) {
+            {list: next, seen: seen, best: best}
+        } else {
+            val t = list[i]
+            val ins = program[t.pc]
+            if (ins.op == MATCH) {
+                {list: next, seen: seen, best: t.caps}
+            } else if (pos < n && ((ins.op == CHAR && ins.x == cps[pos]) || (ins.op == CLASS && inRanges(ins.ranges, cps[pos])))) {
+                val added = addThreads(program, cps, pos + 1, next, seen, [{pc: t.pc + 1, caps: t.caps}])
+                recur(list, pos, i + 1, added.list, added.seen, best)
+            } else {
+                recur(list, pos, i + 1, next, seen, best)
+            }
+        }
+    }
+
+    // With no thread alive, the next position the pattern could start at:
+    // when its first instruction after the saves is a character or a class,
+    // the next position holding one it accepts; otherwise `pos` itself.
+    val firstAt = fn(pc:num):num { if (program[pc].op == SAVE) { recur(pc + 1) } else { pc } }
+    val head = program[firstAt(0)]
+    val canStart = fn(code:num):bool {
+        if (head.op == CHAR) { head.x == code } else { inRanges(head.ranges, code) }
+    }
+    val candidate = fn(pos:num):num {
+        if (head.op != CHAR && head.op != CLASS) {
+            pos
+        } else if (pos >= n || canStart(cps[pos])) {
+            pos
+        } else {
+            recur(pos + 1)
+        }
+    }
+
+    val go = fn(pos:num, list:list<Thread>, seen:map<num, bool>, best:list<num>|nil):list<num>|nil {
+        val at = if (len(list) == 0 && best == nil) { candidate(pos) } else { pos }
+        if (at != pos) {
+            recur(at, list, {}, best)
+        } else if (len(list) == 0 && best == nil && at >= n && (head.op == CHAR || head.op == CLASS)) {
+            nil
+        } else {
+            val withFirst = if (best == nil) {
+                addThreads(program, cps, pos, list, seen, [first])
+            } else {
+                {list: list, seen: seen}
+            }
+            val threads = withFirst.list
+            if (len(threads) == 0) {
+                if (best != nil || pos >= n) { best } else { recur(pos + 1, [], {}, best) }
+            } else {
+                val stepped = advance(threads, pos, 0, [], {}, best)
+                if (pos >= n) {
+                    stepped.best
+                } else {
+                    recur(pos + 1, stepped.list, stepped.seen, stepped.best)
+                }
+            }
+        }
+    }
+    go(from, [], {}, nil)
+}
+
+// ---- the library -----------------------------------------------------------
+
+val codes = fn(cs:list<str>, i:num = 0, out:list<num> = []):list<num> {
+    if (i == len(cs)) { out } else { recur(cs, i + 1, out :+ ord(cs[i])) }
+}
+
+val matchFrom = fn(cs:list<str>, re:Regex, caps:list<num>):Match {
+    val piece = fn(a:num, b:num):str|nil { if (a < 0 || b < 0) { nil } else { join(cs[a:b]) } }
+    val groupsFrom = fn(g:num, out:list<str|nil>):list<str|nil> {
+        if (g > re.groups) { out } else { recur(g + 1, out :+ piece(caps[2 * g], caps[2 * g + 1])) }
+    }
+    val groups = groupsFrom(1, [])
+    val named = foldList(keys(re.names), {}, fn(acc:map<str, str|nil>, name:str):map<str, str|nil> { acc + {[name]: groups[(re.names[name] ?? 1) - 1]} })
+    {
+        text: join(cs[caps[0]:caps[1]]), start: caps[0], end: caps[1],
+        groups: groups, named: named
+    }
+}
+
+/**
+ * Returns whether the pattern matches anywhere in `text`.
+ */
+export val test = fn(text:str, re:Regex):bool {
+    val cps = codes(chars(text))
+    search(re.program, 2 * (re.groups + 1), cps, 0) != nil
+}
+
+/**
+ * Returns the leftmost match of `re` in `text` that starts at or after the
+ * character `from`, or nil. Among matches that start there the one the
+ * pattern prefers wins: a greedy repeat takes more, a lazy one less, and the
+ * left side of `|` goes first.
+ *
+ * Throws `regex.argument` when `from` is not from 0 to the length of `text`.
+ */
+export val find = fn(text:str, re:Regex, from:num = 0):Match|nil {
+    val cs = chars(text)
+    if (from < 0 || from > len(cs)) {
+        argumentError("from is ${from}, outside 0 to ${len(cs)}")
+    }
+    val caps = search(re.program, 2 * (re.groups + 1), codes(cs), from)
+    if (caps == nil) { nil } else { matchFrom(cs, re, caps as list<num>) }
+}
+
+// Every non-overlapping match, left to right, as capture lists. An empty match
+// right where the one before it ended is skipped.
+val allCaptures = fn(re:Regex, cps:list<num>, limit:num):list<list<num>> {
+    val slots = 2 * (re.groups + 1)
+    val go = fn(pos:num, lastEnd:num, out:list<list<num>>):list<list<num>> {
+        if (pos > len(cps) || (limit > 0 && len(out) >= limit)) {
+            out
+        } else {
+            val caps = search(re.program, slots, cps, pos)
+            if (caps == nil) {
+                out
+            } else {
+                val found = caps as list<num>
+                if (found[1] == found[0] && found[1] == lastEnd) {
+                    recur(found[1] + 1, lastEnd, out)
+                } else {
+                    recur(found[1], found[1], out :+ found)
+                }
+            }
+        }
+    }
+    go(0, -1, [])
+}
+
+/**
+ * Returns every non-overlapping match of `re` in `text`, left to right. After
+ * an empty match the search goes on one character later, so `x*` over `aaa`
+ * finds four empty matches.
+ */
+export val findAll = fn(text:str, re:Regex):list<Match> {
+    val cs = chars(text)
+    mapList(allCaptures(re, codes(cs), 0), fn(caps:list<num>):Match { matchFrom(cs, re, caps) })
+}
+
+// The replacement text for one match: `$name`, `${name}` and `$1` are groups,
+// `$0` the whole match, and `$$` a dollar sign.
+val expand = fn(replacement:str, m:Match):str {
+    val rc = chars(replacement)
+    val nameChar = fn(c:str):bool {
+        (c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_"
+    }
+    val value = fn(name:str):str {
+        val number = toNumber(name)
+        if (number == nil) {
+            m.named[name] ?? ""
+        } else if (number == 0) {
+            m.text
+        } else {
+            if ((number as num) > len(m.groups)) { "" } else { m.groups[(number as num) - 1] ?? "" }
+        }
+    }
+    val go = fn(i:num, out:str):str {
+        if (i >= len(rc)) {
+            out
+        } else if (rc[i] != "$") {
+            recur(i + 1, out + rc[i])
+        } else if (i + 1 < len(rc) && rc[i + 1] == "$") {
+            recur(i + 2, out + "$")
+        } else if (i + 1 < len(rc) && rc[i + 1] == "{") {
+            val close = fn(j:num):num { if (j >= len(rc) || rc[j] == "}") { j } else { recur(j + 1) } }
+            val end = close(i + 2)
+            if (end >= len(rc)) { recur(i + 1, out + "$") } else { recur(end + 1, out + value(join(rc[i + 2:end]))) }
+        } else {
+            val run = fn(j:num):num { if (j < len(rc) && nameChar(rc[j])) { recur(j + 1) } else { j } }
+            val end = run(i + 1)
+            if (end == i + 1) { recur(i + 1, out + "$") } else { recur(end, out + value(join(rc[i + 1:end]))) }
+        }
+    }
+    go(0, "")
+}
+
+val toNumber = fn(name:str):num|nil {
+    val digits = chars(name)
+    if (len(digits) == 0) {
+        nil
+    } else {
+        val go = fn(i:num, total:num):num|nil {
+            if (i == len(digits)) {
+                total
+            } else if (digits[i] >= "0" && digits[i] <= "9") {
+                recur(i + 1, total * 10 + ord(digits[i]) - 48)
+            } else {
+                nil
+            }
+        }
+        go(0, 0)
+    }
+}
+
+/**
+ * Returns `text` with the first `limit` matches of `re` replaced by
+ * `replacement`, or every match when `limit` is 0. In `replacement`, `$1` and
+ * `${name}` insert a group, `$0` the whole match, and `$$` a dollar sign; a
+ * group that does not exist is the empty string.
+ */
+export val replace = fn(text:str, re:Regex, replacement:str, limit:num = 0):str {
+    val cs = chars(text)
+    val found = allCaptures(re, codes(cs), limit)
+    val go = fn(i:num, last:num, out:str):str {
+        if (i == len(found)) {
+            out + join(cs[last:])
+        } else {
+            val m = matchFrom(cs, re, found[i])
+            recur(i + 1, m.end, out + join(cs[last:m.start]) + expand(replacement, m))
+        }
+    }
+    go(0, 0, "")
+}
+
+/**
+ * Cuts `text` at each match of `re`, as `slug.string.split` cuts at a piece of
+ * text. With a `limit` above 0 there are at most that many pieces, the last
+ * holding the rest.
+ */
+export val split = fn(text:str, re:Regex, limit:num = 0):list<str> {
+    val cs = chars(text)
+    val found = allCaptures(re, codes(cs), if (limit > 0) { limit - 1 } else { 0 })
+    val go = fn(i:num, last:num, out:list<str>):list<str> {
+        if (i == len(found)) {
+            out :+ join(cs[last:])
+        } else {
+            recur(i + 1, found[i][1], out :+ join(cs[last:found[i][0]]))
+        }
+    }
+    if (limit == 1) { [text] } else { go(0, 0, []) }
+}
+
+/**
+ * Returns `text` with every character that has a meaning in a pattern escaped,
+ * so the result matches `text` itself.
+ */
+export val escape = fn(text:str):str {
+    val special = "\\.+*?()|[]{}^$#&-~"
+    foldList(chars(text), "", fn(out:str, c:str):str { if (contains(special, c)) { out + "\\" + c } else { out + c } })
+}
+
+val contains = fn(whole:str, part:str):bool {
+    val go = fn(i:num):bool {
+        if (i >= len(whole)) { false } else if (whole[i] == part) { true } else { recur(i + 1) }
+    }
+    go(0)
+}

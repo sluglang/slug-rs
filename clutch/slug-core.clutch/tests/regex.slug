@@ -1,0 +1,188 @@
+val regex = import("slug.text.regex")
+val {assertEqual, assertTrue, assertThrows} = import("slug.test")
+
+val matchTexts = fn(text:str, pattern:str):list<str> {
+    val all = text /> regex.findAll(regex.compile(pattern))
+    val go = fn(i:num, out:list<str>):list<str> {
+        if (i == len(all)) { out } else { recur(i + 1, out :+ all[i].text) }
+    }
+    go(0, [])
+}
+
+// Where the first match of `pattern` in `text` at or after `from` starts, or -1.
+val startOf = fn(text:str, pattern:str, from:num = 0):num {
+    val m = text /> regex.find(regex.compile(pattern), from)
+    if (m == nil) { -1 } else { m.start }
+}
+
+val textOf = fn(text:str, pattern:str, flags:str = ""):str|nil {
+    val m = text /> regex.find(regex.compile(pattern, flags))
+    if (m == nil) { nil } else { m.text }
+}
+
+@test
+val findReturnsTheLeftmostMatchWithItsGroups = fn() {
+    val m = "slug 0.11.0" /> regex.find(regex.compile("(?<major>\\d+)\\.(?<minor>\\d+)"))
+    assertEqual(m, {
+        text: "0.11", start: 5, end: 9, groups: ["0", "11"],
+        named: {major: "0", minor: "11"},
+    })
+    assertEqual("none here" /> regex.find(regex.compile("\\d")), nil)
+}
+
+@test
+val aGroupThatTookNoPartIsNil = fn() {
+    val m = "b" /> regex.find(regex.compile("(a)|(b)"))
+    assertEqual(m, {text: "b", start: 0, end: 1, groups: [nil, "b"], named: {}})
+}
+
+@test
+val positionsAreCharactersNotBytes = fn() {
+    assertEqual(startOf("é😀x", "x"), 2)
+    val emoji = "é😀x" /> regex.find(regex.compile("."), 1)
+    assertEqual(emoji, {text: "😀", start: 1, end: 2, groups: [], named: {}})
+}
+
+@test
+val findStartsAtFromAndKeepsTheContext = fn() {
+    assertEqual(startOf("xab ab", "\\bab", 0), 4)
+    assertEqual(startOf("xab ab", "\\bab", 1), 4)
+    assertEqual(startOf("ab", "^b", 1), -1)
+    assertEqual(startOf("ab", "$", 2), 2)
+    assertThrows(fn() { startOf("abc", "a", 4) })
+    assertThrows(fn() { startOf("abc", "a", -1) })
+}
+
+@test
+val findAllGivesNonOverlappingMatchesLeftToRight = fn() {
+    assertEqual(matchTexts("a1b22c333", "\\d+"), ["1", "22", "333"])
+    assertEqual(matchTexts("aaaa", "aa"), ["aa", "aa"])
+    assertEqual(matchTexts("", "a"), [])
+}
+
+@test
+val anEmptyMatchRightAfterAMatchIsSkipped = fn() {
+    assertEqual(matchTexts("aaa", "x*"), ["", "", "", ""])
+    val spans = "aab" /> regex.findAll(regex.compile("a*"))
+    assertEqual(len(spans), 2)
+    assertEqual(spans[0].end, 2)
+    assertEqual(spans[1].start, 3)
+}
+
+@test
+val repeatsAreGreedyOrLazy = fn() {
+    assertEqual(matchTexts("<a><b>", "<.+>"), ["<a><b>"])
+    assertEqual(matchTexts("<a><b>", "<.+?>"), ["<a>", "<b>"])
+    assertEqual(matchTexts("aaa", "a{2}"), ["aa"])
+    assertEqual(matchTexts("aaaa", "a{1,3}?"), ["a", "a", "a", "a"])
+    assertEqual(matchTexts("aaaa", "a{2,}"), ["aaaa"])
+}
+
+@test
+val theLeftOfAnAlternationIsPreferred = fn() {
+    assertEqual(matchTexts("abcd", "(a|ab)(c|bcd)"), ["abcd"])
+    assertEqual(matchTexts("ab", "a|ab"), ["a"])
+    assertEqual(matchTexts("ab", "ab|a"), ["ab"])
+}
+
+@test
+val classesAndEscapes = fn() {
+    assertEqual(matchTexts("a-b_c d", "[\\w-]+"), ["a-b_c", "d"])
+    assertEqual(matchTexts("x9y", "[^0-9]"), ["x", "y"])
+    assertEqual(matchTexts("ab12", "[[:alpha:]]+"), ["ab"])
+    assertEqual(matchTexts("tab\there", "\\t"), ["\t"])
+    assertEqual(matchTexts("A", "\\x41"), ["A"])
+    assertEqual(matchTexts("😀", "\\u{1F600}"), ["😀"])
+    assertEqual(matchTexts("αβγ", "[α-β]+"), ["αβ"])
+    assertEqual(matchTexts("a.b", "a\\.b"), ["a.b"])
+}
+
+@test
+val flagsChangeHowAPatternMatches = fn() {
+    assertEqual(matchTexts("Hello", "(?i)hello"), ["Hello"])
+    assertEqual(textOf("Hello", "hello", "i"), "Hello")
+    assertEqual(matchTexts("a\nb", "a.b"), [])
+    assertEqual(matchTexts("a\nb", "(?s)a.b"), ["a\nb"])
+    assertEqual(matchTexts("a\nb", "(?m)^."), ["a", "b"])
+    assertEqual(matchTexts("a\nb", "^."), ["a"])
+    assertEqual(matchTexts("ab", "(?x) a  b # a comment"), ["ab"])
+    assertEqual(matchTexts("aAbB", "(?i:a)A"), ["aA"])
+    assertEqual(matchTexts("aA", "(?i)a(?-i)A"), ["aA"])
+}
+
+@test
+val anchorsAndBoundaries = fn() {
+    assertEqual(matchTexts("ab ab", "^ab"), ["ab"])
+    assertEqual(matchTexts("ab ab", "ab$"), ["ab"])
+    assertEqual(matchTexts("ab\n", "ab$"), [])
+    assertEqual(matchTexts("ab ab", "\\bab\\b"), ["ab", "ab"])
+    assertEqual(matchTexts("abab", "\\Bab"), ["ab"])
+    assertEqual(matchTexts("ab\nab", "\\Aab"), ["ab"])
+    assertEqual(matchTexts("ab\nab", "ab\\z"), ["ab"])
+}
+
+@test
+val testReportsWhetherAnythingMatches = fn() {
+    assertTrue(regex.test("slug", regex.compile("^s")))
+    assertEqual(regex.test("slug", regex.compile("^l")), false)
+}
+
+@test
+val replaceExpandsGroups = fn() {
+    val date = regex.compile("(\\d+)-(\\d+)-(\\d+)")
+    assertEqual("2026-12-20" /> regex.replace(date, "$3/$2/$1"), "20/12/2026")
+    val named = regex.compile("(?<k>\\w+)=(?<v>\\w+)")
+    assertEqual("a=1, b=2" /> regex.replace(named, "\${v}=\${k}"), "1=a, 2=b")
+    assertEqual("a=1" /> regex.replace(named, "\$\$\$0"), "\$a=1")
+    assertEqual("a=1" /> regex.replace(named, "[$9]"), "[]")
+    assertEqual("aaa" /> regex.replace(regex.compile("a"), "b", 2), "bba")
+    assertEqual("abc" /> regex.replace(regex.compile("x*"), "-"), "-a-b-c-")
+}
+
+@test
+val splitCutsAtEachMatch = fn() {
+    assertEqual("a, b,c" /> regex.split(regex.compile(",\\s*")), ["a", "b", "c"])
+    assertEqual("a,b,c" /> regex.split(regex.compile(","), 2), ["a", "b,c"])
+    assertEqual("abc" /> regex.split(regex.compile(",")), ["abc"])
+    assertEqual("a1b" /> regex.split(regex.compile("\\d"), 1), ["a1b"])
+    assertEqual(",a," /> regex.split(regex.compile(",")), ["", "a", ""])
+}
+
+@test
+val escapeQuotesEverythingThatMeansSomething = fn() {
+    assertEqual(regex.escape("a.b*c"), "a\\.b\\*c")
+    val literal = "1+1=2 (really?)"
+    assertEqual(textOf(literal, regex.escape(literal)), literal)
+}
+
+@test
+val aBadPatternThrowsWithItsPosition = fn() {
+    val rejected = fn(pattern:str) { assertThrows(fn() { regex.compile(pattern) }) }
+    rejected("(")
+    rejected("a)")
+    rejected("[a")
+    rejected("*a")
+    rejected("a{2,1}")
+    rejected("[z-a]")
+    rejected("\\1")
+    rejected("(?<n>a)(?<n>b)")
+    rejected("(?q)a")
+    rejected("\\")
+    assertThrows(fn() { regex.compile("a", "z") })
+}
+
+@test
+val patternsHaveLimits = fn() {
+    assertThrows(fn() { regex.compile("a{1001}") })
+    assertThrows(fn() { regex.compile("(a{1000}){1000}") })
+    assertThrows(fn() { regex.compile("a" * 10001) })
+}
+
+@test
+val noPatternTakesExponentialTime = fn() {
+    val run = "a" * 2000 + "b"
+    assertEqual(regex.test(run, regex.compile("(a+)+$")), false)
+    assertEqual(regex.test(run, regex.compile("(a|aa)+$")), false)
+    assertEqual(regex.test(run, regex.compile("(a*)*c")), false)
+    assertEqual(regex.test("a" * 150, regex.compile("^(a?){100}a{100}$")), true)
+}

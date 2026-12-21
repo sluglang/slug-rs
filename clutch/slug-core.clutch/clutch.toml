@@ -14,9 +14,10 @@ version = "0.11.0"
 "slug.random" = { source = "modules/random.slug" }
 "slug.time" = { source = "modules/time.slug" }
 "slug.time.calendar" = { source = "modules/calendar.slug" }
+"slug.text.regex" = { source = "modules/regex.slug" }
 
 [tests]
-files = ["tests/std.slug", "tests/math.slug", "tests/string.slug", "tests/bytes.slug", "tests/toml.slug", "tests/test.slug", "tests/json_suite.slug", "tests/json.slug", "tests/random.slug", "tests/time.slug", "tests/calendar.slug"]
+files = ["tests/std.slug", "tests/math.slug", "tests/string.slug", "tests/bytes.slug", "tests/toml.slug", "tests/test.slug", "tests/json_suite.slug", "tests/json.slug", "tests/random.slug", "tests/time.slug", "tests/calendar.slug", "tests/regex.slug", "tests/regex_corpus.slug"]
 
 [native]
 profile = "events"

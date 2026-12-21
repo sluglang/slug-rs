@@ -1,0 +1,1341 @@
+// Cases from the Rust `regex` crate's test data (regex 1.13.2, testdata/*.toml, MIT OR Apache-2.0),
+// converted to character positions by scripts/regex-corpus; do not edit by hand. Each case is
+// the pattern, the text, the flags and a limit on matches (0 for all), then the matches as
+// start, end and the group texts, with nil for a group that took no part.
+
+val regex = import("slug.text.regex")
+val {map} = import("slug.std")
+val {assertThrows} = import("slug.test")
+
+type Found = {| start: num, end: num, groups: list<str|nil> |}
+
+@testWith(
+    // bytes/case-one-ascii
+    ["a", "A", "i", 0], [{start: 0, end: 1, groups: []}],
+    // bytes/case-one-unicode
+    ["a", "A", "i", 0], [{start: 0, end: 1, groups: []}],
+    // bytes/case-class-simple-ascii
+    ["[a-z]+", "AaAaA", "i", 0], [{start: 0, end: 5, groups: []}],
+    // crazy/float1
+    ["[-+]?[0-9]*\\.?[0-9]+", "0.1", "", 0], [{start: 0, end: 3, groups: []}],
+    // crazy/float2
+    ["[-+]?[0-9]*\\.?[0-9]+", "0.1.2", "", 1], [{start: 0, end: 3, groups: []}],
+    // crazy/float3
+    ["[-+]?[0-9]*\\.?[0-9]+", "a1.2", "", 0], [{start: 1, end: 4, groups: []}],
+    // crazy/float4
+    ["[-+]?[0-9]*\\.?[0-9]+", "1.a", "", 0], [{start: 0, end: 1, groups: []}],
+    // crazy/float5
+    ["^[-+]?[0-9]*\\.?[0-9]+\$", "1.a", "", 0], [],
+    // crazy/email-big
+    ["[a-z0-9!#\$%&'*+/=?^_`{|}~-]+(?:\\.[a-z0-9!#\$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", "mine is jam.slam@gmail.com ", "", 0], [{start: 8, end: 26, groups: []}],
+    // crazy/date1
+    ["^(?:19|20)\\d\\d[- /.](?:0[1-9]|1[012])[- /.](?:0[1-9]|[12][0-9]|3[01])\$", "1900-01-01", "", 0], [{start: 0, end: 10, groups: []}],
+    // crazy/date2
+    ["^(?:19|20)\\d\\d[- /.](?:0[1-9]|1[012])[- /.](?:0[1-9]|[12][0-9]|3[01])\$", "1900-00-01", "", 0], [],
+    // crazy/date3
+    ["^(?:19|20)\\d\\d[- /.](?:0[1-9]|1[012])[- /.](?:0[1-9]|[12][0-9]|3[01])\$", "1900-13-01", "", 0], [],
+    // crazy/start-end-empty
+    ["^\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // crazy/start-end-empty-rev
+    ["\$^", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // crazy/start-end-empty-many-1
+    ["^\$^\$^\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // crazy/start-end-empty-many-2
+    ["^^^\$\$\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // crazy/start-end-empty-rep
+    ["(?:^\$)*", "a\nb\nc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}],
+    // crazy/start-end-empty-rep-rev
+    ["(?:\$^)*", "a\nb\nc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}],
+    // crazy/neg-class-letter
+    ["[^ac]", "acx", "", 0], [{start: 2, end: 3, groups: []}],
+    // crazy/neg-class-letter-comma
+    ["[^a,]", "a,x", "", 0], [{start: 2, end: 3, groups: []}],
+    // crazy/neg-class-letter-space
+    ["[^a[:space:]]", "a x", "", 0], [{start: 2, end: 3, groups: []}],
+    // crazy/neg-class-comma
+    ["[^,]", ",,x", "", 0], [{start: 2, end: 3, groups: []}],
+    // crazy/neg-class-space
+    ["[^[:space:]]", " a", "", 0], [{start: 1, end: 2, groups: []}],
+    // crazy/neg-class-space-comma
+    ["[^,[:space:]]", ", a", "", 0], [{start: 2, end: 3, groups: []}],
+    // crazy/neg-class-comma-space
+    ["[^[:space:],]", " ,a", "", 0], [{start: 2, end: 3, groups: []}],
+    // crazy/neg-class-ascii
+    ["[^[:alpha:]Z]", "A1", "", 0], [{start: 1, end: 2, groups: []}],
+    // crazy/lazy-many-many
+    ["(?:(?:.*)*?)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/lazy-many-optional
+    ["(?:(?:.?)*?)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/lazy-one-many-many
+    ["(?:(?:.*)+?)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/lazy-one-many-optional
+    ["(?:(?:.?)+?)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/lazy-range-min-many
+    ["(?:(?:.*){1,}?)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/lazy-range-many
+    ["(?:(?:.*){1,2}?)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/greedy-many-many
+    ["(?:(?:.*)*)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/greedy-many-optional
+    ["(?:(?:.?)*)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/greedy-one-many-many
+    ["(?:(?:.*)+)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/greedy-one-many-optional
+    ["(?:(?:.?)+)=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/greedy-range-min-many
+    ["(?:(?:.*){1,})=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/greedy-range-many
+    ["(?:(?:.*){1,2})=", "a=b", "", 0], [{start: 0, end: 2, groups: []}],
+    // crazy/empty1
+    ["", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // crazy/empty2
+    ["", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty3
+    ["(?:)", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty4
+    ["(?:)*", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty5
+    ["(?:)+", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty6
+    ["(?:)?", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty7
+    ["(?:)(?:)", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty8
+    ["(?:)+|z", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty9
+    ["z|(?:)+", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty10
+    ["(?:)+|b", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // crazy/empty11
+    ["b|(?:)+", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/100
+    ["|b", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/110
+    ["b|", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/120
+    ["|z", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/130
+    ["z|", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/200
+    ["|", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/210
+    ["||", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/220
+    ["||b", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/230
+    ["b||", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/240
+    ["||z", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/300
+    ["(?:)|b", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/310
+    ["b|(?:)", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/320
+    ["(?:|)", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/330
+    ["(?:|)|z", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/400
+    ["a(?:)|b", "abc", "", 0], [{start: 0, end: 1, groups: []}, {start: 1, end: 2, groups: []}],
+    // empty/500
+    ["", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // empty/510
+    ["", "a", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}],
+    // empty/520
+    ["", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/600
+    ["(?:|a)*", "aaa", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // empty/610
+    ["(?:|a)+", "aaa", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // flags/1
+    ["(?i)abc", "ABC", "", 0], [{start: 0, end: 3, groups: []}],
+    // flags/2
+    ["(?i)a(?-i)bc", "Abc", "", 0], [{start: 0, end: 3, groups: []}],
+    // flags/3
+    ["(?i)a(?-i)bc", "ABC", "", 0], [],
+    // flags/4
+    ["(?is)a.", "A\n", "", 0], [{start: 0, end: 2, groups: []}],
+    // flags/5
+    ["(?is)a.(?-is)a.", "A\nab", "", 0], [{start: 0, end: 4, groups: []}],
+    // flags/6
+    ["(?is)a.(?-is)a.", "A\na\n", "", 0], [],
+    // flags/7
+    ["(?is)a.(?-is:a.)?", "A\na\n", "", 1], [{start: 0, end: 2, groups: []}],
+    // flags/11
+    ["(?m)(?:^\\d+\$\\n?)+", "123\n456\n789", "", 0], [{start: 0, end: 11, groups: []}],
+    // fowler/basic/basic3
+    ["abracadabra\$", "abracadabracadabra", "", 1], [{start: 7, end: 18, groups: []}],
+    // fowler/basic/basic4
+    ["a...b", "abababbb", "", 1], [{start: 2, end: 7, groups: []}],
+    // fowler/basic/basic5
+    ["XXXXXX", "..XXXXXX", "", 1], [{start: 2, end: 8, groups: []}],
+    // fowler/basic/basic6
+    ["\\)", "()", "", 1], [{start: 1, end: 2, groups: []}],
+    // fowler/basic/basic7
+    ["\\A(?:a])", "a]a", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic9
+    ["\\A(?:\\})", "}", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic10
+    ["\\A(?:\\])", "]", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic12
+    ["\\A(?:])", "]", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic15
+    ["\\A(?:^a)", "ax", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic16
+    ["\\^a", "a^a", "", 1], [{start: 1, end: 3, groups: []}],
+    // fowler/basic/basic17
+    ["\\A(?:a\\^)", "a^", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic18
+    ["a\$", "aa", "", 1], [{start: 1, end: 2, groups: []}],
+    // fowler/basic/basic19
+    ["\\A(?:a\\\$)", "a\$", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic20
+    ["\\A(?:^\$)", "", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic21
+    ["\\A(?:\$^)", "", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic22
+    ["a(\$)", "aa", "", 1], [{start: 1, end: 2, groups: [""]}],
+    // fowler/basic/basic23
+    ["\\A(?:a*(^a))", "aa", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/basic/basic24
+    ["\\A(?:(..)*(...)*)", "a", "", 1], [{start: 0, end: 0, groups: [nil, nil]}],
+    // fowler/basic/basic25
+    ["\\A(?:(..)*(...)*)", "abcd", "", 1], [{start: 0, end: 4, groups: ["cd", nil]}],
+    // fowler/basic/basic26
+    ["\\A(?:(ab|a)(bc|c))", "abc", "", 1], [{start: 0, end: 3, groups: ["ab", "c"]}],
+    // fowler/basic/basic27
+    ["\\A(?:(ab)c|abc)", "abc", "", 1], [{start: 0, end: 3, groups: ["ab"]}],
+    // fowler/basic/basic28
+    ["a{0}b", "ab", "", 1], [{start: 1, end: 2, groups: []}],
+    // fowler/basic/basic29
+    ["\\A(?:(a*)(b?)(b+)b{3})", "aaabbbbbbb", "", 1], [{start: 0, end: 10, groups: ["aaa", "b", "bbb"]}],
+    // fowler/basic/basic30
+    ["\\A(?:(a*)(b{0,1})(b{1,})b{3})", "aaabbbbbbb", "", 1], [{start: 0, end: 10, groups: ["aaa", "b", "bbb"]}],
+    // fowler/basic/basic32
+    ["\\A(?:((a|a)|a))", "a", "", 1], [{start: 0, end: 1, groups: ["a", "a"]}],
+    // fowler/basic/basic33
+    ["\\A(?:(a*)(a|aa))", "aaaa", "", 1], [{start: 0, end: 4, groups: ["aaa", "a"]}],
+    // fowler/basic/basic34
+    ["\\A(?:a*(a.|aa))", "aaaa", "", 1], [{start: 0, end: 4, groups: ["aa"]}],
+    // fowler/basic/basic35
+    ["\\A(?:a(b)|c(d)|a(e)f)", "aef", "", 1], [{start: 0, end: 3, groups: [nil, nil, "e"]}],
+    // fowler/basic/basic36
+    ["\\A(?:(a|b)?.*)", "b", "", 1], [{start: 0, end: 1, groups: ["b"]}],
+    // fowler/basic/basic37
+    ["\\A(?:(a|b)c|a(b|c))", "ac", "", 1], [{start: 0, end: 2, groups: ["a", nil]}],
+    // fowler/basic/basic38
+    ["\\A(?:(a|b)c|a(b|c))", "ab", "", 1], [{start: 0, end: 2, groups: [nil, "b"]}],
+    // fowler/basic/basic39
+    ["\\A(?:(a|b)*c|(a|ab)*c)", "abc", "", 1], [{start: 0, end: 3, groups: ["b", nil]}],
+    // fowler/basic/basic40
+    ["(a|b)*c|(a|ab)*c", "xc", "", 1], [{start: 1, end: 2, groups: [nil, nil]}],
+    // fowler/basic/basic41
+    ["\\A(?:(.a|.b).*|.*(.a|.b))", "xa", "", 1], [{start: 0, end: 2, groups: ["xa", nil]}],
+    // fowler/basic/basic42
+    ["\\A(?:a?(ab|ba)ab)", "abab", "", 1], [{start: 0, end: 4, groups: ["ab"]}],
+    // fowler/basic/basic43
+    ["\\A(?:a?(ac{0}b|ba)ab)", "abab", "", 1], [{start: 0, end: 4, groups: ["ab"]}],
+    // fowler/basic/basic44
+    ["\\A(?:ab|abab)", "abbabab", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic45
+    ["aba|bab|bba", "baaabbbaba", "", 1], [{start: 5, end: 8, groups: []}],
+    // fowler/basic/basic46
+    ["aba|bab", "baaabbbaba", "", 1], [{start: 6, end: 9, groups: []}],
+    // fowler/basic/basic47
+    ["\\A(?:(aa|aaa)*|(a|aaaaa))", "aa", "", 1], [{start: 0, end: 2, groups: ["aa", nil]}],
+    // fowler/basic/basic48
+    ["\\A(?:(a.|.a.)*|(a|.a...))", "aa", "", 1], [{start: 0, end: 2, groups: ["aa", nil]}],
+    // fowler/basic/basic49
+    ["ab|a", "xabc", "", 1], [{start: 1, end: 3, groups: []}],
+    // fowler/basic/basic50
+    ["ab|a", "xxabc", "", 1], [{start: 2, end: 4, groups: []}],
+    // fowler/basic/basic51
+    ["\\A(?:(Ab|cD)*)", "aBcD", "i", 1], [{start: 0, end: 4, groups: ["cD"]}],
+    // fowler/basic/basic52
+    ["[^-]", "--a", "", 1], [{start: 2, end: 3, groups: []}],
+    // fowler/basic/basic53
+    ["\\A(?:[a-]*)", "--a", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic54
+    ["\\A(?:[a-m-]*)", "--amoma--", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic55
+    [":::1:::0:|:::1:1:0:", ":::0:::1:::1:::0:", "", 1], [{start: 8, end: 17, groups: []}],
+    // fowler/basic/basic56
+    [":::1:::0:|:::1:1:1:", ":::0:::1:::1:::0:", "", 1], [{start: 8, end: 17, groups: []}],
+    // fowler/basic/basic57
+    ["\\A(?:[[:upper:]])", "A", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic58
+    ["[[:lower:]]+", "`az{", "", 1], [{start: 1, end: 3, groups: []}],
+    // fowler/basic/basic59
+    ["[[:upper:]]+", "@AZ[", "", 1], [{start: 1, end: 3, groups: []}],
+    // fowler/basic/basic69
+    ["\\A(?:(a)(b)(c))", "abc", "", 1], [{start: 0, end: 3, groups: ["a", "b", "c"]}],
+    // fowler/basic/basic70
+    ["\\A(?:xxx)", "xxx", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic72
+    ["\\A(?:(?:^|[ (,;])(?:(?:(?:[Ff]eb[^ ]* *|0*2/|\\* */?)0*[6-7]))(?:[^0-9]|\$))", "feb 6,", "", 1], [{start: 0, end: 6, groups: []}],
+    // fowler/basic/basic74
+    ["\\A(?:(?:^|[ (,;])(?:(?:(?:[Ff]eb[^ ]* *|0*2/|\\* */?)0*[6-7]))(?:[^0-9]|\$))", "2/7", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic76
+    ["(?:^|[ (,;])(?:(?:(?:[Ff]eb[^ ]* *|0*2/|\\* */?)0*[6-7]))(?:[^0-9]|\$)", "feb 1,Feb 6", "", 1], [{start: 5, end: 11, groups: []}],
+    // fowler/basic/basic78
+    ["\\A(?:(((?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:x)))))))))))))))))))))))))))))))", "x", "", 1], [{start: 0, end: 1, groups: ["x", "x"]}],
+    // fowler/basic/basic80
+    ["\\A(?:(((?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:(?:x))))))))))))))))))))))))))))))*)", "xx", "", 1], [{start: 0, end: 2, groups: ["x", "x"]}],
+    // fowler/basic/basic81
+    ["\\A(?:a?(ab|ba)*)", "ababababababababababababababababababababababababababababababababababababababababa", "", 1], [{start: 0, end: 81, groups: ["ba"]}],
+    // fowler/basic/basic82
+    ["abaa|abbaa|abbbaa|abbbbaa", "ababbabbbabbbabbbbabbbbaa", "", 1], [{start: 18, end: 25, groups: []}],
+    // fowler/basic/basic83
+    ["abaa|abbaa|abbbaa|abbbbaa", "ababbabbbabbbabbbbabaa", "", 1], [{start: 18, end: 22, groups: []}],
+    // fowler/basic/basic84
+    ["aaac|aabc|abac|abbc|baac|babc|bbac|bbbc", "baaabbbabac", "", 1], [{start: 7, end: 11, groups: []}],
+    // fowler/basic/basic87
+    ["aaaa|bbbb|cccc|ddddd|eeeeee|fffffff|gggg|hhhh|iiiii|jjjjj|kkkkk|llll", "XaaaXbbbXcccXdddXeeeXfffXgggXhhhXiiiXjjjXkkkXlllXcbaXaaaa", "", 1], [{start: 53, end: 57, groups: []}],
+    // fowler/basic/basic89
+    ["\\A(?:a*a*a*a*a*b)", "aaaaaaaaab", "", 1], [{start: 0, end: 10, groups: []}],
+    // fowler/basic/basic90
+    ["\\A(?:^)", "", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic91
+    ["\\A(?:\$)", "", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic92
+    ["\\A(?:^\$)", "", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic93
+    ["\\A(?:^a\$)", "a", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic94
+    ["\\A(?:abc)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic95
+    ["abc", "xabcy", "", 1], [{start: 1, end: 4, groups: []}],
+    // fowler/basic/basic96
+    ["abc", "ababc", "", 1], [{start: 2, end: 5, groups: []}],
+    // fowler/basic/basic97
+    ["\\A(?:ab*c)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic98
+    ["\\A(?:ab*bc)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic99
+    ["\\A(?:ab*bc)", "abbc", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic100
+    ["\\A(?:ab*bc)", "abbbbc", "", 1], [{start: 0, end: 6, groups: []}],
+    // fowler/basic/basic101
+    ["\\A(?:ab+bc)", "abbc", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic102
+    ["\\A(?:ab+bc)", "abbbbc", "", 1], [{start: 0, end: 6, groups: []}],
+    // fowler/basic/basic103
+    ["\\A(?:ab?bc)", "abbc", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic104
+    ["\\A(?:ab?bc)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic105
+    ["\\A(?:ab?c)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic106
+    ["\\A(?:^abc\$)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic107
+    ["\\A(?:^abc)", "abcc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic108
+    ["abc\$", "aabc", "", 1], [{start: 1, end: 4, groups: []}],
+    // fowler/basic/basic109
+    ["\\A(?:^)", "abc", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic110
+    ["\$", "abc", "", 1], [{start: 3, end: 3, groups: []}],
+    // fowler/basic/basic111
+    ["\\A(?:a.c)", "abc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic112
+    ["\\A(?:a.c)", "axc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic113
+    ["\\A(?:a.*c)", "axyzc", "", 1], [{start: 0, end: 5, groups: []}],
+    // fowler/basic/basic114
+    ["\\A(?:a[bc]d)", "abd", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic115
+    ["\\A(?:a[b-d]e)", "ace", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic116
+    ["a[b-d]", "aac", "", 1], [{start: 1, end: 3, groups: []}],
+    // fowler/basic/basic117
+    ["\\A(?:a[-b])", "a-", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic118
+    ["\\A(?:a[b-])", "a-", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic119
+    ["\\A(?:a])", "a]", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic120
+    ["\\A(?:a[]]b)", "a]b", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic121
+    ["\\A(?:a[^bc]d)", "aed", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic122
+    ["\\A(?:a[^-b]c)", "adc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic123
+    ["\\A(?:a[^]b]c)", "adc", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic124
+    ["\\A(?:ab|cd)", "abc", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic125
+    ["\\A(?:ab|cd)", "abcd", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic126
+    ["\\A(?:a\\(b)", "a(b", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic127
+    ["\\A(?:a\\(*b)", "ab", "", 1], [{start: 0, end: 2, groups: []}],
+    // fowler/basic/basic128
+    ["\\A(?:a\\(*b)", "a((b", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic129
+    ["\\A(?:((a)))", "abc", "", 1], [{start: 0, end: 1, groups: ["a", "a"]}],
+    // fowler/basic/basic130
+    ["\\A(?:(a)b(c))", "abc", "", 1], [{start: 0, end: 3, groups: ["a", "c"]}],
+    // fowler/basic/basic131
+    ["a+b+c", "aabbabc", "", 1], [{start: 4, end: 7, groups: []}],
+    // fowler/basic/basic132
+    ["\\A(?:a*)", "aaa", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic133
+    ["\\A(?:(a*)*)", "-", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/basic/basic134
+    ["\\A(?:(a*)+)", "-", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/basic/basic135
+    ["\\A(?:(a*|b)*)", "-", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/basic/basic136
+    ["\\A(?:(a+|b)*)", "ab", "", 1], [{start: 0, end: 2, groups: ["b"]}],
+    // fowler/basic/basic137
+    ["\\A(?:(a+|b)+)", "ab", "", 1], [{start: 0, end: 2, groups: ["b"]}],
+    // fowler/basic/basic138
+    ["\\A(?:(a+|b)?)", "ab", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/basic/basic139
+    ["\\A(?:[^ab]*)", "cde", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic140
+    ["\\A(?:(^)*)", "-", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/basic/basic141
+    ["\\A(?:a*)", "", "", 1], [{start: 0, end: 0, groups: []}],
+    // fowler/basic/basic142
+    ["\\A(?:([abc])*d)", "abbbcd", "", 1], [{start: 0, end: 6, groups: ["c"]}],
+    // fowler/basic/basic143
+    ["\\A(?:([abc])*bcd)", "abcd", "", 1], [{start: 0, end: 4, groups: ["a"]}],
+    // fowler/basic/basic144
+    ["\\A(?:a|b|c|d|e)", "e", "", 1], [{start: 0, end: 1, groups: []}],
+    // fowler/basic/basic145
+    ["\\A(?:(a|b|c|d|e)f)", "ef", "", 1], [{start: 0, end: 2, groups: ["e"]}],
+    // fowler/basic/basic146
+    ["\\A(?:((a*|b))*)", "-", "", 1], [{start: 0, end: 0, groups: ["", ""]}],
+    // fowler/basic/basic147
+    ["\\A(?:abcd*efg)", "abcdefg", "", 1], [{start: 0, end: 7, groups: []}],
+    // fowler/basic/basic148
+    ["ab*", "xabyabbbz", "", 1], [{start: 1, end: 3, groups: []}],
+    // fowler/basic/basic149
+    ["ab*", "xayabbbz", "", 1], [{start: 1, end: 2, groups: []}],
+    // fowler/basic/basic150
+    ["(ab|cd)e", "abcde", "", 1], [{start: 2, end: 5, groups: ["cd"]}],
+    // fowler/basic/basic151
+    ["\\A(?:[abhgefdc]ij)", "hij", "", 1], [{start: 0, end: 3, groups: []}],
+    // fowler/basic/basic152
+    ["(a|b)c*d", "abcd", "", 1], [{start: 1, end: 4, groups: ["b"]}],
+    // fowler/basic/basic153
+    ["\\A(?:(ab|ab*)bc)", "abc", "", 1], [{start: 0, end: 3, groups: ["a"]}],
+    // fowler/basic/basic154
+    ["\\A(?:a([bc]*)c*)", "abc", "", 1], [{start: 0, end: 3, groups: ["bc"]}],
+    // fowler/basic/basic155
+    ["\\A(?:a([bc]*)(c*d))", "abcd", "", 1], [{start: 0, end: 4, groups: ["bc", "d"]}],
+    // fowler/basic/basic156
+    ["\\A(?:a([bc]+)(c*d))", "abcd", "", 1], [{start: 0, end: 4, groups: ["bc", "d"]}],
+    // fowler/basic/basic157
+    ["\\A(?:a([bc]*)(c+d))", "abcd", "", 1], [{start: 0, end: 4, groups: ["b", "cd"]}],
+    // fowler/basic/basic158
+    ["\\A(?:a[bcd]*dcdcde)", "adcdcde", "", 1], [{start: 0, end: 7, groups: []}],
+    // fowler/basic/basic159
+    ["\\A(?:(ab|a)b*c)", "abc", "", 1], [{start: 0, end: 3, groups: ["ab"]}],
+    // fowler/basic/basic160
+    ["\\A(?:((a)(b)c)(d))", "abcd", "", 1], [{start: 0, end: 4, groups: ["abc", "a", "b", "d"]}],
+    // fowler/basic/basic161
+    ["\\A(?:[A-Za-z_][A-Za-z0-9_]*)", "alpha", "", 1], [{start: 0, end: 5, groups: []}],
+    // fowler/basic/basic162
+    ["^a(bc+|b[eh])g|.h\$", "abh", "", 1], [{start: 1, end: 3, groups: [nil]}],
+    // fowler/basic/basic163
+    ["\\A(?:(bc+d\$|ef*g.|h?i(j|k)))", "effgz", "", 1], [{start: 0, end: 5, groups: ["effgz", nil]}],
+    // fowler/basic/basic164
+    ["\\A(?:(bc+d\$|ef*g.|h?i(j|k)))", "ij", "", 1], [{start: 0, end: 2, groups: ["ij", "j"]}],
+    // fowler/basic/basic165
+    ["(bc+d\$|ef*g.|h?i(j|k))", "reffgz", "", 1], [{start: 1, end: 6, groups: ["effgz", nil]}],
+    // fowler/basic/basic166
+    ["\\A(?:(((((((((a))))))))))", "a", "", 1], [{start: 0, end: 1, groups: ["a", "a", "a", "a", "a", "a", "a", "a", "a"]}],
+    // fowler/basic/basic167
+    ["\\A(?:multiple words)", "multiple words yeah", "", 1], [{start: 0, end: 14, groups: []}],
+    // fowler/basic/basic168
+    ["\\A(?:(.*)c(.*))", "abcde", "", 1], [{start: 0, end: 5, groups: ["ab", "de"]}],
+    // fowler/basic/basic169
+    ["\\A(?:abcd)", "abcd", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic170
+    ["\\A(?:a(bc)d)", "abcd", "", 1], [{start: 0, end: 4, groups: ["bc"]}],
+    // fowler/basic/basic172
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Qaddafi", "", 1], [{start: 0, end: 15, groups: [nil, "dd"]}],
+    // fowler/basic/basic173
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Mo'ammar Gadhafi", "", 1], [{start: 0, end: 16, groups: [nil, "dh"]}],
+    // fowler/basic/basic174
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Kaddafi", "", 1], [{start: 0, end: 15, groups: [nil, "dd"]}],
+    // fowler/basic/basic175
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Qadhafi", "", 1], [{start: 0, end: 15, groups: [nil, "dh"]}],
+    // fowler/basic/basic176
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Gadafi", "", 1], [{start: 0, end: 14, groups: [nil, "d"]}],
+    // fowler/basic/basic177
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Mu'ammar Qadafi", "", 1], [{start: 0, end: 15, groups: [nil, "d"]}],
+    // fowler/basic/basic178
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Moamar Gaddafi", "", 1], [{start: 0, end: 14, groups: [nil, "dd"]}],
+    // fowler/basic/basic179
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Mu'ammar Qadhdhafi", "", 1], [{start: 0, end: 18, groups: [nil, "dh"]}],
+    // fowler/basic/basic180
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Khaddafi", "", 1], [{start: 0, end: 16, groups: [nil, "dd"]}],
+    // fowler/basic/basic181
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Ghaddafy", "", 1], [{start: 0, end: 16, groups: [nil, "dd"]}],
+    // fowler/basic/basic182
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Ghadafi", "", 1], [{start: 0, end: 15, groups: [nil, "d"]}],
+    // fowler/basic/basic183
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Ghaddafi", "", 1], [{start: 0, end: 16, groups: [nil, "dd"]}],
+    // fowler/basic/basic184
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muamar Kaddafi", "", 1], [{start: 0, end: 14, groups: [nil, "dd"]}],
+    // fowler/basic/basic185
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Quathafi", "", 1], [{start: 0, end: 16, groups: [nil, "th"]}],
+    // fowler/basic/basic186
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Muammar Gheddafi", "", 1], [{start: 0, end: 16, groups: [nil, "dd"]}],
+    // fowler/basic/basic187
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Moammar Khadafy", "", 1], [{start: 0, end: 15, groups: [nil, "d"]}],
+    // fowler/basic/basic188
+    ["\\A(?:M[ou]'?am+[ae]r .*([AEae]l[- ])?[GKQ]h?[aeu]+([dtz][dhz]?)+af[iy])", "Moammar Qudhafi", "", 1], [{start: 0, end: 15, groups: [nil, "dh"]}],
+    // fowler/basic/basic189
+    ["\\A(?:a+(b|c)*d+)", "aabcdd", "", 1], [{start: 0, end: 6, groups: ["c"]}],
+    // fowler/basic/basic190
+    ["\\A(?:^.+\$)", "vivi", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/basic/basic191
+    ["\\A(?:^(.+)\$)", "vivi", "", 1], [{start: 0, end: 4, groups: ["vivi"]}],
+    // fowler/basic/basic192
+    ["\\A(?:^([^!.]+).att.com!(.+)\$)", "gryphon.att.com!eby", "", 1], [{start: 0, end: 19, groups: ["gryphon", "eby"]}],
+    // fowler/basic/basic193
+    ["\\A(?:^([^!]+!)?([^!]+)\$)", "bas", "", 1], [{start: 0, end: 3, groups: [nil, "bas"]}],
+    // fowler/basic/basic194
+    ["\\A(?:^([^!]+!)?([^!]+)\$)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar!", "bas"]}],
+    // fowler/basic/basic195
+    ["\\A(?:^([^!]+!)?([^!]+)\$)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo!", "bas"]}],
+    // fowler/basic/basic196
+    ["\\A(?:^.+!([^!]+!)([^!]+)\$)", "foo!bar!bas", "", 1], [{start: 0, end: 11, groups: ["bar!", "bas"]}],
+    // fowler/basic/basic197
+    ["\\A(?:((foo)|(bar))!bas)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar", nil, "bar"]}],
+    // fowler/basic/basic198
+    ["((foo)|(bar))!bas", "foo!bar!bas", "", 1], [{start: 4, end: 11, groups: ["bar", nil, "bar"]}],
+    // fowler/basic/basic199
+    ["\\A(?:((foo)|(bar))!bas)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo", "foo", nil]}],
+    // fowler/basic/basic200
+    ["\\A(?:((foo)|bar)!bas)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar", nil]}],
+    // fowler/basic/basic201
+    ["((foo)|bar)!bas", "foo!bar!bas", "", 1], [{start: 4, end: 11, groups: ["bar", nil]}],
+    // fowler/basic/basic202
+    ["\\A(?:((foo)|bar)!bas)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo", "foo"]}],
+    // fowler/basic/basic203
+    ["\\A(?:(foo|(bar))!bas)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar", "bar"]}],
+    // fowler/basic/basic204
+    ["(foo|(bar))!bas", "foo!bar!bas", "", 1], [{start: 4, end: 11, groups: ["bar", "bar"]}],
+    // fowler/basic/basic205
+    ["\\A(?:(foo|(bar))!bas)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo", nil]}],
+    // fowler/basic/basic206
+    ["\\A(?:(foo|bar)!bas)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar"]}],
+    // fowler/basic/basic207
+    ["(foo|bar)!bas", "foo!bar!bas", "", 1], [{start: 4, end: 11, groups: ["bar"]}],
+    // fowler/basic/basic208
+    ["\\A(?:(foo|bar)!bas)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo"]}],
+    // fowler/basic/basic209
+    ["\\A(?:^(([^!]+!)?([^!]+)|.+!([^!]+!)([^!]+))\$)", "foo!bar!bas", "", 1], [{start: 0, end: 11, groups: ["foo!bar!bas", nil, nil, "bar!", "bas"]}],
+    // fowler/basic/basic210
+    ["\\A(?:^([^!]+!)?([^!]+)\$|^.+!([^!]+!)([^!]+)\$)", "bas", "", 1], [{start: 0, end: 3, groups: [nil, "bas", nil, nil]}],
+    // fowler/basic/basic211
+    ["\\A(?:^([^!]+!)?([^!]+)\$|^.+!([^!]+!)([^!]+)\$)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar!", "bas", nil, nil]}],
+    // fowler/basic/basic212
+    ["\\A(?:^([^!]+!)?([^!]+)\$|^.+!([^!]+!)([^!]+)\$)", "foo!bar!bas", "", 1], [{start: 0, end: 11, groups: [nil, nil, "bar!", "bas"]}],
+    // fowler/basic/basic213
+    ["\\A(?:^([^!]+!)?([^!]+)\$|^.+!([^!]+!)([^!]+)\$)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo!", "bas", nil, nil]}],
+    // fowler/basic/basic214
+    ["\\A(?:^(([^!]+!)?([^!]+)|.+!([^!]+!)([^!]+))\$)", "bas", "", 1], [{start: 0, end: 3, groups: ["bas", nil, "bas", nil, nil]}],
+    // fowler/basic/basic215
+    ["\\A(?:^(([^!]+!)?([^!]+)|.+!([^!]+!)([^!]+))\$)", "bar!bas", "", 1], [{start: 0, end: 7, groups: ["bar!bas", "bar!", "bas", nil, nil]}],
+    // fowler/basic/basic216
+    ["\\A(?:^(([^!]+!)?([^!]+)|.+!([^!]+!)([^!]+))\$)", "foo!bar!bas", "", 1], [{start: 0, end: 11, groups: ["foo!bar!bas", nil, nil, "bar!", "bas"]}],
+    // fowler/basic/basic217
+    ["\\A(?:^(([^!]+!)?([^!]+)|.+!([^!]+!)([^!]+))\$)", "foo!bas", "", 1], [{start: 0, end: 7, groups: ["foo!bas", "foo!", "bas", nil, nil]}],
+    // fowler/basic/basic218
+    ["\\A(?:.*(/XXX).*)", "/XXX", "", 1], [{start: 0, end: 4, groups: ["/XXX"]}],
+    // fowler/basic/basic221
+    ["\\A(?:.*(/000).*)", "/000", "", 1], [{start: 0, end: 4, groups: ["/000"]}],
+    // fowler/basic/basic222
+    ["\\A(?:.*(\\\\000).*)", "\\000", "", 1], [{start: 0, end: 4, groups: ["\\000"]}],
+    // fowler/basic/basic223
+    ["\\A(?:\\\\000)", "\\000", "", 1], [{start: 0, end: 4, groups: []}],
+    // fowler/nullsubexpr/nullsubexpr3
+    ["\\A(?:(a*)*)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr4
+    ["\\A(?:(a*)*)", "x", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr5
+    ["\\A(?:(a*)*)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr6
+    ["\\A(?:(a*)*)", "aaaaaax", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr7
+    ["\\A(?:(a*)+)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr8
+    ["\\A(?:(a*)+)", "x", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr9
+    ["\\A(?:(a*)+)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr10
+    ["\\A(?:(a*)+)", "aaaaaax", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr11
+    ["\\A(?:(a+)*)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr12
+    ["\\A(?:(a+)*)", "x", "", 1], [{start: 0, end: 0, groups: [nil]}],
+    // fowler/nullsubexpr/nullsubexpr13
+    ["\\A(?:(a+)*)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr14
+    ["\\A(?:(a+)*)", "aaaaaax", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr15
+    ["\\A(?:(a+)+)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr16
+    ["(a+)+", "x", "", 1], [],
+    // fowler/nullsubexpr/nullsubexpr17
+    ["\\A(?:(a+)+)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr18
+    ["\\A(?:(a+)+)", "aaaaaax", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr20
+    ["\\A(?:([a]*)*)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr21
+    ["\\A(?:([a]*)*)", "x", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr22
+    ["\\A(?:([a]*)*)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr23
+    ["\\A(?:([a]*)*)", "aaaaaax", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr24
+    ["\\A(?:([a]*)+)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr25
+    ["\\A(?:([a]*)+)", "x", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr26
+    ["\\A(?:([a]*)+)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr27
+    ["\\A(?:([a]*)+)", "aaaaaax", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr28
+    ["\\A(?:([^b]*)*)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr29
+    ["\\A(?:([^b]*)*)", "b", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr30
+    ["\\A(?:([^b]*)*)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr31
+    ["\\A(?:([^b]*)*)", "aaaaaab", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr32
+    ["\\A(?:([ab]*)*)", "a", "", 1], [{start: 0, end: 1, groups: ["a"]}],
+    // fowler/nullsubexpr/nullsubexpr33
+    ["\\A(?:([ab]*)*)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aaaaaa"]}],
+    // fowler/nullsubexpr/nullsubexpr34
+    ["\\A(?:([ab]*)*)", "ababab", "", 1], [{start: 0, end: 6, groups: ["ababab"]}],
+    // fowler/nullsubexpr/nullsubexpr35
+    ["\\A(?:([ab]*)*)", "bababa", "", 1], [{start: 0, end: 6, groups: ["bababa"]}],
+    // fowler/nullsubexpr/nullsubexpr36
+    ["\\A(?:([ab]*)*)", "b", "", 1], [{start: 0, end: 1, groups: ["b"]}],
+    // fowler/nullsubexpr/nullsubexpr37
+    ["\\A(?:([ab]*)*)", "bbbbbb", "", 1], [{start: 0, end: 6, groups: ["bbbbbb"]}],
+    // fowler/nullsubexpr/nullsubexpr38
+    ["\\A(?:([ab]*)*)", "aaaabcde", "", 1], [{start: 0, end: 5, groups: ["aaaab"]}],
+    // fowler/nullsubexpr/nullsubexpr39
+    ["\\A(?:([^a]*)*)", "b", "", 1], [{start: 0, end: 1, groups: ["b"]}],
+    // fowler/nullsubexpr/nullsubexpr40
+    ["\\A(?:([^a]*)*)", "bbbbbb", "", 1], [{start: 0, end: 6, groups: ["bbbbbb"]}],
+    // fowler/nullsubexpr/nullsubexpr41
+    ["\\A(?:([^a]*)*)", "aaaaaa", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr42
+    ["\\A(?:([^ab]*)*)", "ccccxx", "", 1], [{start: 0, end: 6, groups: ["ccccxx"]}],
+    // fowler/nullsubexpr/nullsubexpr43
+    ["\\A(?:([^ab]*)*)", "ababab", "", 1], [{start: 0, end: 0, groups: [""]}],
+    // fowler/nullsubexpr/nullsubexpr46
+    ["\\A(?:((z)+|a)*)", "zabcde", "", 1], [{start: 0, end: 2, groups: ["a", "z"]}],
+    // fowler/nullsubexpr/nullsubexpr64
+    ["\\A(?:(a*)*(x))", "x", "", 1], [{start: 0, end: 1, groups: ["", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr65
+    ["\\A(?:(a*)*(x))", "ax", "", 1], [{start: 0, end: 2, groups: ["a", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr66
+    ["\\A(?:(a*)*(x))", "axa", "", 1], [{start: 0, end: 2, groups: ["a", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr68
+    ["\\A(?:(a*)+(x))", "x", "", 1], [{start: 0, end: 1, groups: ["", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr69
+    ["\\A(?:(a*)+(x))", "ax", "", 1], [{start: 0, end: 2, groups: ["a", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr70
+    ["\\A(?:(a*)+(x))", "axa", "", 1], [{start: 0, end: 2, groups: ["a", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr72
+    ["\\A(?:(a*){2}(x))", "x", "", 1], [{start: 0, end: 1, groups: ["", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr73
+    ["\\A(?:(a*){2}(x))", "ax", "", 1], [{start: 0, end: 2, groups: ["", "x"]}],
+    // fowler/nullsubexpr/nullsubexpr74
+    ["\\A(?:(a*){2}(x))", "axa", "", 1], [{start: 0, end: 2, groups: ["", "x"]}],
+    // fowler/repetition/repetition10
+    ["((..)|(.))", "", "", 1], [],
+    // fowler/repetition/repetition11
+    ["((..)|(.))((..)|(.))", "", "", 1], [],
+    // fowler/repetition/repetition12
+    ["((..)|(.))((..)|(.))((..)|(.))", "", "", 1], [],
+    // fowler/repetition/repetition14
+    ["((..)|(.)){1}", "", "", 1], [],
+    // fowler/repetition/repetition15
+    ["((..)|(.)){2}", "", "", 1], [],
+    // fowler/repetition/repetition16
+    ["((..)|(.)){3}", "", "", 1], [],
+    // fowler/repetition/repetition18
+    ["\\A(?:((..)|(.))*)", "", "", 1], [{start: 0, end: 0, groups: [nil, nil, nil]}],
+    // fowler/repetition/repetition20
+    ["\\A(?:((..)|(.)))", "a", "", 1], [{start: 0, end: 1, groups: ["a", nil, "a"]}],
+    // fowler/repetition/repetition21
+    ["((..)|(.))((..)|(.))", "a", "", 1], [],
+    // fowler/repetition/repetition22
+    ["((..)|(.))((..)|(.))((..)|(.))", "a", "", 1], [],
+    // fowler/repetition/repetition24
+    ["\\A(?:((..)|(.)){1})", "a", "", 1], [{start: 0, end: 1, groups: ["a", nil, "a"]}],
+    // fowler/repetition/repetition25
+    ["((..)|(.)){2}", "a", "", 1], [],
+    // fowler/repetition/repetition26
+    ["((..)|(.)){3}", "a", "", 1], [],
+    // fowler/repetition/repetition28
+    ["\\A(?:((..)|(.))*)", "a", "", 1], [{start: 0, end: 1, groups: ["a", nil, "a"]}],
+    // fowler/repetition/repetition30
+    ["\\A(?:((..)|(.)))", "aa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition31
+    ["\\A(?:((..)|(.))((..)|(.)))", "aa", "", 1], [{start: 0, end: 2, groups: ["a", nil, "a", "a", nil, "a"]}],
+    // fowler/repetition/repetition32
+    ["((..)|(.))((..)|(.))((..)|(.))", "aa", "", 1], [],
+    // fowler/repetition/repetition34
+    ["\\A(?:((..)|(.)){1})", "aa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition35
+    ["\\A(?:((..)|(.)){2})", "aa", "", 1], [{start: 0, end: 2, groups: ["a", nil, "a"]}],
+    // fowler/repetition/repetition36
+    ["((..)|(.)){3}", "aa", "", 1], [],
+    // fowler/repetition/repetition38
+    ["\\A(?:((..)|(.))*)", "aa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition40
+    ["\\A(?:((..)|(.)))", "aaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition41
+    ["\\A(?:((..)|(.))((..)|(.)))", "aaa", "", 1], [{start: 0, end: 3, groups: ["aa", "aa", nil, "a", nil, "a"]}],
+    // fowler/repetition/repetition42
+    ["\\A(?:((..)|(.))((..)|(.))((..)|(.)))", "aaa", "", 1], [{start: 0, end: 3, groups: ["a", nil, "a", "a", nil, "a", "a", nil, "a"]}],
+    // fowler/repetition/repetition44
+    ["\\A(?:((..)|(.)){1})", "aaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition46
+    ["\\A(?:((..)|(.)){2})", "aaa", "", 1], [{start: 0, end: 3, groups: ["a", "aa", "a"]}],
+    // fowler/repetition/repetition47
+    ["\\A(?:((..)|(.)){3})", "aaa", "", 1], [{start: 0, end: 3, groups: ["a", nil, "a"]}],
+    // fowler/repetition/repetition50
+    ["\\A(?:((..)|(.))*)", "aaa", "", 1], [{start: 0, end: 3, groups: ["a", "aa", "a"]}],
+    // fowler/repetition/repetition52
+    ["\\A(?:((..)|(.)))", "aaaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition53
+    ["\\A(?:((..)|(.))((..)|(.)))", "aaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil, "aa", "aa", nil]}],
+    // fowler/repetition/repetition54
+    ["\\A(?:((..)|(.))((..)|(.))((..)|(.)))", "aaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil, "a", nil, "a", "a", nil, "a"]}],
+    // fowler/repetition/repetition56
+    ["\\A(?:((..)|(.)){1})", "aaaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition57
+    ["\\A(?:((..)|(.)){2})", "aaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition59
+    ["\\A(?:((..)|(.)){3})", "aaaa", "", 1], [{start: 0, end: 4, groups: ["a", "aa", "a"]}],
+    // fowler/repetition/repetition61
+    ["\\A(?:((..)|(.))*)", "aaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition63
+    ["\\A(?:((..)|(.)))", "aaaaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition64
+    ["\\A(?:((..)|(.))((..)|(.)))", "aaaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil, "aa", "aa", nil]}],
+    // fowler/repetition/repetition65
+    ["\\A(?:((..)|(.))((..)|(.))((..)|(.)))", "aaaaa", "", 1], [{start: 0, end: 5, groups: ["aa", "aa", nil, "aa", "aa", nil, "a", nil, "a"]}],
+    // fowler/repetition/repetition67
+    ["\\A(?:((..)|(.)){1})", "aaaaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition68
+    ["\\A(?:((..)|(.)){2})", "aaaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition70
+    ["\\A(?:((..)|(.)){3})", "aaaaa", "", 1], [{start: 0, end: 5, groups: ["a", "aa", "a"]}],
+    // fowler/repetition/repetition73
+    ["\\A(?:((..)|(.))*)", "aaaaa", "", 1], [{start: 0, end: 5, groups: ["a", "aa", "a"]}],
+    // fowler/repetition/repetition75
+    ["\\A(?:((..)|(.)))", "aaaaaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition76
+    ["\\A(?:((..)|(.))((..)|(.)))", "aaaaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil, "aa", "aa", nil]}],
+    // fowler/repetition/repetition77
+    ["\\A(?:((..)|(.))((..)|(.))((..)|(.)))", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aa", "aa", nil, "aa", "aa", nil, "aa", "aa", nil]}],
+    // fowler/repetition/repetition79
+    ["\\A(?:((..)|(.)){1})", "aaaaaa", "", 1], [{start: 0, end: 2, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition80
+    ["\\A(?:((..)|(.)){2})", "aaaaaa", "", 1], [{start: 0, end: 4, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition81
+    ["\\A(?:((..)|(.)){3})", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition83
+    ["\\A(?:((..)|(.))*)", "aaaaaa", "", 1], [{start: 0, end: 6, groups: ["aa", "aa", nil]}],
+    // fowler/repetition/repetition-expensive90
+    ["\\A(?:X(.?){0,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive91
+    ["\\A(?:X(.?){1,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive92
+    ["\\A(?:X(.?){2,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive93
+    ["\\A(?:X(.?){3,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive94
+    ["\\A(?:X(.?){4,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive95
+    ["\\A(?:X(.?){5,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive96
+    ["\\A(?:X(.?){6,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive97
+    ["\\A(?:X(.?){7,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: ["7"]}],
+    // fowler/repetition/repetition-expensive98
+    ["\\A(?:X(.?){8,}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive100
+    ["\\A(?:X(.?){0,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive102
+    ["\\A(?:X(.?){1,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive104
+    ["\\A(?:X(.?){2,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive106
+    ["\\A(?:X(.?){3,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive108
+    ["\\A(?:X(.?){4,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive110
+    ["\\A(?:X(.?){5,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive112
+    ["\\A(?:X(.?){6,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive114
+    ["\\A(?:X(.?){7,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive115
+    ["\\A(?:X(.?){8,8}Y)", "X1234567Y", "", 1], [{start: 0, end: 9, groups: [""]}],
+    // fowler/repetition/repetition-expensive127
+    ["\\A(?:(a|ab|c|bcd){0,}(d*))", "ababcd", "", 1], [{start: 0, end: 1, groups: ["a", ""]}],
+    // fowler/repetition/repetition-expensive129
+    ["\\A(?:(a|ab|c|bcd){1,}(d*))", "ababcd", "", 1], [{start: 0, end: 1, groups: ["a", ""]}],
+    // fowler/repetition/repetition-expensive130
+    ["\\A(?:(a|ab|c|bcd){2,}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["bcd", ""]}],
+    // fowler/repetition/repetition-expensive131
+    ["\\A(?:(a|ab|c|bcd){3,}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["bcd", ""]}],
+    // fowler/repetition/repetition-expensive132
+    ["(a|ab|c|bcd){4,}(d*)", "ababcd", "", 1], [],
+    // fowler/repetition/repetition-expensive134
+    ["\\A(?:(a|ab|c|bcd){0,10}(d*))", "ababcd", "", 1], [{start: 0, end: 1, groups: ["a", ""]}],
+    // fowler/repetition/repetition-expensive136
+    ["\\A(?:(a|ab|c|bcd){1,10}(d*))", "ababcd", "", 1], [{start: 0, end: 1, groups: ["a", ""]}],
+    // fowler/repetition/repetition-expensive137
+    ["\\A(?:(a|ab|c|bcd){2,10}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["bcd", ""]}],
+    // fowler/repetition/repetition-expensive138
+    ["\\A(?:(a|ab|c|bcd){3,10}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["bcd", ""]}],
+    // fowler/repetition/repetition-expensive139
+    ["(a|ab|c|bcd){4,10}(d*)", "ababcd", "", 1], [],
+    // fowler/repetition/repetition-expensive141
+    ["\\A(?:(a|ab|c|bcd)*(d*))", "ababcd", "", 1], [{start: 0, end: 1, groups: ["a", ""]}],
+    // fowler/repetition/repetition-expensive143
+    ["\\A(?:(a|ab|c|bcd)+(d*))", "ababcd", "", 1], [{start: 0, end: 1, groups: ["a", ""]}],
+    // fowler/repetition/repetition-expensive149
+    ["\\A(?:(ab|a|c|bcd){0,}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive151
+    ["\\A(?:(ab|a|c|bcd){1,}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive153
+    ["\\A(?:(ab|a|c|bcd){2,}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive155
+    ["\\A(?:(ab|a|c|bcd){3,}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive156
+    ["(ab|a|c|bcd){4,}(d*)", "ababcd", "", 1], [],
+    // fowler/repetition/repetition-expensive158
+    ["\\A(?:(ab|a|c|bcd){0,10}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive160
+    ["\\A(?:(ab|a|c|bcd){1,10}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive162
+    ["\\A(?:(ab|a|c|bcd){2,10}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive164
+    ["\\A(?:(ab|a|c|bcd){3,10}(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive165
+    ["(ab|a|c|bcd){4,10}(d*)", "ababcd", "", 1], [],
+    // fowler/repetition/repetition-expensive167
+    ["\\A(?:(ab|a|c|bcd)*(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // fowler/repetition/repetition-expensive169
+    ["\\A(?:(ab|a|c|bcd)+(d*))", "ababcd", "", 1], [{start: 0, end: 6, groups: ["c", "d"]}],
+    // iter/1
+    ["a", "aaa", "", 0], [{start: 0, end: 1, groups: []}, {start: 1, end: 2, groups: []}, {start: 2, end: 3, groups: []}],
+    // iter/2
+    ["a", "aba", "", 0], [{start: 0, end: 1, groups: []}, {start: 2, end: 3, groups: []}],
+    // iter/empty1
+    ["", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // iter/empty2
+    ["", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty3
+    ["(?:)", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty4
+    ["(?:)*", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty5
+    ["(?:)+", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty6
+    ["(?:)?", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty7
+    ["(?:)(?:)", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty8
+    ["(?:)+|z", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty9
+    ["z|(?:)+", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty10
+    ["(?:)+|b", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/empty11
+    ["b|(?:)+", "abc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 2, groups: []}, {start: 3, end: 3, groups: []}],
+    // iter/start1
+    ["^a", "a", "", 0], [{start: 0, end: 1, groups: []}],
+    // iter/start2
+    ["^a", "aa", "", 0], [{start: 0, end: 1, groups: []}],
+    // iter/nonempty-followedby-empty
+    ["abc|.*?", "abczzz", "", 0], [{start: 0, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // iter/nonempty-followedby-oneempty
+    ["abc|.*?", "abcz", "", 0], [{start: 0, end: 3, groups: []}, {start: 4, end: 4, groups: []}],
+    // iter/nonempty-followedby-onemixed
+    ["abc|.*?", "abczabc", "", 0], [{start: 0, end: 3, groups: []}, {start: 4, end: 7, groups: []}],
+    // iter/nonempty-followedby-twomixed
+    ["abc|.*?", "abczzabc", "", 0], [{start: 0, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 8, groups: []}],
+    // misc/ascii-literal
+    ["a", "a", "", 0], [{start: 0, end: 1, groups: []}],
+    // misc/ascii-literal-not
+    ["a", "z", "", 0], [],
+    // misc/anchor-start-end-line
+    ["(?m)^bar\$", "foo\nbar\nbaz", "", 0], [{start: 4, end: 7, groups: []}],
+    // misc/prefix-literal-match
+    ["^abc", "abc", "", 0], [{start: 0, end: 3, groups: []}],
+    // misc/prefix-literal-match-ascii
+    ["^abc", "abc", "", 0], [{start: 0, end: 3, groups: []}],
+    // misc/prefix-literal-no-match
+    ["^abc", "zabc", "", 0], [],
+    // misc/one-literal-edge
+    ["abc", "xxxxxab", "", 0], [],
+    // misc/terminates
+    ["a\$", "a", "", 0], [{start: 0, end: 1, groups: []}],
+    // misc/suffix-100
+    [".*abcd", "abcd", "", 0], [{start: 0, end: 4, groups: []}],
+    // misc/suffix-200
+    [".*(?:abcd)+", "abcd", "", 0], [{start: 0, end: 4, groups: []}],
+    // misc/suffix-300
+    [".*(?:abcd)+", "abcdabcd", "", 0], [{start: 0, end: 8, groups: []}],
+    // misc/suffix-400
+    [".*(?:abcd)+", "abcdxabcd", "", 0], [{start: 0, end: 9, groups: []}],
+    // misc/suffix-500
+    [".*x(?:abcd)+", "abcdxabcd", "", 0], [{start: 0, end: 9, groups: []}],
+    // misc/suffix-600
+    ["[^abcd]*x(?:abcd)+", "abcdxabcd", "", 0], [{start: 4, end: 9, groups: []}],
+    // multiline/basic1
+    ["(?m)^[a-z]+\$", "abc\ndef\nxyz", "", 0], [{start: 0, end: 3, groups: []}, {start: 4, end: 7, groups: []}, {start: 8, end: 11, groups: []}],
+    // multiline/basic2
+    ["(?m)^\$", "abc\ndef\nxyz", "", 0], [],
+    // multiline/basic3
+    ["(?m)^", "abc\ndef\nxyz", "", 0], [{start: 0, end: 0, groups: []}, {start: 4, end: 4, groups: []}, {start: 8, end: 8, groups: []}],
+    // multiline/basic4
+    ["(?m)\$", "abc\ndef\nxyz", "", 0], [{start: 3, end: 3, groups: []}, {start: 7, end: 7, groups: []}, {start: 11, end: 11, groups: []}],
+    // multiline/basic5
+    ["(?m)^[a-z]", "abc\ndef\nxyz", "", 0], [{start: 0, end: 1, groups: []}, {start: 4, end: 5, groups: []}, {start: 8, end: 9, groups: []}],
+    // multiline/basic6
+    ["(?m)[a-z]^", "abc\ndef\nxyz", "", 0], [],
+    // multiline/basic7
+    ["(?m)[a-z]\$", "abc\ndef\nxyz", "", 0], [{start: 2, end: 3, groups: []}, {start: 6, end: 7, groups: []}, {start: 10, end: 11, groups: []}],
+    // multiline/basic8
+    ["(?m)\$[a-z]", "abc\ndef\nxyz", "", 0], [],
+    // multiline/basic9
+    ["(?m)^\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // multiline/repeat1
+    ["(?m)(?:^\$)*", "a\nb\nc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}],
+    // multiline/repeat1-no-multi
+    ["(?:^\$)*", "a\nb\nc", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}],
+    // multiline/repeat2
+    ["(?m)(?:^|a)+", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // multiline/repeat2-no-multi
+    ["(?:^|a)+", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 2, end: 5, groups: []}],
+    // multiline/repeat3
+    ["(?m)(?:^|a)*", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // multiline/repeat3-no-multi
+    ["(?:^|a)*", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // multiline/repeat4
+    ["(?m)(?:^|a+)", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // multiline/repeat4-no-multi
+    ["(?:^|a+)", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 2, end: 5, groups: []}],
+    // multiline/repeat5
+    ["(?m)(?:^|a*)", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // multiline/repeat5-no-multi
+    ["(?:^|a*)", "a\naaa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 5, groups: []}, {start: 6, end: 6, groups: []}],
+    // multiline/repeat6
+    ["(?m)(?:^[a-z])+", "abc\ndef\nxyz", "", 0], [{start: 0, end: 1, groups: []}, {start: 4, end: 5, groups: []}, {start: 8, end: 9, groups: []}],
+    // multiline/repeat6-no-multi
+    ["(?:^[a-z])+", "abc\ndef\nxyz", "", 0], [{start: 0, end: 1, groups: []}],
+    // multiline/repeat7
+    ["(?m)(?:^[a-z]{3}\\n?)+", "abc\ndef\nxyz", "", 0], [{start: 0, end: 11, groups: []}],
+    // multiline/repeat7-no-multi
+    ["(?:^[a-z]{3}\\n?)+", "abc\ndef\nxyz", "", 0], [{start: 0, end: 4, groups: []}],
+    // multiline/repeat8
+    ["(?m)(?:^[a-z]{3}\\n?)*", "abc\ndef\nxyz", "", 0], [{start: 0, end: 11, groups: []}],
+    // multiline/repeat8-no-multi
+    ["(?:^[a-z]{3}\\n?)*", "abc\ndef\nxyz", "", 0], [{start: 0, end: 4, groups: []}, {start: 5, end: 5, groups: []}, {start: 6, end: 6, groups: []}, {start: 7, end: 7, groups: []}, {start: 8, end: 8, groups: []}, {start: 9, end: 9, groups: []}, {start: 10, end: 10, groups: []}, {start: 11, end: 11, groups: []}],
+    // multiline/repeat9
+    ["(?m)(?:\\n?[a-z]{3}\$)+", "abc\ndef\nxyz", "", 0], [{start: 0, end: 11, groups: []}],
+    // multiline/repeat9-no-multi
+    ["(?:\\n?[a-z]{3}\$)+", "abc\ndef\nxyz", "", 0], [{start: 7, end: 11, groups: []}],
+    // multiline/repeat10
+    ["(?m)(?:\\n?[a-z]{3}\$)*", "abc\ndef\nxyz", "", 0], [{start: 0, end: 11, groups: []}],
+    // multiline/repeat10-no-multi
+    ["(?:\\n?[a-z]{3}\$)*", "abc\ndef\nxyz", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}, {start: 6, end: 6, groups: []}, {start: 7, end: 11, groups: []}],
+    // multiline/repeat11
+    ["(?m)^*", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}],
+    // multiline/repeat11-no-multi
+    ["^*", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}],
+    // multiline/repeat12
+    ["(?m)^+", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 4, end: 4, groups: []}],
+    // multiline/repeat12-no-multi
+    ["^+", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}],
+    // multiline/repeat13
+    ["(?m)\$*", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}],
+    // multiline/repeat13-no-multi
+    ["\$*", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}],
+    // multiline/repeat14
+    ["(?m)\$+", "\naa\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}],
+    // multiline/repeat14-no-multi
+    ["\$+", "\naa\n", "", 0], [{start: 4, end: 4, groups: []}],
+    // multiline/repeat15
+    ["(?m)(?:\$\\n)+", "\n\naaa\n\n", "", 0], [{start: 0, end: 2, groups: []}, {start: 5, end: 7, groups: []}],
+    // multiline/repeat15-no-multi
+    ["(?:\$\\n)+", "\n\naaa\n\n", "", 0], [],
+    // multiline/repeat16
+    ["(?m)(?:\$\\n)*", "\n\naaa\n\n", "", 0], [{start: 0, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 7, groups: []}],
+    // multiline/repeat16-no-multi
+    ["(?:\$\\n)*", "\n\naaa\n\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}, {start: 6, end: 6, groups: []}, {start: 7, end: 7, groups: []}],
+    // multiline/repeat17
+    ["(?m)(?:\$\\n^)+", "\n\naaa\n\n", "", 0], [{start: 0, end: 2, groups: []}, {start: 5, end: 7, groups: []}],
+    // multiline/repeat17-no-multi
+    ["(?:\$\\n^)+", "\n\naaa\n\n", "", 0], [],
+    // multiline/repeat18
+    ["(?m)(?:^|\$)+", "\n\naaa\n\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 5, end: 5, groups: []}, {start: 6, end: 6, groups: []}, {start: 7, end: 7, groups: []}],
+    // multiline/repeat18-no-multi
+    ["(?:^|\$)+", "\n\naaa\n\n", "", 0], [{start: 0, end: 0, groups: []}, {start: 7, end: 7, groups: []}],
+    // multiline/match-line-100
+    ["(?m)^.+\$", "aa\naaaaaaaaaaaaaaaaaaa\n", "", 0], [{start: 0, end: 2, groups: []}, {start: 3, end: 22, groups: []}],
+    // multiline/match-line-200
+    ["(?m)^.+\$", "aa\naaaaaaaaaaaaaaaaaaa\n", "", 0], [{start: 0, end: 2, groups: []}, {start: 3, end: 22, groups: []}],
+    // no-unicode/case1
+    ["a", "A", "i", 0], [{start: 0, end: 1, groups: []}],
+    // no-unicode/case2
+    ["[a-z]+", "AaAaA", "i", 0], [{start: 0, end: 5, groups: []}],
+    // no-unicode/negate1
+    ["[^a]", "δ", "", 0], [{start: 0, end: 1, groups: []}],
+    // no-unicode/iter1-utf8
+    ["", "☃", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}],
+    // regex-lite/empty-no-split-codepoint
+    ["", "💩", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}],
+    // regression/negated-char-class-100
+    ["(?i)[^x]", "x", "", 0], [],
+    // regression/negated-char-class-200
+    ["(?i)[^x]", "X", "", 0], [],
+    // regression/ascii-word-underscore
+    ["[[:word:]]", "_", "", 0], [{start: 0, end: 1, groups: []}],
+    // regression/captures-repeat
+    ["([a-f]){2}(?P<foo>[x-z])", "abx", "", 0], [{start: 0, end: 3, groups: ["b", "x"]}],
+    // regression/alt-in-alt-100
+    ["ab?|\$", "az", "", 0], [{start: 0, end: 1, groups: []}, {start: 2, end: 2, groups: []}],
+    // regression/alt-in-alt-200
+    ["^(?:.*?)(?:\\n|\\r\\n?|\$)", "ab\rcd", "", 0], [{start: 0, end: 3, groups: []}],
+    // regression/leftmost-first-prefix
+    ["z*azb", "azb", "", 0], [{start: 0, end: 3, groups: []}],
+    // regression/many-alternates
+    ["1|2|3|4|5|6|7|8|9|10|int", "int", "", 0], [{start: 0, end: 3, groups: []}],
+    // regression/word-boundary-alone-100
+    ["\\b", "Should this (work?)", "", 0], [{start: 0, end: 0, groups: []}, {start: 6, end: 6, groups: []}, {start: 7, end: 7, groups: []}, {start: 11, end: 11, groups: []}, {start: 13, end: 13, groups: []}, {start: 17, end: 17, groups: []}],
+    // regression/word-boundary-alone-200
+    ["\\b", "a b c", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}],
+    // regression/partial-anchor
+    ["^a|b", "ba", "", 0], [{start: 0, end: 1, groups: []}],
+    // regression/partial-anchor-alternate-begin
+    ["^a|z", "yyyyya", "", 0], [],
+    // regression/partial-anchor-alternate-end
+    ["a\$|z", "ayyyyy", "", 0], [],
+    // regression/lits-unambiguous-100
+    ["(?:ABC|CDA|BC)X", "CDAX", "", 0], [{start: 0, end: 4, groups: []}],
+    // regression/lits-unambiguous-200
+    ["((IMG|CAM|MG|MB2)_|(DSCN|CIMG))(?P<n>[0-9]+)\$", "CIMG2341", "", 0], [{start: 0, end: 8, groups: ["CIMG", nil, "CIMG", "2341"]}],
+    // regression/negated-full-byte-range
+    ["[^\\x00-\\xFF]", "", "", 0], [],
+    // regression/strange-anchor-non-complete-prefix
+    ["a^{2}", "", "", 0], [],
+    // regression/strange-anchor-non-complete-suffix
+    ["\${2}a", "", "", 0], [],
+    // regression/captures-after-dfa-premature-end-100
+    ["a(b*(X|\$))?", "abcbX", "", 0], [{start: 0, end: 1, groups: [nil, nil]}],
+    // regression/captures-after-dfa-premature-end-200
+    ["a(bc*(X|\$))?", "abcbX", "", 0], [{start: 0, end: 1, groups: [nil, nil]}],
+    // regression/captures-after-dfa-premature-end-300
+    ["(aa\$)?", "aaz", "", 0], [{start: 0, end: 0, groups: [nil]}, {start: 1, end: 1, groups: [nil]}, {start: 2, end: 2, groups: [nil]}, {start: 3, end: 3, groups: [nil]}],
+    // regression/captures-after-dfa-premature-end-400
+    ["(a)\\d*\\.?\\d+\\b", "a0.0c", "", 0], [{start: 0, end: 2, groups: ["a"]}],
+    // regression/literal-panic
+    ["typename type\\-parameter\\-[0-9]+\\-[0-9]+::.+", "test", "", 0], [],
+    // regression/empty-flag-expr
+    ["(?:(?:(?x)))", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // regression/flags-are-unset
+    ["(?:(?i)foo)|Bar", "foo Foo bar Bar", "", 0], [{start: 0, end: 3, groups: []}, {start: 4, end: 7, groups: []}, {start: 12, end: 15, groups: []}],
+    // regression/empty-group-with-unicode
+    ["(?:)Ј01", "zЈ01", "", 0], [{start: 1, end: 4, groups: []}],
+    // regression/word-boundary-weird
+    ["\\b..\\b", "I have 12, he has 2!", "", 0], [{start: 0, end: 2, groups: []}, {start: 7, end: 9, groups: []}, {start: 9, end: 11, groups: []}, {start: 11, end: 13, groups: []}, {start: 17, end: 19, groups: []}],
+    // regression/word-boundary-weird-ascii
+    ["\\b..\\b", "I have 12, he has 2!", "", 0], [{start: 0, end: 2, groups: []}, {start: 7, end: 9, groups: []}, {start: 9, end: 11, groups: []}, {start: 11, end: 13, groups: []}, {start: 17, end: 19, groups: []}],
+    // regression/word-boundary-weird-minimal-ascii
+    ["\\b..\\b", "az,,b", "", 0], [{start: 0, end: 2, groups: []}, {start: 2, end: 4, groups: []}],
+    // regression/reverse-suffix-100
+    ["[0-4][0-4][0-4]000", "153.230000", "", 0], [{start: 4, end: 10, groups: []}],
+    // regression/reverse-suffix-200
+    ["[0-9][0-9][0-9]000", "153.230000\n", "", 0], [{start: 4, end: 10, groups: []}],
+    // regression/reverse-suffix-300
+    ["\\w+foobar\\b", "xyzfoobarZ", "", 0], [],
+    // regression/reverse-suffix-start-of-match-failure-010
+    [".abb|b", "zabb", "", 0], [{start: 0, end: 4, groups: []}],
+    // regression/reverse-suffix-start-of-match-failure-011
+    [".bb|b", "zabb", "", 0], [{start: 1, end: 4, groups: []}],
+    // regression/reverse-suffix-start-of-match-failure-012
+    [".abb|b", "zzzabbz", "", 0], [{start: 2, end: 6, groups: []}],
+    // regression/reverse-suffix-start-of-match-failure-020
+    ["\\s+\\w+bb|b", " zabb", "", 0], [{start: 0, end: 5, groups: []}],
+    // regression/reverse-suffix-start-of-match-failure-030
+    ["(?:[a-wyz]{3}|[a-wyz]).b", "xaaabb", "", 0], [{start: 1, end: 6, groups: []}],
+    // regression/reverse-suffix-start-of-match-failure-040
+    ["(?:[ac-z]{2}b[ac-z])?[ac-z]b", "!aabaab", "", 0], [{start: 1, end: 7, groups: []}],
+    // regression/reverse-suffix-start-of-match-failure-050
+    ["(?:[a-z]cb|c)[a-z]*b", "!acbzb", "", 0], [{start: 1, end: 6, groups: []}],
+    // regression/reverse-suffix-rejected-fallback-prefilter-010
+    ["(?:ab|c)*c", "cabac", "", 1], [{start: 0, end: 1, groups: []}],
+    // regression/reverse-suffix-required-class-separator-010
+    ["\\w+\\s+Holmes", "abcHolmes xyz Holmes", "", 0], [{start: 10, end: 20, groups: []}],
+    // regression/reverse-suffix-required-class-separator-020
+    ["(?:.abc)?a+b+c", "xabcabc", "", 0], [{start: 0, end: 7, groups: []}],
+    // regression/adjacent-line-boundary-100
+    ["(?m)^(?:[^ ]+?)\$", "line1\nline2", "", 0], [{start: 0, end: 5, groups: []}, {start: 6, end: 11, groups: []}],
+    // regression/adjacent-line-boundary-200
+    ["(?m)^(?:[^ ]+?)\$", "A\nB", "", 0], [{start: 0, end: 1, groups: []}, {start: 2, end: 3, groups: []}],
+    // regression/anchored-prefix-100
+    ["^a[[:^space:]]", "a ", "", 0], [],
+    // regression/anchored-prefix-200
+    ["^a[[:^space:]]", "foo boo a", "", 0], [],
+    // regression/anchored-prefix-300
+    ["^-[a-z]", "r-f", "", 0], [],
+    // regression/aho-corasick-100
+    ["samwise|sam|a|b|c|d|e|f|g|h|i|j|k|l|m|n|o|p|q|r|s|t|u|v|w|x|y|z|A|B|C|D|E|F|G|H|I|J|K|L|M|N|O|P|Q|R|S|T|U|V|W|X|Y|Z", "samwise", "", 0], [{start: 0, end: 7, groups: []}],
+    // regression/interior-anchor-capture
+    ["(a\$)b\$", "ab", "", 0], [],
+    // regression/i429-5
+    ["(?m:\$)^(?m:^)", "\n", "", 0], [{start: 0, end: 0, groups: []}],
+    // regression/fowler-basic154-unanchored
+    ["a([bc]*)c*", "abc", "", 0], [{start: 0, end: 3, groups: ["bc"]}],
+    // regression/word-boundary-interact-poorly-with-literal-optimizations
+    ["(?i:(?:\\b|_)win(?:32|64|dows)?(?:\\b|_))", "ubi-Darwin-x86_64.tar.gz", "", 0], [],
+    // regression/impossible-branch
+    [".*[^\\s\\S]A|B", "B", "", 0], [{start: 0, end: 1, groups: []}],
+    // regression/captures-wrong-order
+    ["(a){0}(a)", "a", "", 0], [{start: 0, end: 1, groups: [nil, "a"]}],
+    // regression/missed-match
+    ["e..+e.ee>", "Zeee.eZZZZZZZZeee>eeeeeee>", "", 0], [{start: 1, end: 26, groups: []}],
+    // regression/reverse-inner-plus-shorter-than-expected
+    ["(?:(\\d+)[:.])?(\\d{1,2})[:.](\\d{2})", "102:12:39", "", 0], [{start: 0, end: 9, groups: ["102", "12", "39"]}],
+    // regression/reverse-inner-short
+    ["(?:([0-9][0-9][0-9]):)?([0-9][0-9]):([0-9][0-9])", "102:12:39", "", 0], [{start: 0, end: 9, groups: ["102", "12", "39"]}],
+    // regression/reverse-inner-start-of-match-failure-010
+    ["(?:..acbb|b)a(?:c|d)", "xzbacbbac", "", 0], [{start: 1, end: 9, groups: []}],
+    // regression/reverse-inner-start-of-match-failure-011
+    ["(?:\\s+.\\w+acbb|b)a(?:c|d)", " xzbacbbac", "", 0], [{start: 0, end: 10, groups: []}],
+    // regression/reverse-inner-later-literal-010
+    ["(?:..acbb|b)a(?:c|d)", "xzbacbbac", "", 0], [{start: 1, end: 9, groups: []}],
+    // regression/reverse-inner-start-of-match-failure-020
+    ["(?:[ac-z]{3}|[ac-z])(?:aba|baa)", "!aaabaa", "", 0], [{start: 1, end: 7, groups: []}],
+    // regression/reverse-inner-rejected-fallback-prefilter-010
+    ["(?:ab|c)*c[de]*", "cabac", "", 1], [{start: 0, end: 1, groups: []}],
+    // regression/reverse-inner-required-class-separator-010
+    ["\\w+\\s+Holmes\\s+\\w+", "abcHolmes xyz Holmes tail", "", 0], [{start: 10, end: 25, groups: []}],
+    // regression/reverse-inner-required-class-separator-020
+    ["(?:.abc)?a+b+c.*", "xabcabc", "", 0], [{start: 0, end: 7, groups: []}],
+    // regression/reverse-inner-leading-class-separator-010
+    ["\\s[A-Za-z]{0,12}ing\\s", " xingabcing ", "", 0], [{start: 0, end: 12, groups: []}],
+    // regression/hir-optimization-out-of-order-class
+    ["^[[:alnum:]./-]+\$", "a-b", "", 0], [{start: 0, end: 3, groups: []}],
+    // regression/improper-reverse-suffix-optimization
+    ["(\\\\N\\{[^}]+})|([{}])", "hiya \\N{snowman} bye", "", 0], [{start: 5, end: 16, groups: ["\\N{snowman}", nil]}],
+    // regression/lift-common-prefix-greedy-repetition
+    ["ab*b|ab*c", "abbc", "", 0], [{start: 0, end: 3, groups: []}],
+    // regression/lift-common-prefix-lazy-repetition
+    ["a*?b|a*?a", "ab", "", 0], [{start: 0, end: 2, groups: []}],
+    // regression/reverse-inner-full-dfa-accel-false-positive
+    ["b?a[^a]*a", "ab", "", 0], [],
+    // regression/reverse-inner-full-dfa-accel-false-negative
+    [" ?a[^a]*b", "ab", "", 0], [{start: 0, end: 2, groups: []}],
+    // unicode/literal1
+    ["☃", "☃", "", 0], [{start: 0, end: 1, groups: []}],
+    // unicode/literal2
+    ["☃+", "☃", "", 0], [{start: 0, end: 1, groups: []}],
+    // unicode/class1
+    ["[☃Ⅰ]+", "☃", "", 0], [{start: 0, end: 1, groups: []}],
+    // utf8/empty-utf8yes
+    ["", "☃", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}],
+    // word-boundary/wb1
+    ["\\b", "", "", 0], [],
+    // word-boundary/wb2
+    ["\\b", "a", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}],
+    // word-boundary/wb3
+    ["\\b", "ab", "", 0], [{start: 0, end: 0, groups: []}, {start: 2, end: 2, groups: []}],
+    // word-boundary/wb4
+    ["^\\b", "ab", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/wb5
+    ["\\b\$", "ab", "", 0], [{start: 2, end: 2, groups: []}],
+    // word-boundary/wb6
+    ["^\\b\$", "ab", "", 0], [],
+    // word-boundary/wb7
+    ["\\bbar\\b", "nobar bar foo bar", "", 0], [{start: 6, end: 9, groups: []}, {start: 14, end: 17, groups: []}],
+    // word-boundary/wb8
+    ["a\\b", "faoa x", "", 0], [{start: 3, end: 4, groups: []}],
+    // word-boundary/wb9
+    ["\\bbar", "bar x", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb10
+    ["\\bbar", "foo\nbar x", "", 0], [{start: 4, end: 7, groups: []}],
+    // word-boundary/wb11
+    ["bar\\b", "foobar", "", 0], [{start: 3, end: 6, groups: []}],
+    // word-boundary/wb12
+    ["bar\\b", "foobar\nxxx", "", 0], [{start: 3, end: 6, groups: []}],
+    // word-boundary/wb13
+    ["(?:foo|bar|[A-Z])\\b", "foo", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb14
+    ["(?:foo|bar|[A-Z])\\b", "foo\n", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb15
+    ["\\b(?:foo|bar|[A-Z])", "foo", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb16
+    ["\\b(?:foo|bar|[A-Z])\\b", "X", "", 0], [{start: 0, end: 1, groups: []}],
+    // word-boundary/wb17
+    ["\\b(?:foo|bar|[A-Z])\\b", "XY", "", 0], [],
+    // word-boundary/wb18
+    ["\\b(?:foo|bar|[A-Z])\\b", "bar", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb19
+    ["\\b(?:foo|bar|[A-Z])\\b", "foo", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb20
+    ["\\b(?:foo|bar|[A-Z])\\b", "foo\n", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb21
+    ["\\b(?:foo|bar|[A-Z])\\b", "ffoo bbar N x", "", 0], [{start: 10, end: 11, groups: []}],
+    // word-boundary/wb22
+    ["\\b(?:fo|foo)\\b", "fo", "", 0], [{start: 0, end: 2, groups: []}],
+    // word-boundary/wb23
+    ["\\b(?:fo|foo)\\b", "foo", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb24
+    ["\\b\\b", "", "", 0], [],
+    // word-boundary/wb25
+    ["\\b\\b", "a", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}],
+    // word-boundary/wb26
+    ["\\b\$", "", "", 0], [],
+    // word-boundary/wb27
+    ["\\b\$", "x", "", 0], [{start: 1, end: 1, groups: []}],
+    // word-boundary/wb28
+    ["\\b\$", "y x", "", 0], [{start: 3, end: 3, groups: []}],
+    // word-boundary/wb30
+    ["^\\b(?:fo|foo)\\b", "fo", "", 0], [{start: 0, end: 2, groups: []}],
+    // word-boundary/wb31
+    ["^\\b(?:fo|foo)\\b", "foo", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/wb32
+    ["^\\b\$", "", "", 0], [],
+    // word-boundary/wb33
+    ["^\\b\$", "x", "", 0], [],
+    // word-boundary/wb36
+    ["^^^^^\\b\$\$\$\$\$", "", "", 0], [],
+    // word-boundary/wb38
+    ["^^^^^\\b\$\$\$\$\$", "x", "", 0], [],
+    // word-boundary/wb41
+    ["\\b", "a b c", "", 0], [{start: 0, end: 0, groups: []}, {start: 1, end: 1, groups: []}, {start: 2, end: 2, groups: []}, {start: 3, end: 3, groups: []}, {start: 4, end: 4, groups: []}, {start: 5, end: 5, groups: []}],
+    // word-boundary/wb42
+    ["\\bfoo\\b", "zzz foo zzz", "", 0], [{start: 4, end: 7, groups: []}],
+    // word-boundary/wb43
+    ["\\b^", "ab", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/wb44
+    ["\$\\b", "ab", "", 0], [{start: 2, end: 2, groups: []}],
+    // word-boundary/nb1
+    ["\\Bfoo\\B", "n foo xfoox that", "", 0], [{start: 7, end: 10, groups: []}],
+    // word-boundary/nb2
+    ["a\\B", "faoa x", "", 0], [{start: 1, end: 2, groups: []}],
+    // word-boundary/nb3
+    ["\\Bbar", "bar x", "", 0], [],
+    // word-boundary/nb4
+    ["\\Bbar", "foo\nbar x", "", 0], [],
+    // word-boundary/nb5
+    ["bar\\B", "foobar", "", 0], [],
+    // word-boundary/nb6
+    ["bar\\B", "foobar\nxxx", "", 0], [],
+    // word-boundary/nb7
+    ["(?:foo|bar|[A-Z])\\B", "foox", "", 0], [{start: 0, end: 3, groups: []}],
+    // word-boundary/nb8
+    ["(?:foo|bar|[A-Z])\\B", "foo\n", "", 0], [],
+    // word-boundary/nb9
+    ["\\B", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb10
+    ["\\B", "x", "", 0], [],
+    // word-boundary/nb11
+    ["\\B(?:foo|bar|[A-Z])", "foo", "", 0], [],
+    // word-boundary/nb12
+    ["\\B(?:foo|bar|[A-Z])\\B", "xXy", "", 0], [{start: 1, end: 2, groups: []}],
+    // word-boundary/nb13
+    ["\\B(?:foo|bar|[A-Z])\\B", "XY", "", 0], [],
+    // word-boundary/nb14
+    ["\\B(?:foo|bar|[A-Z])\\B", "XYZ", "", 0], [{start: 1, end: 2, groups: []}],
+    // word-boundary/nb15
+    ["\\B(?:foo|bar|[A-Z])\\B", "abara", "", 0], [{start: 1, end: 4, groups: []}],
+    // word-boundary/nb16
+    ["\\B(?:foo|bar|[A-Z])\\B", "xfoo_", "", 0], [{start: 1, end: 4, groups: []}],
+    // word-boundary/nb17
+    ["\\B(?:foo|bar|[A-Z])\\B", "xfoo\n", "", 0], [],
+    // word-boundary/nb18
+    ["\\B(?:foo|bar|[A-Z])\\B", "foo bar vNX", "", 0], [{start: 9, end: 10, groups: []}],
+    // word-boundary/nb19
+    ["\\B(?:fo|foo)\\B", "xfoo", "", 0], [{start: 1, end: 3, groups: []}],
+    // word-boundary/nb20
+    ["\\B(?:foo|fo)\\B", "xfooo", "", 0], [{start: 1, end: 4, groups: []}],
+    // word-boundary/nb21
+    ["\\B\\B", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb22
+    ["\\B\\B", "x", "", 0], [],
+    // word-boundary/nb23
+    ["\\B\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb24
+    ["\\B\$", "x", "", 0], [],
+    // word-boundary/nb25
+    ["\\B\$", "y x", "", 0], [],
+    // word-boundary/nb26
+    ["\\B.\$", "x", "", 0], [],
+    // word-boundary/nb27
+    ["^\\B(?:fo|foo)\\B", "fo", "", 0], [],
+    // word-boundary/nb28
+    ["^\\B(?:fo|foo)\\B", "fo", "", 0], [],
+    // word-boundary/nb29
+    ["^\\B", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb30
+    ["^\\B", "x", "", 0], [],
+    // word-boundary/nb31
+    ["^\\B\\B", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb32
+    ["^\\B\\B", "x", "", 0], [],
+    // word-boundary/nb33
+    ["^\\B\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb34
+    ["^\\B\$", "x", "", 0], [],
+    // word-boundary/nb35
+    ["^\\B.\$", "x", "", 0], [],
+    // word-boundary/nb36
+    ["^\\B.\\B\$", "x", "", 0], [],
+    // word-boundary/nb37
+    ["^^^^^\\B\$\$\$\$\$", "", "", 0], [{start: 0, end: 0, groups: []}],
+    // word-boundary/nb38
+    ["^^^^^\\B.\$\$\$\$\$", "x", "", 0], [],
+    // word-boundary/nb39
+    ["^^^^^\\B\$\$\$\$\$", "x", "", 0], [],
+    // word-boundary/unicode6
+    ["\\b[0-9]+\\b", "foo 123 bar 456 quux 789", "", 0], [{start: 4, end: 7, groups: []}, {start: 12, end: 15, groups: []}, {start: 21, end: 24, groups: []}],
+    // word-boundary/unicode7
+    ["\\b[0-9]+\\b", "foo 123 bar a456 quux 789", "", 0], [{start: 4, end: 7, groups: []}, {start: 22, end: 25, groups: []}],
+    // word-boundary/unicode8
+    ["\\b[0-9]+\\b", "foo 123 bar 456a quux 789", "", 0], [{start: 4, end: 7, groups: []}, {start: 22, end: 25, groups: []}],
+)
+val matches = fn(pattern:str, text:str, flags:str, limit:num):list<Found> {
+    val found = text /> regex.findAll(regex.compile(pattern, flags))
+    val kept = if (limit > 0 && len(found) > limit) { found[0:limit] } else { found }
+    map(kept, fn(m:regex.Match):Found { {start: m.start, end: m.end, groups: m.groups} })
+}
+
+@testWith(
+    // regression/invalid-regex-no-crash-100
+    ["(*)"], true,
+    // regression/invalid-regex-no-crash-200
+    ["(?:?)"], true,
+    // regression/invalid-regex-no-crash-300
+    ["(?)"], true,
+    // regression/invalid-regex-no-crash-400
+    ["*"], true,
+    // regression/invalid-repetition
+    ["(?m){1,1}"], true,
+)
+val rejects = fn(pattern:str):bool {
+    assertThrows(fn() { regex.compile(pattern) })
+    true
+}

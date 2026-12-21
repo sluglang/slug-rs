@@ -1,0 +1,20 @@
+val regex = import("slug.text.regex")
+
+// Log lines scanned with a pattern that captures, then rewritten and split:
+// text scanning in a loop, which the other workloads do not do.
+val line = fn(i:num):str {
+    "2026-12-" + (10 + i % 20) + " " + (i % 24) + ":" + (10 + i % 50) + " GET /items/" + (i * 37 % 1000) + " status=" + (200 + i % 5) + " bytes=" + (i * 91 % 5000) + "\n"
+}
+
+val build = fn(i:num, text:str):str {
+    if (i == 400) { text } else { recur(i + 1, text + line(i)) }
+}
+
+val main = fn() {
+    val text = build(0, "")
+    val request = regex.compile("(?<day>\\d+) (\\d+):(\\d+) GET /items/(?<id>\\d+) status=(\\d+) bytes=(\\d+)")
+    val found = text /> regex.findAll(request)
+    val rewritten = text /> regex.replace(regex.compile("status=(\\d+)"), "code=$1")
+    val fields = text /> regex.split(regex.compile("[ \n]+"))
+    println(len(found), len(rewritten), len(fields))
+}
