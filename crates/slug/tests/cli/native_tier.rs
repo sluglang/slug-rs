@@ -1195,3 +1195,59 @@ fn an_imported_var_read_through_the_import_map_gives_its_value() {
     }
     fs::remove_dir_all(root).expect("remove fixture directory");
 }
+
+#[test]
+fn compiled_recur_with_defaults_matches_the_interpreter() {
+    // A `recur` re-enters past the defaults and the parameter checks, and
+    // writes its arguments where the defaults joined; calls that give all,
+    // some, or none of the defaulted arguments start at the entry.
+    let trace = same_with_and_without_native_code(
+        "recur-defaults",
+        "val upto = fn(limit:num, k:num = 0, out:list<num> = []):list<num> {\n\
+             if (k == limit) { out } else { recur(limit, k + 1, out :+ k) }\n\
+         }\n\
+         val shifted = fn(limit:num, step:num = 2, k:num = 1):num {\n\
+             if (k > limit) { k } else { recur(limit, step, k + step) }\n\
+         }\n\
+         val main = fn() {\n\
+             println(len(upto(3000)), upto(4), upto(4, 2), upto(4, 1, [9]))\n\
+             println(shifted(3000), shifted(10, 3), shifted(10, 3, 5))\n\
+         }\n",
+    );
+    assert!(trace.matches("native: compiled").count() >= 2, "{trace}");
+}
+
+#[test]
+fn a_compiled_recur_with_defaults_does_not_recheck_its_parameters() {
+    // Re-entering at the first instruction would check every parameter on
+    // each `recur`, and a list's check reads the whole list: quadratic.
+    let path = fixture_path("native-recur-defaults-cost");
+    fs::write(
+        &path,
+        "type Item = {| n: num |}\n\
+         val gather = fn(items:list<Item>, k:num = 0, out:list<Item> = []):list<Item> {\n\
+             if (k == len(items)) { out } else { recur(items, k + 1, out :+ items[k]) }\n\
+         }\n\
+         val build = fn(n:num, out:list<Item>):list<Item> {\n\
+             if (n == 0) { out } else { recur(n - 1, out :+ {n: n}) }\n\
+         }\n\
+         val main = fn() { println(len(gather(build(40000, [])))) }\n",
+    )
+    .expect("write native tier fixture");
+    let started = std::time::Instant::now();
+    let output = slug()
+        .env("SLUG_NATIVE", "all")
+        .env_remove("SLUG_NATIVE_TRACE")
+        .arg(&path)
+        .output()
+        .expect("run slug");
+    fs::remove_file(&path).expect("remove native tier fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "40000\n");
+    // Linear: well under a second. Quadratic checks took minutes.
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}

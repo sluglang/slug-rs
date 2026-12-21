@@ -137,6 +137,7 @@ impl<'a> Lifter<'a> {
                     .iter()
                     .any(|instruction| matches!(instruction.op, Op::Defer { .. })),
                 recur_entry: None,
+                recur_values: Vec::new(),
                 constants: chunk.constants.clone(),
                 values: Vec::new(),
                 blocks: Vec::new(),
@@ -192,22 +193,44 @@ impl<'a> Lifter<'a> {
             return Err(format!("function `{}` falls off its end", self.chunk.name));
         }
         self.resolve_edges()?;
-        self.function.recur_entry = self.recur_entry();
+        if let Some((entry, values)) = self.recur_entry() {
+            self.function.recur_entry = Some(entry);
+            self.function.recur_values = values;
+        }
         Ok(self.function)
     }
 
-    /// The block at the chunk's re-entry, when its parameters are those the
-    /// entry block takes: none of its own, and no local set before it.
-    fn recur_entry(&self) -> Option<BlockId> {
+    /// The block at the chunk's re-entry, with the values the parameters
+    /// are there, when it takes no parameters of its own and nothing before
+    /// it has set a local but a default's parameter, whose value is then the
+    /// default's join, not the entry block's.
+    fn recur_entry(&self) -> Option<(BlockId, Vec<ValueId>)> {
         let entry = self.chunk.recur_entry?;
         let block = self.block_at.get(entry).copied().flatten()?;
-        let sets_local = self.chunk.instructions[..entry].iter().any(|instruction| {
-            matches!(
-                instruction.op,
-                Op::SetLocal(_) | Op::JumpIfProvided { .. } | Op::SetCapture(_)
-            )
-        });
-        (self.function.blocks[block.index()].params.is_empty() && !sets_local).then_some(block)
+        let sets_local =
+            self.chunk.instructions[..entry]
+                .iter()
+                .any(|instruction| match instruction.op {
+                    // A default stores into its parameter's own slot.
+                    Op::SetLocal(slot) => slot >= self.chunk.arity,
+                    Op::SetCapture(_) => true,
+                    _ => false,
+                });
+        if sets_local || !self.function.blocks[block.index()].params.is_empty() {
+            return None;
+        }
+        let first = self.function.blocks[block.index()].insts.first()?;
+        let values = first
+            .snapshot
+            .locals
+            .get(..self.chunk.arity)?
+            .iter()
+            .map(|local| match local {
+                crate::ir::Local::Value(value) => Some(*value),
+                crate::ir::Local::Cell => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((block, values))
     }
 
     /// Edges name their target instruction until every block exists; this
