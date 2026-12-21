@@ -1,0 +1,659 @@
+/**
+ * slug.fmt.xml — reads and writes XML as plain Slug values.
+ *
+ * `parse` is a strict, non-validating parser for well-formed XML 1.0 that
+ * cannot read a file, reach the network or expand an entity: a DOCTYPE with an
+ * internal subset is refused, and no entity but the five predefined ones and
+ * numeric references is defined. The clutch's docs/ describes it in full.
+ */
+
+val {ord, chr, chars, join, replace, trim, lower, contains} = import("slug.string")
+val {sort, hasKey} = import("slug.std")
+val {div} = import("slug.math")
+
+/** An element: its name as written, its attributes, and its children in order. */
+export type Element = {| name: str, attributes: map<str, str>, children: list<Node> |}
+
+/** A child of an element: an element, or text. */
+export type Node = Element|str
+
+/**
+ * What `parse` may be told: `maxDepth`, the most elements open at once, and
+ * `keepWhitespace`, to keep the whitespace between an element's child elements.
+ */
+export type Options = {maxDepth: num|nil, keepWhitespace: bool|nil}
+
+/** The `maxDepth` a parse allows unless its options say otherwise. */
+export val DEFAULT_MAX_DEPTH = 1000
+
+type Range = list<num>
+
+val NAME_START = [
+    [58, 58], [65, 90], [95, 95], [97, 122], [192, 214], [216, 246], [248, 767],
+    [880, 893], [895, 8191], [8204, 8205], [8304, 8591], [11264, 12271],
+    [12289, 55295], [63744, 64975], [65008, 65533], [65536, 983039],
+]
+val NAME_REST = [
+    [45, 46], [48, 58], [65, 90], [95, 95], [97, 122], [183, 183], [192, 214],
+    [216, 246], [248, 893], [895, 8191], [8204, 8205], [8255, 8256], [8304, 8591],
+    [11264, 12271], [12289, 55295], [63744, 64975], [65008, 65533], [65536, 983039],
+]
+
+val inRanges = fn(ranges:list<Range>, code:num):bool {
+    val go = fn(lo:num, hi:num):bool {
+        if (lo >= hi) {
+            false
+        } else {
+            val mid = lo + div(hi - lo, 2)
+            val r = ranges[mid]
+            if (code < r[0]) { recur(lo, mid) } else if (code > r[1]) { recur(mid + 1, hi) } else { true }
+        }
+    }
+    go(0, len(ranges))
+}
+
+val parseError = fn(message:str, offset:num, line:num, column:num):never {
+    throw Error(
+        type = "xml.parse",
+        msg = "${message} at line ${line}, column ${column}",
+        data = {line: line, column: column, offset: offset}
+    )
+}
+
+val optionsError = fn(message:str):never {
+    throw Error(type = "xml.options", msg = message)
+}
+
+val typeError = fn(message:str):never {
+    throw Error(type = "xml.type", msg = message)
+}
+
+// Whether a character may appear in a document: a tab, a newline, a carriage
+// return, or a character from space up, without the surrogates and U+FFFE and
+// U+FFFF.
+val validChar = fn(c:str):bool {
+    if (c >= " ") {
+        if (c > "~") {
+            val code = ord(c)
+            code != 65534 && code != 65535
+        } else {
+            true
+        }
+    } else {
+        c == "\t" || c == "\n" || c == "\r"
+    }
+}
+
+val validName = fn(text:str):bool {
+    val cs = chars(text)
+    val rest = fn(i:num):bool {
+        if (i == len(cs)) { true } else if (inRanges(NAME_REST, ord(cs[i]))) { recur(i + 1) } else { false }
+    }
+    len(cs) > 0 && inRanges(NAME_START, ord(cs[0])) && rest(1)
+}
+
+val SPACES = " \t\n\r"
+
+val isSpace = fn(c:str):bool { c == " " || c == "\t" || c == "\n" || c == "\r" }
+
+// ---- reading ---------------------------------------------------------------
+
+/**
+ * Returns the root element of the XML document `text`: its name, attributes
+ * and children, where a child is an element or a `str` of text. Character data
+ * and CDATA are text, with the predefined entities and character references
+ * replaced and line ends made `\n`; comments, processing instructions and the
+ * XML declaration are dropped; names are kept as written, prefix and all.
+ *
+ * Whitespace-only text between an element's child elements is dropped, unless
+ * `keepWhitespace` is true.
+ *
+ * An invalid document throws an `Error` whose `type` is `xml.parse` and whose
+ * `data` is `{line, column, offset}` of the first place the text can no longer
+ * be valid XML. A document with more than `maxDepth` elements open at once
+ * (1000 unless the options say otherwise) throws `xml.limit`. Bad options
+ * throw `xml.options`.
+ */
+export val parse = fn(text:str, options:Options = {}):Element {
+    val maxDepth = match options.maxDepth {
+        nil => DEFAULT_MAX_DEPTH
+        depth:num => if (depth >= 1 && depth % 1 == 0) { depth } else { optionsError("`maxDepth` must be a positive integer") }
+    }
+    val keepWhitespace = match options.keepWhitespace {
+        nil => false
+        keep:bool => keep
+    }
+    val cs = chars(text)
+    val n = len(cs)
+    var i = 0
+
+    val at = fn(k:num):str { if (k < n) { cs[k] } else { "" } }
+
+    // Where offset `offset` is, as a line and column counted from 1.
+    val fail = fn(offset:num, message:str):never {
+        val go = fn(k:num, line:num, lineStart:num):list<num> {
+            if (k >= offset || k >= n) {
+                [line, lineStart]
+            } else if (cs[k] == "\n") {
+                recur(k + 1, line + 1, k + 1)
+            } else if (cs[k] == "\r" && at(k + 1) != "\n") {
+                recur(k + 1, line + 1, k + 1)
+            } else {
+                recur(k + 1, line, lineStart)
+            }
+        }
+        val where = go(0, 1, 0)
+        parseError(message, offset, where[0], offset - where[1] + 1)
+    }
+
+    val looking = fn(k:num, literal:str):bool { join(cs[k:k + len(literal)]) == literal }
+
+    val skipSpace = fn(k:num):num { if (isSpace(at(k))) { recur(k + 1) } else { k } }
+
+    // The end of the name that starts at `k`.
+    val nameEnd = fn(k:num):num {
+        if (k >= n || !inRanges(NAME_START, ord(cs[k]))) {
+            fail(k, "expected a name")
+        } else {
+            val go = fn(j:num):num { if (j < n && inRanges(NAME_REST, ord(cs[j]))) { recur(j + 1) } else { j } }
+            go(k + 1)
+        }
+    }
+
+    // The text with line ends as `\n`.
+    val lineEnds = fn(piece:str):str { replace(replace(piece, "\r\n", "\n"), "\r", "\n") }
+
+    // The character a reference at `i` stands for; `i` moves past it.
+    val reference = fn():str {
+        val start = i
+        if (at(i + 1) == "#") {
+            val hex = at(i + 2) == "x"
+            val from = if (hex) { i + 3 } else { i + 2 }
+            val digits = fn(k:num, value:num):list<num> {
+                val c = at(k)
+                val d = if (c >= "0" && c <= "9") {
+                    ord(c) - 48
+                } else if (hex && c >= "a" && c <= "f") {
+                    ord(c) - 87
+                } else if (hex && c >= "A" && c <= "F") {
+                    ord(c) - 55
+                } else {
+                    -1
+                }
+                if (d < 0) { [value, k] } else if (value > 1114111) { fail(start, "a character reference past U+10FFFF") } else { recur(k + 1, value * (if (hex) { 16 } else { 10 }) + d) }
+            }
+            val got = digits(from, 0)
+            val code = got[0]
+            if (got[1] == from || at(got[1]) != ";") {
+                fail(start, "a character reference that is never closed")
+            } else if (code == 0 || (code >= 55296 && code <= 57343) || code > 1114111 || code == 65534 || code == 65535 || (code < 32 && code != 9 && code != 10 && code != 13)) {
+                fail(start, "&#${got[0]}; is not a character XML allows")
+            } else {
+                i = got[1] + 1
+                chr(code)
+            }
+        } else {
+            val end = nameEnd(i + 1)
+            val name = join(cs[i + 1:end])
+            if (at(end) != ";") {
+                fail(end, "expected `;` after the entity name")
+            } else if (name == "lt") {
+                i = end + 1
+                "<"
+            } else if (name == "gt") {
+                i = end + 1
+                ">"
+            } else if (name == "amp") {
+                i = end + 1
+                "&"
+            } else if (name == "apos") {
+                i = end + 1
+                "'"
+            } else if (name == "quot") {
+                i = end + 1
+                "\""
+            } else {
+                fail(start, "the entity &${name}; is not defined")
+            }
+        }
+    }
+
+    // Reads a quoted value for an attribute: `i` is at the opening quote, and
+    // moves past the closing one. Whitespace becomes a space.
+    val attributeValue = fn():str {
+        val quote = at(i)
+        if (quote != "\"" && quote != "'") {
+            fail(i, "expected a quoted attribute value")
+        }
+        i = i + 1
+        val go = fn(pieces:list<str>):str {
+            val c = at(i)
+            if (c == "") {
+                fail(i, "an attribute value that is never closed")
+            } else if (c == quote) {
+                i = i + 1
+                join(pieces)
+            } else if (c == "<") {
+                fail(i, "`<` in an attribute value")
+            } else if (c == "&") {
+                recur(pieces :+ reference())
+            } else if (c == "\t" || c == "\n") {
+                i = i + 1
+                recur(pieces :+ " ")
+            } else if (c == "\r") {
+                i = if (at(i + 1) == "\n") { i + 2 } else { i + 1 }
+                recur(pieces :+ " ")
+            } else if (!validChar(c)) {
+                fail(i, "a character XML does not allow")
+            } else {
+                val run = fn(k:num):num {
+                    val d = at(k)
+                    if (d != "" && d != quote && d != "<" && d != "&" && d >= " " && (d <= "~" || validChar(d))) { recur(k + 1) } else { k }
+                }
+                val end = run(i + 1)
+                val piece = join(cs[i:end])
+                i = end
+                recur(pieces :+ piece)
+            }
+        }
+        go([])
+    }
+
+    // Skips a comment, `i` at its `<!--`.
+    val skipComment = fn() {
+        val start = i
+        val go = fn(k:num):num {
+            if (k >= n) {
+                fail(start, "a comment that is never closed")
+            } else if (cs[k] == "-" && at(k + 1) == "-") {
+                if (at(k + 2) == ">") { k + 3 } else { fail(k, "`--` inside a comment") }
+            } else if (!validChar(cs[k])) {
+                fail(k, "a character XML does not allow")
+            } else {
+                recur(k + 1)
+            }
+        }
+        i = go(i + 4)
+    }
+
+    // Skips a processing instruction, `i` at its `<?`.
+    val skipInstruction = fn() {
+        val start = i
+        val end = nameEnd(i + 2)
+        if (lower(join(cs[i + 2:end])) == "xml") {
+            fail(start, "a processing instruction cannot be named `xml`")
+        }
+        val go = fn(k:num):num {
+            if (k >= n) {
+                fail(start, "a processing instruction that is never closed")
+            } else if (cs[k] == "?" && at(k + 1) == ">") {
+                k + 2
+            } else if (!validChar(cs[k])) {
+                fail(k, "a character XML does not allow")
+            } else {
+                recur(k + 1)
+            }
+        }
+        if (!isSpace(at(end)) && !(at(end) == "?" && at(end + 1) == ">")) {
+            fail(end, "expected a space or `?>`")
+        }
+        i = go(end)
+    }
+
+    // Reads a CDATA section, `i` at its `<![CDATA[`.
+    val cdata = fn():str {
+        val start = i
+        val from = i + 9
+        val go = fn(k:num):num {
+            if (k >= n) {
+                fail(start, "a CDATA section that is never closed")
+            } else if (cs[k] == "]" && at(k + 1) == "]" && at(k + 2) == ">") {
+                k
+            } else if (!validChar(cs[k])) {
+                fail(k, "a character XML does not allow")
+            } else {
+                recur(k + 1)
+            }
+        }
+        val end = go(from)
+        i = end + 3
+        lineEnds(join(cs[from:end]))
+    }
+
+    // The XML declaration at the start of the document, if there is one.
+    val declaration = fn() {
+        if (looking(i, "<?xml") && isSpace(at(i + 5))) {
+            val go = fn(k:num, seen:list<str>):num {
+                val j = skipSpace(k)
+                if (at(j) == "?" && at(j + 1) == ">") {
+                    if (len(seen) == 0) { fail(j, "an XML declaration needs a version") }
+                    j + 2
+                } else {
+                    if (j == k) { fail(j, "expected a space") }
+                    val end = nameEnd(j)
+                    val key = join(cs[j:end])
+                    val eq = skipSpace(end)
+                    if (at(eq) != "=") { fail(eq, "expected `=`") }
+                    val valueAt = skipSpace(eq + 1)
+                    val quote = at(valueAt)
+                    if (quote != "\"" && quote != "'") { fail(valueAt, "expected a quoted value") }
+                    val close = fn(m:num):num { if (m >= n || cs[m] == quote) { m } else { recur(m + 1) } }
+                    val valueEnd = close(valueAt + 1)
+                    if (valueEnd >= n) { fail(valueAt, "a value that is never closed") }
+                    val value = join(cs[valueAt + 1:valueEnd])
+                    if (key == "version") {
+                        if (len(seen) != 0) { fail(j, "`version` comes first") }
+                        if (value != "1.0") { fail(j, "only XML 1.0 is supported, not ${value}") }
+                    } else if (key == "encoding") {
+                        if (len(seen) != 1 || seen[0] != "version") { fail(j, "`encoding` follows `version`") }
+                        if (replace(replace(value, "UTF", "utf"), "-", "") != "utf8") {
+                            fail(j, "the encoding ${value} is not supported: a document is read as text, which is UTF-8")
+                        }
+                    } else if (key == "standalone") {
+                        if (value != "yes" && value != "no") { fail(j, "`standalone` is yes or no") }
+                    } else {
+                        fail(j, "`${key}` is not in an XML declaration")
+                    }
+                    recur(valueEnd + 1, seen :+ key)
+                }
+            }
+            i = go(i + 5, [])
+        }
+    }
+
+    val pubidChar = fn(c:str):bool {
+        (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == " " || c == "\n" || c == "\r" || contains("-'()+,./:=?;!*#@\$_%", c)
+    }
+
+    // A DOCTYPE, `i` at its `<!DOCTYPE`: skipped when it has no internal subset.
+    val doctype = fn() {
+        val start = i
+        val afterKeyword = i + 9
+        if (!isSpace(at(afterKeyword))) { fail(afterKeyword, "expected a space after DOCTYPE") }
+        val nameAt = skipSpace(afterKeyword)
+        val end = nameEnd(nameAt)
+        val literal = fn(k:num, pubid:bool = false):num {
+            val quote = at(k)
+            if (quote != "\"" && quote != "'") { fail(k, "expected a quoted literal") }
+            val close = fn(j:num):num {
+                if (j >= n) {
+                    fail(k, "a literal that is never closed")
+                } else if (cs[j] == quote) {
+                    j
+                } else if (pubid && !pubidChar(cs[j])) {
+                    fail(j, "a character a public identifier cannot hold")
+                } else {
+                    recur(j + 1)
+                }
+            }
+            close(k + 1) + 1
+        }
+        val afterName = skipSpace(end)
+        val afterId = if (looking(afterName, "SYSTEM") && isSpace(at(afterName + 6))) {
+            literal(skipSpace(afterName + 6))
+        } else if (looking(afterName, "PUBLIC") && isSpace(at(afterName + 6))) {
+            val pub = literal(skipSpace(afterName + 6), true)
+            if (!isSpace(at(pub))) { fail(pub, "expected a space and the system literal") }
+            literal(skipSpace(pub))
+        } else {
+            end
+        }
+        val close = skipSpace(afterId)
+        if (at(close) == "[") {
+            fail(close, "a DOCTYPE with an internal subset is not supported")
+        } else if (at(close) != ">") {
+            fail(close, "expected `>` to end the DOCTYPE")
+        }
+        i = close + 1
+    }
+
+    // Whether a list of nodes holds an element and no text but whitespace.
+    val onlySpaceAndElements = fn(nodes:list<Node>):bool {
+        val go = fn(k:num, elements:bool):bool {
+            if (k == len(nodes)) {
+                elements
+            } else {
+                match nodes[k] {
+                    piece:str => if (trim(piece) == "") { recur(k + 1, elements) } else { false }
+                    _ => recur(k + 1, true)
+                }
+            }
+        }
+        go(0, false)
+    }
+
+    // The elements of `nodes`. (No default parameters on a function that
+    // recurs: before the fix in the native tier, a compiled `recur` checked
+    // every parameter again, and a list's check reads the whole list.)
+    val elementsOf = fn(nodes:list<Node>, k:num, out:list<Node>):list<Node> {
+        if (k == len(nodes)) {
+            out
+        } else {
+            match nodes[k] {
+                piece:str => recur(nodes, k + 1, out)
+                element => recur(nodes, k + 1, out :+ element)
+            }
+        }
+    }
+    val withoutText = fn(nodes:list<Node>):list<Node> { elementsOf(nodes, 0, []) }
+
+    // The elements' contents up to the close tag of the parent: `i` ends at `</`.
+    val content = fn(depth:num, nodes:list<Node>, pieces:list<str>):list<Node> {
+        val c = at(i)
+        if (c == "") {
+            fail(i, "the document ends before every element is closed")
+        } else if (c == "<") {
+            if (looking(i, "</")) {
+                if (len(pieces) == 0) { nodes } else { nodes :+ join(pieces) }
+            } else if (looking(i, "<!--")) {
+                skipComment()
+                recur(depth, nodes, pieces)
+            } else if (looking(i, "<![CDATA[")) {
+                recur(depth, nodes, pieces :+ cdata())
+            } else if (looking(i, "<?")) {
+                skipInstruction()
+                recur(depth, nodes, pieces)
+            } else if (looking(i, "<!")) {
+                fail(i, "a markup declaration inside an element")
+            } else if (len(pieces) != 0) {
+                recur(depth, nodes :+ join(pieces), [])
+            } else {
+                recur(depth, nodes :+ element(depth + 1), [])
+            }
+        } else if (c == "&") {
+            recur(depth, nodes, pieces :+ reference())
+        } else if (c == "]" && looking(i, "]]>")) {
+            fail(i, "`]]>` in text")
+        } else if (!validChar(c)) {
+            fail(i, "a character XML does not allow")
+        } else {
+            val run = fn(k:num):num {
+                val d = at(k)
+                if (d != "" && d != "<" && d != "&" && d != "]" && (d >= " " || d == "\t" || d == "\n" || d == "\r") && (d <= "~" || validChar(d))) { recur(k + 1) } else { k }
+            }
+            val end = run(i + 1)
+            val piece = lineEnds(join(cs[i:end]))
+            i = end
+            recur(depth, nodes, pieces :+ piece)
+        }
+    }
+
+    // The attributes of an element start tag, `i` just after its name.
+    val attributes = fn(found:map<str, str>):map<str, str> {
+        val j = skipSpace(i)
+        val c = at(j)
+        if (c == ">" || c == "/") {
+            i = j
+            found
+        } else if (c == "") {
+            fail(j, "the document ends inside a tag")
+        } else if (j == i) {
+            fail(j, "expected a space before the attribute")
+        } else {
+            val end = nameEnd(j)
+            val name = join(cs[j:end])
+            val eq = skipSpace(end)
+            if (at(eq) != "=") { fail(eq, "expected `=` after the attribute ${name}") }
+            i = skipSpace(eq + 1)
+            if (hasKey(found, name)) { fail(j, "repeated attribute ${name}") }
+            val value = attributeValue()
+            recur(found + {[name]: value})
+        }
+    }
+
+    // An element, `i` at its `<`.
+    val element = fn(depth:num):Element {
+        if (depth > maxDepth) {
+            throw Error(type = "xml.limit", msg = "more than ${maxDepth} elements open at once")
+        }
+        val start = i
+        val nameStart = i + 1
+        val end = nameEnd(nameStart)
+        val name = join(cs[nameStart:end])
+        i = end
+        val found = attributes({})
+        if (at(i) == "/") {
+            if (at(i + 1) != ">") { fail(i, "expected `>` after `/`") }
+            i = i + 2
+            {name: name, attributes: found, children: []}
+        } else {
+            i = i + 1
+            val nodes = content(depth, [], [])
+            // At the close tag.
+            val closeAt = i + 2
+            val closeEnd = nameEnd(closeAt)
+            val closing = join(cs[closeAt:closeEnd])
+            if (closing != name) {
+                fail(closeAt, "expected </${name}> to close <${name}>, found </${closing}>")
+            }
+            val after = skipSpace(closeEnd)
+            if (at(after) != ">") { fail(after, "expected `>` to end the close tag") }
+            i = after + 1
+            val kept = if (!keepWhitespace && onlySpaceAndElements(nodes)) { withoutText(nodes) } else { nodes }
+            {name: name, attributes: found, children: kept}
+        }
+    }
+
+    // Comments, processing instructions and spaces, up to something else.
+    val misc = fn() {
+        val j = skipSpace(i)
+        i = j
+        if (looking(j, "<!--")) {
+            skipComment()
+            recur()
+        } else if (looking(j, "<?")) {
+            skipInstruction()
+            recur()
+        }
+    }
+
+    if (at(0) == chr(65279)) { i = 1 }
+    declaration()
+    misc()
+    if (looking(i, "<!DOCTYPE")) {
+        doctype()
+        misc()
+    }
+    if (at(i) != "<" || looking(i, "</") || looking(i, "<!") || looking(i, "<?")) {
+        fail(i, "expected the root element")
+    }
+    val root = element(1)
+    misc()
+    if (i < n) {
+        fail(i, if (at(i) == "<") { "content after the root element" } else { "text after the root element" })
+    }
+    root
+}
+
+// ---- writing ---------------------------------------------------------------
+
+val escapeText = fn(text:str):str {
+    replace(replace(replace(replace(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\r", "&#13;")
+}
+
+val escapeValue = fn(text:str):str {
+    replace(replace(replace(escapeText(text), "\"", "&quot;"), "\t", "&#9;"), "\n", "&#10;")
+}
+
+val checkText = fn(text:str):str {
+    val cs = chars(text)
+    val go = fn(k:num):str {
+        if (k == len(cs)) {
+            text
+        } else if (validChar(cs[k])) {
+            recur(k + 1)
+        } else {
+            typeError("the text has a character XML cannot hold, U+${ord(cs[k])}")
+        }
+    }
+    go(0)
+}
+
+val spaces = fn(count:num):str { " " * count }
+
+/**
+ * Returns `root` as XML text. Text and attribute values are escaped,
+ * attributes are written in ascending order of name, and an element with no
+ * children is written `<a/>`.
+ *
+ * With `indent` above 0, an element whose children are all elements is written
+ * with one child to a line, indented by `indent` spaces a level, so no
+ * whitespace is added inside text. With `declaration` true the text starts
+ * with the XML declaration.
+ *
+ * An element or attribute name XML does not allow, or text it cannot hold,
+ * throws an `Error` whose `type` is `xml.type`. A bad `indent` throws
+ * `xml.options`.
+ */
+export val stringify = fn(root:Element, indent:num = 0, declaration:bool = false):str {
+    if (indent < 0 || indent % 1 != 0) {
+        optionsError("`indent` must be a whole number of spaces, 0 or more")
+    }
+    val allElementsFrom = fn(children:list<Node>, k:num):bool {
+        if (k == len(children)) {
+            true
+        } else {
+            match children[k] {
+                piece:str => false
+                _ => recur(children, k + 1)
+            }
+        }
+    }
+    val allElements = fn(children:list<Node>):bool { allElementsFrom(children, 0) }
+    val write = fn(el:Element, depth:num, out:list<str>):list<str> {
+        if (!validName(el.name)) { typeError("`${el.name}` is not an XML name") }
+        val names = sort(keys(el.attributes), fn(a:str, b:str):bool { a < b })
+        val opened = foldNames(names, "<" + el.name, el.attributes, 0)
+        if (len(el.children) == 0) {
+            out :+ (opened + "/>")
+        } else if (indent > 0 && allElements(el.children)) {
+            val lines = foldChildren(el.children, 0, out :+ (opened + ">"), depth, true)
+            lines :+ ("\n" + spaces(indent * depth) + "</" + el.name + ">")
+        } else {
+            val inner = foldChildren(el.children, 0, out :+ (opened + ">"), depth, false)
+            inner :+ ("</" + el.name + ">")
+        }
+    }
+    val foldNames = fn(names:list<str>, text:str, values:map<str, str>, k:num):str {
+        if (k == len(names)) {
+            text
+        } else {
+            val name = names[k]
+            if (!validName(name)) { typeError("`${name}` is not an XML name") }
+            recur(names, text + " " + name + "=\"" + escapeValue(checkText(values[name] ?? "")) + "\"", values, k + 1)
+        }
+    }
+    val foldChildren = fn(children:list<Node>, k:num, out:list<str>, depth:num, lined:bool):list<str> {
+        if (k == len(children)) {
+            out
+        } else {
+            val before = if (lined) { out :+ ("\n" + spaces(indent * (depth + 1))) } else { out }
+            match children[k] {
+                piece:str => recur(children, k + 1, before :+ escapeText(checkText(piece)), depth, lined)
+                child => recur(children, k + 1, write(child, depth + 1, before), depth, lined)
+            }
+        }
+    }
+    val body = join(write(root, 0, []))
+    if (declaration) { "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + body } else { body }
+}
