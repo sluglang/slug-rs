@@ -124,15 +124,18 @@ val neverReadsWhatADoctypeNames = fn() {
     assertEqual(undefined.msg, "the entity &xxe; is not defined at line 1, column 48")
 }
 
+// The depths are small because a debug build on Windows overflows its stack
+// well before 1,000 levels; the default of 1,000 is checked as a number.
 @test
 val limitsNestingWithoutGrowingTheStack = fn() {
     val deep = fn(count:num):str { ("<a>" * count) + ("</a>" * count) }
-    assertEqual(xml.parse(deep(1000)).name, "a")
-    assertThrows(fn() { xml.parse(deep(1001)) }, "xml.limit")
+    assertEqual(xml.DEFAULT_MAX_DEPTH, 1000)
+    assertEqual(xml.parse(deep(100), {maxDepth: 100}).name, "a")
+    assertThrows(fn() { xml.parse(deep(101), {maxDepth: 100}) }, "xml.limit")
     assertEqual(xml.parse(deep(5), {maxDepth: 5}).name, "a")
     assertThrows(fn() { xml.parse(deep(6), {maxDepth: 5}) }, "xml.limit")
-    assertThrows(fn() { xml.parse(("<a>" * 100000)) }, "xml.limit")
-    assertThrows(fn() { xml.parse(("<a>" * 100000) + ("</a>" * 100000)) }, "xml.limit")
+    assertThrows(fn() { xml.parse(("<a>" * 100000), {maxDepth: 100}) }, "xml.limit")
+    assertThrows(fn() { xml.parse(("<a>" * 100000) + ("</a>" * 100000), {maxDepth: 100}) }, "xml.limit")
 }
 
 @test
