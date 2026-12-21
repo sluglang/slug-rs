@@ -27,3 +27,4 @@
 /website/dist/
 # The theme the site fetches, kept by SSG.
 /website/.ssg/
+/scripts/regex-corpus/target/

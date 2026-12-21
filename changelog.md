@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `slug.text.regex` in `slug-core` matches regular expressions in time
+  proportional to the text: `compile`, `test`, `find`, `findAll`, `replace`,
+  `split` and `escape`, with groups, named groups, lazy repeats, flags and
+  character positions. It is written in Slug as a Pike VM over the dialect of
+  RE2 and Rust's `regex` crate (no backreferences or look-around), so no pattern
+  takes exponential time, and it is checked against the test data of Rust's
+  `regex` crate. It is much slower than a native engine and has no `\p{...}`
+  classes yet.
+
 - `slug add` leaves a clutch the project already pins as it is, and says so,
   where it failed: `slug add slug-core slug-crypto` in a new project adds
   `slug-crypto`. A label another dependency holds is still refused.

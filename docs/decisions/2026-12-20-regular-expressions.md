@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-20).
+Accepted (2026-12-20), implemented.
 
 ## Context
 
@@ -63,12 +63,13 @@ Two other facts shape the choice:
   | `\d` `\w` `\s` and `\D` `\W` `\S` | ASCII digits, word characters `[0-9A-Za-z_]`, and whitespace `[ \t\n\r\f\v]` |
   | `[[:alpha:]]` and the other POSIX names | ASCII classes inside a class |
   | `^` `$` | start and end of the text; of a line with `(?m)` |
+  | `\A` `\z` | start and end of the text, with or without `(?m)` |
   | `\b` `\B` | a boundary between a word character and not, and its negation (ASCII) |
   | `x*` `x+` `x?` | zero or more, one or more, zero or one; greedy |
   | `x*?` `x+?` `x??` | the same, lazy |
   | `x{n}` `x{n,}` `x{n,m}` and `{…}?` | counted repetition, greedy and lazy |
   | `x\|y` | alternation; the left side is preferred |
-  | `(x)` `(?:x)` `(?<name>x)` | a numbered group, a group that does not capture, a named group |
+  | `(x)` `(?:x)` `(?<name>x)` `(?P<name>x)` | a numbered group, a group that does not capture, a named group (either spelling) |
   | `(?i)` `(?s)` `(?m)` `(?x)` and `(?i:x)` | flags, for the rest of the group or for `x`: case-insensitive, `.` matches `\n`, multi-line anchors, free spacing with `#` comments |
 
 - **Matching is leftmost-first,** as Perl, RE2 and Rust's `regex` do: the match
@@ -129,9 +130,11 @@ Two other facts shape the choice:
     match the next search starts one character on, so `x*` on `"aaa"` gives four
     empty matches and not an endless list.
   - `replace` writes `replacement` for each match, or for the first `limit`
-    matches when `limit` is above 0. In `replacement`, `$1`…`$9` and `${name}` are
-    groups, `$0` is the whole match, and `$$` is a dollar sign. A reference to a
-    group that does not exist is the empty string, as in Rust's `regex`.
+    matches when `limit` is above 0. In `replacement`, `$1`, `$name` and `${name}`
+    are groups (a name is the longest run of letters, digits and `_`, as in Rust's
+    `regex`, so `$1a` means the group `1a` and `${1}a` the group 1 and an `a`),
+    `$0` is the whole match, and `$$` is a dollar sign. A reference to a group
+    that does not exist is the empty string.
   - `split` cuts `text` at each match, as `slug.string.split` does at a literal; a
     `limit` above 0 gives at most that many pieces.
   - `escape` returns `text` with every syntax character escaped, so a literal can
@@ -170,12 +173,16 @@ Two other facts shape the choice:
   `(?m)`, `\b` at the ends); the priority cases (`(a|ab)(c|bcd)`, greedy against
   lazy, nested groups); multi-character and astral text (`é`, `😀`), and
   positions that index the string; and each error.
-- **A differential corpus.** A throwaway Rust program, not part of the build,
-  runs the same patterns and texts through Rust's `regex` crate and writes the
-  expected spans and groups as data, which the clutch's test reads. The corpus is
-  checked in with the program's source beside it, as the Argon2 vectors were
-  generated with OpenSSL and checked in. It covers many patterns, not the few a
-  person writes by hand, and it is what holds the "same as RE2/Rust" claim up.
+- **A third-party corpus.** `scripts/regex-corpus` converts the test data of
+  Rust's `regex` crate (`testdata/*.toml`, about 1,200 cases, MIT OR Apache-2.0)
+  into `tests/regex_corpus.slug`: byte offsets become character positions, spans
+  become group texts, and the cases outside the dialect (Unicode classes and
+  semantics, the `u`, `U` and `R` flags, overlapping and other search kinds) are
+  dropped and counted. About 650 cases and the patterns that must be refused remain.
+  The expectations are the crate's own reviewed suite, not ones written for this
+  engine, and it is what holds the "same as RE2/Rust" claim up. (This replaces the
+  first idea of generating expectations with a throwaway program: the crate
+  already has them.)
 - **A cost test.** `(a+)+$` and `(a|aa)+$` against 5,000 `a`s and a `b` finish,
   where a backtracking engine would not in a lifetime; a pattern that hits each
   limit is refused.
@@ -191,10 +198,13 @@ the number that "pure Slug" optimization has to move.
 
 - `slug-core` gains a module, its tests and a documentation page; no native code,
   no new library, no dependency to watch, and it runs wherever Slug does.
-- It is slower than a native engine by a large factor, probably tens of times.
-  The documentation says so and gives the cost model: fine for lines, fields,
-  configuration and inputs of thousands of characters; for hundreds of megabytes
-  use a scanner, or wait for the optimization work.
+- It is slower than a native engine by a very large factor. Measured on a laptop
+  with a release build: about 100,000 characters a second for a pattern of a few
+  dozen instructions with groups, and about 400,000 for a short one
+  (`crates/slug-frontend/benches/source/slug/regex-scan.slug`), against hundreds of
+  millions for a native engine. The documentation says so and gives the cost
+  model: fine for lines, fields, configuration and inputs of thousands of
+  characters; for megabytes use a scanner, or wait for the optimization work.
 - `slug.string.replace` and `split` stay literal. The two families are not merged:
   a literal `replace(text, ".", "")` must stay what it says.
 - XML, HTTP routing and the test runner can use patterns; none of that is part of

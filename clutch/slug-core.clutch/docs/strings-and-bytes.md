@@ -41,6 +41,10 @@ binds one of them under another name, as
 `upper` use ASCII rules; `trim` removes spaces, tabs, CR, and LF at both ends.
 `sort` returns a stable ascending copy using Slug string ordering.
 
+These all work on literal text. For a pattern (several spaces or commas, a
+number in a line, a name that must look a certain way), use
+[`slug.text.regex`](text-patterns.md).
+
 Out-of-range arguments throw `string.range`.
 
 ## `slug.bytes`
