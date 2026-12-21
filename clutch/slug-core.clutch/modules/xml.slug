@@ -423,7 +423,8 @@ export val parse = fn(text:str, options:Options = {}):Element {
     }
 
     // The elements of `nodes`. (No default parameters on a function that
-    // recurs: with them the native tier copies `out` on every append.)
+    // recurs: before the fix in the native tier, a compiled `recur` checked
+    // every parameter again, and a list's check reads the whole list.)
     val elementsOf = fn(nodes:list<Node>, k:num, out:list<Node>):list<Node> {
         if (k == len(nodes)) {
             out
