@@ -1471,6 +1471,7 @@ fn a_project_imports_only_from_its_direct_dependencies() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn dependency_commands_edit_the_project_and_inspect_the_store() {
     let root = scratch("dependency-commands");
     let store = root.join("store");
@@ -1524,13 +1525,21 @@ fn dependency_commands_edit_the_project_and_inspect_the_store() {
     );
     assert!(manifest.contains("[dependencies.mid]"), "{manifest}");
 
-    let (status, _, stderr) = run(&["add", &mid_path]);
-    assert_eq!(status, Some(1));
+    // A clutch already pinned is reported and left alone.
+    let before = fs::read_to_string(project.join("project.toml")).expect("read project.toml");
+    let (status, stdout, stderr) = run(&["add", &mid_path]);
+    assert_eq!(status, Some(0), "{stderr}");
     assert!(
-        stderr.contains("mid is already a dependency, as `mid`"),
-        "{stderr}"
+        stdout.contains("mid is already a dependency, as `mid`; not added"),
+        "{stdout}"
     );
-    let (status, _, stderr) = run(&["add", &mid_path, "mid"]);
+    assert_eq!(
+        fs::read_to_string(project.join("project.toml")).expect("read project.toml"),
+        before
+    );
+    // A label another dependency holds is still refused.
+    let base_path = base.to_string_lossy().into_owned();
+    let (status, _, stderr) = run(&["add", &base_path, "mid"]);
     assert_eq!(status, Some(1));
     assert!(stderr.contains("already a dependency"), "{stderr}");
 
@@ -1568,6 +1577,20 @@ fn dependency_commands_edit_the_project_and_inspect_the_store() {
         stderr.contains("`mid` is not a dependency: the project has none"),
         "{stderr}"
     );
+
+    // Several at once: the ones already pinned are skipped, the rest added.
+    let (status, stdout, stderr) = run(&["add", &mid_path, &mid_path, &base_path]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(
+        stdout.matches("already a dependency").count(),
+        1,
+        "{stdout}"
+    );
+    assert!(stdout.contains("added `mid`"), "{stdout}");
+    assert!(stdout.contains("added `base`"), "{stdout}");
+    let (status, stdout, stderr) = run(&["add", &mid_path, &base_path]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(stdout.matches("not added").count(), 2, "{stdout}");
 
     fs::remove_dir_all(root).expect("remove scratch directory");
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `slug add` leaves a clutch the project already pins as it is, and says so,
+  where it failed: `slug add slug-core slug-crypto` in a new project adds
+  `slug-crypto`. A label another dependency holds is still refused.
+
 ## 0.11.0 (2026-12-20)
 
 - **Breaking:** `struct` is removed from the language: `val P = struct {...}`,
