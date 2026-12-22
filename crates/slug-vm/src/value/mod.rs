@@ -81,6 +81,21 @@ pub enum Builtin {
 pub const INTERFACE_IMPORT: &str = "import<>";
 
 impl Builtin {
+    /// The builtin a source program calls by `name`, in a module where
+    /// nothing else binds it. `as` and an interface import are not here:
+    /// only the compiler writes calls of them.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "cfg" => Some(Self::Cfg),
+            "int" => Some(Self::Int),
+            "stacktrace" => Some(Self::Stacktrace),
+            "describe" => Some(Self::Describe),
+            "Error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+
     /// The names a call may give the builtin's parameters, in order.
     #[must_use]
     pub const fn parameter_names(self) -> &'static [&'static str] {

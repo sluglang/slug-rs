@@ -299,3 +299,30 @@ fn repl_reports_a_missing_configured_server() {
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert!(stderr.contains("cannot start slug --server"));
 }
+
+/// A later line may define a builtin's name over one that earlier code
+/// calls, so interactive input binds named arguments when the call runs.
+#[test]
+fn repl_binds_named_arguments_to_a_redefined_builtin() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_slug-repl"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start slug-repl");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(
+            b"val f = fn() { Error(msg = \"m\", type = \"t\") }\n\
+              val Error = fn(type:str, msg:str) { \"mine: \" + type + \",\" + msg }\n\
+              println(f())\n:quit\n",
+        )
+        .expect("write input");
+    let output = child.wait_with_output().expect("wait for repl");
+
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    assert!(stdout.contains("mine: t,m\n"), "{stdout}");
+}

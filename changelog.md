@@ -6,6 +6,11 @@
   a 32-byte tag and `verify(key, data, tag)` checks one in constant time, for
   signed cookies, webhooks and tokens. The key and data are bytes or text, and a
   key may be any length. It is checked against RFC 4231's test vectors.
+- A call that names a builtin's arguments, as `Error(type = .., msg = ..)`, now
+  has them put in order when the source is compiled, so that a function
+  containing one can run as compiled code. A `throw` that never ran could keep
+  a hot loop interpreted, 15 times slower. Calls of other functions, and
+  interactive input, still bind names as the call runs.
 - `slug.string.ord` and `slug.math.div` now run as compiled code, which they
   could not because of how they built their errors, so a loop that calls them
   no longer drops back to the interpreter at each call.

@@ -1104,3 +1104,99 @@ fn local_functions_may_call_functions_declared_later_in_their_block() {
         "{stderr}"
     );
 }
+
+/// The source compiler puts the named arguments of a builtin's call in
+/// parameter order. These give what binding them as the call runs gave.
+#[test]
+fn named_arguments_of_a_builtin_keep_their_parameters_and_their_order() {
+    let path = fixture_path("named-builtin-arguments");
+    fs::write(
+        &path,
+        "val show = fn(e:Error) { println(e.type, e.msg, e.code, e.data) }\n\
+         val note = fn(what:str):str { println(\"evaluating\", what); what }\n\
+         val main = fn() {\n\
+             var n = 1\n\
+             val bump = fn():str { n = n + 1; \"after $n\" }\n\
+             show(Error(type = \"t\", msg = \"m$n\"))\n\
+             show(Error(data = 3, msg = \"gap\"))\n\
+             show(Error(\"positional\", code = \"c\", type = \"t\"))\n\
+             show(Error(type = note(\"first\"), msg = note(\"second\")))\n\
+             show(Error(type = \"v$n\", msg = bump()))\n\
+             show(Error(data = {n: n}, type = note(\"third\"), msg = bump()))\n\
+             println(int(value = 4.7))\n\
+         }\n",
+    )
+    .expect("write fixture");
+    let output = slug().arg(&path).output().expect("run slug");
+    fs::remove_file(&path).expect("remove fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "t m1 nil nil\n\
+         Error gap nil 3\n\
+         t positional c nil\n\
+         evaluating first\n\
+         evaluating second\n\
+         first second nil nil\n\
+         v1 after 2 nil nil\n\
+         evaluating third\n\
+         third after 3 nil {\"n\": 2}\n\
+         4\n"
+    );
+}
+
+/// A name a module or a function binds is not the builtin's, so its
+/// arguments are bound to the parameters of what it names.
+#[test]
+fn named_arguments_follow_whatever_shadows_a_builtin() {
+    let mine_name = format!("slug_cli_own_error_{}", std::process::id());
+    let mine = std::env::temp_dir().join(format!("{mine_name}.slug"));
+    fs::write(
+        &mine,
+        "export val Error = fn(type:str, msg:str) { \"imported: \" + type + \",\" + msg }\n",
+    )
+    .expect("write module");
+    let cases = [
+        (
+            "val later = fn() { Error(msg = \"m\", type = \"t\") }\n\
+             val Error = fn(type:str, msg:str) { \"module: \" + type + \",\" + msg }\n\
+             val main = fn() { println(later()) }\n"
+                .to_string(),
+            "module: t,m\n",
+        ),
+        (
+            "val main = fn() {\n\
+                 val Error = fn(type:str, msg:str) { \"local: \" + type + \",\" + msg }\n\
+                 val inner = fn() { Error(msg = \"m\", type = \"t\") }\n\
+                 println(inner())\n\
+             }\n"
+            .to_string(),
+            "local: t,m\n",
+        ),
+        (
+            format!(
+                "val {{*}} = import(\"{mine_name}\")\n\
+                 val main = fn() {{ println(Error(msg = \"m\", type = \"t\")) }}\n"
+            ),
+            // `{*}` does not replace a builtin, which the module already has.
+            "{\"type\": \"t\", \"msg\": \"m\", \"code\": nil, \"data\": nil, \"cause\": nil}\n",
+        ),
+    ];
+    for (index, (source, expected)) in cases.into_iter().enumerate() {
+        let path = fixture_path(&format!("shadowed-builtin-{index}"));
+        fs::write(&path, source).expect("write fixture");
+        let output = slug().arg(&path).output().expect("run slug");
+        fs::remove_file(&path).expect("remove fixture");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    fs::remove_file(&mine).expect("remove module");
+}
