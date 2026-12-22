@@ -427,7 +427,9 @@ fn the_summary_names_a_hot_function_the_native_tier_left_interpreted() {
 #[test]
 fn the_summary_counts_the_exits_made_to_take_a_sample() {
     let summary = profile_summary("compiled", &busy(3_000_000), "all");
-    if too_short_to_sample(&summary) {
+    // Windows' timer gives a short run a sample or two, and a sample taken
+    // before compiled code has run takes none out of it.
+    if cfg!(windows) {
         return;
     }
     let line = summary
