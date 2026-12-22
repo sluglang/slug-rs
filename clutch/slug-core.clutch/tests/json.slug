@@ -163,3 +163,24 @@ val aClosedRecordOfJsonFieldsIsJson = fn() {
     assertEqual(json.stringify(value), "{\"deps\":[{\"name\":\"slug\",\"version\":\"1\"}],\"note\":null}")
     assertEqual(json.parse(json.stringify(value)), {deps: [{name: "slug", version: "1"}], note: nil})
 }
+
+// Strings are read from the text's bytes when every character is one byte and
+// a character at a time otherwise; both give the same values and offsets.
+@testWith(
+    ["[\"plain\", \"a\\\\b\\n\", \"\\u0041\\\"q\\\"\"]"], ["plain", "a\\b\n", "A\"q\""],
+    ["[\"café\", \"a\\\\b\\n\", \"\\u0041\\\"q\\\"\"]"], ["café", "a\\b\n", "A\"q\""],
+    ["{\"k\" :\t\"v\" ,\r\n\"é\" : [ ] }"], {k: "v", é: []}
+)
+val readsStringsAndSpaceTheSameWayInAnyText = fn(text:str) { json.parse(text) }
+
+@testWith(
+    ["[\"abc"], 5,
+    ["[\"é"], 3,
+    ["[\"a\nb\"]"], 3,
+    ["[\"é\nb\"]"], 3,
+    ["[\"a\\x\"]"], 4,
+    ["[\"é\\x\"]"], 4,
+    [" [ \"a\" x]"], 7,
+    ["[\"é\" x]"], 5
+)
+val reportsStringErrorsAtTheSameOffsetInAnyText = fn(text:str):num { reportsTheOffset(text) }

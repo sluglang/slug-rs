@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `slug.fmt.json.parse` is about 1.3 times as fast on text whose characters are
+  all one byte: it finds the end of a string with the native byte search and
+  reads whitespace from the bytes, instead of a character at a time. Text with
+  other characters is read as before, with the same values and error offsets.
 - `slug.crypto.hmac` in `slug-crypto` adds HMAC-SHA256: `sha256(key, data)` makes
   a 32-byte tag and `verify(key, data, tag)` checks one in constant time, for
   signed cookies, webhooks and tokens. The key and data are bytes or text, and a
