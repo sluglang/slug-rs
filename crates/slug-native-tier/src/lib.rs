@@ -70,6 +70,36 @@ pub struct Tier {
     compiling: AtomicU64,
     /// Hot chunks for the background compiler, once it runs.
     queue: OnceLock<Mutex<mpsc::Sender<HotChunk>>>,
+    /// Hot chunks left interpreted, and why; the first [`MAX_INTERPRETED`].
+    interpreted: Mutex<Vec<Interpreted>>,
+}
+
+/// The most hot chunks whose reasons for staying interpreted are kept.
+const MAX_INTERPRETED: usize = 4096;
+
+/// A hot function the tier left interpreted.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Interpreted {
+    /// The module and name a profile gives the function.
+    pub module: String,
+    pub function: String,
+    /// What the tier could not do.
+    pub reason: String,
+}
+
+/// What the tier did, for a reader of a profile.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Statistics {
+    /// Chunks that became hot, and how many of those were compiled.
+    pub hot: usize,
+    pub compiled: usize,
+    /// Entries to native code from the interpreter, and how many activations
+    /// left it, and calls it could not make for want of native code in the
+    /// callee. Zero unless [`count_statistics`] was called or `trace` was set.
+    pub entries: u64,
+    pub left_early: u64,
+    pub uncompiled_calls: u64,
+    pub interpreted: Vec<Interpreted>,
 }
 
 impl Tier {
@@ -97,6 +127,7 @@ impl Tier {
             compiled: AtomicUsize::new(0),
             compiling: AtomicU64::new(0),
             queue: OnceLock::new(),
+            interpreted: Mutex::new(Vec::new()),
         }
     }
 
@@ -148,6 +179,39 @@ impl Tier {
             count(&runtime::stats::ACTIONS),
             count(&runtime::stats::ACTIONS_LEFT),
         )
+    }
+
+    /// Keeps why chunk `name` of `program` stays interpreted.
+    fn left_interpreted(&self, program: &Program, name: &str, reason: String) {
+        let mut kept = self
+            .interpreted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if kept.len() < MAX_INTERPRETED {
+            kept.push(Interpreted {
+                module: program.module_name().to_owned(),
+                function: name.to_owned(),
+                reason,
+            });
+        }
+    }
+
+    /// What the tier did so far.
+    #[must_use]
+    pub fn statistics(&self) -> Statistics {
+        let count = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        Statistics {
+            hot: self.hot_chunks(),
+            compiled: self.compiled_chunks(),
+            entries: count(&runtime::stats::ENTRIES),
+            left_early: count(&runtime::stats::EXITS),
+            uncompiled_calls: count(&runtime::stats::UNCOMPILED_CALLS),
+            interpreted: self
+                .interpreted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        }
     }
 
     /// How many chunks have become hot.
@@ -212,6 +276,7 @@ impl Tier {
                 if self.config.trace {
                     eprintln!("native: cannot lift {name}: {message}");
                 }
+                self.left_interpreted(program, name, format!("cannot lift it: {message}"));
                 return None;
             }
         };
@@ -237,6 +302,7 @@ impl Tier {
                 if self.config.trace {
                     eprintln!("native: not compiled {name}: {message}");
                 }
+                self.left_interpreted(program, name, message);
                 None
             }
         }
@@ -268,4 +334,17 @@ pub fn trace_summary() -> Option<String> {
         .get()
         .filter(|tier| tier.config.trace)
         .map(|tier| tier.summary())
+}
+
+/// Counts the entries to native code, the activations that left it, and the
+/// calls it could not make, which [`statistics`] reports, without the reports
+/// `trace` prints. Call it before the program runs.
+pub fn count_statistics() {
+    runtime::stats::TRACING.store(true, Ordering::Relaxed);
+}
+
+/// The installed tier's [`Tier::statistics`], if a tier is installed.
+#[must_use]
+pub fn statistics() -> Option<Statistics> {
+    INSTALLED.get().map(|tier| tier.statistics())
 }

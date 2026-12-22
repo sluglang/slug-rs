@@ -177,6 +177,12 @@ const WORKLOADS: &[Workload] = &[
         expected_stdout: "92 322 4 2386 1313\n",
         python: false,
     },
+    Workload {
+        name: "regex-scan",
+        held_out: true,
+        expected_stdout: "400 20495 2401\n",
+        python: false,
+    },
 ];
 
 struct Workload {

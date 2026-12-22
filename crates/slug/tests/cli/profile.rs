@@ -362,3 +362,88 @@ select { after 60000 }\n";
     assert!(idle >= 200_000, "{idle} us idle: {text}");
     assert!(micros(&text, |line| line.contains(".work:")) > 0, "{text}");
 }
+
+/// Runs `slug profile` on `source` and returns what it printed to standard
+/// error.
+fn profile_summary(kind: &str, source: &str, native: &str) -> String {
+    let program = fixture_path(&format!("profile-summary-{kind}"));
+    let output_file = program.with_extension("pprof");
+    fs::write(&program, source).expect("write fixture");
+    let output = slug()
+        .env("SLUG_NATIVE", native)
+        .args(["profile", "--period-us", "200", "-o"])
+        .arg(&output_file)
+        .arg(&program)
+        .output()
+        .expect("run slug profile");
+    fs::remove_file(&program).expect("remove fixture");
+    let _ = fs::remove_file(&output_file);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stderr).expect("stderr is UTF-8")
+}
+
+/// Windows' timer is too coarse for a short run to be sure of a sample, and
+/// a profile with none says nothing of the tier.
+fn too_short_to_sample(summary: &str) -> bool {
+    cfg!(windows) && summary.contains(" in 0 samples")
+}
+
+#[test]
+fn the_summary_names_a_hot_function_the_native_tier_left_interpreted() {
+    // An `import` in a function is not compiled, so `leaky` stays interpreted
+    // however hot it gets.
+    let summary = profile_summary(
+        "interpreted",
+        "val leaky = fn(n:num, total:num):num {\n\
+             val math = import(\"slug.math\")\n\
+             if (n == 0) { total } else { recur(n - 1, total + n % 7) }\n\
+         }\n\
+         println(leaky(400000, 0))\n",
+        "all",
+    );
+    if too_short_to_sample(&summary) {
+        return;
+    }
+    assert!(summary.contains("native tier: "), "{summary}");
+    assert!(
+        summary.contains("left interpreted, by their own time:"),
+        "{summary}"
+    );
+    let reason = summary
+        .lines()
+        .find(|line| line.contains(".leaky: "))
+        .unwrap_or_else(|| panic!("{summary}"));
+    assert!(reason.contains("is not compiled yet"), "{summary}");
+    assert!(
+        summary.contains(".leaky (line 1)  [interpreted]"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn the_summary_counts_the_exits_made_to_take_a_sample() {
+    let summary = profile_summary("compiled", &busy(3_000_000), "all");
+    // Windows' timer gives a short run a sample or two, and a sample taken
+    // before compiled code has run takes none out of it.
+    if cfg!(windows) {
+        return;
+    }
+    let line = summary
+        .lines()
+        .find(|line| line.contains("native tier: "))
+        .unwrap_or_else(|| panic!("{summary}"));
+    assert!(line.contains(" of them to take a sample)"), "{summary}");
+    assert!(summary.contains(".work (line 1"), "{summary}");
+    assert!(summary.contains("[native tier]"), "{summary}");
+}
+
+#[test]
+fn without_the_native_tier_the_summary_has_no_account_of_it() {
+    let summary = profile_summary("off", &busy(300_000), "off");
+    assert!(!summary.contains("native tier:"), "{summary}");
+    assert!(summary.contains("[interpreted]"), "{summary}");
+}

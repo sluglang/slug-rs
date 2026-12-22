@@ -134,6 +134,18 @@ Samples taken from native code leave it, so a profile perturbs a native-heavy
 program slightly more than an interpreted one; the cost targets above are
 measured on both.
 
+*Update, 2026-12-21.* A sample taken in compiled code does cost the function
+its place: it leaves, and the interpreter re-enters compiled code at the next
+call or `recur`. On a build in which that re-entry ran the function's
+parameter checks again, a regex loop that took 1 s plain took 20 s sampled
+every 0.5 ms, and the profile then blamed the loop's own functions: sampling
+had changed what it measured. That re-check is fixed, and such a profile now
+matches a plain run, but sampling can distort a run in a way no single
+profile can detect. The summary therefore reports how many exits were made to
+take a sample, and how many calls compiled code could not make and which hot
+functions the tier left interpreted, so that a reader can compare with a plain
+run, or take a longer period, before trusting a surprising profile.
+
 ## Migration
 
 None for Slug programs or bytecode. Anything that matched `<fn #N>` in an error

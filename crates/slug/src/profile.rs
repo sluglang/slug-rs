@@ -108,15 +108,50 @@ pub fn folded(report: &ProfileReport) -> String {
     text
 }
 
+/// The most functions a summary lists as left interpreted.
+const TOP_INTERPRETED: usize = 5;
+
+/// What the native tier did in a run, as a profile's summary tells it: the
+/// part of the tier's own account that explains where time went.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NativeFacts {
+    /// Functions that became hot, and how many of them were compiled.
+    pub hot: usize,
+    pub compiled: usize,
+    /// Entries to compiled code from the interpreter, the activations that
+    /// left it early, and the calls it could not make for want of compiled
+    /// code in the callee.
+    pub entries: u64,
+    pub left_early: u64,
+    pub uncompiled_calls: u64,
+    /// Hot functions that stay interpreted.
+    pub interpreted: Vec<InterpretedFunction>,
+}
+
+/// A hot function the native tier did not compile, and why.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InterpretedFunction {
+    pub module: String,
+    pub function: String,
+    pub reason: String,
+}
+
 /// A few lines for a reader who wants to know where the time went: how it
 /// divides by state, and the functions it was spent in, by their own time
 /// and with what they called. Time spent waiting is told apart and left out
 /// of the shares: a program that waits on its forks is not slow in the
 /// waiting, and every thread waits on its own clock.
 #[must_use]
-#[allow(clippy::cast_precision_loss)] // Percentages and seconds to show.
 pub fn summary(report: &ProfileReport) -> String {
-    const TOP: usize = 8;
+    summary_with_native(report, None)
+}
+
+/// [`summary`], and with `native`, what the native tier did: which of the
+/// functions that took the time stayed interpreted, and why, and how often
+/// compiled code left to the interpreter, which it also does to be sampled.
+#[must_use]
+#[allow(clippy::cast_precision_loss)] // Percentages and seconds to show.
+pub fn summary_with_native(report: &ProfileReport, native: Option<&NativeFacts>) -> String {
     let sum = |keep: &dyn Fn(&ProfileStack) -> bool| -> u64 {
         report
             .stacks
@@ -163,6 +198,10 @@ pub fn summary(report: &ProfileReport) -> String {
     }
     let mut states: Vec<(&str, u64)> = Vec::new();
     let mut own: HashMap<String, u64> = HashMap::new();
+    // Own time by what ran it: compiled, then interpreted, nanoseconds.
+    let mut own_states: HashMap<String, [u64; 2]> = HashMap::new();
+    // Own time of each function, by its module and name.
+    let mut functions: HashMap<(&str, &str), u64> = HashMap::new();
     let mut with_callees: HashMap<String, u64> = HashMap::new();
     for stack in &report.stacks {
         if stack.state == ProfileState::Idle {
@@ -180,6 +219,18 @@ pub fn summary(report: &ProfileReport) -> String {
             continue;
         };
         *own.entry(label(leaf, stack.line)).or_default() += stack.nanos;
+        let ran = match stack.state {
+            ProfileState::Native => Some(0),
+            ProfileState::Interpreted => Some(1),
+            _ => None,
+        };
+        if let (Some(ran), Some(&innermost)) = (ran, stack.frames.last()) {
+            own_states.entry(label(leaf, stack.line)).or_default()[ran] += stack.nanos;
+            let frame = &report.frames[innermost as usize];
+            *functions
+                .entry((frame.module.as_str(), frame.function.as_str()))
+                .or_default() += stack.nanos;
+        }
         // A function that calls itself is counted once per stack.
         let mut seen: Vec<&str> = Vec::new();
         for entry in &path {
@@ -194,24 +245,114 @@ pub fn summary(report: &ProfileReport) -> String {
         states.push(("other stacks", report.overflow_nanos));
     }
     states.sort_by_key(|state| std::cmp::Reverse(state.1));
-    let _ = writeln!(
-        text,
-        "  {}",
-        states
-            .iter()
-            .map(|(name, nanos)| format!("{name} {:.1}%", percent(*nanos)))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
-    for (title, table) in [("own time", &own), ("with what they call", &with_callees)] {
+    let shares = states
+        .iter()
+        .map(|(name, nanos)| format!("{name} {:.1}%", percent(*nanos)))
+        .collect::<Vec<_>>();
+    let _ = writeln!(text, "  {}", shares.join(", "));
+    if let Some(native) = native {
+        native_lines(&mut text, report, native, &functions, percent);
+    }
+    write_tables(&mut text, &own, &with_callees, &own_states, percent);
+    text
+}
+
+/// The tables of a summary: the functions with the most own time, each with the
+/// tier that ran it, and those with the most time with what they call.
+fn write_tables(
+    text: &mut String,
+    own: &HashMap<String, u64>,
+    with_callees: &HashMap<String, u64>,
+    own_states: &HashMap<String, [u64; 2]>,
+    percent: impl Fn(u64) -> f64,
+) {
+    const TOP: usize = 8;
+    for (title, table) in [("own time", own), ("with what they call", with_callees)] {
         let mut rows: Vec<(&String, &u64)> = table.iter().collect();
         rows.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
         let _ = writeln!(text, "{title}:");
         for (name, nanos) in rows.into_iter().take(TOP) {
-            let _ = writeln!(text, "  {:5.1}%  {name}", percent(*nanos));
+            // Which tier ran a function is part of why it took the time.
+            let ran = match (title, own_states.get(name.as_str())) {
+                ("own time", Some(states)) => tier_tag(*states),
+                _ => String::new(),
+            };
+            let _ = writeln!(text, "  {:5.1}%  {name}{ran}", percent(*nanos));
         }
     }
-    text
+}
+
+/// Which tier ran a function, from its time compiled and interpreted, for the
+/// end of a row.
+#[allow(clippy::cast_precision_loss)] // A percentage to show.
+fn tier_tag([compiled, interpreted]: [u64; 2]) -> String {
+    let total = compiled + interpreted;
+    if interpreted == total {
+        "  [interpreted]".into()
+    } else if compiled == total {
+        "  [native tier]".into()
+    } else {
+        format!(
+            "  [{:.0}% native tier]",
+            compiled as f64 * 100.0 / total as f64
+        )
+    }
+}
+
+/// The native tier's part of a summary: how much of what got hot was
+/// compiled, how often compiled code left early, and the functions with the
+/// most own time that it left interpreted, with the reason.
+#[allow(clippy::cast_precision_loss)] // Percentages to show.
+fn native_lines(
+    text: &mut String,
+    report: &ProfileReport,
+    native: &NativeFacts,
+    functions: &HashMap<(&str, &str), u64>,
+    percent: impl Fn(u64) -> f64,
+) {
+    if native.hot == 0 {
+        text.push_str("  native tier: no function became hot\n");
+        return;
+    }
+    let mut line = format!(
+        "  native tier: {} of {} hot functions compiled; {} entries, {} left early",
+        native.compiled, native.hot, native.entries, native.left_early
+    );
+    if report.native_exits > 0 {
+        let _ = write!(line, " ({} of them to take a sample)", report.native_exits);
+    }
+    let _ = write!(
+        line,
+        ", {} calls to functions without native code",
+        native.uncompiled_calls
+    );
+    let _ = writeln!(text, "{line}");
+    let mut left: Vec<(u64, &InterpretedFunction)> = native
+        .interpreted
+        .iter()
+        .filter_map(|function| {
+            let nanos = *functions.get(&(function.module.as_str(), function.function.as_str()))?;
+            (nanos > 0).then_some((nanos, function))
+        })
+        .collect();
+    left.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.function.cmp(&b.1.function)));
+    if left.is_empty() {
+        return;
+    }
+    let _ = writeln!(text, "  left interpreted, by their own time:");
+    for (nanos, function) in left.iter().take(TOP_INTERPRETED) {
+        let _ = writeln!(
+            text,
+            "    {:5.1}%  {}.{}: {}",
+            percent(*nanos),
+            function.module,
+            function.function,
+            function.reason
+        );
+    }
+    if left.len() > TOP_INTERPRETED {
+        let _ = writeln!(text, "    and {} more", left.len() - TOP_INTERPRETED);
+    }
 }
 
 /// How a level is shown in the summary: a function with the line it starts
@@ -536,6 +677,155 @@ mod tests {
             .stacks
             .push(fork(vec![], ProfileState::Idle, None, 40_000_000));
         report
+    }
+
+    /// Functions of an app, each with its own time and the tier that ran it.
+    fn tiers() -> ProfileReport {
+        let frame = |function: &str, line| ProfileFrame {
+            module: "app".into(),
+            function: function.into(),
+            line: Some(line),
+        };
+        let stack = |leaf: u32, state, nanos: u64| ProfileStack {
+            frames: vec![0, leaf],
+            truncated: false,
+            line: None,
+            state,
+            name: None,
+            forked: false,
+            samples: nanos / 1_000_000,
+            nanos,
+        };
+        ProfileReport {
+            period: Duration::from_millis(1),
+            frames: vec![
+                frame("main", 1),
+                frame("compiled", 4),
+                frame("mixed", 9),
+                frame("cold", 14),
+                frame("slow", 20),
+                frame("unseen", 30),
+            ],
+            stacks: vec![
+                stack(1, ProfileState::Native, 30_000_000),
+                stack(2, ProfileState::Native, 15_000_000),
+                stack(2, ProfileState::Interpreted, 5_000_000),
+                stack(3, ProfileState::Interpreted, 40_000_000),
+                stack(4, ProfileState::Interpreted, 10_000_000),
+            ],
+            native_exits: 12,
+            ..ProfileReport::default()
+        }
+    }
+
+    fn interpreted(function: &str, reason: &str) -> InterpretedFunction {
+        InterpretedFunction {
+            module: "app".into(),
+            function: function.into(),
+            reason: reason.into(),
+        }
+    }
+
+    #[test]
+    fn an_own_time_row_says_which_tier_ran_it() {
+        let text = summary(&tiers());
+        assert!(
+            text.contains("app.compiled (line 4)  [native tier]"),
+            "{text}"
+        );
+        assert!(text.contains("app.cold (line 14)  [interpreted]"), "{text}");
+        // Both ran the same function: how much of it was compiled.
+        assert!(
+            text.contains("app.mixed (line 9)  [75% native tier]"),
+            "{text}"
+        );
+        // What a function and its callees took is not one tier's.
+        let callees = text.split("with what they call:").nth(1).expect("callees");
+        assert!(!callees.contains('['), "{text}");
+        // Without the tier's account there is no section for it.
+        assert!(!text.contains("native tier:"), "{text}");
+    }
+
+    #[test]
+    fn the_summary_names_the_hot_functions_left_interpreted_and_why() {
+        let facts = NativeFacts {
+            hot: 5,
+            compiled: 2,
+            entries: 900,
+            left_early: 300,
+            uncompiled_calls: 40,
+            interpreted: vec![
+                interpreted("slow", "instruction 3, Spawn, is not compiled yet"),
+                interpreted(
+                    "cold",
+                    "instruction 8, CallSpreadPooled(..), is not compiled yet",
+                ),
+                // Hot, but never the innermost function of a sample.
+                interpreted("unseen", "it has too many values"),
+            ],
+        };
+        let text = summary_with_native(&tiers(), Some(&facts));
+        assert!(
+            text.contains(
+                "native tier: 2 of 5 hot functions compiled; 900 entries, 300 left early \
+                 (12 of them to take a sample), 40 calls to functions without native code"
+            ),
+            "{text}"
+        );
+        let listed = text
+            .split("left interpreted, by their own time:")
+            .nth(1)
+            .and_then(|rest| rest.split("own time:").next())
+            .expect("the list");
+        // The most own time first, and only what the samples found running.
+        let cold = listed.find("app.cold: instruction 8").expect("cold");
+        let slow = listed.find("app.slow: instruction 3").expect("slow");
+        assert!(cold < slow, "{listed}");
+        assert!(!listed.contains("unseen"), "{listed}");
+        assert!(listed.contains("40.0%"), "{listed}");
+    }
+
+    #[test]
+    fn a_long_list_of_functions_left_interpreted_is_cut() {
+        let mut report = tiers();
+        let mut facts = NativeFacts {
+            hot: 20,
+            compiled: 0,
+            ..NativeFacts::default()
+        };
+        for number in 0..7_u32 {
+            report.frames.push(ProfileFrame {
+                module: "app".into(),
+                function: format!("f{number}"),
+                line: Some(100 + number),
+            });
+            report.stacks.push(ProfileStack {
+                frames: vec![0, 6 + number],
+                truncated: false,
+                line: None,
+                state: ProfileState::Interpreted,
+                name: None,
+                forked: false,
+                samples: 1,
+                nanos: 1_000_000,
+            });
+            facts
+                .interpreted
+                .push(interpreted(&format!("f{number}"), "no"));
+        }
+        let text = summary_with_native(&report, Some(&facts));
+        assert_eq!(text.matches(": no\n").count(), TOP_INTERPRETED, "{text}");
+        assert!(text.contains("and 2 more"), "{text}");
+    }
+
+    #[test]
+    fn a_run_in_which_nothing_got_hot_says_so() {
+        let text = summary_with_native(&tiers(), Some(&NativeFacts::default()));
+        assert!(
+            text.contains("native tier: no function became hot"),
+            "{text}"
+        );
+        assert!(!text.contains("left interpreted"), "{text}");
     }
 
     #[test]
