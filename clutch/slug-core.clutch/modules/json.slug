@@ -387,8 +387,20 @@ val isWs = fn(c:str):bool { c == " " || c == "\n" || c == "\r" || c == "\t" }
 
 val isDigit = fn(c:str):bool { c >= "0" && c <= "9" }
 
-val skipWs = fn(t:str, n:num, i:num):num {
-    if (i < n && isWs(t[i])) { recur(t, n, i + 1) } else { i }
+// Skips whitespace. When `d` holds the text's bytes it reads those, numbers
+// compared with numbers, and most calls, which find none, end on one comparison.
+val skipWs = fn(t:str, d:bytes, n:num, i:num):num {
+    if (len(d) == n) {
+        if (i < n && d[i] <= 32 && (d[i] == 32 || d[i] == 10 || d[i] == 13 || d[i] == 9)) {
+            recur(t, d, n, i + 1)
+        } else {
+            i
+        }
+    } else if (i < n && isWs(t[i])) {
+        recur(t, d, n, i + 1)
+    } else {
+        i
+    }
 }
 
 val scanDigits = fn(t:str, n:num, i:num):num {
@@ -552,19 +564,41 @@ val parseEscape = fn(t:str, n:num, i:num):[str, num] {
     }
 }
 
-// Parses string contents starting at i, just after the opening quote.
-val parseString = fn(t:str, n:num, i:num, start:num = i, out:str = ""):[str, num] {
+// The character-at-a-time reading of string contents, for text with
+// characters of more than one byte.
+val parseStringSlowly = fn(t:str, d:bytes, n:num, i:num, start:num, out:str):[str, num] {
     if (i >= n) { fail(n) }
     val c = t[i]
     if (c == "\"") {
         [out + t[start:i], i + 1]
     } else if (c == "\\") {
         val [s, j] = parseEscape(t, n, i)
-        recur(t, n, j, j, out + t[start:i] + s)
+        recur(t, d, n, j, j, out + t[start:i] + s)
     } else if (c < " ") {
         fail(i)
     } else {
-        recur(t, n, i + 1, start, out)
+        recur(t, d, n, i + 1, start, out)
+    }
+}
+
+// Parses string contents starting at i, just after the opening quote. `d` is
+// the text's bytes when a byte offset is a character position, else empty.
+val parseString = fn(t:str, d:bytes, n:num, i:num, start:num = i, out:str = ""):[str, num] {
+    if (len(d) == n && n > 0) {
+        // Find the next byte that ends the run of plain characters.
+        val at = findAnyRaw(d, ESCAPED, i)
+        if (at < 0) { fail(n) }
+        val c = t[at]
+        if (c == "\"") {
+            [out + t[start:at], at + 1]
+        } else if (c == "\\") {
+            val [s, j] = parseEscape(t, n, at)
+            recur(t, d, n, j, j, out + t[start:at] + s)
+        } else {
+            fail(at)
+        }
+    } else {
+        parseStringSlowly(t, d, n, i, start, out)
     }
 }
 
@@ -572,17 +606,17 @@ val parseString = fn(t:str, n:num, i:num, start:num = i, out:str = ""):[str, num
 // object that repeats a key, after decoding escapes, is an error. `room` is
 // how many more arrays and objects may open inside the ones already open;
 // `max` is the whole limit, for the error.
-val parseValue = fn(t:str, n:num, i:num, strict:bool, room:num, max:num):[Json, num] {
+val parseValue = fn(t:str, d:bytes, n:num, i:num, strict:bool, room:num, max:num):[Json, num] {
     if (i >= n) { fail(n) }
     val c = t[i]
     if (c == "{") {
         if (room == 0) { depthFail(i, max) }
-        parseObject(t, n, skipWs(t, n, i + 1), strict, room - 1, max)
+        parseObject(t, d, n, skipWs(t, d, n, i + 1), strict, room - 1, max)
     } else if (c == "[") {
         if (room == 0) { depthFail(i, max) }
-        parseArray(t, n, skipWs(t, n, i + 1), strict, room - 1, max)
+        parseArray(t, d, n, skipWs(t, d, n, i + 1), strict, room - 1, max)
     } else if (c == "\"") {
-        parseString(t, n, i + 1)
+        parseString(t, d, n, i + 1)
     } else if (c == "t") {
         parseLiteral(t, n, i, "true", true)
     } else if (c == "f") {
@@ -597,14 +631,14 @@ val parseValue = fn(t:str, n:num, i:num, strict:bool, room:num, max:num):[Json, 
 }
 
 val arrayItems = fn(
-    t:str, n:num, i:num, acc:list<Json>, strict:bool, room:num, max:num,
+    t:str, d:bytes, n:num, i:num, acc:list<Json>, strict:bool, room:num, max:num,
 ):[list<Json>, num] {
-    val [v, p] = parseValue(t, n, i, strict, room, max)
-    val q = skipWs(t, n, p)
+    val [v, p] = parseValue(t, d, n, i, strict, room, max)
+    val q = skipWs(t, d, n, p)
     if (q >= n) { fail(n) }
     val c = t[q]
     if (c == ",") {
-        recur(t, n, skipWs(t, n, q + 1), acc :+ v, strict, room, max)
+        recur(t, d, n, skipWs(t, d, n, q + 1), acc :+ v, strict, room, max)
     } else if (c == "]") {
         [acc :+ v, q + 1]
     } else {
@@ -613,21 +647,21 @@ val arrayItems = fn(
 }
 
 // Parses array contents starting at i, the first non-whitespace after "[".
-val parseArray = fn(t:str, n:num, i:num, strict:bool, room:num, max:num):[list<Json>, num] {
-    if (i < n && t[i] == "]") { [[], i + 1] } else { arrayItems(t, n, i, [], strict, room, max) }
+val parseArray = fn(t:str, d:bytes, n:num, i:num, strict:bool, room:num, max:num):[list<Json>, num] {
+    if (i < n && t[i] == "]") { [[], i + 1] } else { arrayItems(t, d, n, i, [], strict, room, max) }
 }
 
 val objectMembers = fn(
-    t:str, n:num, i:num, acc:map<str, Json>, strict:bool, room:num, max:num,
+    t:str, d:bytes, n:num, i:num, acc:map<str, Json>, strict:bool, room:num, max:num,
 ):[map<str, Json>, num] {
     if (i >= n) { fail(n) }
     if (t[i] != "\"") { fail(i) }
-    val [k, p] = parseString(t, n, i + 1)
-    val q = skipWs(t, n, p)
+    val [k, p] = parseString(t, d, n, i + 1)
+    val q = skipWs(t, d, n, p)
     if (q >= n) { fail(n) }
     if (t[q] != ":") { fail(q) }
-    val [v, r] = parseValue(t, n, skipWs(t, n, q + 1), strict, room, max)
-    val s = skipWs(t, n, r)
+    val [v, r] = parseValue(t, d, n, skipWs(t, d, n, q + 1), strict, room, max)
+    val s = skipWs(t, d, n, r)
     if (s >= n) { fail(n) }
     val c = t[s]
     val members = acc + {[k]: v}
@@ -635,7 +669,7 @@ val objectMembers = fn(
     // value was null.
     if (strict && len(members) == len(acc)) { duplicateFail(i, k) }
     if (c == ",") {
-        recur(t, n, skipWs(t, n, s + 1), members, strict, room, max)
+        recur(t, d, n, skipWs(t, d, n, s + 1), members, strict, room, max)
     } else if (c == "}") {
         [members, s + 1]
     } else {
@@ -645,16 +679,21 @@ val objectMembers = fn(
 
 // Parses object contents starting at i, the first non-whitespace after "{".
 val parseObject = fn(
-    t:str, n:num, i:num, strict:bool, room:num, max:num,
+    t:str, d:bytes, n:num, i:num, strict:bool, room:num, max:num,
 ):[map<str, Json>, num] {
-    if (i < n && t[i] == "}") { [{}, i + 1] } else { objectMembers(t, n, i, {}, strict, room, max) }
+    if (i < n && t[i] == "}") { [{}, i + 1] } else { objectMembers(t, d, n, i, {}, strict, room, max) }
 }
 
 val parseDocument = fn(text:str, strict:bool, options:Options):Json {
     val max = maxDepthOf(options)
     val n = len(text)
-    val [value, end] = parseValue(text, n, skipWs(text, n, 0), strict, max, max)
-    val rest = skipWs(text, n, end)
+    // The text's bytes when every character is one byte, so that a byte
+    // offset is a position; empty otherwise, and strings are read a
+    // character at a time.
+    val bytes = toBytes(text)
+    val d = if (len(bytes) == n) { bytes } else { 0x"" }
+    val [value, end] = parseValue(text, d, n, skipWs(text, d, n, 0), strict, max, max)
+    val rest = skipWs(text, d, n, end)
     if (rest < n) { fail(rest) }
     value
 }
