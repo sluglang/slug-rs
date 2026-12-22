@@ -198,16 +198,30 @@ their Slug time:
   `SLUG_HOME` to the checkout when it is unset.
 - `tiny-interpreter` runs a small program with recursion, closures, lists,
   and strings in the Tiny interpreter reference.
+- `crawl-ticks`, `crawl-history`, `crawl-pages`, and `crawl-crowd` run the
+  `slug-games-crawl` clutch as it ships: two players walking a fresh world
+  for 300 ticks, a world's empires run for 100 years before one player's first
+  screen is drawn, the web front end's pages rendered through
+  `slug.text.mustache` after each of 60 ticks, and a crowd of 30 players
+  each with an event stream.
+- `stack-machine` compiles syntax trees to instruction lists and runs them by
+  a dispatch on each instruction, with a `match` per step, as an interpreter
+  written in Slug does.
+- `queens-knapsack` solves eight queens by backtracking, then a 0/1 knapsack
+  whose table is a list rebuilt one item at a time.
 
-`expression-evaluator`, `graph-search`, `text-wrap`, and `tiny-interpreter` are a hold-out set, marked `held_out` in
-`crates/slug-frontend/benches/source.rs` and in both reports. Check them for
+`expression-evaluator`, `text-wrap`, `polymorphic-record`, `crawl-pages`,
+`stack-machine`, and `queens-knapsack` are a hold-out set, marked `held_out`
+in `crates/slug-frontend/benches/source.rs` and in both reports. Check them for
 regressions, but never use them to choose or tune an optimization: they stay
 useful only while nothing has been fitted to them. When a hold-out workload
 does drive a change, move it to the tuned group and add a fresh hold-out.
 `word-frequency` started as a hold-out. It moved to the tuned group when its
 profile motivated the indexed-map work, and `graph-search` replaced it.
 `string-building` likewise moved when it motivated in-place string append,
-and `text-wrap` replaced it.
+and `text-wrap` replaced it. `tiny-interpreter` moved when it motivated
+work and `stack-machine` replaced it; `graph-search` moved and `queens-knapsack`
+replaced it.
 
 ## Interleaved A/B comparison
 
