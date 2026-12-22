@@ -1,7 +1,7 @@
 # Clutch Archives Plan
 
 This plan implements
-[clutch archives and programs](../decisions/2026-12-08-clutch-archives-and-programs.md).
+[clutch archives and programs](../../decisions/2026-12-08-clutch-archives-and-programs.md).
 
 ## Scope and invariants
 
@@ -138,7 +138,7 @@ This plan implements
 
 ## 8. Project manifest
 
-[Decision](../decisions/2026-12-08-project-manifest.md).
+[Decision](../../decisions/2026-12-08-project-manifest.md).
 
 - [x] `project.toml` marks a project root; `slug.toml` is configuration
   only, read from the project root or a lone program's directory.

@@ -2,9 +2,9 @@
 
 This document tracks implementation work needed to move the Rust VM from its
 current core subset toward full source compatibility with the specification. It is a task list,
-not a source-language specification. The documents under [`language/`](../language/README.md)
+not a source-language specification. The documents under [`language/`](../../language/README.md)
 remain authoritative for syntax and observable behavior, and the generated
-[language support matrix](../generated/language-support.md) remains the status
+[language support matrix](../../generated/language-support.md) remains the status
 summary.
 
 Complete the milestones in dependency order. A milestone is complete only when
@@ -16,9 +16,9 @@ module system, runtime services, and VM behavior they expose are complete.
 ## 1. Complete function-call semantics
 
 The first priority is the call boundary described by the
-[Functions and calls](../language/language-specification.md#functions-and-calls)
+[Functions and calls](../../language/language-specification.md#functions-and-calls)
 section and the
-[Variadic Functions and Spread Syntax](../language/variadic-functions-and-spread-syntax.md)
+[Variadic Functions and Spread Syntax](../../language/variadic-functions-and-spread-syntax.md)
 note.
 
 ### Representation and parsing
@@ -90,9 +90,9 @@ note.
 ## 3. Add modules
 
 Follow the module rules in
-[Modules, imports, and exports](../language/language-specification.md#modules-imports-and-exports)
+[Modules, imports, and exports](../../language/language-specification.md#modules-imports-and-exports)
 and the host boundary in
-[Runtime Requirements](../language/runtime-requirements.md#required-host-services).
+[Runtime Requirements](../../language/runtime-requirements.md#required-host-services).
 
 - [x] Define a source loader and explicit module-root and library-root host
   services without exposing host capabilities as ordinary Slug bindings.
@@ -122,7 +122,7 @@ and the host boundary in
 ## 4. Add configuration and the conformance harness
 
 - [x] Implement the immutable configuration store and precedence rules from
-  [`language/configuration.md`](../language/configuration.md).
+  [`language/configuration.md`](../../language/configuration.md).
 - [x] Implement module-relative `cfg` and deliver command-line arguments through
   typed `main` entrypoints.
 - [x] Add portable fixture metadata for outcome, streams, roots, timeout, and
@@ -136,7 +136,7 @@ and the host boundary in
 ## 5. Establish the native extension boundary
 
 - [x] Replace the current Rust `NativeFunction` value exposure with the opaque,
-  call-scoped version 0 facade from [`native-abi.md`](../reference/native-abi.md).
+  call-scoped version 0 facade from [`native-abi.md`](../../reference/native-abi.md).
 - [x] Add checked argument, result, structured-error, and native-resource
   operations without persistent roots or scheduler hints.
 - [x] Prove wrong-type, wrong-resource, callback-contract, panic-containment,
@@ -184,14 +184,14 @@ are stable:
 
 The version 1 C ABI and dynamic-loading sequence previously planned here is
 superseded. Native interface work now follows
-[Typed native calls](../decisions/2026-10-10-typed-native-calls.md) and
-[Native interface profiles](../decisions/2026-10-10-native-interface-profiles.md),
-with the VM-facing contract in [the native ABI reference](../reference/native-abi.md).
-The completed steps are recorded under [`completed/`](completed/).
+[Typed native calls](../../decisions/2026-10-10-typed-native-calls.md) and
+[Native interface profiles](../../decisions/2026-10-10-native-interface-profiles.md),
+with the VM-facing contract in [the native ABI reference](../../reference/native-abi.md).
+The completed steps are recorded under [`completed/`]().
 
 ## 9. Optimize only from measurements
 
 VM and bytecode performance work is tracked in the separate
-[VM Optimization Plan](vm-optimization.md). Keep private bytecode optimization
+[VM Optimization Plan](../vm-optimization.md). Keep private bytecode optimization
 separate from the portable `.cslug` format, and re-run conformance and
 checked-failure coverage after every representation change.

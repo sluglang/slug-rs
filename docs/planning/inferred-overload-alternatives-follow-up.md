@@ -1,5 +1,10 @@
 # Inferred Overload Alternative Follow-Up
 
+> **Parked (2026-12-21).** The two open items below are performance work on
+> overload alternatives. VM optimization is paused at diminishing returns
+> ([vm-optimization.md](vm-optimization.md)); take them up only when a real
+> program is limited by overload dispatch.
+
 This plan records work deliberately deferred after the finite `+` alternatives
 implemented in
 [Finite Inferred Overload Alternatives](completed/finite-inferred-overload-alternatives.md).

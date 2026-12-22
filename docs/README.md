@@ -70,10 +70,9 @@ packed with it. This directory holds what belongs to Slug itself.
 
 | Document | Purpose |
 |---|---|
-| [language-foundation-roadmap.md](planning/language-foundation-roadmap.md) | Dependency-ordered implementation tasks for source compatibility. |
-| [type-system-plan.md](planning/type-system-plan.md) | Dependency-ordered plan for the next static-checking milestones. |
+| [type-system-plan.md](planning/type-system-plan.md) | Superseded by typed-slug.md; the static-checking milestones as first planned (2026-09). |
 | [typed-slug.md](planning/typed-slug.md) | Moving Slug to sound typing, first gradual, then strict typing only (switched 2026-12-05): the rule to replace, the soundness model, generic aliases, structural records, generic and payload enums, and the runtime payoff. |
-| [inferred-overload-alternatives-follow-up.md](planning/inferred-overload-alternatives-follow-up.md) | Deferred work after finite inferred `+` alternatives. |
+| [inferred-overload-alternatives-follow-up.md](planning/inferred-overload-alternatives-follow-up.md) | Deferred work after finite inferred `+` alternatives (parked with VM optimization). |
 | [host-owned-module-resolution.md](planning/host-owned-module-resolution.md) | Staged extraction of filesystem-free module resolution with desktop and embedded hosts. |
 | [immutable-collection-value-redesign.md](planning/immutable-collection-value-redesign.md) | Staged collection and `Value` representation work that preserves immutable semantics. |
 | [interactive-slim-retained-cells.md](planning/interactive-slim-retained-cells.md) | Retained interactive cells with one execution model across runtime configurations. |
@@ -90,6 +89,9 @@ superseded implementation work. The most useful for context:
 
 | Document | Purpose |
 |---|---|
+| [language-foundation-roadmap.md](planning/completed/language-foundation-roadmap.md) | Completed dependency-ordered tasks for source compatibility with the specification. |
+| [clutch-archives.md](planning/completed/clutch-archives.md) | Completed runnable zipped clutches (2026-12-08). |
+| [process-and-fetch.md](planning/completed/process-and-fetch.md) | Completed `slug-os-process` and `slug-net-fetch` clutches, shipped in 0.10.0. |
 | [project-roots-and-layered-clutches.md](planning/completed/project-roots-and-layered-clutches.md) | project-root discovery (then `slug.toml`, now `project.toml`), then project clutch repositories layered over `$SLUG_HOME`. |
 | [runtime-owned-builtins.md](planning/completed/runtime-owned-builtins.md) | The runtime defines every builtin; `slug.builtin` becomes a host-supplied contract. |
 | [uploads-and-binary-files.md](planning/completed/uploads-and-binary-files.md) | Binary files and directories, streamed request bodies, SHA-256, and multipart uploads, for Orble's files milestone. |

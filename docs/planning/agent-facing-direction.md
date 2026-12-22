@@ -71,7 +71,9 @@ distinctive one for reviewers.
 
 ### 4. Deterministic metering and replay
 
-- [ ] Specify map enumeration order, or fix it per run from a recorded seed.
+- [x] Specify map enumeration order, or fix it per run from a recorded seed.
+  Decided the other way: maps are unordered
+  ([decision](../decisions/2026-09-15-unordered-map-semantics.md)).
 - [ ] Add instruction and memory budgets. Count at loop back-edges and calls,
   not on every instruction, to protect the VM optimization work. The
   cooperative scheduler's yield points are the natural check sites.
@@ -86,10 +88,11 @@ distinctive one for reviewers.
 
 ### Cheaper follow-ups
 
-- [ ] A `describe` query for any binding, using retained documentation and tags.
+- [x] A `describe` query for any binding, using retained documentation and tags.
 - [ ] Typed holes that report the expected type and the values in scope.
 - [ ] One canonical format and a stable JSON form of the syntax tree.
-- [ ] Documentation examples and simple property checks that run as tests.
+- [x] Documentation examples and simple property checks that run as tests
+  (`@testWith` on a documented function, run by `slug test`).
 
 ## Measuring it
 
