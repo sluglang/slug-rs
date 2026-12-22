@@ -1,6 +1,6 @@
 //! Calls: pipeline calls and the callable identities calls are selected by.
 
-use slug_vm::{CallArgumentKind, CallableIdentity, Op, SourceSpan, Value};
+use slug_vm::{Builtin, CallArgumentKind, CallableIdentity, Op, SourceSpan, Value};
 
 use super::super::SourceError;
 use super::super::ast::{CallArgument, Expr, ExprKind, ForeignSignature};
@@ -137,6 +137,9 @@ impl Compiler {
             }))
         .then(|| state.take_trailing_global())
         .flatten();
+        if let Some(call) = self.builtin_call(state, expression, callee, arguments) {
+            return self.compile_in_parameter_order(state, expression, call);
+        }
         let proven = self.proven_calls.contains(&expression.span);
         let mut kinds = Vec::with_capacity(arguments.len());
         for (index, argument) in arguments.iter().enumerate() {
@@ -187,6 +190,81 @@ impl Compiler {
         Ok(())
     }
 
+    /// Passes a builtin's arguments by position. They are evaluated in the
+    /// order written, through hidden locals when that is not the order of
+    /// the parameters.
+    fn compile_in_parameter_order(
+        &mut self,
+        state: &mut State,
+        expression: &Expr,
+        call: BuiltinCall<'_>,
+    ) -> Result<(), SourceError> {
+        let span = &expression.span;
+        let count = call.slots.len();
+        let in_order = call
+            .slots
+            .iter()
+            .filter_map(|slot| match slot {
+                Slot::Written(index) => Some(*index),
+                Slot::Default(_) => None,
+            })
+            .is_sorted();
+        state.enter_scope();
+        let mut locals = Vec::new();
+        if !in_order {
+            for (index, argument) in call.written.iter().enumerate() {
+                self.expression(state, argument)?;
+                // A name no source can write.
+                let local = state.declare(format!("<argument {index}>"), false, false);
+                state.emit(Op::SetLocal(local), span);
+                locals.push(local);
+            }
+        }
+        for slot in call.slots {
+            match slot {
+                Slot::Written(index) if in_order => {
+                    self.expression(state, call.written[index])?;
+                }
+                Slot::Written(index) => state.emit(Op::GetLocal(locals[index]), span),
+                Slot::Default(value) => {
+                    let constant = state.constant(value);
+                    state.emit(Op::Constant(constant), span);
+                }
+            }
+        }
+        state.leave_scope();
+        state.emit(Op::CallPositional(count), span);
+        Ok(())
+    }
+
+    /// The positional form of a call that names a builtin's arguments. `None` leaves
+    /// the names to be bound when the call runs, as for any other callee,
+    /// and for a call that binding would reject.
+    fn builtin_call<'a>(
+        &self,
+        state: &State,
+        expression: &Expr,
+        callee: &Expr,
+        arguments: &'a [CallArgument],
+    ) -> Option<BuiltinCall<'a>> {
+        let ExprKind::Name(name) = &callee.kind else {
+            return None;
+        };
+        let builtin = Builtin::named(name)?;
+        // The callee was read as a module-level name, so no local binds it.
+        if !self.fixed_builtins
+            || state.trailing_global() != Some(name.as_str())
+            || self.globals.contains_key(name)
+            || self.selected_calls.contains_key(&expression.span)
+            || !arguments
+                .iter()
+                .any(|argument| matches!(argument, CallArgument::Named { .. }))
+        {
+            return None;
+        }
+        in_parameter_order(builtin, arguments)
+    }
+
     /// `import<I>(names)`: a call of the VM's interface import with the
     /// exports `I` names, its index among the module's interfaces, whether
     /// the checker checked the modules against it, and the names.
@@ -226,4 +304,65 @@ impl Compiler {
         state.emit(Op::CallPositional(3 + arguments.len()), span);
         Ok(())
     }
+}
+
+/// A call of a builtin with its arguments matched to parameters.
+struct BuiltinCall<'a> {
+    /// The arguments, in the order written.
+    written: Vec<&'a Expr>,
+    /// What to pass for each parameter, up to the last one given.
+    slots: Vec<Slot>,
+}
+
+enum Slot {
+    /// The argument at this index of those written.
+    Written(usize),
+    Default(Value),
+}
+
+/// The arguments of a call of `builtin` matched to its parameters as the VM
+/// binds them: positional ones fill the first parameters, whatever is named
+/// among them.
+fn in_parameter_order(builtin: Builtin, arguments: &[CallArgument]) -> Option<BuiltinCall<'_>> {
+    let parameters = builtin.parameter_names();
+    let mut bound: Vec<Option<usize>> = vec![None; parameters.len()];
+    let mut written = Vec::with_capacity(arguments.len());
+    // Positional arguments first, as a name must not take their place.
+    for (positional, index) in arguments
+        .iter()
+        .enumerate()
+        .filter_map(|(index, argument)| {
+            matches!(argument, CallArgument::Positional(_)).then_some(index)
+        })
+        .enumerate()
+    {
+        *bound.get_mut(positional)? = Some(index);
+    }
+    for (index, argument) in arguments.iter().enumerate() {
+        match argument {
+            CallArgument::Positional(value) => written.push(value),
+            CallArgument::Named { name, value } => {
+                let slot = parameters.iter().position(|parameter| parameter == name)?;
+                if bound[slot].replace(index).is_some() {
+                    return None;
+                }
+                written.push(value);
+            }
+            CallArgument::Spread(_) => return None,
+        }
+    }
+    let count = bound.iter().rposition(Option::is_some)? + 1;
+    let slots = bound
+        .into_iter()
+        .take(count)
+        .enumerate()
+        .map(|(slot, index)| match index {
+            Some(index) => Some(Slot::Written(index)),
+            None if slot >= builtin.required_parameters() => {
+                builtin.default_argument(slot).map(Slot::Default)
+            }
+            None => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(BuiltinCall { written, slots })
 }

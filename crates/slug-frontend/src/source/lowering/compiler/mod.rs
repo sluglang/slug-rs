@@ -56,6 +56,9 @@ pub(super) struct Compiler {
     /// The functions this module declares at its top level, which calls
     /// read by name after their arguments (`CallGlobal`).
     module_functions: HashSet<String>,
+    /// Whether a builtin's name that the module does not bind still means
+    /// the builtin when the code runs.
+    fixed_builtins: bool,
     declarations: Vec<ModuleDeclaration>,
     selected_calls: HashMap<SourceSpan, CallableIdentity>,
     proven_calls: HashSet<SourceSpan>,
@@ -156,6 +159,7 @@ impl Compiler {
             globals,
             callable_globals,
             module_functions,
+            fixed_builtins: true,
             declarations: Vec::new(),
             selected_calls: analysis.selected_calls.clone(),
             proven_calls: analysis.proven_calls.clone(),
@@ -177,6 +181,13 @@ impl Compiler {
             import_exports: analysis.import_exports.clone(),
             assets: super::assets::Assets::new(),
         }
+    }
+
+    /// For interactive input, where a later form may define a builtin's
+    /// name over one that earlier code already calls.
+    pub(super) fn with_rebindable_builtins(mut self) -> Self {
+        self.fixed_builtins = false;
+        self
     }
 
     pub(super) fn with_assets(mut self, assets: super::assets::Assets) -> Self {
@@ -901,5 +912,20 @@ fn inert_key(key: &Expr) -> bool {
             right,
         } => !matches!(operator, Binary::Pipeline) && inert_key(left) && inert_key(right),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VM_BUILTINS;
+    use slug_vm::Builtin;
+
+    #[test]
+    fn every_builtin_a_program_can_call_is_found_by_name() {
+        let unfound = VM_BUILTINS
+            .into_iter()
+            .filter(|name| Builtin::named(name).is_none())
+            .collect::<Vec<_>>();
+        assert_eq!(unfound, ["as", slug_vm::INTERFACE_IMPORT]);
     }
 }

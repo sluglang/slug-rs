@@ -239,6 +239,14 @@ impl State {
     /// Removes the `GetGlobal` just emitted for a call's callee and returns
     /// its name, so that `CallGlobal` reads the name after the arguments.
     /// A jump to the `GetGlobal` lands on the arguments instead.
+    /// The module-level name the instruction just emitted reads, if it is
+    /// such a read.
+    pub(super) fn trailing_global(&self) -> Option<&str> {
+        match &self.chunk.code.last()?.op {
+            Op::GetGlobal(name) => Some(name),
+            _ => None,
+        }
+    }
     pub(super) fn take_trailing_global(&mut self) -> Option<String> {
         let Some(Op::GetGlobal(name)) = self.chunk.code.last().map(|instruction| &instruction.op)
         else {

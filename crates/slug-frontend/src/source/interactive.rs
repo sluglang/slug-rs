@@ -131,6 +131,7 @@ pub(crate) fn compile_interactive_forms_with_resolver(
             state.callable_globals.clone(),
         )
         .with_assets(assets)
+        .with_rebindable_builtins()
         .compile()?;
         let program = compiled.program;
         state = InteractiveCompilerState {

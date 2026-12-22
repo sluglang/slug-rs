@@ -1415,3 +1415,20 @@ fn a_compiled_proven_call_to_a_function_with_defaults_starts_past_the_checks() {
     // Linear: well under a second. Quadratic checks took minutes.
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_function_that_throws_an_error_built_by_name_compiles() {
+    let trace = same_with_and_without_native_code(
+        "named-error",
+        "val half = fn(x:num):num {\n\
+             if (x < 0) { throw Error(type = \"math.range\", msg = \"negative: $x\") };\n\
+             x / 2\n\
+         }\n\
+         val main = fn() {\n\
+             defer onerror(e) { match e { {type: t:str, msg: m:str} => println(t, m); _ => throw e }; 0 }\n\
+             println(half(4))\n\
+             half(-1)\n\
+         }\n",
+    );
+    assert!(trace.contains("native: compiled half"), "{trace}");
+}

@@ -453,3 +453,102 @@ is 8 bytes smaller per callable identity (32 to 64 bytes in these programs),
 because an identity is now a shared `Rc<str>` rather than an owned `String`. The timing change therefore comes
 from per-operation cost rather than different execution. The native-call breakdown is recorded in
 [`typed-native-call-dispatch-spike-results.md`](../planning/completed/typed-native-call-dispatch-spike-results.md).
+
+## Current values — 2026-12-21
+
+The source benchmarks as of `e398084a`, which has the compiled-code parameter
+re-check fixes and the compile-time binding of a builtin's named arguments.
+The tree was clean and the build was the profile-guided one `make
+bench-source` makes. The machine's load average was about 1.5.
+
+| Field                              | Value                                           |
+|------------------------------------|-------------------------------------------------|
+| Slug runtime revision              | `e398084a53ceea12b4acd8a4902496082ec918ad`      |
+| Slug executable                    | `target/pgo/slug` (`slug-vm 0.11.0`)            |
+| CPython executable                 | `/usr/bin/python3`                              |
+| CPython version                    | `Python 3.9.6`                                  |
+| Warmup runs per runtime/workload   | 3                                               |
+| Timed samples per runtime/workload | 15                                              |
+
+CPython 3.9 is much slower than a current release, so the Python columns
+flatter Slug: use the "less startup" column for the work a program does, and
+repeat with a newer CPython for any claim about speed. Workloads with no
+CPython twin show only Slug's time.
+
+| Workload             | Slug median | CPython median | Slug / CPython | Less startup |
+|----------------------|------------:|---------------:|---------------:|-------------:|
+| startup              |    3.283 ms |      16.989 ms |          0.19x |            - |
+| function-call        |    4.764 ms |      23.758 ms |          0.20x |            - |
+| typed-n-body         |    4.242 ms |      19.245 ms |          0.22x |            - |
+| typed-spectral-norm  |    4.176 ms |      17.688 ms |          0.24x |            - |
+| binary-trees         |    8.313 ms |      26.656 ms |          0.31x |        0.52x |
+| fannkuch-redux       |   25.066 ms |      28.353 ms |          0.88x |        1.92x |
+| shared-append        |   55.724 ms |      49.679 ms |          1.12x |        1.60x |
+| higher-order         |   16.313 ms |      24.897 ms |          0.66x |        1.65x |
+| closure-accumulate   |   22.003 ms |      32.952 ms |          0.67x |        1.17x |
+| fib                  |    8.868 ms |      51.311 ms |          0.17x |        0.16x |
+| defer-errors         |   26.787 ms |      32.726 ms |          0.82x |        1.49x |
+| word-frequency       |   12.728 ms |      29.539 ms |          0.43x |        0.75x |
+| string-building      |    6.898 ms |      22.875 ms |          0.30x |        0.61x |
+| expression-evaluator |   62.536 ms |      81.618 ms |          0.77x |        0.92x |
+| graph-search         |    8.801 ms |      21.069 ms |          0.42x |        1.35x |
+| text-wrap            |   24.314 ms |      34.283 ms |          0.71x |        1.22x |
+| polymorphic-record   |  232.770 ms |     174.049 ms |          1.34x |        1.46x |
+
+| Workload (no CPython twin) | Slug median |
+|----------------------------|------------:|
+| invaders-game              |   222.432 ms |
+| crawl-game                 |   313.635 ms |
+| crawl-ticks                |   338.459 ms |
+| crawl-history              |  1152.952 ms |
+| crawl-pages                |   504.645 ms |
+| crawl-crowd                |   870.042 ms |
+| http-server                |   286.117 ms |
+| tiny-interpreter           |   449.365 ms |
+| stack-machine              |    98.180 ms |
+| queens-knapsack            |    13.106 ms |
+
+`expression-evaluator`, `text-wrap`, `polymorphic-record`, `crawl-pages`,
+`stack-machine`, and `queens-knapsack` are hold-outs, as `source.rs` marks
+them. These are single runs of 15 samples each: a difference of a few percent
+between two workloads, or between this run and an older one, is within what
+the machine's load and the size of the environment can move. Compare revisions
+with `make bench-ab`, not with the numbers of two separate runs.
+
+### What the compiled-code fix changed
+
+The fix that stops compiled code re-checking parameters was measured against
+`master` (`f1ff7a00`) with `make bench-ab`, profile-guided, seven interleaved
+rounds, with the machine's load at 4 to 6. Ratios are the candidate's time over
+`master`'s, so below `1.00x` is faster:
+
+| Workload         | Candidate / master |
+|------------------|-------------------:|
+| crawl-history    |              0.57x |
+| crawl-pages      |              0.59x |
+| crawl-crowd      |              0.42x |
+| tiny-interpreter |              0.85x |
+| text-wrap        |              0.93x |
+
+The other workloads were within the spread of the rounds. The geometric mean
+over the tuned workloads was 0.91x and over the hold-outs 0.88x. The change
+does not touch the interpreter's own paths, so the gains are where compiled
+code re-checked a `list<T>` parameter: a function whose parameter a closure
+captures, a call that gives every argument to a function with defaults, and a
+`recur` after compiled code handed the function back to the interpreter.
+
+`slug.text.regex` over 8,000 lines of text (about 426,000 characters), `master`
+to this revision, each run once after the other, so the ratios are rough:
+
+| Workload                        | `master` | Now      |
+|---------------------------------|---------:|---------:|
+| `findAll`                       | 14.5 s   | 1.7 s    |
+| `replace`                       | 12.0 s   | 0.49 s   |
+| `split`                         | 3.6 s    | 0.60 s   |
+| held-out mix of 500 lines       | 20.5 s   | 0.56 s   |
+
+Its library changes alone, with the same executable, made it 1.5 to 1.8 times
+faster compiled and 1.1 to 1.3 times faster interpreted. Binding a builtin's
+named arguments when the source is compiled took a hot function with a
+`throw Error(type = .., msg = ..)` that never ran from 0.30 s to 0.02 s over
+3 million iterations.
