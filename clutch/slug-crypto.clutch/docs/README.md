@@ -1,6 +1,6 @@
 # slug-crypto
 
-SHA-256 content hashes, Argon2id password hashing, and BIP-340 signature verification.
+SHA-256 content hashes, HMAC-SHA256 message authentication codes, Argon2id password hashing, and BIP-340 signature verification.
 
 ## `slug.crypto.hash`
 
@@ -32,10 +32,45 @@ val name = hash.hex(hash.finish(digest))
 ```
 
 Text is hashed as its UTF-8 bytes. A digest names content; it is not a
-password hash (use `slug.crypto.argon2`, below), and comparing a secret's digest takes time that can depend
-on where it differs.
+password hash (use `slug.crypto.argon2`, below), and a digest is not a signature: to
+authenticate data with a secret key use `slug.crypto.hmac`, never `hash(key + data)`. Comparing a secret's digest
+with `==` takes time that can depend on where it differs.
 
 Finishing twice or updating after finishing throws `hash.finished`.
+
+## `slug.crypto.hmac`
+
+[Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-crypto.clutch/modules/hmac.slug).
+
+```text
+sha256 = fn(key:bytes|str, data:bytes|str):bytes
+verify = fn(key:bytes|str, data:bytes|str, tag:bytes):bool
+```
+
+HMAC-SHA256 (RFC 2104), for signing a session cookie, checking a webhook, or
+issuing a token a server can verify later. The tag is 32 bytes. A key may be any
+length (one over 64 bytes is hashed first, as in the RFC), and text is its UTF-8
+bytes.
+
+```slug
+val hmac = import("slug.crypto.hmac")
+
+val tag = hmac.sha256(secret, cookie)
+hmac.verify(secret, cookie, tag)     // true
+```
+
+- **Check a tag with `verify`, not `==`.** `verify` compares in constant time,
+  where `==` stops at the first different byte, so how long it takes tells an
+  attacker how much of a guessed tag was right. A tag that is not 32 bytes is
+  `false`, not an error.
+- **The key is the secret.** It is not checked for strength: a short or guessable
+  key gives a weak tag. Draw one from `slug.random.secure`, 32 bytes or more, and
+  keep it out of the source and the database.
+- **It is one-shot.** The data is held in memory; to sign something too large for
+  that, hash it with `slug.crypto.hash` and sign the digest.
+- **A signed value's format is yours:** a prefix, an expiry and a key version go
+  in the data you sign. To rotate a key, keep a key version beside the tag and
+  verify with that key.
 
 ## `slug.crypto.argon2`
 

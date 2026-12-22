@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `slug.crypto.hmac` in `slug-crypto` adds HMAC-SHA256: `sha256(key, data)` makes
+  a 32-byte tag and `verify(key, data, tag)` checks one in constant time, for
+  signed cookies, webhooks and tokens. The key and data are bytes or text, and a
+  key may be any length. It is checked against RFC 4231's test vectors.
 - `slug.fmt.xml` in `slug-core` reads and writes XML: `parse` returns the root
   element as plain data (a record with `name`, `attributes` and `children`, where
   a child is an element or a string) and `stringify` writes one back, with

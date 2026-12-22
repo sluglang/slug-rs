@@ -176,3 +176,65 @@ void slug_hash_sha256_of(const uint8_t *data, size_t length, const uint8_t **dig
   *digest = result;
   *digest_length = sizeof result;
 }
+
+/* HMAC-SHA256 (RFC 2104, FIPS 198-1) over the same compression function. */
+
+/* Overwrites `length` bytes in a way the compiler may not drop, so key
+ * material does not stay on the stack. */
+static void wipe(void *data, size_t length) {
+  volatile uint8_t *bytes = data;
+  while (length-- > 0) *bytes++ = 0;
+}
+
+static void hmac(const uint8_t *key, size_t key_length, const uint8_t *data, size_t data_length,
+                 uint8_t tag[32]) {
+  uint8_t pad[64];
+  uint8_t block_key[64];
+  uint8_t inner[32];
+  slug_hash_sha256 hash;
+  size_t i;
+  /* A key of more than 64 bytes is hashed; a shorter one is zero-padded. */
+  memset(block_key, 0, sizeof block_key);
+  if (key_length > sizeof block_key) {
+    start(&hash);
+    add(&hash, key, key_length);
+    end(&hash, block_key);
+  } else if (key_length > 0) {
+    memcpy(block_key, key, key_length);
+  }
+  for (i = 0; i < sizeof pad; i++) pad[i] = block_key[i] ^ 0x36;
+  start(&hash);
+  add(&hash, pad, sizeof pad);
+  add(&hash, data, data_length);
+  end(&hash, inner);
+  for (i = 0; i < sizeof pad; i++) pad[i] = block_key[i] ^ 0x5c;
+  start(&hash);
+  add(&hash, pad, sizeof pad);
+  add(&hash, inner, sizeof inner);
+  end(&hash, tag);
+  wipe(block_key, sizeof block_key);
+  wipe(pad, sizeof pad);
+  wipe(inner, sizeof inner);
+  wipe(&hash, sizeof hash);
+}
+
+void slug_hmac_sha256(const uint8_t *key, size_t key_length, const uint8_t *data,
+                      size_t data_length, const uint8_t **tag, size_t *tag_length) {
+  static _Thread_local uint8_t result[32];
+  hmac(key, key_length, data, data_length, result);
+  *tag = result;
+  *tag_length = sizeof result;
+}
+
+bool slug_hmac_sha256_verify(const uint8_t *key, size_t key_length, const uint8_t *data,
+                             size_t data_length, const uint8_t *tag, size_t tag_length) {
+  uint8_t expected[32];
+  uint8_t difference = 0;
+  size_t i;
+  /* The length of a tag is not secret, so a wrong one may return at once. */
+  if (tag_length != sizeof expected) return false;
+  hmac(key, key_length, data, data_length, expected);
+  for (i = 0; i < sizeof expected; i++) difference |= (uint8_t)(expected[i] ^ tag[i]);
+  wipe(expected, sizeof expected);
+  return difference == 0;
+}
