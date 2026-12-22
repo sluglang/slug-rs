@@ -209,9 +209,12 @@ their Slug time:
   written in Slug does.
 - `queens-knapsack` solves eight queens by backtracking, then a 0/1 knapsack
   whose table is a list rebuilt one item at a time.
+- `regex-scan` scans 400 generated log lines with `slug.text.regex`: a pattern
+  with groups finds every match, another rewrites the text, and a third splits
+  it, which is text scanning in a loop that the other workloads do not do.
 
 `expression-evaluator`, `text-wrap`, `polymorphic-record`, `crawl-pages`,
-`stack-machine`, and `queens-knapsack` are a hold-out set, marked `held_out`
+`stack-machine`, `queens-knapsack`, and `regex-scan` are a hold-out set, marked `held_out`
 in `crates/slug-frontend/benches/source.rs` and in both reports. Check them for
 regressions, but never use them to choose or tune an optimization: they stay
 useful only while nothing has been fitted to them. When a hold-out workload
