@@ -1418,6 +1418,9 @@ fn execute(
             config.period = period;
         }
         vm.enable_profile(config);
+        // The summary says what the tier did.
+        #[cfg(feature = "native")]
+        slug_native_tier::count_statistics();
     }
     #[cfg(feature = "threads")]
     let signalled = profile
@@ -1556,11 +1559,41 @@ fn write_profile(request: &ProfileRequest, report: &slug_vm::ProfileReport) {
         write(path, slug::profile::pprof(report));
     }
     if request.summary {
-        eprint!("{}", slug::profile::summary(report));
+        eprint!(
+            "{}",
+            slug::profile::summary_with_native(report, native_facts().as_ref())
+        );
         if let Some(path) = &request.pprof {
             eprintln!("wrote {}", path.to_string_lossy());
         }
     }
+}
+
+/// What the native tier did, for a profile's summary, if there is a tier.
+#[cfg(all(feature = "threads", feature = "native"))]
+fn native_facts() -> Option<slug::profile::NativeFacts> {
+    let statistics = slug_native_tier::statistics()?;
+    Some(slug::profile::NativeFacts {
+        hot: statistics.hot,
+        compiled: statistics.compiled,
+        entries: statistics.entries,
+        left_early: statistics.left_early,
+        uncompiled_calls: statistics.uncompiled_calls,
+        interpreted: statistics
+            .interpreted
+            .into_iter()
+            .map(|function| slug::profile::InterpretedFunction {
+                module: function.module,
+                function: function.function,
+                reason: function.reason,
+            })
+            .collect(),
+    })
+}
+
+#[cfg(all(feature = "threads", not(feature = "native")))]
+fn native_facts() -> Option<slug::profile::NativeFacts> {
+    None
 }
 
 /// `slug profile [-o file] [--period-us n] program [arguments...]`: runs

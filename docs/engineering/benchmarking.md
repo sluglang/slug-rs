@@ -33,6 +33,19 @@ functions with the most of it, to standard error:
 slug profile [-o profile.pprof] [--period-us 1000] program.slug [arguments...]
 ```
 
+The summary also says what the native tier did: how many of the hot
+functions it compiled, how many entries to compiled code there were, how many
+of those left it early, of which some were made only to take a sample, and
+how many calls compiled code could not make for want of compiled code in the
+callee. Below that it lists the functions with the most own time that the
+tier left interpreted, each with the reason. A row of the own-time table ends
+`[native tier]` or `[interpreted]` for the tier that ran the function, or the
+share that was compiled when it ran in both. A sample taken in compiled code
+makes it leave, so a profile of a native-heavy program can differ from a run
+that is not profiled: when the profile is surprising, time the program plain
+and profiled, and take a longer `--period-us` to see whether the shape
+changes. Run with `SLUG_NATIVE=off` for a profile of the interpreter alone.
+
 The pprof file has two values for each stack, the samples and the nanoseconds,
 and labels each with its `state`: `interpreted`, `native tier`, `host`,
 `import`, `idle`, or `unattributed`.

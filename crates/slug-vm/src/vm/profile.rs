@@ -130,6 +130,10 @@ mod timed {
         /// Samples and time beyond the limit on distinct stacks.
         pub overflow_samples: u64,
         pub overflow_nanos: u64,
+        /// How many times native code left to the interpreter only to be
+        /// sampled. Each exit costs the compiled function its place in its
+        /// loop, so a profile with many is of a run that sampling changed.
+        pub native_exits: u64,
     }
 
     fn report_of(data: &Data, period: Duration) -> ProfileReport {
@@ -155,6 +159,7 @@ mod timed {
             stacks,
             overflow_samples: data.overflow.samples,
             overflow_nanos: data.overflow.nanos,
+            native_exits: data.native_exits,
         }
     }
 
@@ -269,6 +274,7 @@ mod timed {
             }
             self.overflow_samples += other.overflow_samples;
             self.overflow_nanos += other.overflow_nanos;
+            self.native_exits += other.native_exits;
             sort_stacks(&mut self.stacks);
         }
     }
@@ -435,6 +441,8 @@ mod timed {
         name_ids: HashMap<String, u32>,
         stacks: HashMap<Key, Totals>,
         overflow: Totals,
+        /// Exits from native code to be sampled.
+        native_exits: u64,
     }
 
     pub(in crate::vm) struct Profile {
@@ -562,6 +570,7 @@ mod timed {
                 name_ids: HashMap::new(),
                 stacks: HashMap::new(),
                 overflow: Totals::default(),
+                native_exits: 0,
             }));
             registry.register(Target {
                 shared: shared.clone(),
@@ -610,6 +619,10 @@ mod timed {
         #[cfg(feature = "native-hooks")]
         pub(in crate::vm) fn note_native_exit(&self) {
             self.native_exit.set(true);
+            self.data
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .native_exits += 1;
         }
 
         /// What this island sampled, and what the forks that have ended did.
@@ -1370,6 +1383,7 @@ mod timed {
                 name_ids: HashMap::new(),
                 stacks: HashMap::new(),
                 overflow: Totals::default(),
+                native_exits: 0,
             };
             let a = data.frame("m", "f", Some(3));
             assert_eq!(data.frame("m", "f", Some(3)), a);

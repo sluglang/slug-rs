@@ -6,6 +6,12 @@
   all one byte: it finds the end of a string with the native byte search and
   reads whitespace from the bytes, instead of a character at a time. Text with
   other characters is read as before, with the same values and error offsets.
+- The summary of `slug profile` says what the native tier did: the functions
+  that took the most time and stayed interpreted, each with why, how many entries
+  to compiled code there were and how many left early, and, of those, how many
+  were made to take a sample. Each own-time row says whether the function ran
+  compiled or interpreted. A hot function that cannot be compiled no longer has
+  to be found by reading `SLUG_NATIVE_TRACE`.
 - `slug.crypto.hmac` in `slug-crypto` adds HMAC-SHA256: `sha256(key, data)` makes
   a 32-byte tag and `verify(key, data, tag)` checks one in constant time, for
   signed cookies, webhooks and tokens. The key and data are bytes or text, and a
