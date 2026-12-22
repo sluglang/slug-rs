@@ -1,5 +1,11 @@
 # Type-System Implementation Plan
 
+> **Superseded (2026-12-21) by [typed-slug.md](typed-slug.md).** This plan was
+> written in September around `struct<S>` and `schema` values; `struct` has
+> since been removed ([decision](../decisions/2026-12-19-remove-structs.md)),
+> and type aliases and structural record types exist. Its open items are
+> kept for history and are not tracked.
+
 This document is the dependency-ordered plan for making Slug's optional static
 checking more useful without changing its dynamic execution model. It does not
 define source-language semantics. Each stage must establish its user-visible

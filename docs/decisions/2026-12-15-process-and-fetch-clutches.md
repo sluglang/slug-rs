@@ -3,7 +3,7 @@
 ## Status
 
 Accepted (2026-12-15). Carries out the
-[plan](../planning/process-and-fetch.md).
+[plan](../planning/completed/process-and-fetch.md).
 
 ## Context
 

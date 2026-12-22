@@ -236,8 +236,11 @@ a phase that does not pay stops the plan.
 - [x] **Phase 3: type specialization with deoptimization.** *Closed
   without either: direct calls and cheaper returns met the gate, and
   specialization did not pay; see "Phase 3 result" below.*
-- [ ] **Phase 4:** cleanup (`defer`/`onerror`) and tasks and forks in
-  native frames. (Compiling off the VM thread landed in Phase 2.)
+- [x] **Phase 4:** cleanup (`defer`/`onerror`) and tasks and forks in
+  native frames. (Compiling off the VM thread landed in Phase 2.) *Closed
+  2026-11-21: deferred actions and module updates compile; `Spawn`,
+  `Select`, and `CallSelectedPooled` stay interpreted on evidence; see
+  "Phase 4 closed" below.*
 
 ## Phase 1 plan (2026-11-18)
 

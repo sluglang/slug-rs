@@ -2,7 +2,7 @@
 
 Status: done. Agreed 2026-12-14; both clutches shipped in Slug 0.10.0 on
 2026-12-15 for macOS, Linux and Windows, see the
-[decision](../decisions/2026-12-15-process-and-fetch-clutches.md). SSG 0.3.0
+[decision](../../decisions/2026-12-15-process-and-fetch-clutches.md). SSG 0.3.0
 takes a theme by address, and the Slug website and Crawl fetch `slug-docs`
 from its release.
 
