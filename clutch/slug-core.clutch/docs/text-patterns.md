@@ -123,8 +123,9 @@ of the program. There is no backtracking, so no pattern takes exponential time:
 `(a+)+$` against two thousand `a`s and a `b` returns at once.
 
 This engine is written in Slug and is much slower than a native one: on a
-laptop, a release build scans roughly 100,000 characters a second with a
-pattern of a few dozen instructions and several groups, and about 400,000 with a
-short one, where a native engine does hundreds of millions. It suits log lines,
-fields, configuration and inputs of thousands of characters; for megabytes of
+laptop, a release build scans roughly 250,000 characters a second with a
+pattern of a few dozen instructions and several groups, and about a million with
+a short one that starts with a literal character, where a native engine does
+hundreds of millions. It suits log lines, fields, configuration and inputs of
+thousands of characters; for megabytes of
 text, scan with `slug.string` and `slug.bytes`, or narrow the text first.

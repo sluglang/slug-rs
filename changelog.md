@@ -6,6 +6,18 @@
   a 32-byte tag and `verify(key, data, tag)` checks one in constant time, for
   signed cookies, webhooks and tokens. The key and data are bytes or text, and a
   key may be any length. It is checked against RFC 4231's test vectors.
+- `slug.string.ord` and `slug.math.div` now run as compiled code, which they
+  could not because of how they built their errors, so a loop that calls them
+  no longer drops back to the interpreter at each call.
+- Compiled code no longer re-checks a function's parameters where they need no
+  check, in three more cases: a function whose parameter a closure captures, a
+  call that gives every argument to a function with defaults, and a `recur`
+  after compiled code has handed a function back to the interpreter. The check
+  of a `list<T>` parameter reads the whole list, so such a function, once hot,
+  could take far longer than interpreted, in the first two cases in proportion
+  to the square of the list's length. Over 8,000 lines of text
+  `slug.text.regex` took up to twice as long compiled as interpreted, and is now
+  faster compiled.
 - `slug.fmt.xml` in `slug-core` reads and writes XML: `parse` returns the root
   element as plain data (a record with `name`, `attributes` and `children`, where
   a child is an element or a string) and `stringify` writes one back, with

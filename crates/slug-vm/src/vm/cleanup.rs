@@ -784,6 +784,8 @@ impl Vm {
                     cleanup_action: true,
                     cleanup_recovers: recovers_error,
                     cleanup_owner_depth: Some(frame_depth),
+                    #[cfg(feature = "native-hooks")]
+                    recur_checked: false,
                 });
                 Ok(None)
             }
