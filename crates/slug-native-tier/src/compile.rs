@@ -552,6 +552,7 @@ impl<'a> Lowering<'a> {
     }
 
     #[allow(clippy::type_complexity)] // The tables `Compiled` takes.
+    #[allow(clippy::too_many_lines, reason = "the one place each block is lowered")]
     fn lower(
         mut self,
     ) -> Result<
@@ -1536,7 +1537,7 @@ impl<'a> Lowering<'a> {
         let address = self
             .builder
             .ins()
-            .iconst(self.pointer, sites.as_ptr() as i64);
+            .iconst(self.pointer, address_constant(sites.as_ptr() as usize));
         self.chains.push(sites);
         let collection = match collection {
             Some(value) => {
@@ -1547,7 +1548,10 @@ impl<'a> Lowering<'a> {
         };
         let source = self.builder.ins().iconst(types::I32, i64::from(source));
         let operand = self.builder.ins().iconst(types::I32, i64::from(operand));
-        let count = self.builder.ins().iconst(types::I32, length as i64);
+        let count = self.builder.ins().iconst(
+            types::I32,
+            i64::try_from(length).expect("chain length fits"),
+        );
         let result = self.slot(last.results[0].index());
         let out = self.address(result);
         let status = self.call(
@@ -1591,8 +1595,14 @@ impl<'a> Lowering<'a> {
             && let Some(constant) = constant
             && let Some(Some((site_key, site_hint))) = self.function.index_sites.get(constant)
         {
-            let site_key = self.builder.ins().iconst(self.pointer, *site_key as i64);
-            let site_hint = self.builder.ins().iconst(self.pointer, *site_hint as i64);
+            let site_key = self
+                .builder
+                .ins()
+                .iconst(self.pointer, address_constant(*site_key));
+            let site_hint = self
+                .builder
+                .ins()
+                .iconst(self.pointer, address_constant(*site_hint));
             let result = self.slot(inst.results[0].index());
             let out = self.address(result);
             let status = self.call(
@@ -2911,6 +2921,55 @@ fn owning_values(function: &Function) -> Vec<bool> {
     owning
 }
 
+/// An address as a constant of generated code.
+fn address_constant(address: usize) -> i64 {
+    i64::try_from(address).expect("an address fits in a constant")
+}
+
+/// How many times each value of `function` is used: as an instruction's
+/// argument, in an instruction's snapshot, or by how its block ends.
+fn use_counts(function: &Function) -> Vec<u32> {
+    let mut uses = vec![0; function.values.len()];
+    for block in &function.blocks {
+        for inst in &block.insts {
+            for arg in &inst.args {
+                uses[arg.index()] += 1;
+            }
+            // A snapshot names what an exit must write back, so what it
+            // names is used there too.
+            let snapshot = &inst.snapshot;
+            for value in snapshot
+                .stack
+                .iter()
+                .copied()
+                .chain(snapshot.locals.iter().filter_map(|local| match local {
+                    crate::ir::Local::Value(value) => Some(*value),
+                    crate::ir::Local::Cell => None,
+                }))
+            {
+                uses[value.index()] += 1;
+            }
+        }
+        let edges = block.terminator.edges();
+        for edge in edges {
+            for arg in &edge.args {
+                uses[arg.index()] += 1;
+            }
+        }
+        match &block.terminator {
+            Terminator::Branch { cond, .. } => uses[cond.index()] += 1,
+            Terminator::Return(value) => uses[value.index()] += 1,
+            Terminator::Recur(arguments) => {
+                for arg in arguments {
+                    uses[arg.index()] += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    uses
+}
+
 #[cfg(test)]
 mod tests {
     use super::owning_values;
@@ -2960,48 +3019,4 @@ mod tests {
         }
         assert!(operations >= 3, "the program has the operations it tests");
     }
-}
-
-/// How many times each value of `function` is used: as an instruction's
-/// argument, in an instruction's snapshot, or by how its block ends.
-fn use_counts(function: &Function) -> Vec<u32> {
-    let mut uses = vec![0; function.values.len()];
-    for block in &function.blocks {
-        for inst in &block.insts {
-            for arg in &inst.args {
-                uses[arg.index()] += 1;
-            }
-            // A snapshot names what an exit must write back, so what it
-            // names is used there too.
-            let snapshot = &inst.snapshot;
-            for value in snapshot
-                .stack
-                .iter()
-                .copied()
-                .chain(snapshot.locals.iter().filter_map(|local| match local {
-                    crate::ir::Local::Value(value) => Some(*value),
-                    crate::ir::Local::Cell => None,
-                }))
-            {
-                uses[value.index()] += 1;
-            }
-        }
-        let edges = block.terminator.edges();
-        for edge in edges {
-            for arg in &edge.args {
-                uses[arg.index()] += 1;
-            }
-        }
-        match &block.terminator {
-            Terminator::Branch { cond, .. } => uses[cond.index()] += 1,
-            Terminator::Return(value) => uses[value.index()] += 1,
-            Terminator::Recur(arguments) => {
-                for arg in arguments {
-                    uses[arg.index()] += 1;
-                }
-            }
-            _ => {}
-        }
-    }
-    uses
 }
