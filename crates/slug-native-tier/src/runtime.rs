@@ -911,6 +911,31 @@ pub(crate) extern "C" fn native_index(
     }
 }
 
+/// A constant-key read of a value, by the addresses of the key and its
+/// index hint: `native_index` for `SOURCE_VALUE` without finding them.
+pub(crate) extern "C" fn native_index_site(
+    context: *mut Context,
+    collection: *const Value,
+    key: usize,
+    hint: usize,
+    out: *mut Value,
+) -> u32 {
+    // SAFETY: generated code passes its own context, an initialized
+    // collection, the addresses its function's program gave, which the
+    // code's chunk outlives, and a free slot.
+    unsafe {
+        let context = &*context;
+        produce(
+            out,
+            (*context.vm).native_index_site(
+                &*collection,
+                &*(key as *const Value),
+                &*(hint as *const slug_vm::Hint),
+            ),
+        )
+    }
+}
+
 /// `-value`, for a value that is not on the fast path.
 pub(crate) extern "C" fn native_negate(
     context: *mut Context,

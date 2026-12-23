@@ -30,6 +30,9 @@ mod tiering;
 #[cfg(feature = "native-hooks")]
 #[doc(hidden)]
 pub use bytecode::{VerifiedChunk, VerifiedInstruction};
+#[cfg(feature = "native-hooks")]
+#[doc(hidden)]
+pub use sync::Hint;
 #[doc(hidden)]
 pub use sync::{Code, SoloCell};
 #[cfg(feature = "native-hooks")]

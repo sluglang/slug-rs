@@ -29,7 +29,11 @@ pub fn lift(program: &Program, chunk: usize) -> Result<Function, String> {
     let pipelines = positional_pipelines(program, &verified);
     let mut lifter = Lifter::new(chunk, &verified, closures, cells);
     lifter.pipelines = pipelines;
-    lifter.run()
+    let mut function = lifter.run()?;
+    function.index_sites = (0..function.constants.len())
+        .map(|constant| program.native_index_site(chunk, constant))
+        .collect();
+    Ok(function)
 }
 
 /// The pipeline calls whose arguments are all positional, by instruction,
@@ -139,6 +143,7 @@ impl<'a> Lifter<'a> {
                 recur_entry: None,
                 recur_values: Vec::new(),
                 constants: chunk.constants.clone(),
+                index_sites: Vec::new(),
                 values: Vec::new(),
                 blocks: Vec::new(),
             },

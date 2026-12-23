@@ -574,6 +574,23 @@ impl Program {
     pub fn native_call_arguments(&self, id: CallArgumentsId) -> Option<&[CallArgumentKind]> {
         self.call_arguments(id)
     }
+    /// Where constant `constant` of chunk `chunk` keeps its key value and
+    /// its index hint, as addresses, for native code that reads by them.
+    /// They stay valid as long as the program does.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_index_site(&self, chunk: usize, constant: usize) -> Option<(usize, usize)> {
+        let chunk = self.chunk(chunk)?;
+        let Some(Constant::Value(key)) = chunk.constants.get(constant) else {
+            return None;
+        };
+        let hint = chunk.index_hints.get(constant)?;
+        Some((
+            core::ptr::from_ref(key) as usize,
+            core::ptr::from_ref(hint) as usize,
+        ))
+    }
     pub(crate) fn selected_call(&self, id: SelectedCallId) -> Option<(CallArgumentsId, usize)> {
         self.selected_calls.get(id.index()).copied()
     }

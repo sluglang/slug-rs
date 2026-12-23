@@ -24,7 +24,7 @@ pub(crate) type Once<T> = core::cell::OnceCell<T>;
 /// a missed hint, so relaxed loads and stores suffice: on the targets the VM
 /// runs on they are plain loads and stores, as a `Cell` would be.
 #[derive(Debug, Default)]
-pub(crate) struct Hint(core::sync::atomic::AtomicU32);
+pub struct Hint(core::sync::atomic::AtomicU32);
 
 impl Hint {
     pub(crate) const fn new(value: u32) -> Self {

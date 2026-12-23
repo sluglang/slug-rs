@@ -208,6 +208,9 @@ pub struct Function {
     /// makes a defaulted parameter's value a join's.
     pub recur_values: Vec<ValueId>,
     pub constants: Vec<Constant>,
+    /// For each constant, where its key value and index hint are, when it
+    /// is a key `native_index_site` reads by.
+    pub index_sites: Vec<Option<(usize, usize)>>,
     pub values: Vec<ValueDef>,
     /// The entry block is first; its parameters are the arguments.
     pub blocks: Vec<Block>,

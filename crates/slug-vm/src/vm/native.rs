@@ -325,6 +325,23 @@ impl Vm {
         }
     }
 
+    /// `collection[key]` for a `GetIndexConstant` of a value, where `key`
+    /// and `hint` are the key constant and its index hint, found as
+    /// [`Program::native_index_site`] says: the read `native_index` makes,
+    /// without finding them again.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_index_site(
+        &self,
+        collection: &Value,
+        key: &Value,
+        hint: &crate::sync::Hint,
+    ) -> Option<Value> {
+        self.index_read(collection, key, Some(hint))
+            .ok()
+            .filter(|value| !matches!(value, Value::Binding { .. }))
+    }
+
     /// `-value`, as `Negate` computes it.
     #[doc(hidden)]
     #[must_use]

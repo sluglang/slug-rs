@@ -329,6 +329,8 @@ struct Runtime {
     /// `(context, value, out) -> status`: `Negate` and `Not`.
     unary: cranelift_codegen::ir::SigRef,
     index: cranelift_codegen::ir::SigRef,
+    /// `(context, collection, key, hint, out) -> status`: `native_index_site`.
+    index_site: cranelift_codegen::ir::SigRef,
     list: cranelift_codegen::ir::SigRef,
     /// `(context, site, base, out) -> status`: `native_operation`.
     operation: cranelift_codegen::ir::SigRef,
@@ -384,6 +386,10 @@ impl Runtime {
             list: signature(&[pointer, types::I32, pointer, pointer], &[]),
             operation: signature(&[pointer, types::I32, pointer, pointer], &[types::I32]),
             unary: signature(&[pointer, pointer, pointer], &[types::I32]),
+            index_site: signature(
+                &[pointer, pointer, pointer, pointer, pointer],
+                &[types::I32],
+            ),
             index: signature(
                 &[
                     pointer,
@@ -1484,6 +1490,22 @@ impl<'a> Lowering<'a> {
             None => lowering.builder.ins().iconst(lowering.pointer, 0),
         };
         let collection = address_of(self, collection);
+        if source == SOURCE_VALUE
+            && let Some(constant) = constant
+            && let Some(Some((site_key, site_hint))) = self.function.index_sites.get(constant)
+        {
+            let site_key = self.builder.ins().iconst(self.pointer, *site_key as i64);
+            let site_hint = self.builder.ins().iconst(self.pointer, *site_hint as i64);
+            let result = self.slot(inst.results[0].index());
+            let out = self.address(result);
+            let status = self.call(
+                self.runtime.index_site,
+                runtime::native_index_site as *const () as usize,
+                &[self.context, collection, site_key, site_hint, out],
+            )[0];
+            self.exit_unless_ok(inst, status);
+            return;
+        }
         let key = address_of(self, key);
         let source = self.builder.ins().iconst(types::I32, i64::from(source));
         let operand = self.builder.ins().iconst(types::I32, i64::from(operand));
