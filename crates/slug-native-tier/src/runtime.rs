@@ -145,6 +145,8 @@ struct Root {
     frames: Vec<NativeFrame>,
     /// A builtin's failed call, which the innermost frame left past.
     failure: Option<NativeFailure>,
+    /// A match's bindings, kept between matches so each reuses the space.
+    bindings: Vec<Value>,
 }
 
 /// The machine stack used since `root`'s entry, roughly: native frames
@@ -516,6 +518,7 @@ impl NativeCode for Compiled {
         }
         stats::count(&stats::ENTRIES);
         let mut root = Root {
+            bindings: Vec::new(),
             base: 0,
             frames: Vec::new(),
             failure: None,
@@ -1088,76 +1091,85 @@ pub(crate) extern "C" fn native_match(
         let context = &*context;
         let compiled = &*context.compiled;
         let site = &compiled.matches[site as usize];
-        if let Some(subjects) = &site.subjects {
-            let subjects: Vec<&Value> = subjects
-                .iter()
-                .map(|slot| &*base.add(*slot as usize))
-                .collect();
-            let operands: Vec<Value> = site
-                .operands
+        // A match runs no Slug code, so nothing else takes these while it
+        // does.
+        let root = &mut *context.root;
+        let mut bindings = std::mem::take(&mut root.bindings);
+        let status = 'done: {
+            if let Some(subjects) = &site.subjects {
+                let subjects: Vec<&Value> = subjects
+                    .iter()
+                    .map(|slot| &*base.add(*slot as usize))
+                    .collect();
+                let operands: Vec<Value> = site
+                    .operands
+                    .iter()
+                    .map(|slot| (*base.add(*slot as usize)).clone())
+                    .collect();
+                break 'done match (*context.vm).native_match_locals(
+                    &*context.closure,
+                    site.pattern,
+                    &subjects,
+                    &operands,
+                    &mut bindings,
+                ) {
+                    Some(true) if bindings.len() == site.results => {
+                        for (index, binding) in bindings.drain(..).enumerate() {
+                            out.add(index).write(binding);
+                        }
+                        MATCHED
+                    }
+                    Some(false) => NOT_MATCHED,
+                    _ => 2,
+                };
+            }
+            let Some((value, operands)) = site.operands.split_first() else {
+                break 'done 2;
+            };
+            let value = &*base.add(*value as usize);
+            let operands: Vec<Value> = operands
                 .iter()
                 .map(|slot| (*base.add(*slot as usize)).clone())
                 .collect();
-            let mut bindings = Vec::new();
-            return match (*context.vm).native_match_locals(
+            let matched = (*context.vm).native_match(
                 &*context.closure,
                 site.pattern,
-                &subjects,
+                value,
                 &operands,
                 &mut bindings,
-            ) {
-                Some(true) if bindings.len() == site.results => {
-                    for (index, binding) in bindings.into_iter().enumerate() {
-                        out.add(index).write(binding);
+            );
+            if site.tries {
+                let Some(matched) = matched else {
+                    break 'done 2;
+                };
+                let count = site.results - 1;
+                if matched && bindings.len() != count {
+                    break 'done 2;
+                }
+                bindings.resize(count, Value::Nil);
+                for (index, binding) in bindings.drain(..).enumerate() {
+                    out.add(index).write(binding);
+                }
+                out.add(count).write(Value::Bool(matched));
+                break 'done MATCHED;
+            }
+            match matched {
+                Some(true) if bindings.len() + 1 == site.results => {
+                    out.write(value.clone());
+                    for (index, binding) in bindings.drain(..).enumerate() {
+                        out.add(index + 1).write(binding);
                     }
                     MATCHED
                 }
                 Some(false) => NOT_MATCHED,
                 _ => 2,
-            };
-        }
-        let Some((value, operands)) = site.operands.split_first() else {
-            return 2;
+            }
         };
-        let value = &*base.add(*value as usize);
-        let operands: Vec<Value> = operands
-            .iter()
-            .map(|slot| (*base.add(*slot as usize)).clone())
-            .collect();
-        let mut bindings = Vec::new();
-        let matched = (*context.vm).native_match(
-            &*context.closure,
-            site.pattern,
-            value,
-            &operands,
-            &mut bindings,
-        );
-        if site.tries {
-            let Some(matched) = matched else {
-                return 2;
-            };
-            let count = site.results - 1;
-            if matched && bindings.len() != count {
-                return 2;
-            }
-            bindings.resize(count, Value::Nil);
-            for (index, binding) in bindings.into_iter().enumerate() {
-                out.add(index).write(binding);
-            }
-            out.add(count).write(Value::Bool(matched));
-            return MATCHED;
-        }
-        match matched {
-            Some(true) if bindings.len() + 1 == site.results => {
-                out.write(value.clone());
-                for (index, binding) in bindings.into_iter().enumerate() {
-                    out.add(index + 1).write(binding);
-                }
-                MATCHED
-            }
-            Some(false) => NOT_MATCHED,
-            _ => 2,
-        }
+        // A failed match leaves its bindings, which must go before the
+        // space is kept.
+        bindings.clear();
+        root.bindings = bindings;
+        status
     }
 }
 

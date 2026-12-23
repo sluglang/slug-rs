@@ -68,7 +68,7 @@ pub(super) fn lower_pattern(
                     .iter()
                     .map(|(key, pattern)| {
                         let key = match key {
-                            MapPatternKey::String(key) => MatchMapKey::String(key.clone()),
+                            MapPatternKey::String(key) => MatchMapKey::String(key.as_str().into()),
                             MapPatternKey::Computed(expression) => {
                                 let index = operands.len();
                                 operands.push(PatternOperand::Computed(expression.clone()));
