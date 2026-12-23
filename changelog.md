@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `slug.fmt.xml.stringify` is about 8 times as fast on a large document, and
+  `parse` about twice: `stringify` built one list of every piece of the output
+  that each `:+` copied, which made it quadratic in the size of the document, and
+  now returns each element as text. `parse` reads the text itself instead of a
+  list of its characters, and splits text at a carriage return rather than
+  replacing line ends in every run. The trees, the output and the error
+  positions are unchanged.
 - `slug.fmt.json.parse` is about 1.3 times as fast on text whose characters are
   all one byte: it finds the end of a string with the native byte search and
   reads whitespace from the bytes, instead of a character at a time. Text with
