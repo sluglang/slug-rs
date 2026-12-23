@@ -272,7 +272,7 @@ pub(crate) fn compile(jit: &Jit, function: &Function, dump: bool) -> Result<Comp
             // A numeric kernel's versions make the same calls.
             * (1 + numeric::MAX_VERSIONS),
     );
-    let (exits, owning, operations, matches) = {
+    let (exits, owning, operations, matches, chains) = {
         let builder = FunctionBuilder::new(&mut context.func, &mut builder_context);
         Lowering::new(
             builder,
@@ -308,6 +308,7 @@ pub(crate) fn compile(jit: &Jit, function: &Function, dump: bool) -> Result<Comp
             closures,
             operations,
             matches,
+            chains,
             sites,
             defers: function.defers,
         },
@@ -436,6 +437,10 @@ struct Lowering<'a> {
     exits: Vec<ExitTable>,
     operations: Vec<runtime::Operation>,
     matches: Vec<runtime::MatchSite>,
+    /// The fused chains of constant-key reads, see `fuse_chain`.
+    chains: Vec<Box<[(usize, usize)]>>,
+    /// How many times each value is used.
+    uses: Vec<u32>,
     /// How the block being lowered chooses its path, when it ends in a
     /// choice.
     choice: Option<Choice>,
@@ -533,6 +538,8 @@ impl<'a> Lowering<'a> {
             edge_live_in: None,
             exits: Vec::new(),
             operations: Vec::new(),
+            chains: Vec::new(),
+            uses: Vec::new(),
             matches: Vec::new(),
             choice: None,
             pending: Vec::new(),
@@ -553,9 +560,11 @@ impl<'a> Lowering<'a> {
             Vec<u32>,
             Vec<runtime::Operation>,
             Vec<runtime::MatchSite>,
+            Vec<Box<[(usize, usize)]>>,
         ),
         String,
     > {
+        self.uses = use_counts(self.function);
         let entry = self.builder.create_block();
         self.builder.append_block_params_for_function_params(entry);
         self.builder.switch_to_block(entry);
@@ -607,7 +616,16 @@ impl<'a> Lowering<'a> {
 
         for (index, block) in function.blocks.iter().enumerate() {
             self.builder.switch_to_block(self.blocks[index]);
+            let mut fused = 0;
             for (position, inst) in block.insts.iter().enumerate() {
+                if fused > 0 {
+                    fused -= 1;
+                    continue;
+                }
+                if let Some(length) = self.fuse_chain(block, position) {
+                    fused = length - 1;
+                    continue;
+                }
                 self.lower_inst(inst, (index, position))?;
                 // Past the entry checks, a block a `recur` that passes them
                 // may restart at.
@@ -671,7 +689,13 @@ impl<'a> Lowering<'a> {
             .filter(|index| self.owning[*index])
             .map(|index| u32::try_from(index).expect("slot index fits"))
             .collect();
-        Ok((self.exits, owning, self.operations, self.matches))
+        Ok((
+            self.exits,
+            owning,
+            self.operations,
+            self.matches,
+            self.chains,
+        ))
     }
 
     /// Lowers `inst`, instruction `position.1` of block `position.0`.
@@ -1468,6 +1492,79 @@ impl<'a> Lowering<'a> {
                 return Err(format!("instruction {} reads a global by name", inst.ip));
             }
         })
+    }
+
+    /// Lowers the constant-key reads from `position` on as one, when the
+    /// block has a read of a collection followed by reads of what it gives
+    /// and nothing else uses what those give but the next: `a.b.c` makes no
+    /// value for `a.b`. Returns how many instructions it covers.
+    fn fuse_chain(&mut self, block: &crate::ir::Block, position: usize) -> Option<usize> {
+        let head = &block.insts[position];
+        let (constant, source, operand, collection) = match &head.op {
+            Op::GetIndexConstant(constant) => (*constant, SOURCE_VALUE, 0, Some(head.args[0])),
+            Op::ReadIndexConstant { source, constant } => {
+                let (kind, operand, collection) = self.read_source(head, source, 0).ok()?;
+                (*constant, kind, operand, collection)
+            }
+            _ => return None,
+        };
+        let mut sites = vec![(*self.function.index_sites.get(constant)?)?];
+        let mut last = head;
+        for next in &block.insts[position + 1..] {
+            let Op::GetIndexConstant(constant) = &next.op else {
+                break;
+            };
+            if sites.len() == runtime::MAX_CHAIN
+                || next.args.as_slice() != [last.results[0]]
+                // Its use as the next read's argument, and its place in that
+                // read's snapshot, which the fused read has no use for.
+                || self.uses[last.results[0].index()] != 2
+            {
+                break;
+            }
+            let Some(Some(site)) = self.function.index_sites.get(*constant) else {
+                break;
+            };
+            sites.push(*site);
+            last = next;
+        }
+        if sites.len() < 2 {
+            return None;
+        }
+        let length = sites.len();
+        let sites: Box<[(usize, usize)]> = sites.into_boxed_slice();
+        let address = self
+            .builder
+            .ins()
+            .iconst(self.pointer, sites.as_ptr() as i64);
+        self.chains.push(sites);
+        let collection = match collection {
+            Some(value) => {
+                let slot = self.slot(value.index());
+                self.address(slot)
+            }
+            None => self.builder.ins().iconst(self.pointer, 0),
+        };
+        let source = self.builder.ins().iconst(types::I32, i64::from(source));
+        let operand = self.builder.ins().iconst(types::I32, i64::from(operand));
+        let count = self.builder.ins().iconst(types::I32, length as i64);
+        let result = self.slot(last.results[0].index());
+        let out = self.address(result);
+        let status = self.call(
+            self.runtime.index,
+            runtime::native_index_chain as *const () as usize,
+            &[
+                self.context,
+                source,
+                operand,
+                collection,
+                address,
+                count,
+                out,
+            ],
+        )[0];
+        self.exit_unless_ok(head, status);
+        Some(length)
     }
 
     /// An index read through the interpreter's own code: the collection is
@@ -2863,4 +2960,48 @@ mod tests {
         }
         assert!(operations >= 3, "the program has the operations it tests");
     }
+}
+
+/// How many times each value of `function` is used: as an instruction's
+/// argument, in an instruction's snapshot, or by how its block ends.
+fn use_counts(function: &Function) -> Vec<u32> {
+    let mut uses = vec![0; function.values.len()];
+    for block in &function.blocks {
+        for inst in &block.insts {
+            for arg in &inst.args {
+                uses[arg.index()] += 1;
+            }
+            // A snapshot names what an exit must write back, so what it
+            // names is used there too.
+            let snapshot = &inst.snapshot;
+            for value in snapshot
+                .stack
+                .iter()
+                .copied()
+                .chain(snapshot.locals.iter().filter_map(|local| match local {
+                    crate::ir::Local::Value(value) => Some(*value),
+                    crate::ir::Local::Cell => None,
+                }))
+            {
+                uses[value.index()] += 1;
+            }
+        }
+        let edges = block.terminator.edges();
+        for edge in edges {
+            for arg in &edge.args {
+                uses[arg.index()] += 1;
+            }
+        }
+        match &block.terminator {
+            Terminator::Branch { cond, .. } => uses[cond.index()] += 1,
+            Terminator::Return(value) => uses[value.index()] += 1,
+            Terminator::Recur(arguments) => {
+                for arg in arguments {
+                    uses[arg.index()] += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    uses
 }

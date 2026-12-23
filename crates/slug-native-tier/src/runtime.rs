@@ -338,6 +338,10 @@ pub(crate) struct Compiled {
     closures: Vec<(usize, Vec<Capture>)>,
     operations: Vec<Operation>,
     matches: Vec<MatchSite>,
+    /// The keys and hints of each fused chain of reads, which generated
+    /// code reads by address.
+    #[allow(dead_code, reason = "owned for its addresses")]
+    chains: Vec<Box<[(usize, usize)]>>,
     /// Whether the function defers actions, which each activation keeps.
     defers: bool,
 }
@@ -374,6 +378,7 @@ pub(crate) struct Tables {
     pub(crate) closures: Vec<(usize, Vec<Capture>)>,
     pub(crate) operations: Vec<Operation>,
     pub(crate) matches: Vec<MatchSite>,
+    pub(crate) chains: Vec<Box<[(usize, usize)]>>,
     pub(crate) sites: Box<[AtomicPtr<CallRecord>]>,
     pub(crate) defers: bool,
 }
@@ -408,6 +413,7 @@ impl Compiled {
             closures: tables.closures,
             operations: tables.operations,
             matches: tables.matches,
+            chains: tables.chains,
             defers: tables.defers,
         }
     }
@@ -899,6 +905,52 @@ pub(crate) extern "C" fn native_index(
         };
         let read = |source: NativeReadSource<'_>| {
             (*context.vm).native_index(&*context.closure, source, key, constant)
+        };
+        let value = match source {
+            SOURCE_VALUE => read(NativeReadSource::Value(&*collection)),
+            SOURCE_CAPTURE => read(NativeReadSource::Capture(operand as usize)),
+            SOURCE_CELL => (&*context.cells)[operand as usize]
+                .read(|collection| read(NativeReadSource::Value(collection))),
+            _ => read(NativeReadSource::Global(GlobalNameId::new(operand))),
+        };
+        produce(out, value)
+    }
+}
+
+/// The most constant-key reads one [`native_index_chain`] makes.
+pub(crate) const MAX_CHAIN: usize = 4;
+
+/// `count` constant-key reads one after another, `sites` the addresses of
+/// each one's key and index hint, from the collection `source` says, without
+/// keeping what each read but the last gives.
+pub(crate) extern "C" fn native_index_chain(
+    context: *mut Context,
+    source: u32,
+    operand: u32,
+    collection: *const Value,
+    sites: *const (usize, usize),
+    count: u32,
+    out: *mut Value,
+) -> u32 {
+    // SAFETY: generated code passes its own context, initialized values
+    // where `source` says there is one, `count` (at most `MAX_CHAIN`)
+    // addresses its function's program gave, which the code's chunk
+    // outlives, and a free slot.
+    unsafe {
+        let context = &*context;
+        let sites = std::slice::from_raw_parts(sites, count as usize);
+        let first = &*(sites[0].0 as *const Value);
+        let first_hint = &*(sites[0].1 as *const slug_vm::Hint);
+        let mut refs = [(first, first_hint); MAX_CHAIN];
+        for (slot, site) in refs.iter_mut().zip(sites) {
+            *slot = (
+                &*(site.0 as *const Value),
+                &*(site.1 as *const slug_vm::Hint),
+            );
+        }
+        let refs = &refs[..sites.len()];
+        let read = |source: NativeReadSource<'_>| {
+            (*context.vm).native_index_chain(&*context.closure, source, refs)
         };
         let value = match source {
             SOURCE_VALUE => read(NativeReadSource::Value(&*collection)),

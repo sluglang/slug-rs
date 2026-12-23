@@ -294,6 +294,33 @@ fn compiled_reads_of_globals_captures_and_collections_match_the_interpreter() {
 }
 
 #[test]
+fn compiled_chains_of_constant_reads_match_the_interpreter() {
+    // Reads through a global, a parameter, a capture, and a local, which
+    // fuse; a read whose middle is also kept, which must not; a missing
+    // key at the end, which is `nil`.
+    let trace = same_with_and_without_native_code(
+        "chains",
+        "type Point = {x: num, y: num}\n\
+         type Hero = {pos: Point, name: str, pack: {coins: num, extra: num|nil}}\n\
+         var hero:Hero = {pos: {x: 3, y: 4}, name: \"ann\", pack: {coins: 7, extra: nil}}\n\
+         val global = fn():list<any|nil> { [hero.pos.x, hero.pos.y, hero.pack.coins, hero.name] }\n\
+         val param = fn(h:Hero):num { h.pos.x + h.pos.y + h.pack.coins }\n\
+         val kept = fn(h:Hero):num { val p = h.pos; p.x * p.y + h.pos.x }\n\
+         val local = fn(h:Hero):num { val q = h; q.pos.y }\n\
+         val captured = fn(h:Hero) { fn():num { h.pos.x * 10 } }\n\
+         val missing = fn(h:Hero):num|nil { h.pack.extra }\n\
+         val bump = fn() { hero = hero + {pos: {x: hero.pos.x + 1, y: 4}} }\n\
+         val main = fn() {\n\
+             println(global(), param(hero), kept(hero), local(hero), captured(hero)())\n\
+             bump(); bump()\n\
+             println(global(), param(hero), kept(hero), local(hero), captured(hero)())\n\
+             println(missing(hero))\n\
+         }\n",
+    );
+    assert!(trace.matches("native: compiled").count() >= 5, "{trace}");
+}
+
+#[test]
 fn compiled_closures_and_captured_locals_match_the_interpreter() {
     // Closures capturing locals, parameters, and captures; a captured
     // `var` changed before and after the capture, through the closure and

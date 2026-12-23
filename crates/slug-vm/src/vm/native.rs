@@ -342,6 +342,53 @@ impl Vm {
             .filter(|value| !matches!(value, Value::Binding { .. }))
     }
 
+    /// `collection[key]` for each of `sites`, one after the other, as the
+    /// constant-key reads `GetIndexConstant` makes, without keeping the
+    /// value each read before the last gives: `a.b.c` held `a.b` only to
+    /// read `c` from it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_index_chain(
+        &self,
+        caller: &Value,
+        source: NativeReadSource<'_>,
+        sites: &[(&Value, &crate::sync::Hint)],
+    ) -> Option<Value> {
+        let read = |collection: &Value| self.chain_from(collection, sites);
+        match source {
+            NativeReadSource::Value(collection) => read(collection),
+            NativeReadSource::Capture(index) => {
+                let Value::Closure(closure) = caller else {
+                    return None;
+                };
+                read(&closure.captures.get(index)?.borrow())
+            }
+            NativeReadSource::Global(name) => self.with_native_global(caller, name, read)?,
+        }
+    }
+
+    fn chain_from(&self, current: &Value, sites: &[(&Value, &crate::sync::Hint)]) -> Option<Value> {
+        let Some((&(key, hint), rest)) = sites.split_first() else {
+            return (!matches!(current, Value::Binding { .. })).then(|| current.clone());
+        };
+        if let Value::Map(map) = current {
+            #[cfg(feature = "metrics")]
+            {
+                self.metrics.borrow_mut().collection_lookups += 1;
+            }
+            return match map.get_hinted(key, hint) {
+                None => self.chain_from(&Value::Nil, rest),
+                Some(entry @ Value::Binding { .. }) => {
+                    let value = self.member_value(entry.read_out());
+                    self.chain_from(&value, rest)
+                }
+                Some(entry) => self.chain_from(entry, rest),
+            };
+        }
+        let next = self.index_read(current, key, Some(hint)).ok()?;
+        self.chain_from(&next, rest)
+    }
+
     /// `-value`, as `Negate` computes it.
     #[doc(hidden)]
     #[must_use]
