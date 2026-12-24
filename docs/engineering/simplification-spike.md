@@ -217,3 +217,28 @@ An open question beyond this file: [remove structs](../decisions/2026-12-19-remo
 keeps the struct implementation for enum payload cases. Whether payload cases
 need a value kind, schema and instructions of their own has not been examined
 here.
+
+### 5. Can enum payload cases stop being structs? (no; read-only)
+
+[Remove structs](../decisions/2026-12-19-remove-structs.md) kept the struct
+value for payload cases. A map cannot replace it without changing what
+programs see. Probed with a release build: a payload value equals no map and
+no other case with the same fields, is `_: map` to nothing, may be a map key,
+refuses `+` with an unknown field, and prints as `struct {...}`. JSON has its
+own `$struct` form, and `Result.Ok` patterns need the case's identity. A map
+carrying a hidden tag would move those rules into the most used collection,
+to save a type that is 201 lines (`value/structs.rs`).
+
+`StructCopy`, `CopyGlobal` and `CopyGlobalUpdate` are not leftovers: `+` with
+a map literal emits them for maps too. Their names mislead.
+
+Found instead: `copy` is rejected by the only parse route
+(`copy_removal::reject_copies`), so the arms handling `ExprKind::StructCopy`
+after parsing (checker, constraints, forks, updates, lowering) cannot run.
+The variant itself is still needed to build the fix. All of it, with the
+`struct` diagnostic, is already due to go in 0.12.0
+([releasing](releasing.md), "Removing deprecated code").
+
+Not examined: whether `MatchType::Schema` is reachable from source (it has a
+`.cslug` tag and a VM test), and whether `DeclaredStruct` alone could identify
+a case, replacing the `Struct(Some(operand))` form.
