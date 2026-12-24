@@ -238,7 +238,7 @@ pub enum MatchRest {
 
 #[derive(Clone, Debug)]
 pub enum MatchMapKey {
-    String(String),
+    String(crate::collections::Str),
     Operand(usize),
 }
 

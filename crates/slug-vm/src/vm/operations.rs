@@ -497,7 +497,7 @@ pub(super) fn matches_pattern(
             rest,
             exact,
         } => {
-            let keys = resolve_map_pattern_keys(patterns, operands)?;
+            check_map_pattern_keys(patterns, operands)?;
             let binding_start = bindings.len();
             match value {
                 Value::Map(entries) => {
@@ -505,8 +505,9 @@ pub(super) fn matches_pattern(
                     if *exact && entries.len() != patterns.len() {
                         return Ok(false);
                     }
-                    for ((_, pattern), key) in patterns.iter().zip(&keys) {
-                        let Some(value) = entries.get(key) else {
+                    for (key, pattern) in patterns {
+                        let key = map_pattern_key(key, operands)?;
+                        let Some(value) = entries.get(&key) else {
                             bindings.truncate(binding_start);
                             return Ok(false);
                         };
@@ -525,7 +526,11 @@ pub(super) fn matches_pattern(
                     if *rest == MatchRest::Binding {
                         let rest_entries = entries
                             .iter()
-                            .filter(|(key, _)| !keys.iter().any(|pattern_key| key == pattern_key))
+                            .filter(|(key, _)| {
+                                !patterns.iter().any(|(pattern_key, _)| {
+                                    map_pattern_key(pattern_key, operands).is_ok_and(|k| *key == k)
+                                })
+                            })
                             .cloned()
                             .collect();
                         bindings.push(Value::Map(Map::from_unique(rest_entries)));
@@ -536,8 +541,9 @@ pub(super) fn matches_pattern(
                     if *exact && value.schema.fields.len() != patterns.len() {
                         return Ok(false);
                     }
-                    for ((_, pattern), key) in patterns.iter().zip(&keys) {
-                        let Value::Str(key) = key else {
+                    for (key, pattern) in patterns {
+                        let key = map_pattern_key(key, operands)?;
+                        let Value::Str(key) = &key else {
                             bindings.truncate(binding_start);
                             return Ok(false);
                         };
@@ -569,8 +575,8 @@ pub(super) fn matches_pattern(
                             .iter()
                             .zip(&value.values)
                             .filter(|(field, _)| {
-                                !keys.iter().any(|key| {
-                                    matches!(key, Value::Str(key) if key.as_ref() == field.name.as_ref())
+                                !patterns.iter().any(|(key, _)| {
+                                    matches!(map_pattern_key(key, operands), Ok(Value::Str(key)) if key.as_ref() == field.name.as_ref())
                                 })
                             })
                             .map(|(field, value)| (Value::string(field.name.clone()), value.clone()))
@@ -1083,28 +1089,36 @@ fn matches_record(
     }
 }
 
-fn resolve_map_pattern_keys(
+/// Checks that every key of a map pattern can be one, before any is used.
+fn check_map_pattern_keys(
     patterns: &[(MatchMapKey, MatchPattern)],
     operands: &[Value],
-) -> Result<Vec<Value>, (RuntimeErrorKind, String)> {
-    patterns
-        .iter()
-        .map(|(key, _)| {
-            let key = match key {
-                MatchMapKey::String(key) => Value::string(key.clone()),
-                MatchMapKey::Operand(index) => operands.get(*index).cloned().ok_or_else(|| {
-                    (
-                        RuntimeErrorKind::InvalidBytecode,
-                        format!("match pattern operand {index} does not exist"),
-                    )
-                })?,
-            };
+) -> Result<(), (RuntimeErrorKind, String)> {
+    for (key, _) in patterns {
+        if let MatchMapKey::Operand(_) = key {
+            let key = map_pattern_key(key, operands)?;
             if !is_map_key(&key) {
                 return Err((RuntimeErrorKind::Type, map_key_error(&key)));
             }
-            Ok(key)
-        })
-        .collect()
+        }
+    }
+    Ok(())
+}
+
+/// A map pattern's key: a text key is shared, not copied.
+fn map_pattern_key(
+    key: &MatchMapKey,
+    operands: &[Value],
+) -> Result<Value, (RuntimeErrorKind, String)> {
+    match key {
+        MatchMapKey::String(key) => Ok(Value::Str(key.clone())),
+        MatchMapKey::Operand(index) => operands.get(*index).cloned().ok_or_else(|| {
+            (
+                RuntimeErrorKind::InvalidBytecode,
+                format!("match pattern operand {index} does not exist"),
+            )
+        }),
+    }
 }
 
 pub(super) use crate::collections::is_map_key;
