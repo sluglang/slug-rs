@@ -190,7 +190,7 @@ anything runs, and reports a failure past the call (`exit_after_call` and
 `NativeFailure`). Option: give `native_operation` the same contract, so one
 function per instruction takes owned operands and returns a value or
 `(kind, message)`, for both sides. The hand-back protocol and the operand
-restoring in `runtime.rs` would go. Not prototyped. To prove first:
+restoring in `runtime.rs` would go. Prototyped later: see experiment 20. To prove first:
 
 - Spans, traces and `defer` actions match at the failure exit. A moved operand
   must not be a local that a `defer` can still read.
@@ -542,7 +542,7 @@ Left alone:
 - Global updates, interpreted and native: the interpreter handles unresolved
   names, task views and fork errors and consumes its operands; native code
   declines and hands them back. Only the shared failure contract of
-  experiment 4 would join them, and it needs a prototype first.
+  experiment 4 would join them, (prototyped later: experiment 20).
 
 All four were then made. `Frame` holds `cleanup: Option<CleanupAction>`, which
 also replaced `NativeCleanup` and the run-time check for a recovering action
@@ -686,25 +686,28 @@ It works:
 - Error text, spans and traces matched the interpreter: uncaught several calls
   down, inside a deferred action, in a task, in a fork, and recovered by
   `defer onerror` with the variable unchanged and a deferred read of the operand
-  intact. Leaving at the wrong instruction made the test fail, so it reaches the
-  new path. That test is kept.
+  intact. Leaving at the wrong
+  instruction made the module case fail, so that case reaches the new path. The
+  others were not checked separately, and a fork is expected to decline to the
+  interpreter. The test is kept.
 - Instructions retired were unchanged (`closure-accumulate`, `crawl-ticks`,
   `crawl-history`, native on and off). `lint`, `test`, `slim`,
   `test-native-tier`, `test-native-all` and `test-clutches` passed.
 
-It does not pay for itself:
+Dropped all the same. The first two points are measured, the last is judgement:
 
-- The code grew. Only the capture update is shared by both sides; the
-  interpreter's global update also handles unresolved names and task views, so
-  it stays separate.
-- What a full conversion would remove is the hand-back: every other instruction
-  declines only on things checkable by reference (the variable, the task's view,
-  a binding operand, its metadata), so all could decide before taking operands,
-  and the restore loop, the `Err(operands)` returns and the clone made in case of
-  failure would go.
-- What it would add is each instruction's interpreter error reproduced as a kind
-  and message (not checked for maps, structs and slices), and a failure test for
-  each, since these paths rarely run.
+- For the two instructions, 192 lines added and 78 removed, the test aside. Much
+  of the addition is one-off (the failure type, the status and the exit). Only
+  the capture update is shared by both sides; the interpreter's global update
+  also handles unresolved names and task views, so it stays separate.
+- The case for returning to it: a full conversion would remove the hand-back.
+  Every other instruction declines only on things checkable by reference (the
+  variable, the task's view, a binding operand, its metadata), so all could
+  decide before taking operands, and the restore loop, the `Err(operands)`
+  returns and the clone made in case of failure would go.
+- The estimate against: the gain looks modest, while each instruction needs its
+  interpreter error reproduced as a kind and message (not checked for maps,
+  structs and slices) and a failure test on a path that rarely runs.
 
 Two contracts side by side are worse than one, so the two were not kept alone.
 
