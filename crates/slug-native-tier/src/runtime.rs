@@ -82,8 +82,8 @@ fn probe_shaped_layout() -> Option<ShapedLayout> {
             let offset = i32::try_from(word * 8).ok()?;
             match found {
                 3 => length = Some(offset),
-                5 => {}
-                0 => {}
+                // The capacity, which is five, and any unused word.
+                0 | 5 => {}
                 pointer => {
                     let target = pointer as *const u64;
                     if target.read() == layout::INT as u64 && target.add(1).read() == 1 {
