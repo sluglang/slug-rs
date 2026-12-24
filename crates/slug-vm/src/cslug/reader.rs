@@ -268,7 +268,7 @@ impl<'a> Reader<'a> {
                 let mut entries = Vec::with_capacity(count);
                 for _ in 0..count {
                     let key = match self.byte("match map key kind")? {
-                        0 => MatchMapKey::String(self.string("match map key")?),
+                        0 => MatchMapKey::String(self.string("match map key")?.into()),
                         1 => MatchMapKey::Operand(self.usize("match map key operand")?),
                         _ => return Err(Error::InvalidStructure("match map key kind".into())),
                     };
