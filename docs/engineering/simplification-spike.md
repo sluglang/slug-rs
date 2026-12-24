@@ -443,6 +443,25 @@ the server at 2.4 MB, as 100 did. Redeclaring a function is rejected as a
 duplicate signature. Longer-lived hosts and other ways of retaining immortal
 code were not measured.
 
+### 12. The instance's program copy and the build-only tables (kept)
+
+`ModuleInstance.program`, a public field, is gone, and `span_ids` and
+`source_ids` moved from `Program` to `ProgramBuilder`. `Program::add_chunk`,
+used by tests and hand-built programs, indexes the spans afresh on each call.
+Compiled output of all 290 tracked `.slug` files is unchanged.
+
+| A program importing `slug.text.markdown`, waiting | Before | After |
+|---|---|---|
+| Live heap, from source | 20.4 MB | 13.7 MB |
+| Live heap, from `.cslug` | 9.8 MB | 6.9 MB |
+| Footprint, from source | 65 MB | 65 MB |
+
+The footprint of that run is set while compiling and the allocator keeps it.
+Where the peak comes later it did fall: four such imports went from 70 to 61 MB
+from source and 16 to 13 MB from `.cslug`. 2,000 runs of `import()` of an
+initialized module went from 0.21 s to 0.07 s. Two copies of each `Program`
+remain from source (cached and installed), and two from `.cslug`.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would

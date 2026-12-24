@@ -44,9 +44,7 @@ pub struct Program {
     module_key: Option<String>,
     callable_identities: Vec<CallableIdentity>,
     sources: Vec<Arc<str>>,
-    source_ids: HashMap<Arc<str>, SourceId>,
     spans: Vec<SourceSpan>,
-    span_ids: HashMap<SourceSpan, SpanId>,
     global_names: Vec<String>,
     capture_lists: Vec<Vec<Capture>>,
     schema_fields: Vec<SchemaFields>,
@@ -142,17 +140,6 @@ impl Program {
         selected_calls: Vec<(CallArgumentsId, usize)>,
         select_cases: Vec<Vec<SelectCase>>,
     ) -> Self {
-        let source_ids = sources
-            .iter()
-            .enumerate()
-            .map(|(index, source)| (source.clone(), SourceId(index as u32)))
-            .collect();
-        let span_ids = spans
-            .iter()
-            .cloned()
-            .enumerate()
-            .map(|(index, span)| (span, SpanId(index as u32)))
-            .collect();
         Self {
             bindings,
             declarations,
@@ -160,9 +147,7 @@ impl Program {
             entrypoint,
             callable_identities,
             sources,
-            source_ids,
             spans,
-            span_ids,
             global_names,
             capture_lists,
             schema_fields,
@@ -260,7 +245,15 @@ impl Program {
         )
     }
 
-    pub fn add_chunk(&mut self, mut chunk: Chunk) -> usize {
+    /// Adds `chunk`. Each call indexes the spans the program already holds, so
+    /// a program of many chunks is built through [`ProgramBuilder`], which
+    /// keeps that index.
+    pub fn add_chunk(&mut self, chunk: Chunk) -> usize {
+        let mut interner = Interner::of(self);
+        self.add_interned_chunk(&mut interner, chunk)
+    }
+
+    fn add_interned_chunk(&mut self, interner: &mut Interner, mut chunk: Chunk) -> usize {
         let invalid_instructions = chunk
             .code
             .iter()
@@ -272,7 +265,7 @@ impl Program {
         let span_remap = chunk
             .spans
             .drain(..)
-            .map(|span| self.intern_span(span))
+            .map(|span| interner.span(self, span))
             .collect::<Vec<_>>();
         for instruction in &mut chunk.code {
             if let Some(span) = instruction.span {
@@ -488,36 +481,6 @@ impl Program {
                 runs
             })
             .sum()
-    }
-
-    fn intern_span(&mut self, span: SourceSpan) -> SpanId {
-        let source = self.intern_source(span.path);
-        let span = SourceSpan {
-            path: self.sources[source.index()].clone(),
-            line: span.line,
-            column: span.column,
-        };
-        if let Some(id) = self.span_ids.get(&span) {
-            return *id;
-        }
-        let id = SpanId(
-            u32::try_from(self.spans.len()).expect("private program has too many source spans"),
-        );
-        self.spans.push(span.clone());
-        self.span_ids.insert(span, id);
-        id
-    }
-
-    fn intern_source(&mut self, path: Arc<str>) -> SourceId {
-        if let Some(id) = self.source_ids.get(&path) {
-            return *id;
-        }
-        let id = SourceId(
-            u32::try_from(self.sources.len()).expect("private program has too many source paths"),
-        );
-        self.sources.push(path.clone());
-        self.source_ids.insert(path, id);
-        id
     }
 
     pub(crate) fn span(&self, id: SpanId) -> Option<&SourceSpan> {
@@ -820,6 +783,67 @@ impl Program {
 #[doc(hidden)]
 pub struct ProgramBuilder {
     program: Program,
+    interner: Interner,
+}
+
+/// Where each source path and span already is in a program's tables. Only
+/// adding chunks reads it, so a finished program does not carry it.
+#[derive(Default)]
+struct Interner {
+    sources: HashMap<Arc<str>, SourceId>,
+    spans: HashMap<SourceSpan, SpanId>,
+}
+
+impl Interner {
+    #[allow(clippy::cast_possible_truncation)] // The tables were built with u32 ids.
+    fn of(program: &Program) -> Self {
+        Self {
+            sources: program
+                .sources
+                .iter()
+                .enumerate()
+                .map(|(index, source)| (source.clone(), SourceId(index as u32)))
+                .collect(),
+            spans: program
+                .spans
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(index, span)| (span, SpanId(index as u32)))
+                .collect(),
+        }
+    }
+
+    fn span(&mut self, program: &mut Program, span: SourceSpan) -> SpanId {
+        let source = self.source(program, span.path);
+        let span = SourceSpan {
+            path: program.sources[source.index()].clone(),
+            line: span.line,
+            column: span.column,
+        };
+        if let Some(id) = self.spans.get(&span) {
+            return *id;
+        }
+        let id = SpanId(
+            u32::try_from(program.spans.len()).expect("private program has too many source spans"),
+        );
+        program.spans.push(span.clone());
+        self.spans.insert(span, id);
+        id
+    }
+
+    fn source(&mut self, program: &mut Program, path: Arc<str>) -> SourceId {
+        if let Some(id) = self.sources.get(&path) {
+            return *id;
+        }
+        let id = SourceId(
+            u32::try_from(program.sources.len())
+                .expect("private program has too many source paths"),
+        );
+        program.sources.push(path.clone());
+        self.sources.insert(path, id);
+        id
+    }
 }
 
 impl ProgramBuilder {
@@ -827,11 +851,12 @@ impl ProgramBuilder {
     pub fn new() -> Self {
         Self {
             program: Program::new(),
+            interner: Interner::default(),
         }
     }
 
     pub fn add_chunk(&mut self, chunk: Chunk) -> usize {
-        self.program.add_chunk(chunk)
+        self.program.add_interned_chunk(&mut self.interner, chunk)
     }
 
     /// As [`Program::intern_global_name`].

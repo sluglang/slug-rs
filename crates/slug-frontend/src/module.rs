@@ -679,7 +679,6 @@ impl ModuleGraph {
         let instance = ModuleInstance {
             key: source.key.clone(),
             diagnostic_name: source.diagnostic_name.clone(),
-            program: program.program().clone(),
             exports: Value::map(Vec::new()),
             metadata: vm.module_metadata().to_vec(),
             values: HashMap::new(),
@@ -853,7 +852,6 @@ impl ModuleGraph {
 pub struct ModuleInstance {
     pub key: ModuleKey,
     pub diagnostic_name: String,
-    pub program: Program,
     pub exports: Value,
     pub metadata: Vec<ModuleDeclaration>,
     /// Every top-level binding's value as initialization left it, exported or

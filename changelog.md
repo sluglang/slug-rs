@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A loaded module takes less memory, about a third less live heap for a program
+  importing `slug.text.markdown`, and `import()` of a module already
+  initialized is about 3 times as fast from source.
 - A native clutch library is never closed, now including one rejected as it
   loads. A process that opened a library may not see a rebuilt one until it is
   restarted, as was already so for most libraries in use.
