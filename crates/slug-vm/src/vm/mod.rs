@@ -241,11 +241,10 @@ enum NativeEntry {
     Returned(Value),
 }
 
-/// A deferred action native code runs: whether it recovers an error, and
-/// the depth of the frame whose cleanup it is.
-#[cfg(feature = "native-hooks")]
+/// What makes a frame a deferred action's: whether it recovers an error,
+/// and the depth of the frame whose cleanup it is.
 #[derive(Clone, Copy)]
-struct NativeCleanup {
+struct CleanupAction {
     recovers: bool,
     owner_depth: usize,
 }
@@ -883,9 +882,7 @@ impl Vm {
             provided: self.frame_provided(Some(vec![false; chunk.arity])),
             scope_depth: 1,
             scopes: Vec::new(),
-            cleanup_action: false,
-            cleanup_recovers: false,
-            cleanup_owner_depth: None,
+            cleanup: None,
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });
@@ -2695,7 +2692,7 @@ impl Vm {
         if frame.scope_depth <= 1 {
             return Err(self.error_at(RuntimeErrorKind::InvalidBytecode, "no active scope".into()));
         }
-        if frame.cleanup_action || !frame.scopes.is_empty() {
+        if frame.cleanup.is_some() || !frame.scopes.is_empty() {
             return Ok(false);
         }
         frame.scope_depth -= 1;
@@ -3161,9 +3158,7 @@ impl Vm {
             provided,
             scope_depth: 1,
             scopes: Vec::new(),
-            cleanup_action: false,
-            cleanup_recovers: false,
-            cleanup_owner_depth: None,
+            cleanup: None,
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });

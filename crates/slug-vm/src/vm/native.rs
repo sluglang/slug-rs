@@ -11,7 +11,7 @@
 //! trace.
 
 #[cfg(feature = "native-hooks")]
-use super::NativeCleanup;
+use super::CleanupAction;
 #[cfg(feature = "native-hooks")]
 use super::NativeEntry;
 use super::VmResult;
@@ -1015,7 +1015,7 @@ impl Vm {
         closure: crate::sync::Code<Closure>,
         stack_base: usize,
         arguments: usize,
-        cleanup: Option<NativeCleanup>,
+        cleanup: Option<CleanupAction>,
         past_checks: bool,
     ) -> VmResult<Option<crate::sync::Code<Closure>>> {
         let compiled = closure
@@ -1098,9 +1098,7 @@ impl Vm {
                     provided: ProvidedArguments::All,
                     scope_depth,
                     scopes,
-                    cleanup_action: cleanup.is_some(),
-                    cleanup_recovers: cleanup.is_some_and(|cleanup| cleanup.recovers),
-                    cleanup_owner_depth: cleanup.map(|cleanup| cleanup.owner_depth),
+                    cleanup,
                     #[cfg(feature = "native-hooks")]
                     recur_checked: false,
                 });
@@ -1198,9 +1196,11 @@ impl Vm {
             provided: ProvidedArguments::All,
             scope_depth,
             scopes,
-            cleanup_action: owner.is_some(),
-            cleanup_recovers: false,
-            cleanup_owner_depth: owner,
+            // Native code runs deferred actions only on success.
+            cleanup: owner.map(|owner_depth| CleanupAction {
+                recovers: false,
+                owner_depth,
+            }),
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });

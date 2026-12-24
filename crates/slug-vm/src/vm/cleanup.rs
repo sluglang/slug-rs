@@ -84,33 +84,25 @@ impl Vm {
         // An ordinary function returning while cleanup is in progress, at any
         // depth below a deferred action, resumes its caller. Without the
         // marker the cleanup loop would go on to drive the enclosing cleanup.
-        let resumes_caller = !self
+        let resumes_caller = self
             .frames
             .last()
             .expect("frame was checked")
-            .cleanup_action
+            .cleanup
+            .is_none()
             && !self.cleanup.is_empty();
         let frame = self.frames.last_mut().expect("frame was checked");
         let scopes = mem::take(&mut frame.scopes);
-        let cleanup_recovers = frame.cleanup_action && frame.cleanup_recovers;
-        let cleanup_owner_depth = frame.cleanup_owner_depth;
-        if cleanup_recovers && cleanup_owner_depth.is_none() {
-            return Err(self.error(
-                RuntimeErrorKind::InvalidBytecode,
-                "error cleanup has no owning frame".into(),
-                None,
-            ));
-        }
+        let recovers_for = frame
+            .cleanup
+            .filter(|cleanup| cleanup.recovers)
+            .map(|cleanup| cleanup.owner_depth);
         if resumes_caller {
             self.cleanup.push(Cleanup::Resume);
         }
-        self.cleanup.push(if cleanup_recovers {
-            Cleanup::Recover {
-                value,
-                frame_depth: cleanup_owner_depth.unwrap_or_default(),
-            }
-        } else {
-            Cleanup::Return(value)
+        self.cleanup.push(match recovers_for {
+            Some(frame_depth) => Cleanup::Recover { value, frame_depth },
+            None => Cleanup::Return(value),
         });
         self.cleanup
             .extend(scopes.into_iter().map(|actions| Cleanup::Actions {
@@ -130,7 +122,7 @@ impl Vm {
             && self
                 .frames
                 .last()
-                .is_some_and(|frame| frame.scopes.is_empty() && !frame.cleanup_action);
+                .is_some_and(|frame| frame.scopes.is_empty() && frame.cleanup.is_none());
         if !plain {
             return Err(value);
         }
@@ -620,7 +612,7 @@ impl Vm {
                         )
                     })?;
                     self.stack.truncate(frame.stack_base);
-                    let cleanup_action = frame.cleanup_action;
+                    let cleanup_action = frame.cleanup.is_some();
                     self.recycle_frame_locals(frame.locals);
                     if cleanup_action {
                         continue;
@@ -739,7 +731,7 @@ impl Vm {
                     let stack_base = self.stack.len();
                     let frames = self.frames.len();
                     self.stack.extend(arguments);
-                    let cleanup = super::NativeCleanup {
+                    let cleanup = super::CleanupAction {
                         recovers: recovers_error,
                         owner_depth: frame_depth,
                     };
@@ -781,9 +773,10 @@ impl Vm {
                     provided: ProvidedArguments::All,
                     scope_depth: 1,
                     scopes: Vec::new(),
-                    cleanup_action: true,
-                    cleanup_recovers: recovers_error,
-                    cleanup_owner_depth: Some(frame_depth),
+                    cleanup: Some(super::CleanupAction {
+                        recovers: recovers_error,
+                        owner_depth: frame_depth,
+                    }),
                     #[cfg(feature = "native-hooks")]
                     recur_checked: false,
                 });

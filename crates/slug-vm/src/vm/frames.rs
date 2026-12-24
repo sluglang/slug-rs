@@ -10,6 +10,7 @@ use crate::{
     value::{BindingCell, Closure, GlobalEnvironment},
 };
 
+use super::CleanupAction;
 use super::Deferred;
 
 #[derive(Clone)]
@@ -23,11 +24,10 @@ pub(super) struct Frame {
     pub(super) locals: Vec<LocalSlot>,
     pub(super) provided: ProvidedArguments,
     pub(super) scopes: Vec<Vec<Deferred>>,
-    pub(super) cleanup_action: bool,
-    pub(super) cleanup_recovers: bool,
+    /// Set when this frame is running a deferred action.
+    pub(super) cleanup: Option<CleanupAction>,
     /// Lexical scope depth, including the function's root scope.
     pub(super) scope_depth: u32,
-    pub(super) cleanup_owner_depth: Option<usize>,
     /// Set when a full positional `recur` rewinds to the first instruction
     /// to reach native code: its arguments are checked, so neither the code
     /// nor the interpreter may run the entry checks on them again.

@@ -235,7 +235,7 @@ impl Vm {
                 .iter()
                 .enumerate()
                 .rev()
-                .filter(|(_, frame)| !frame.cleanup_action)
+                .filter(|(_, frame)| frame.cleanup.is_none())
                 .map(|(index, frame)| CallFrame {
                     function: frame
                         .program()
