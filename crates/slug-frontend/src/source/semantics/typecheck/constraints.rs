@@ -451,10 +451,6 @@ impl ParameterConstraints {
                     self.join(vec![skipped, evaluated]);
                     Ok(())
                 }
-                ExprKind::Binary { left, right, .. } => {
-                    self.collect(left)?;
-                    self.collect(right)
-                }
                 ExprKind::Declare {
                     pattern,
                     tags,
@@ -478,17 +474,6 @@ impl ParameterConstraints {
                     self.collect(value)?;
                     self.reachable = false;
                     Ok(())
-                }
-                ExprKind::Assign { value, .. }
-                | ExprKind::Defer { value, .. }
-                | ExprKind::Spawn { body: value, .. }
-                | ExprKind::TypeApply { callee: value, .. } => self.collect(value),
-                ExprKind::Recur(arguments) => self.collect_arguments(arguments),
-                ExprKind::Nursery { limit, body } => {
-                    if let Some(limit) = limit {
-                        self.collect(limit)?;
-                    }
-                    self.collect(body)
                 }
                 ExprKind::Select(cases) => {
                     for case in cases {
@@ -540,16 +525,6 @@ impl ParameterConstraints {
                     self.join(paths);
                     Ok(())
                 }
-                ExprKind::Call { callee, arguments } => {
-                    self.collect(callee)?;
-                    self.collect_arguments(arguments)
-                }
-                ExprKind::Block(values) => {
-                    for value in values {
-                        self.collect(value)?;
-                    }
-                    Ok(())
-                }
                 ExprKind::If {
                     condition,
                     then_branch,
@@ -568,61 +543,11 @@ impl ParameterConstraints {
                     self.join(vec![then, otherwise]);
                     Ok(())
                 }
-                ExprKind::List(values) => {
-                    for value in values {
-                        self.collect(match value {
-                            ListElement::Value(value) | ListElement::Spread(value) => value,
-                        })?;
-                    }
+                // A nested function has parameters of its own.
+                ExprKind::Function { .. } | ExprKind::Foreign { .. } | ExprKind::Enum { .. } => {
                     Ok(())
                 }
-                ExprKind::Map(entries) => {
-                    for (key, value) in entries {
-                        self.collect(key)?;
-                        self.collect(value)?;
-                    }
-                    Ok(())
-                }
-                ExprKind::StructInit { schema, fields } => {
-                    self.collect(schema)?;
-                    for (_, value) in fields {
-                        self.collect(value)?;
-                    }
-                    Ok(())
-                }
-                ExprKind::StructCopy { value, fields } => {
-                    self.collect(value)?;
-                    for (_, replacement) in fields {
-                        self.collect(replacement)?;
-                    }
-                    Ok(())
-                }
-                ExprKind::Index { collection, index } => {
-                    self.collect(collection)?;
-                    self.collect(index)
-                }
-                ExprKind::Slice {
-                    collection,
-                    start,
-                    end,
-                    step,
-                } => {
-                    self.collect(collection)?;
-                    for bound in [start, end, step].into_iter().flatten() {
-                        self.collect(bound)?;
-                    }
-                    Ok(())
-                }
-                ExprKind::Function { .. }
-                | ExprKind::Foreign { .. }
-                | ExprKind::Resource { .. }
-                | ExprKind::Enum { .. }
-                | ExprKind::TypeAlias { .. }
-                | ExprKind::Value(_)
-                | ExprKind::Interpolate(_)
-                | ExprKind::Documentation(_)
-                | ExprKind::NotImplemented
-                | ExprKind::Name(_) => Ok(()),
+                _ => expression.try_for_each_child(|child| self.collect(child)),
             }
         })
     }
@@ -633,22 +558,6 @@ impl ParameterConstraints {
                 for argument in &tag.arguments {
                     self.collect(argument)?;
                 }
-            }
-            Ok(())
-        })
-    }
-
-    pub(super) fn collect_arguments(
-        &mut self,
-        arguments: &[CallArgument],
-    ) -> Result<(), SourceError> {
-        crate::source::stack::grow(|| {
-            for argument in arguments {
-                self.collect(match argument {
-                    CallArgument::Positional(value)
-                    | CallArgument::Named { value, .. }
-                    | CallArgument::Spread(value) => value,
-                })?;
             }
             Ok(())
         })
