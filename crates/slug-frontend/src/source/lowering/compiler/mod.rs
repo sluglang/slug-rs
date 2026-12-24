@@ -42,7 +42,7 @@ use patterns::pattern_bindings;
 
 pub(super) struct Compiler {
     path: String,
-    expressions: Vec<Expr>,
+    expressions: std::rc::Rc<Vec<Expr>>,
     chunks: Vec<Chunk>,
     /// The program being built. Instructions refer to names and other
     /// metadata by the ids it hands out.
@@ -155,7 +155,7 @@ impl Compiler {
             .collect();
         Self {
             path: path.into(),
-            expressions,
+            expressions: std::rc::Rc::new(expressions),
             chunks: Vec::new(),
             program: ProgramBuilder::new(),
             function_name: None,
@@ -341,7 +341,7 @@ impl Compiler {
         let mut bindings = Vec::new();
         let mut foreign_callable_identities = Vec::new();
         let entrypoint = self.entrypoint()?;
-        for expression in &self.expressions {
+        for expression in self.expressions.iter() {
             if let ExprKind::Declare {
                 mutable,
                 task,
@@ -491,7 +491,7 @@ impl Compiler {
         }
         bindings.sort();
         bindings.dedup();
-        let expressions = self.expressions.clone();
+        let expressions = std::rc::Rc::clone(&self.expressions);
         let mut state = State::root();
         for (index, expression) in expressions.iter().enumerate() {
             if index + 1 < expressions.len() {
