@@ -421,9 +421,9 @@ purging is about 23 MB more than the live heap; that was not broken down.
 Three causes, each separate:
 
 - **Instance copy.** Nothing in the binary reads `ModuleInstance.program`.
-  Deleting it (tried and reverted) took the peaks from 64 to 62 MB and 71 to
-  66 MB, and 2,000 runs of `import()` of an initialized module from 0.21 s to
-  0.07 s, as each one clones the instance. The field is public in
+  Deleting it (tried and reverted) took 2,000 runs of `import()` of an
+  initialized module from 0.21 s to 0.07 s, as each one clones the instance.
+  (Peaks fell 2 to 5 MB in single runs, within their variation: experiment 12.) The field is public in
   `slug-frontend`; tests were not built in the trial.
 - **Interning tables.** `Program` keeps `span_ids` and `source_ids`, which only
   building it reads. `span_ids` is 1.27 MB of each 3 MB copy of markdown.
@@ -432,7 +432,8 @@ Three causes, each separate:
   `slug.text.markdown`'s `data.slug` holds literals of thousands of entries. One
   2,125-entry literal alone peaks at 28 MB to compile.
 
-Candidates, in order: delete the instance's field; share one `Program` between
+Candidates, in order (the first and third are done, experiment 12): delete the
+instance's field; share one `Program` between
 the cache (or artifact) and the VM, where `install` takes it by value to intern
 string constants, and per-install state in chunks needs checking; keep the
 interning tables with the builder, not the program; make `SemanticBinding`
@@ -454,13 +455,19 @@ Compiled output of all 290 tracked `.slug` files is unchanged.
 |---|---|---|
 | Live heap, from source | 20.4 MB | 13.7 MB |
 | Live heap, from `.cslug` | 9.8 MB | 6.9 MB |
-| Footprint, from source | 65 MB | 65 MB |
 
-The footprint of that run is set while compiling and the allocator keeps it.
-Where the peak comes later it did fall: four such imports went from 70 to 61 MB
-from source and 16 to 13 MB from `.cslug`. 2,000 runs of `import()` of an
-initialized module went from 0.21 s to 0.07 s. Two copies of each `Program`
-remain from source (cached and installed), and two from `.cslug`.
+Peak footprint, median of five runs, before and after:
+
+| Program | mimalloc (shipped) | mimalloc, purging at once | system allocator |
+|---|---|---|---|
+| imports markdown, source | 63.8 to 65.2 MB | 51.4 to 49.4 | 65.0 to 66.6 |
+| four imports, source | 69.3 to 71.4 MB | 51.4 to 45.0 | 68.2 to 64.7 |
+| four imports, `.cslug` | 16.1 to 13.0 MB | | |
+
+So peak fell from `.cslug` and not dependably from source, where compiling sets
+it and allocator layout moves it a few MB either way. 2,000 runs of `import()`
+of an initialized module went from 0.21 s to 0.07 s. Two copies of each
+`Program` remain from source (cached and installed), and two from `.cslug`.
 
 ## Language changes that would simplify the implementation
 
