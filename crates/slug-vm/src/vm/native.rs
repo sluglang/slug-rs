@@ -206,6 +206,24 @@ impl Vm {
         self.with_native_global(caller, name, Value::clone)
     }
 
+    /// The address of module-level name `name`'s value as code in `caller`
+    /// reads it, which holds until the module's names or that value change,
+    /// or `None` where `native_global` could not read it in place, as for a
+    /// task with a view of its own.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_global_address(
+        &self,
+        caller: &Value,
+        name: GlobalNameId,
+    ) -> Option<*const Value> {
+        #[cfg(feature = "concurrency")]
+        if self.view.is_some() {
+            return None;
+        }
+        self.with_native_global(caller, name, |value| core::ptr::from_ref(value))
+    }
+
     /// Calls `read` with module-level name `name` as code in `caller` reads
     /// it, in place where it can be, as `global_value` reads it otherwise.
     fn with_native_global<R>(
@@ -325,23 +343,6 @@ impl Vm {
             }
             NativeReadSource::Global(name) => self.with_native_global(caller, name, read)?,
         }
-    }
-
-    /// `collection[key]` for a `GetIndexConstant` of a value, where `key`
-    /// and `hint` are the key constant and its index hint, found as
-    /// [`Program::native_index_site`] says: the read `native_index` makes,
-    /// without finding them again.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn native_index_site(
-        &self,
-        collection: &Value,
-        key: &Value,
-        hint: &crate::sync::Hint,
-    ) -> Option<Value> {
-        self.index_read(collection, key, Some(hint))
-            .ok()
-            .filter(|value| !matches!(value, Value::Binding { .. }))
     }
 
     /// `collection[key]` for each of `sites`, one after the other, as the

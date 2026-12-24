@@ -459,7 +459,9 @@ pub(crate) fn immortalize<T>(code: &Code<T>) {
     code.immortalize();
 }
 
+// `repr(C)` so that native code can find the value after the count.
 #[cfg(feature = "threads")]
+#[repr(C)]
 struct CodeInner<T> {
     /// The count of references, or [`IMMORTAL`] set once counting stops.
     count: core::sync::atomic::AtomicUsize,

@@ -292,6 +292,15 @@ impl Value {
             }
         }
     }
+    /// A map that keeps its entries as a shaped map does, for native code to
+    /// find that layout in memory by: see `Map::native_probe`.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_shaped_probe() -> Self {
+        Self::Map(crate::collections::Map::native_probe())
+    }
+
     #[must_use]
     pub fn string(value: impl Into<Str>) -> Self {
         Self::Str(value.into())

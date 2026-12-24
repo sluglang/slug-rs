@@ -734,14 +734,15 @@ const INDEX_THRESHOLD: usize = 32;
 #[derive(Clone)]
 pub struct Map(crate::sync::Code<MapRepr>);
 
-/// How a map keeps its entries.
+/// How a map keeps its entries. `repr(u8)` gives native code its tag.
 #[derive(Clone)]
+#[repr(u8)]
 enum MapRepr {
     /// Each entry its own key and value, with an index once large.
-    Hashed(MapStorage),
+    Hashed(MapStorage) = 0,
     /// The entries of a map whose keys are `shape`'s, in its order, each
     /// entry's key shared with every other map of the shape.
-    Shaped(ShapedStorage),
+    Shaped(ShapedStorage) = 1,
 }
 
 /// The keys of the maps built from one literal's constant string keys, in
@@ -1230,6 +1231,18 @@ impl Map {
                 .collect();
             Some(Self::shaped(shape, values))
         })
+    }
+
+    /// A shaped map of the keys `a`, `b`, `c`, whose values are the integers
+    /// 1, 2, 3 in a vector with room for 5, for native code to find its
+    /// layout in memory by.
+    #[cfg(feature = "native-hooks")]
+    pub(crate) fn native_probe() -> Self {
+        let shape = Shape::new(vec![Str::from("a"), Str::from("b"), Str::from("c")])
+            .expect("three keys make a shape");
+        let mut values = Vec::with_capacity(5);
+        values.extend([Value::Int(1), Value::Int(2), Value::Int(3)]);
+        Self::shaped(shape, values)
     }
 
     /// A map of `shape`, whose entries' values are `values`, in the shape's

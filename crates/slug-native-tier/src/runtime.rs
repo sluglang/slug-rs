@@ -31,6 +31,129 @@ pub(crate) mod layout {
     pub(crate) const FIRST_COUNTED: i64 = 5;
 }
 
+/// Where a shaped map keeps what generated code reads to find a field, as
+/// byte offsets from where it is held: a `Value::Map`'s payload points at
+/// the map's storage, whose count comes first, then its tag, then the
+/// shape and the values. Found by looking at a map made for it, since the
+/// layout of Rust's own types is not one the language fixes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ShapedLayout {
+    /// The tag of a `Value::Map`.
+    pub(crate) map_tag: i64,
+    /// The byte after the storage's count is a one for a shaped map.
+    pub(crate) values_pointer: i32,
+    pub(crate) length: i32,
+    pub(crate) shape: i32,
+    /// Within the shape's storage: where its keys start.
+    pub(crate) keys_pointer: i32,
+    /// The tags a value read from a map may have, one bit each, which
+    /// is every one that has a kind (a module binding does not).
+    pub(crate) readable: u64,
+}
+
+/// The offset of a shaped map's tag within its storage, and what it is.
+pub(crate) const SHAPED_TAG_OFFSET: i32 = 8;
+pub(crate) const SHAPED_TAG: i64 = 1;
+
+/// The layout of shaped maps, or `None` where it is not as generated code
+/// expects, which keeps it to calling the runtime.
+pub(crate) fn shaped_layout() -> Option<&'static ShapedLayout> {
+    static LAYOUT: OnceLock<Option<ShapedLayout>> = OnceLock::new();
+    LAYOUT.get_or_init(probe_shaped_layout).as_ref()
+}
+
+fn probe_shaped_layout() -> Option<ShapedLayout> {
+    // SAFETY: reads the words of values made here, which are as long as
+    // the types they are of say, at addresses those values point to.
+    unsafe {
+        let words = |value: &Value| std::ptr::from_ref(value).cast::<u64>();
+        let map = Value::native_shaped_probe();
+        let map_tag = words(&map).read();
+        let storage = words(&map).add(1).read() as *const u64;
+        // The count, with this one reference.
+        if storage.read() != 1 || storage.cast::<u8>().add(SHAPED_TAG_OFFSET as usize).read() != 1 {
+            return None;
+        }
+        let (mut values_pointer, mut length, mut shape) = (None, None, None);
+        // The shaped storage's four words follow the tag, which is padded
+        // out; the allocation past them holds whatever it held before.
+        for word in 2..6usize {
+            let found = storage.add(word).read();
+            let offset = i32::try_from(word * 8).ok()?;
+            match found {
+                3 => length = Some(offset),
+                5 => {}
+                0 => {}
+                pointer => {
+                    let target = pointer as *const u64;
+                    if target.read() == layout::INT as u64 && target.add(1).read() == 1 {
+                        values_pointer = Some(offset);
+                    } else if shape.is_none() {
+                        shape = Some((offset, target));
+                    }
+                }
+            }
+        }
+        let (values_pointer, length) = (values_pointer?, length?);
+        let (shape_offset, shape_storage) = shape?;
+        // The shape's storage: a count, then the keys, a pointer and a
+        // length of three.
+        let (mut keys_pointer, mut keys_length) = (None, None);
+        // Its two words, and no more: the storage ends after them.
+        for word in 1..3usize {
+            let found = shape_storage.add(word).read();
+            let offset = i32::try_from(word * 8).ok()?;
+            if found == 3 {
+                keys_length = Some(offset);
+            } else if found > 4096 {
+                let key = found as *const u64;
+                if key.read() == words(&Value::string("k")).read() {
+                    keys_pointer = Some(offset);
+                }
+            }
+        }
+        keys_length?;
+        let keys_pointer = keys_pointer?;
+        let readable = (0..64u64)
+            .filter(|tag| {
+                usize::try_from(*tag)
+                    .ok()
+                    .and_then(|tag| slug_vm::check_kinds::BY_TAG.get(tag).copied())
+                    .is_some_and(|kind| kind != 0)
+            })
+            .fold(0u64, |mask, tag| mask | (1 << tag));
+        drop(map);
+        Some(ShapedLayout {
+            map_tag: i64::try_from(map_tag).ok()?,
+            values_pointer,
+            length,
+            shape: shape_offset,
+            keys_pointer,
+            readable,
+        })
+    }
+}
+
+/// What identifies the string key constant at `address`, a `Value::Str`:
+/// the address of its text, which every use of the same constant shares.
+pub(crate) fn key_identity(address: usize) -> u64 {
+    // SAFETY: the address is of a string key constant of the chunk the
+    // calling code belongs to, whose `Value` is two words or more.
+    unsafe { (address as *const u64).add(1).read() }
+}
+
+/// The address of module-level name `name`'s value, or null where
+/// the interpreter must read it.
+pub(crate) extern "C" fn native_global_address(context: *mut Context, name: u32) -> *const Value {
+    // SAFETY: generated code passes its own context.
+    unsafe {
+        let context = &*context;
+        (*context.vm)
+            .native_global_address(&*context.closure, GlobalNameId::new(name))
+            .unwrap_or(std::ptr::null())
+    }
+}
+
 /// Whether this build's `Value` has the layout [`layout`] describes. The
 /// tier compiles nothing if not.
 pub(crate) fn layout_matches() -> bool {
@@ -963,31 +1086,6 @@ pub(crate) extern "C" fn native_index_chain(
     }
 }
 
-/// A constant-key read of a value, by the addresses of the key and its
-/// index hint: `native_index` for `SOURCE_VALUE` without finding them.
-pub(crate) extern "C" fn native_index_site(
-    context: *mut Context,
-    collection: *const Value,
-    key: usize,
-    hint: usize,
-    out: *mut Value,
-) -> u32 {
-    // SAFETY: generated code passes its own context, an initialized
-    // collection, the addresses its function's program gave, which the
-    // code's chunk outlives, and a free slot.
-    unsafe {
-        let context = &*context;
-        produce(
-            out,
-            (*context.vm).native_index_site(
-                &*collection,
-                &*(key as *const Value),
-                &*(hint as *const slug_vm::Hint),
-            ),
-        )
-    }
-}
-
 /// `-value`, for a value that is not on the fast path.
 pub(crate) extern "C" fn native_negate(
     context: *mut Context,
@@ -1469,5 +1567,16 @@ mod tests {
     #[test]
     fn values_have_the_layout_generated_code_assumes() {
         assert!(super::layout_matches());
+    }
+}
+
+#[cfg(test)]
+mod shaped_layout_tests {
+    #[test]
+    fn the_layout_of_a_shaped_map_is_found() {
+        let layout =
+            super::shaped_layout().expect("shaped maps have the layout generated code reads");
+        assert_eq!(layout.map_tag, 8);
+        assert!(layout.keys_pointer > 0 && layout.length > 0);
     }
 }

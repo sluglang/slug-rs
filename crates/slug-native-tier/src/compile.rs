@@ -331,8 +331,8 @@ struct Runtime {
     /// `(context, value, out) -> status`: `Negate` and `Not`.
     unary: cranelift_codegen::ir::SigRef,
     index: cranelift_codegen::ir::SigRef,
-    /// `(context, collection, key, hint, out) -> status`: `native_index_site`.
-    index_site: cranelift_codegen::ir::SigRef,
+    /// `(context, name) -> address`: `native_global_address`.
+    global_address: cranelift_codegen::ir::SigRef,
     list: cranelift_codegen::ir::SigRef,
     /// `(context, site, base, out) -> status`: `native_operation`.
     operation: cranelift_codegen::ir::SigRef,
@@ -388,10 +388,7 @@ impl Runtime {
             list: signature(&[pointer, types::I32, pointer, pointer], &[]),
             operation: signature(&[pointer, types::I32, pointer, pointer], &[types::I32]),
             unary: signature(&[pointer, pointer, pointer], &[types::I32]),
-            index_site: signature(
-                &[pointer, pointer, pointer, pointer, pointer],
-                &[types::I32],
-            ),
+            global_address: signature(&[pointer, types::I32], &[pointer]),
             index: signature(
                 &[
                     pointer,
@@ -1535,6 +1532,40 @@ impl<'a> Lowering<'a> {
             return None;
         }
         let length = sites.len();
+        let result = self.slot(last.results[0].index());
+        self.emit_chain(head, source, operand, collection, sites, result);
+        Some(length)
+    }
+
+    /// Reads `sites`' constant keys from the collection `source` says, one
+    /// after the other, into `result`. Where the collection is a shaped map
+    /// whose hint names the key, and so on down the chain, it is read in
+    /// place with no call; anything else is read as the runtime reads it.
+    fn emit_chain(
+        &mut self,
+        exit: &Inst,
+        source: u32,
+        operand: u32,
+        collection: Option<ValueId>,
+        sites: Vec<(usize, usize)>,
+        result: Place,
+    ) {
+        let layout = runtime::shaped_layout()
+            .filter(|_| source == SOURCE_VALUE && collection.is_some() || source == SOURCE_GLOBAL);
+        let done = self.builder.create_block();
+        let slow = self.builder.create_block();
+        if let Some(shaped) = layout {
+            self.read_in_place(shaped, source, operand, collection, &sites, result, slow);
+            self.builder.ins().jump(done, &[]);
+            self.builder.switch_to_block(slow);
+        } else {
+            self.builder.ins().jump(slow, &[]);
+            self.builder.switch_to_block(slow);
+        }
+        let count = self
+            .builder
+            .ins()
+            .iconst(types::I32, i64::try_from(sites.len()).expect("chain fits"));
         let sites: Box<[(usize, usize)]> = sites.into_boxed_slice();
         let address = self
             .builder
@@ -1550,11 +1581,6 @@ impl<'a> Lowering<'a> {
         };
         let source = self.builder.ins().iconst(types::I32, i64::from(source));
         let operand = self.builder.ins().iconst(types::I32, i64::from(operand));
-        let count = self.builder.ins().iconst(
-            types::I32,
-            i64::try_from(length).expect("chain length fits"),
-        );
-        let result = self.slot(last.results[0].index());
         let out = self.address(result);
         let status = self.call(
             self.runtime.index,
@@ -1569,8 +1595,129 @@ impl<'a> Lowering<'a> {
                 out,
             ],
         )[0];
-        self.exit_unless_ok(head, status);
-        Some(length)
+        self.exit_unless_ok(exit, status);
+        self.builder.ins().jump(done, &[]);
+        self.builder.switch_to_block(done);
+    }
+
+    /// The fast path of [`Self::emit_chain`]: branches to `slow` where a
+    /// map on the way is not shaped, the hint does not name the key, or the
+    /// value read is not one it may copy; else leaves the value in
+    /// `result`.
+    #[allow(clippy::too_many_arguments)]
+    fn read_in_place(
+        &mut self,
+        shaped: &runtime::ShapedLayout,
+        source: u32,
+        operand: u32,
+        collection: Option<ValueId>,
+        sites: &[(usize, usize)],
+        result: Place,
+        slow: CodeBlock,
+    ) {
+        let trusted = MemFlags::trusted();
+        let mut current = if source == SOURCE_GLOBAL {
+            let name = self.builder.ins().iconst(types::I32, i64::from(operand));
+            let address = self.call(
+                self.runtime.global_address,
+                runtime::native_global_address as *const () as usize,
+                &[self.context, name],
+            )[0];
+            self.branch_unless(address, slow);
+            address
+        } else {
+            let slot = self.slot(collection.expect("a value collection").index());
+            self.address(slot)
+        };
+        for (key, hint) in sites {
+            let place = Place::At(current);
+            let tag = self.load_tag(place);
+            let is_map = self
+                .builder
+                .ins()
+                .icmp_imm(IntCC::Equal, tag, shaped.map_tag);
+            self.branch_unless(is_map, slow);
+            let storage = self.load_payload(place, self.pointer);
+            let kind =
+                self.builder
+                    .ins()
+                    .load(types::I8, trusted, storage, runtime::SHAPED_TAG_OFFSET);
+            let is_shaped = self
+                .builder
+                .ins()
+                .icmp_imm(IntCC::Equal, kind, runtime::SHAPED_TAG);
+            self.branch_unless(is_shaped, slow);
+            let values =
+                self.builder
+                    .ins()
+                    .load(self.pointer, trusted, storage, shaped.values_pointer);
+            let length = self
+                .builder
+                .ins()
+                .load(self.pointer, trusted, storage, shaped.length);
+            let shape = self
+                .builder
+                .ins()
+                .load(self.pointer, trusted, storage, shaped.shape);
+            let keys = self
+                .builder
+                .ins()
+                .load(self.pointer, trusted, shape, shaped.keys_pointer);
+            let hint_address = self
+                .builder
+                .ins()
+                .iconst(self.pointer, address_constant(*hint));
+            let guess = self
+                .builder
+                .ins()
+                .load(types::I32, MemFlags::new(), hint_address, 0);
+            let guess = self.builder.ins().uextend(self.pointer, guess);
+            let in_range = self
+                .builder
+                .ins()
+                .icmp(IntCC::UnsignedLessThan, guess, length);
+            self.branch_unless(in_range, slow);
+            let size = self.builder.ins().imul_imm(guess, i64::from(layout::SIZE));
+            let key_at = self.builder.ins().iadd(keys, size);
+            let found = self
+                .builder
+                .ins()
+                .load(self.pointer, trusted, key_at, layout::PAYLOAD);
+            // The key constant's own text, shared with the shape's key.
+            let wanted = runtime::key_identity(*key);
+            let same = self.builder.ins().icmp_imm(
+                IntCC::Equal,
+                found,
+                i64::try_from(wanted).expect("an address fits"),
+            );
+            self.branch_unless(same, slow);
+            current = self.builder.ins().iadd(values, size);
+        }
+        // A value with a kind, which is not a binding to resolve.
+        let place = Place::At(current);
+        let tag = self.load_tag(place);
+        let small = self
+            .builder
+            .ins()
+            .icmp_imm(IntCC::UnsignedLessThan, tag, 64);
+        self.branch_unless(small, slow);
+        let bit = self.builder.ins().iconst(types::I64, 1);
+        let bit = self.builder.ins().ishl(bit, tag);
+        let mask = self.builder.ins().iconst(
+            types::I64,
+            i64::from_ne_bytes(shaped.readable.to_ne_bytes()),
+        );
+        let allowed = self.builder.ins().band(bit, mask);
+        self.branch_unless(allowed, slow);
+        self.clone_into(place, result);
+    }
+
+    /// Continues where `condition` is nonzero, and goes to `slow` where it
+    /// is not.
+    fn branch_unless(&mut self, condition: CodeValue, slow: CodeBlock) {
+        let next = self.builder.create_block();
+        self.builder.ins().brif(condition, next, &[], slow, &[]);
+        self.builder.switch_to_block(next);
     }
 
     /// An index read through the interpreter's own code: the collection is
@@ -1592,29 +1739,15 @@ impl<'a> Lowering<'a> {
             }
             None => lowering.builder.ins().iconst(lowering.pointer, 0),
         };
-        let collection = address_of(self, collection);
-        if source == SOURCE_VALUE
-            && let Some(constant) = constant
-            && let Some(Some((site_key, site_hint))) = self.function.index_sites.get(constant)
+        if let Some(constant) = constant
+            && let Some(Some(site)) = self.function.index_sites.get(constant)
+            && source != SOURCE_CELL
         {
-            let site_key = self
-                .builder
-                .ins()
-                .iconst(self.pointer, address_constant(*site_key));
-            let site_hint = self
-                .builder
-                .ins()
-                .iconst(self.pointer, address_constant(*site_hint));
             let result = self.slot(inst.results[0].index());
-            let out = self.address(result);
-            let status = self.call(
-                self.runtime.index_site,
-                runtime::native_index_site as *const () as usize,
-                &[self.context, collection, site_key, site_hint, out],
-            )[0];
-            self.exit_unless_ok(inst, status);
+            self.emit_chain(inst, source, operand, collection, vec![*site], result);
             return;
         }
+        let collection = address_of(self, collection);
         let key = address_of(self, key);
         let source = self.builder.ins().iconst(types::I32, i64::from(source));
         let operand = self.builder.ins().iconst(types::I32, i64::from(operand));
