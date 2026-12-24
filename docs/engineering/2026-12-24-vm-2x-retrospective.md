@@ -117,6 +117,43 @@ though without the fixed import cost its runtime part is about 1.5x.
 - Differential tests (compiled against interpreted) were added for each new
   in-place path.
 
+## What we would do differently
+
+1. **Measure where the time goes before setting a target.** We opened with
+   "2x" and a staged plan, and found late that 157 ms of every Crawl run is
+   frontend import, a hard ceiling on end-to-end gains. A profile of whole-run
+   time (import, check, compile, run) first would have put frontend and cache
+   work in the plan from the start, not at the end.
+2. **Measure a lever's count before building it.** The biggest win came from
+   counting: 8.2 million runtime pattern matches per run. The misses were
+   designed first and priced later: borrowed arguments, escape analysis, the
+   Select/Spawn gaps. Each measured at 1-4% or nothing. Every ADR should carry
+   a "how many times per run" number before approval.
+3. **Start with what already exists, not layout theory.** The typed-native
+   plan assumed layout was the main cost. In practice, testing and reading
+   what already exists in place (patterns, fields, `len`) gave most of the
+   gain. Shaped maps paid; flat structs and unboxed locals were never shown to
+   be needed. Do inline what runtime calls do now, and change layout only
+   when a profile asks.
+4. **Track compile cost from day one.** Cranelift's peak memory grows with the
+   blocks emitted, and we learned it from the `len` regression. Keep a memory
+   number beside every speed number from the first stage, and default to a
+   helper call plus one branch for guards.
+5. **Run the cheap checks earlier.** Lint before every gate; a separate
+   scratch worktree and target directory for instrumentation; no builds during
+   an A/B.
+6. **Trust single-workload ratios less.** The 1.07x "regression" was noise and
+   stack alignment alone moves ratios up to 8%. Set the noise threshold up
+   front and require two independent runs before chasing a regression or
+   claiming a win.
+7. **Report the end-to-end number at each stage.** Kernel gains (1.41x) were
+   quoted while Crawl moved 1-5%. Both were true; the second is the one that
+   matters, so it belongs in every update.
+
+What we would keep: the long-lived branch in a worktree, the interleaved A/B
+with untouched hold-outs, a differential test for every new in-place path,
+the full gate on every stage, and stopping for a decision at each ADR.
+
 ## Still open
 
 - Enum payload structs (their own stage, approved).
