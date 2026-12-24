@@ -192,6 +192,7 @@ pub(super) fn candidate(bound_types: Vec<Type>) -> InstantiatedCandidate {
         uses_empty_variadic: false,
         result: Type::Unknown,
         identity: CallableSignature {
+            identity_cache: std::cell::OnceCell::new(),
             generic_arity: 0,
             generic_base: 0,
             type_parameter_names: Vec::new(),

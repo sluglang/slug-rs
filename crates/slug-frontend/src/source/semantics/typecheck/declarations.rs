@@ -187,6 +187,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     ] {
         if environment.lookup(name).is_none() {
             let mut binding = SemanticBinding::callable(CallableSignature {
+                identity_cache: std::cell::OnceCell::new(),
                 generic_arity: 0,
                 generic_base: 0,
                 type_parameter_names: Vec::new(),
@@ -205,6 +206,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     // type names its function's type parameters, its caller does.
     if environment.lookup("as").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
+            identity_cache: std::cell::OnceCell::new(),
             generic_arity: 1,
             generic_base: 0,
             type_parameter_names: vec!["T".into()],
@@ -222,6 +224,7 @@ pub(super) fn declare_vm_builtins(environment: &mut Environment) {
     // there rather than flowing on.
     if environment.lookup("cfg").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
+            identity_cache: std::cell::OnceCell::new(),
             generic_arity: 1,
             generic_base: 0,
             type_parameter_names: vec!["T".into()],
@@ -786,6 +789,7 @@ fn declare_error(environment: &mut Environment) {
     };
     if environment.lookup("Error").is_none() {
         let mut binding = SemanticBinding::callable(CallableSignature {
+            identity_cache: std::cell::OnceCell::new(),
             generic_arity: 0,
             generic_base: 0,
             type_parameter_names: Vec::new(),

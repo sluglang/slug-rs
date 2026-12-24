@@ -73,15 +73,28 @@ pub(super) struct CallableSignature {
     /// Each type parameter's bound, a record type it must conform to, or
     /// none; empty when none has one.
     pub(super) bounds: Vec<Option<Type>>,
+    /// What [`Self::identity`] built, kept: it formats every parameter.
+    /// Anything that changes `generic_arity` or `parameters` clears it.
+    pub(super) identity_cache: std::cell::OnceCell<CallableIdentity>,
 }
 
 impl CallableSignature {
+    /// Sets the number of type parameters, which the identity is built from.
+    pub(super) fn set_generic_arity(&mut self, arity: usize) {
+        self.generic_arity = arity;
+        self.identity_cache = std::cell::OnceCell::new();
+    }
+
     pub(super) fn has_same_input(&self, other: &Self) -> bool {
         self.generic_arity == other.generic_arity && self.parameters == other.parameters
     }
 
     pub(super) fn identity(&self) -> CallableIdentity {
-        CallableIdentity::new(format!("{:?}:{:?}", self.generic_arity, self.parameters))
+        self.identity_cache
+            .get_or_init(|| {
+                CallableIdentity::new(format!("{:?}:{:?}", self.generic_arity, self.parameters))
+            })
+            .clone()
     }
 }
 
@@ -1752,6 +1765,7 @@ mod tests {
 
     fn signature(input: Type, result: Type) -> CallableSignature {
         CallableSignature {
+            identity_cache: std::cell::OnceCell::new(),
             generic_arity: 0,
             generic_base: 0,
             type_parameter_names: Vec::new(),

@@ -333,6 +333,7 @@ fn lower_generic_arity_breaks_equivalent_instantiation_ties() {
 #[test]
 fn generic_list_element_inference_preserves_known_result_types() {
     let signature = CallableSignature {
+        identity_cache: std::cell::OnceCell::new(),
         generic_arity: 1,
         generic_base: 0,
         type_parameter_names: Vec::new(),
@@ -510,6 +511,7 @@ fn independent_generic_parameters_do_not_contaminate_each_other() {
 #[test]
 fn explicit_generic_arguments_match_inferred_substitutions() {
     let signature = CallableSignature {
+        identity_cache: std::cell::OnceCell::new(),
         generic_arity: 1,
         generic_base: 0,
         type_parameter_names: Vec::new(),
@@ -629,6 +631,7 @@ fn unresolved_generic_substitutions_remain_unknown_not_any() {
 #[test]
 fn generic_mismatch_diagnostics_include_the_inferred_type() {
     let signature = CallableSignature {
+        identity_cache: std::cell::OnceCell::new(),
         generic_arity: 1,
         generic_base: 0,
         type_parameter_names: Vec::new(),

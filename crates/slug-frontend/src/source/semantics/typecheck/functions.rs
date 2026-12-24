@@ -86,6 +86,7 @@ pub(super) fn function_type(
     inferred_parameters: Option<&HashMap<String, Type>>,
 ) -> Result<CallableSignature, SourceError> {
     Ok(CallableSignature {
+        identity_cache: std::cell::OnceCell::new(),
         generic_arity: type_parameters.len(),
         generic_base: 0,
         type_parameter_names: type_parameters.to_vec(),
@@ -285,7 +286,7 @@ pub(super) fn callable_signature(
         Some(&inferred_parameters),
     )?;
     // The enclosing function's parameters are fixed here, not its own.
-    signature.generic_arity = own.len();
+    signature.set_generic_arity(own.len());
     signature.generic_base = enclosing.len();
     let own_bounds = match &adopted {
         Some(adopted) => adopted.bounds.clone(),
@@ -608,7 +609,7 @@ pub(super) fn check_function_literal(
     )?;
     // The enclosing function's parameters are fixed here, not
     // its own.
-    signature.generic_arity = own_type_parameters.len();
+    signature.set_generic_arity(own_type_parameters.len());
     signature.generic_base = type_parameters.len();
     let own_bounds = match &adopted {
         Some(adopted) => adopted.bounds.clone(),

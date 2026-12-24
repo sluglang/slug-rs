@@ -50,6 +50,7 @@ fn poly_signature(poly: &Type, scope: &[String]) -> Option<CallableSignature> {
         .collect::<Vec<_>>();
     let (result, parameters) = types.split_first()?;
     Some(CallableSignature {
+        identity_cache: std::cell::OnceCell::new(),
         generic_arity: names.0.len(),
         generic_base: scope.len(),
         type_parameter_names: scope.iter().chain(names.0.iter()).cloned().collect(),
