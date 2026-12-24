@@ -402,6 +402,7 @@ pub(crate) mod offsets {
     pub(crate) const RECORD_COMPILED: i32 = offset_of!(CallRecord, compiled) as i32;
     pub(crate) const RECORD_CALLEE_GLOBALS: i32 = offset_of!(CallRecord, callee_globals) as i32;
     pub(crate) const RECORD_CLOSURE: i32 = offset_of!(CallRecord, closure) as i32;
+    pub(crate) const RECORD_IDENTITY: i32 = offset_of!(CallRecord, identity) as i32;
 }
 
 /// What a call site to a module-level name last called, for generated code
@@ -416,6 +417,10 @@ pub(crate) struct CallRecord {
     entry: usize,
     compiled: *const Compiled,
     callee_globals: *const AtomicU64,
+    /// For a record of a call of a value, not a name: the first two words
+    /// of the host's `len` function, the one callee the record is for.
+    /// Zero for a record of a call of a name.
+    identity: [u64; 2],
     /// The callee, which this keeps alive, and its context points to.
     closure: Value,
 }
@@ -731,7 +736,7 @@ const FILLED_ARGUMENTS: usize = 8;
 /// which native code moved from its own slots and moves back. A call to a
 /// module-level name at call site `site` (not [`NO_SITE`]) records the
 /// closure it entered there, when it may, for the site to call directly.
-#[allow(clippy::too_many_arguments)] // Generated code's call.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // Generated code's call.
 pub(crate) extern "C" fn native_call(
     context: *mut Context,
     name: u32,
@@ -764,13 +769,7 @@ pub(crate) extern "C" fn native_call(
             && let Some(compiled) = code.as_any().downcast_ref::<Compiled>()
             && compiled.arity == count as usize
         {
-            let outcome = compiled.enter(
-                context.vm,
-                callee,
-                root,
-                arguments,
-                past_checks != 0,
-            );
+            let outcome = compiled.enter(context.vm, callee, root, arguments, past_checks != 0);
             return match outcome {
                 Ok(value) => {
                     out.write(value);
@@ -823,6 +822,9 @@ pub(crate) extern "C" fn native_call(
             std::ptr::drop_in_place(arguments_slice);
             return match invoked {
                 Ok(value) => {
+                    if site != NO_SITE && !callee.is_null() {
+                        record_length(context, site, &*callee);
+                    }
                     out.write(value);
                     CALL_RETURNED
                 }
@@ -845,7 +847,7 @@ pub(crate) extern "C" fn native_call(
         // it calls the code with its own arguments.
         let mut full = [const { std::mem::MaybeUninit::<Value>::uninit() }; FILLED_ARGUMENTS];
         let arguments = if count == compiled.arity {
-            if site != NO_SITE {
+            if site != NO_SITE && callee.is_null() {
                 record_call(context, name, site, &closure, compiled);
             }
             arguments
@@ -922,10 +924,69 @@ unsafe fn record_call(
             entry: compiled.entry,
             compiled,
             callee_globals: Vm::native_globals_version(closure),
+            identity: [0; 2],
             closure: closure.clone(),
         });
         caller.sites[site as usize].store(&raw mut *record, Ordering::Release);
         records.push(record);
+    }
+}
+
+/// Records `callee`, the value a call site of one argument called, as what
+/// the site calls inline, when it is the host's builtin `len`: generated
+/// code then compares the callee's first two words with the record's and
+/// takes the length itself.
+///
+/// # Safety
+///
+/// `context` must be a running activation's, with a site `site`.
+unsafe fn record_length(context: &Context, site: u32, callee: &Value) {
+    let Value::Native(function) = callee else {
+        return;
+    };
+    if function.module_name() != "slug.builtin" || function.name() != "len" {
+        return;
+    }
+    // SAFETY: as the caller promises; a `Value` is at least two words, the
+    // first its tag, and a `Native`'s second the function's pointer.
+    unsafe {
+        let owner = &*context.compiled;
+        let slot = &owner.sites[site as usize];
+        if !slot.load(Ordering::Acquire).is_null() {
+            return;
+        }
+        let words = std::ptr::from_ref(callee).cast::<u64>();
+        let mut records = owner.records.lock().unwrap_or_else(PoisonError::into_inner);
+        if records.len() >= MAX_RECORDS {
+            return;
+        }
+        let mut record = Box::new(CallRecord {
+            globals: std::ptr::null(),
+            version: 0,
+            entry: 0,
+            compiled: std::ptr::null(),
+            callee_globals: std::ptr::null(),
+            identity: [words.read(), words.add(1).read()],
+            closure: callee.clone(),
+        });
+        slot.store(&raw mut *record, Ordering::Release);
+        records.push(record);
+    }
+}
+
+/// Writes the length `len` gives the value at `argument` to `out`, and
+/// drops the argument: `0`. For a value `len` does not take, as one the
+/// interpreter reports, `1`, with the argument still there.
+pub(crate) extern "C" fn native_length(argument: *mut Value, out: *mut Value) -> u32 {
+    // SAFETY: generated code passes an initialized argument it gives up
+    // and a slot holding no value that needs dropping.
+    unsafe {
+        let Some(length) = Vm::native_length(&*argument) else {
+            return 1;
+        };
+        std::ptr::drop_in_place(argument);
+        out.write(Value::Int(length));
+        0
     }
 }
 

@@ -347,6 +347,32 @@ fn compiled_simple_patterns_match_the_interpreter() {
 }
 
 #[test]
+fn compiled_calls_of_a_value_match_the_interpreter() {
+    // A site that calls `len`, then another function, then `len` again; a
+    // closure held as a value, with and without captures; a native; the
+    // lengths of a string, bytes, a list and a map.
+    let trace = same_with_and_without_native_code(
+        "value_calls",
+        "type Sized = bytes|list<any|nil>|map<any, any|nil>|str\n\
+         val apply = fn(f:fn(Sized):num, xs:Sized):num { f(xs) }\n\
+         val applyText = apply\n\
+         val offset = fn(by:num):fn(Sized):num { fn(xs:Sized):num { len(xs) + by } }\n\
+         val lengths = fn():list<any|nil> {\n\
+             val fixed = fn(xs:Sized):num { 99 }\n\
+             val plus = offset(5)\n\
+             [apply(len, [1, 2, 3]), apply(fixed, [1]), apply(len, [1]), apply(plus, [1, 2]),\n\
+              apply(len, []), applyText(len, \"h\u{e9}llo\"), applyText(len, \"\"), len({a: 1, b: 2})]\n\
+         }\n\
+         val main = fn() {\n\
+             val go = fn(i:num) { if (i < 40) { lengths(); go(i + 1) } }\n\
+             go(0)\n\
+             println(lengths())\n\
+         }\n",
+    );
+    assert!(trace.matches("native: compiled").count() >= 2, "{trace}");
+}
+
+#[test]
 fn compiled_closures_and_captured_locals_match_the_interpreter() {
     // Closures capturing locals, parameters, and captures; a captured
     // `var` changed before and after the capture, through the closure and

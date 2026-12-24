@@ -1500,6 +1500,23 @@ impl Vm {
         chunk.native.tick(&closure.program, closure.chunk)
     }
 
+    /// The length `len` gives `value`, as the host's builtin does: the
+    /// characters of a string, the bytes of a byte string, the elements of
+    /// a list or map. `None` for anything else.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_length(value: &Value) -> Option<i64> {
+        let length = match value {
+            Value::Str(text) => text.char_len(),
+            Value::Bytes(bytes) => crate::collections::BytesView::new(bytes).as_slice().len(),
+            Value::List(values) => values.len(),
+            Value::Map(entries) => entries.view().len(),
+            _ => return None,
+        };
+        i64::try_from(length).ok()
+    }
+
     /// The default of parameter `slot` of `closure`, a closure
     /// [`Vm::native_entry`] entered for a call that left it out.
     #[cfg(feature = "native-hooks")]

@@ -268,7 +268,14 @@ pub(crate) fn compile(jit: &Jit, function: &Function, dump: bool) -> Result<Comp
             .blocks
             .iter()
             .flat_map(|block| &block.insts)
-            .filter(|inst| matches!(inst.op, Op::CallGlobalPooled { .. }))
+            .filter(|inst| {
+                matches!(
+                    inst.op,
+                    Op::CallGlobalPooled { .. }
+                        | Op::CallPositional(1)
+                        | Op::CallPositionalProven(1)
+                )
+            })
             .count()
             // A numeric kernel's versions make the same calls.
             * (1 + numeric::MAX_VERSIONS),
@@ -331,6 +338,8 @@ struct Runtime {
     /// `(context, value, out) -> status`: `Negate` and `Not`.
     unary: cranelift_codegen::ir::SigRef,
     index: cranelift_codegen::ir::SigRef,
+    /// `(argument, out) -> status`: `native_length`.
+    length: cranelift_codegen::ir::SigRef,
     /// `(value, literal) -> equal`: `native_str_equals`.
     str_equals: cranelift_codegen::ir::SigRef,
     /// `(context, name) -> address`: `native_global_address`.
@@ -392,6 +401,7 @@ impl Runtime {
             unary: signature(&[pointer, pointer, pointer], &[types::I32]),
             global_address: signature(&[pointer, types::I32], &[pointer]),
             str_equals: signature(&[pointer, pointer], &[types::I32]),
+            length: signature(&[pointer, pointer], &[types::I32]),
             index: signature(
                 &[
                     pointer,
@@ -2174,6 +2184,7 @@ impl<'a> Lowering<'a> {
 
     /// Lowers a call of `count` arguments; a `proven` one, whose arguments
     /// pass the callee's entry checks, may enter past them.
+    #[allow(clippy::too_many_lines)] // One call: operands, fast paths, the runtime call.
     fn lower_call(
         &mut self,
         inst: &Inst,
@@ -2194,7 +2205,14 @@ impl<'a> Lowering<'a> {
             }
             Callee::Value => {
                 let slot = self.slot(inst.args[0].index());
-                (0, None, self.address(slot))
+                // A call of one argument may be `len`, which its site
+                // learns.
+                let site = (count == 1).then(|| {
+                    let site = self.next_site;
+                    self.next_site += 1;
+                    site
+                });
+                (0, site, self.address(slot))
             }
         };
         let base = self.function.values.len() + self.function.arity + 1;
@@ -2218,7 +2236,13 @@ impl<'a> Lowering<'a> {
         let done = self.builder.create_block();
         if let Some(site) = site {
             let slow = self.builder.create_block();
-            self.direct_call(site, (arguments, count, proven), inst, (slow, done, after));
+            if below == 0 {
+                self.direct_call(site, (arguments, count, proven), inst, (slow, done, after));
+            } else {
+                let result = self.slot(inst.results[0].index());
+                let result = self.address(result);
+                self.length_call(site, (callee, arguments, result), (slow, done));
+            }
             self.builder.switch_to_block(slow);
         }
         #[expect(clippy::cast_possible_wrap, reason = "a bit mask")]
@@ -2281,6 +2305,53 @@ impl<'a> Lowering<'a> {
         }
         self.builder.switch_to_block(done);
         Ok(())
+    }
+
+    /// A call of one argument at `site` of a value that is the `len` the
+    /// site recorded, taking the length with no call of the interpreter's;
+    /// anything else continues at `slow`.
+    fn length_call(
+        &mut self,
+        site: usize,
+        (callee, arguments, result): (CodeValue, CodeValue, CodeValue),
+        (slow, done): (CodeBlock, CodeBlock),
+    ) {
+        let pointer = self.pointer;
+        let flags = MemFlags::trusted();
+        let address = self.sites + site * size_of::<usize>();
+        let address = self
+            .builder
+            .ins()
+            .iconst(pointer, i64::try_from(address).expect("address fits"));
+        let record = self.builder.ins().atomic_load(pointer, flags, address);
+        let check = |lowering: &mut Self, failed: CodeValue| {
+            let next = lowering.builder.create_block();
+            lowering.builder.ins().brif(failed, slow, &[], next, &[]);
+            lowering.builder.switch_to_block(next);
+        };
+        let none = self.builder.ins().icmp_imm(IntCC::Equal, record, 0);
+        check(self, none);
+        for word in 0..2 {
+            let held = self.builder.ins().load(types::I64, flags, callee, word * 8);
+            let recorded = self.builder.ins().load(
+                types::I64,
+                flags,
+                record,
+                offsets::RECORD_IDENTITY + word * 8,
+            );
+            let other = self.builder.ins().icmp(IntCC::NotEqual, held, recorded);
+            check(self, other);
+        }
+        let status = self.call(
+            self.runtime.length,
+            runtime::native_length as *const () as usize,
+            &[arguments, result],
+        )[0];
+        let failed = self.builder.ins().icmp_imm(IntCC::NotEqual, status, 0);
+        let next = self.builder.create_block();
+        self.builder.ins().brif(failed, slow, &[], next, &[]);
+        self.builder.switch_to_block(next);
+        self.builder.ins().jump(done, &[]);
     }
 
     /// Call site `site`'s record, continuing past checks that it still
