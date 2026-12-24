@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A native clutch library is no longer closed once opened, including one that
+  is rejected as it loads, so after rebuilding a library, restart a running
+  REPL or server.
 - A `fork` in a declaration's tag argument or an enum payload case's default,
   at module top level, is now a compile error, `fork_during_initialization`, as
   elsewhere in module initialization. It was accepted and failed when run.

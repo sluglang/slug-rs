@@ -328,9 +328,9 @@ safe functions with preconditions, such as `copy_bytes` and the runtime's
 
 Candidates, neither prototyped:
 
-1. **Never unload native libraries.** Where threads are on, a module's natives
-   become immortal when it initializes, so as read (not checked at run time) a
-   declared library is already never unloaded. Deciding so would remove the
+1. **Never unload native libraries** (tried: experiment 10). Where threads are
+   on, a module's natives become immortal when it initializes, so a library in
+   use mostly stays loaded already. Deciding so would remove the
    close calls on both platforms, the lease, the list of libraries kept for
    foreign workers and perhaps the `owner` argument. It reverses part of
    [Deterministic native clutch shutdown](../decisions/2026-09-07-deterministic-native-clutch-shutdown.md).
@@ -354,7 +354,36 @@ tests pass; the 4 allocations Miri reports as leaked are what three tests make
 immortal on purpose. A run of all `slug-vm` unit tests printed no result in ten
 minutes and was stopped. A Miri job limited to `sync` would be cheap (42 s).
 
-## Language changes that would simplify the implementation
+### 10. Native libraries are never closed (kept, pending the decision)
+
+Closes were logged in `tests/typed_native.rs`, the only tests that closed any.
+A close here is the last lease dropping; `dlopen` counts, so it need not unmap.
+
+| Build | Opens | Closes | Where the closes came from |
+|---|---|---|---|
+| with threads | 26 | 7 or 8 | 7 from rejected clutches; once, not reproduced, one after a successful test |
+| without | 26 | 17 | rejected clutches and ordinary VM teardown |
+
+So experiment 9 overstated it: a rejected clutch's library was closed, and a
+build without threads closed libraries routinely.
+
+Now no path closes one. Two commits: the loader (close calls, the shared lease,
+the list kept for foreign workers), then the adapter's `owner` argument, which
+had nothing left to keep alive. The second changes a public signature of
+`slug-native-adapter` and its generated code, and can be dropped on its own.
+What no longer has to be understood: when a library may safely close, why
+producer libraries differ, and what order teardown must take for that. Net 32
+fewer lines of code. `unsafe` in the desktop loader fell from 33 to 26; the
+adapter's count is unchanged. The adapter's state is still declared thread-safe by an `unsafe` call,
+since its `Rc` and `OnceCell` fields remain.
+
+Cost: a rebuilt library may not be picked up by a process that loaded the old
+one, even after rejecting it, so a REPL or server needs a restart. On macOS a
+library replaced by a new file at the same path was picked up (tried with a
+small C program). Linux and Windows were not tried; Linux is expected to return
+the old one, and Windows to refuse to replace the file.
+
+
 
 Added to the brief on 2026-12-24: record where a small language change would
 remove a lot of code. These are options for a decision, not work the spike
