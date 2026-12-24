@@ -1553,14 +1553,14 @@ impl<'a> Lowering<'a> {
         let layout = runtime::shaped_layout()
             .filter(|_| source == SOURCE_VALUE && collection.is_some() || source == SOURCE_GLOBAL);
         let done = self.builder.create_block();
-        let slow = self.builder.create_block();
+        let general = self.builder.create_block();
         if let Some(shaped) = layout {
-            self.read_in_place(shaped, source, operand, collection, &sites, result, slow);
+            self.read_in_place(shaped, source, operand, collection, &sites, result, general);
             self.builder.ins().jump(done, &[]);
-            self.builder.switch_to_block(slow);
+            self.builder.switch_to_block(general);
         } else {
-            self.builder.ins().jump(slow, &[]);
-            self.builder.switch_to_block(slow);
+            self.builder.ins().jump(general, &[]);
+            self.builder.switch_to_block(general);
         }
         let count = self
             .builder
@@ -1600,7 +1600,7 @@ impl<'a> Lowering<'a> {
         self.builder.switch_to_block(done);
     }
 
-    /// The fast path of [`Self::emit_chain`]: branches to `slow` where a
+    /// The fast path of [`Self::emit_chain`]: branches to `general` where a
     /// map on the way is not shaped, the hint does not name the key, or the
     /// value read is not one it may copy; else leaves the value in
     /// `result`.
@@ -1613,7 +1613,7 @@ impl<'a> Lowering<'a> {
         collection: Option<ValueId>,
         sites: &[(usize, usize)],
         result: Place,
-        slow: CodeBlock,
+        general: CodeBlock,
     ) {
         let trusted = MemFlags::trusted();
         let mut current = if source == SOURCE_GLOBAL {
@@ -1623,7 +1623,7 @@ impl<'a> Lowering<'a> {
                 runtime::native_global_address as *const () as usize,
                 &[self.context, name],
             )[0];
-            self.branch_unless(address, slow);
+            self.branch_unless(address, general);
             address
         } else {
             let slot = self.slot(collection.expect("a value collection").index());
@@ -1636,7 +1636,7 @@ impl<'a> Lowering<'a> {
                 .builder
                 .ins()
                 .icmp_imm(IntCC::Equal, tag, shaped.map_tag);
-            self.branch_unless(is_map, slow);
+            self.branch_unless(is_map, general);
             let storage = self.load_payload(place, self.pointer);
             let kind =
                 self.builder
@@ -1646,7 +1646,7 @@ impl<'a> Lowering<'a> {
                 .builder
                 .ins()
                 .icmp_imm(IntCC::Equal, kind, runtime::SHAPED_TAG);
-            self.branch_unless(is_shaped, slow);
+            self.branch_unless(is_shaped, general);
             let values =
                 self.builder
                     .ins()
@@ -1676,7 +1676,7 @@ impl<'a> Lowering<'a> {
                 .builder
                 .ins()
                 .icmp(IntCC::UnsignedLessThan, guess, length);
-            self.branch_unless(in_range, slow);
+            self.branch_unless(in_range, general);
             let size = self.builder.ins().imul_imm(guess, i64::from(layout::SIZE));
             let key_at = self.builder.ins().iadd(keys, size);
             let found = self
@@ -1690,7 +1690,7 @@ impl<'a> Lowering<'a> {
                 found,
                 i64::try_from(wanted).expect("an address fits"),
             );
-            self.branch_unless(same, slow);
+            self.branch_unless(same, general);
             current = self.builder.ins().iadd(values, size);
         }
         // A value with a kind, which is not a binding to resolve.
@@ -1700,7 +1700,7 @@ impl<'a> Lowering<'a> {
             .builder
             .ins()
             .icmp_imm(IntCC::UnsignedLessThan, tag, 64);
-        self.branch_unless(small, slow);
+        self.branch_unless(small, general);
         let bit = self.builder.ins().iconst(types::I64, 1);
         let bit = self.builder.ins().ishl(bit, tag);
         let mask = self.builder.ins().iconst(
@@ -1708,15 +1708,15 @@ impl<'a> Lowering<'a> {
             i64::from_ne_bytes(shaped.readable.to_ne_bytes()),
         );
         let allowed = self.builder.ins().band(bit, mask);
-        self.branch_unless(allowed, slow);
+        self.branch_unless(allowed, general);
         self.clone_into(place, result);
     }
 
-    /// Continues where `condition` is nonzero, and goes to `slow` where it
+    /// Continues where `condition` is nonzero, and goes to `general` where it
     /// is not.
-    fn branch_unless(&mut self, condition: CodeValue, slow: CodeBlock) {
+    fn branch_unless(&mut self, condition: CodeValue, general: CodeBlock) {
         let next = self.builder.create_block();
-        self.builder.ins().brif(condition, next, &[], slow, &[]);
+        self.builder.ins().brif(condition, next, &[], general, &[]);
         self.builder.switch_to_block(next);
     }
 
