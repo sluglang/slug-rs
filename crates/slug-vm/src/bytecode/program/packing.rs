@@ -1,7 +1,7 @@
 //! Packing instructions to the compact form chunks store, and unpacking
-//! them back to `Instruction`s and `Chunk`s.
+//! them back to `Instruction`s.
 
-use super::super::chunk::{Chunk, CompiledChunk, PackedInstruction, PackedOpcode};
+use super::super::chunk::{CompiledChunk, PackedInstruction, PackedOpcode};
 use super::super::liveness::MOVE_LOCAL_OPERAND;
 use super::super::metadata::{
     CallArgumentsId, CaptureListId, GlobalNameId, InterpolationId, ListSpreadId, MatchPatternId,
@@ -9,7 +9,6 @@ use super::super::metadata::{
 };
 use super::super::op::{BinaryOperator, DeferMode, GlobalUpdate, Instruction, Op, ReadSource};
 use super::Program;
-use crate::platform::HashMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -433,24 +432,9 @@ impl Program {
         })
     }
 
-    pub(super) fn unpack_chunk(chunk: &CompiledChunk) -> Result<Chunk, String> {
-        Ok(Chunk {
-            name: chunk.name.clone(),
-            arity: chunk.arity,
-            parameters: chunk.parameters.clone(),
-            callable_identity: chunk.callable_identity,
-            locals: chunk.locals,
-            constants: chunk.constants.clone(),
-            code: chunk
-                .code
-                .iter()
-                .map(Self::unpack_instruction)
-                .collect::<Result<_, _>>()?,
-            captures: chunk.captures.clone(),
-            recur_entry: (chunk.recur_entry != 0).then_some(chunk.recur_entry),
-            spans: Vec::new(),
-            span_ids: HashMap::new(),
-        })
+    /// A chunk's instructions as the source builder wrote them.
+    pub(super) fn unpack_code(chunk: &CompiledChunk) -> Result<Vec<Instruction>, String> {
+        chunk.code.iter().map(Self::unpack_instruction).collect()
     }
 }
 

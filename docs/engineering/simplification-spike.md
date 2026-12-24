@@ -509,6 +509,16 @@ would need exceptions for `CallPositionalProven`, the two `ReadIndex` forms,
 the moved-local flag and `ConstantBinary`'s unused operand, trading two plain
 matches for a private macro language.
 
+### 15. Verification reads compiled chunks (kept)
+
+Candidate 4. Verification and the native tier's view rebuilt a whole `Chunk`
+for each compiled one, copying its name, parameters, constants and captures,
+only to read them. They now read the compiled chunk and unpack its
+instructions alone, so `unpack_chunk` is gone, and with it the only place a
+`Chunk` was made from anything but a compiler or a hand. Running a `.cslug`
+of four library modules retires about 2% fewer instructions (132.3M to
+129.9M, median of five). Compiled output is unchanged.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would

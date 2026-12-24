@@ -3,13 +3,13 @@
 //! stack's height along every path; and the verified view the native tier
 //! reads.
 
-use super::super::chunk::Chunk;
+use super::super::chunk::CompiledChunk;
 #[cfg(feature = "native-hooks")]
 use super::super::metadata::SpanId;
 use super::super::metadata::{
     Capture, Constant, MatchMapKey, MatchPattern, MatchRest, MatchType, SelectCase,
 };
-use super::super::op::{Op, ReadSource};
+use super::super::op::{Instruction, Op, ReadSource};
 use super::Program;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -74,31 +74,31 @@ impl Program {
         {
             return Err("program entrypoint references missing callable identity".into());
         }
-        for (chunk_index, compiled) in self.chunks.iter().enumerate() {
-            if compiled
+        for (chunk_index, chunk) in self.chunks.iter().enumerate() {
+            if chunk
                 .callable_identity
                 .is_some_and(|identity| self.callable_identity(identity).is_none())
             {
                 return Err(format!(
                     "function `{}` references missing callable identity",
-                    compiled.name
+                    chunk.name
                 ));
             }
-            if let Some(error) = compiled.invalid_instructions.values().next() {
+            if let Some(error) = chunk.invalid_instructions.values().next() {
                 return Err(error.clone());
             }
-            if let Some(span) = compiled.code.iter().find_map(|instruction| {
+            if let Some(span) = chunk.code.iter().find_map(|instruction| {
                 instruction
                     .span
                     .filter(|span| span.index() >= self.spans.len())
             }) {
                 return Err(format!(
                     "function `{}` references missing source span {}",
-                    compiled.name,
+                    chunk.name,
                     span.index()
                 ));
             }
-            let chunk = Self::unpack_chunk(compiled)?;
+            let code = Self::unpack_code(chunk)?;
             if chunk.locals < chunk.arity {
                 return Err(format!(
                     "function `{}` has {} local slots for {} parameters",
@@ -123,7 +123,7 @@ impl Program {
                     ));
                 }
             }
-            for (instruction_index, instruction) in chunk.code.iter().enumerate() {
+            for (instruction_index, instruction) in code.iter().enumerate() {
                 if let Some(span) = instruction.span
                     && self.span(span).is_none()
                 {
@@ -133,7 +133,7 @@ impl Program {
                         span.index()
                     ));
                 }
-                self.validate_op(chunk_index, instruction_index, &chunk, &instruction.op)?;
+                self.validate_op(instruction_index, chunk, &instruction.op)?;
             }
             let initial_stack = if chunk_index == entry {
                 0
@@ -143,7 +143,7 @@ impl Program {
                     .checked_add(1)
                     .ok_or_else(|| format!("function `{}` has too many parameters", chunk.name))?
             };
-            self.validate_stack(&chunk, initial_stack)?;
+            self.validate_stack(chunk, &code, initial_stack)?;
         }
         Ok(())
     }
@@ -151,9 +151,8 @@ impl Program {
     #[allow(clippy::too_many_lines)]
     pub(super) fn validate_op(
         &self,
-        _chunk_index: usize,
         instruction_index: usize,
-        chunk: &Chunk,
+        chunk: &CompiledChunk,
         op: &Op,
     ) -> Result<(), String> {
         let location = || format!("function `{}` instruction {instruction_index}", chunk.name);
@@ -546,11 +545,17 @@ impl Program {
         })
     }
 
-    pub(super) fn validate_stack(&self, chunk: &Chunk, initial_stack: usize) -> Result<(), String> {
-        let states = self.stack_states(chunk, initial_stack)?;
+    pub(super) fn validate_stack(
+        &self,
+        chunk: &CompiledChunk,
+        code: &[Instruction],
+        initial_stack: usize,
+    ) -> Result<(), String> {
+        let states = self.stack_states(chunk, code, initial_stack)?;
         // A `recur` re-enters there with the stack as at the first
         // instruction and the frame's own scope.
-        if let Some(entry) = chunk.recur_entry
+        let entry = chunk.recur_entry;
+        if entry != 0
             && !states.get(entry).is_some_and(|state| {
                 state.is_some_and(|state| state.height == initial_stack && state.scope_depth == 0)
             })
@@ -567,10 +572,11 @@ impl Program {
     /// instruction no path reaches.
     pub(super) fn stack_states(
         &self,
-        chunk: &Chunk,
+        chunk: &CompiledChunk,
+        code: &[Instruction],
         initial_stack: usize,
     ) -> Result<Vec<Option<VerificationState>>, String> {
-        if chunk.code.is_empty() {
+        if code.is_empty() {
             return Err(format!(
                 "function `{}` falls through without Return",
                 chunk.name
@@ -580,9 +586,9 @@ impl Program {
             height: initial_stack,
             scope_depth: 0,
         };
-        let mut states = vec![None; chunk.code.len()];
+        let mut states = vec![None; code.len()];
         states[0] = Some(entry);
-        for (index, instruction) in chunk.code.iter().enumerate() {
+        for (index, instruction) in code.iter().enumerate() {
             let Some(state) = states[index] else {
                 continue;
             };
@@ -614,7 +620,7 @@ impl Program {
                 })?,
                 _ => state.scope_depth,
             };
-            let next = (index + 1 < chunk.code.len()).then_some((index + 1, height));
+            let next = (index + 1 < code.len()).then_some((index + 1, height));
             // `recur` restarts at instruction 0 with the entry state, which
             // that instruction already has.
             let Some(successors) = Self::successors(&instruction.op, height, remaining, next)
@@ -675,14 +681,13 @@ impl Program {
         let compiled = self
             .chunk(index)
             .ok_or_else(|| format!("missing function chunk {index}"))?;
-        let chunk = Self::unpack_chunk(compiled)?;
-        let initial_height = chunk
+        let code = Self::unpack_code(compiled)?;
+        let initial_height = compiled
             .arity
             .checked_add(1)
-            .ok_or_else(|| format!("function `{}` has too many parameters", chunk.name))?;
-        let states = self.stack_states(&chunk, initial_height)?;
-        let instructions = chunk
-            .code
+            .ok_or_else(|| format!("function `{}` has too many parameters", compiled.name))?;
+        let states = self.stack_states(compiled, &code, initial_height)?;
+        let instructions = code
             .into_iter()
             .zip(states)
             .enumerate()
@@ -711,13 +716,13 @@ impl Program {
             })
             .collect();
         Ok(VerifiedChunk {
-            name: chunk.name,
-            arity: chunk.arity,
-            locals: chunk.locals,
+            name: compiled.name.clone(),
+            arity: compiled.arity,
+            locals: compiled.locals,
             initial_height,
             exact_positional: compiled.binds_full_positional_calls,
-            recur_entry: chunk.recur_entry,
-            constants: chunk.constants,
+            recur_entry: (compiled.recur_entry != 0).then_some(compiled.recur_entry),
+            constants: compiled.constants.clone(),
             instructions,
         })
     }
