@@ -1427,7 +1427,7 @@ impl<'a> Lowering<'a> {
         let matched = if let Some(items) =
             self.parameter_items(inst, pattern, kind, &operands, subjects.as_ref())
         {
-            self.lower_parameter_match(inst, &items, pattern, operands, subjects)
+            Some(self.lower_parameter_match(inst, &items, pattern, operands, subjects))
         } else if let Some(simple) =
             self.simple_match(inst, pattern, kind, &operands, subjects.as_ref())
         {
@@ -1529,7 +1529,7 @@ impl<'a> Lowering<'a> {
         pattern: slug_vm::MatchPatternId,
         operands: Vec<u32>,
         subjects: Option<Vec<u32>>,
-    ) -> Option<CodeValue> {
+    ) -> CodeValue {
         use slug_vm::NativeParameterItem as Item;
         let merge = self.builder.create_block();
         self.builder.append_block_param(merge, types::I8);
@@ -1612,7 +1612,7 @@ impl<'a> Lowering<'a> {
             .expect("a parameter match gives whether it matched");
         self.builder.ins().jump(merge, &[matched]);
         self.builder.switch_to_block(merge);
-        Some(self.builder.block_params(merge)[0])
+        self.builder.block_params(merge)[0]
     }
 
     /// What `pattern` of `inst` tests when native code does it with no
