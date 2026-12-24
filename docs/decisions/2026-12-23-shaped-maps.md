@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed on 2026-12-23, for review. Nothing is implemented. It is the first
-step of the typed pipeline in `perf/vm-2x`, and is gated: if stage 3 fails
+Accepted on 2026-12-23, and stages 1 and 2 are implemented on `perf/vm-2x`
+(see the corrections at the end). It is the first step of the typed pipeline in `perf/vm-2x`, and is gated: if stage 3 fails
 its gate, stages 1 and 2 are dropped with it. It changes no language
 semantics and no source syntax.
 
@@ -59,11 +59,15 @@ Keep `Value::Map` as the one map value, and give its storage two forms.
 
 A shaped map and a hashed map with the same entries are the same map to the
 language: equal, the same under `keys`, `values`, `entries`, JSON, `+`, `-`,
-patterns, and `as`. The comment on `Map` already says order is a storage
-detail and is never observable, so a shape needs no insertion order.
-Shapes are interned in a table owned by the program, so two maps built the
-same way share a shape and a shape comparison is a pointer comparison. A
-shape with more keys than a set limit (64) is not made; the map is hashed.
+patterns, and `as`. **A shape keeps insertion order.** The first draft said
+order is never observable, from a comment on `Map`; that was wrong, since
+`println({b: 1, a: 2})` prints in insertion order. A shape is therefore the
+list of keys in the order a literal wrote them, two literals with the same
+keys in another order have different shapes, and shapes are not canonical.
+Shapes are built at load time, one per record literal, in the program's
+`field_shapes`, and share their key strings with the program's string
+constants so a key test is a pointer comparison. A shape with more than 32
+keys is not made; the map is hashed.
 
 This keeps the representation the language sees, and the `Value` at 24
 bytes. It removes per-record key storage and the index, and the layout for
@@ -117,15 +121,25 @@ Each stage is gated and lands on `perf/vm-2x` as its own commit.
 - Risk: stage 1 is a large change that pays nothing by itself. It is the
   bet.
 
-## Open decisions
+## Decisions (user, 2026-12-23)
 
-1. Whether to fold enum payload structs into shaped maps now, since both
-   would then use shapes, or later. The record on struct removal left them
-   as they are on purpose.
-2. Whether the shape limit (64 keys) and the transition table should be
-   fixed in this record or tuned in stage 1.
-3. Whether a shape is allowed to be created at run time (a literal with
-   constant keys seen first at run time) or only from the program's
-   literals at load time. Load time is simpler and makes the table
-   immutable; run time covers values built by host code and by `+` with
-   computed constant keys.
+1. Enum payload structs are folded into shapes as their own later stage,
+   after plain records. They are nominal and schema-checked and are not
+   equal to maps, so this is not mechanical.
+2. The shape limit was left to the implementer: 32.
+3. Shapes are created at load time. Creation at run time (values built by
+   host code, `+` with computed keys) is a fast follow.
+
+## Corrections made in implementation
+
+- Shapes keep insertion order (above); the interned, sorted shape and the
+  transition table of the first draft were not built. `+` and `-` on a
+  shaped map replace values in place when the keys are present and
+  otherwise fall back to hashed.
+- Stage 2 reads a field in generated code with a guard per hop (map tag,
+  shaped form, key identity at the site's hint), probing the layout of
+  Rust's `Vec` and `Code` at startup rather than assuming it, and falling
+  back to the runtime read on any miss.
+- Measured: stage 1 0.866x on the `look` kernel; stage 2 0.71x (1.41x),
+  against a gate of 1.25x. PGO against the whole set: stage 1 0.99x tuned,
+  0.96x hold-out; stage 2 1.01x tuned, 0.94x hold-out.
