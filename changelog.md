@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- A native clutch library is no longer closed once opened, including one that
-  is rejected as it loads, so after rebuilding a library, restart a running
-  REPL or server.
+- A native clutch library is never closed, now including one rejected as it
+  loads. A process that opened a library may not see a rebuilt one until it is
+  restarted, as was already so for most libraries in use.
 - A `fork` in a declaration's tag argument or an enum payload case's default,
   at module top level, is now a compile error, `fork_during_initialization`, as
   elsewhere in module initialization. It was accepted and failed when run.

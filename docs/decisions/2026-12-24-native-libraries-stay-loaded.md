@@ -26,5 +26,5 @@ cleanup hooks run, and a function called afterwards fails with
 ## Consequences
 
 - Code and addresses taken from a library stay valid for the process's life.
-- A process that loaded a library may not see a rebuilt one; restart it.
+- A process that opened a library may not see a rebuilt one; restart it.
 - A host that loads many different libraries in one process keeps them all.

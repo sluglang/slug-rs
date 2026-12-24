@@ -241,7 +241,6 @@ fn typed_clutch_loads_after_a_rejected_library_in_the_same_process() {
 
 #[test]
 fn typed_clutch_checks_foreign_declarations_against_bindings() {
-    let directory = TemporaryDirectory::new();
     for (module, expected) in [
         (
             MODULE.replace("fn(left:num, right:num):num", "fn(left:str, right:num):num"),
@@ -271,6 +270,8 @@ fn typed_clutch_checks_foreign_declarations_against_bindings() {
             "foreign `fixture.files.extra` has no native binding in the clutch manifest",
         ),
     ] {
+        // A directory each: a loaded library cannot be rewritten on Windows.
+        let directory = TemporaryDirectory::new();
         let repository = typed_clutch(&directory, &module, &MANIFEST, &MANIFEST);
         let error = run(&directory, repository, "nil").expect_err(expected);
         assert!(error.contains(expected), "{error}");

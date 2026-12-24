@@ -356,8 +356,9 @@ minutes and was stopped. A Miri job limited to `sync` would be cheap (42 s).
 
 ### 10. Native libraries are never closed (kept, pending the decision)
 
-Closes were logged in `tests/typed_native.rs`, the only tests that closed any.
-A close here is the last lease dropping; `dlopen` counts, so it need not unmap.
+Closes were logged in the four native CLI suites and the desktop loader's
+unit tests; only `tests/typed_native.rs` closed any. A close here is the last
+lease dropping; `dlopen` counts, so it need not unmap.
 
 | Build | Opens | Closes | Where the closes came from |
 |---|---|---|---|
@@ -371,19 +372,25 @@ Now no path closes one. Two commits: the loader (close calls, the shared lease,
 the list kept for foreign workers), then the adapter's `owner` argument, which
 had nothing left to keep alive. The second changes a public signature of
 `slug-native-adapter` and its generated code, and can be dropped on its own.
+
 What no longer has to be understood: when a library may safely close, why
-producer libraries differ, and what order teardown must take for that. The loader
-and adapter sources are about 70 lines smaller. `unsafe` in the desktop loader fell from 33 to 26; the
-adapter's count is unchanged. The adapter's state is still declared thread-safe by an `unsafe` call,
-since its `Rc` and `OnceCell` fields remain.
+producer libraries differ, and what order teardown must take for that. The
+loader and adapter sources are about 70 lines smaller, and `unsafe` in the
+desktop loader fell from 33 to 26 (the adapter's count is unchanged). The
+adapter's state is still declared thread-safe by an `unsafe` call, since its
+`Rc` and `OnceCell` fields remain.
 
-Cost: a rebuilt library may not be picked up by a process that loaded the old
-one, even after rejecting it, so a REPL or server needs a restart. On macOS a
-library replaced by a new file at the same path was picked up (tried with a
-small C program). Linux and Windows were not tried; Linux is expected to return
-the old one, and Windows to refuse to replace the file.
+Cost: a process may not see a library rebuilt at the same path after opening
+it. That was already so for most libraries with threads on; it is new for
+rejected ones, and for builds without threads. It costs no retry in the REPL:
+an import that failed on a bad library failed the same way after the library
+was repaired, both before and after this change. On macOS a library replaced
+by a new file was picked up even with the old one open (a small C program).
+Linux and Windows were not tried; Linux is expected to return the old one, and
+Windows to refuse to replace the file, which is why one test now stages each
+clutch in its own directory.
 
-
+## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
 remove a lot of code. These are options for a decision, not work the spike
