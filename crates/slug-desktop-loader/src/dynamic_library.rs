@@ -1,22 +1,16 @@
-//! Platform dynamic-library ownership for native clutches: open a library,
-//! look up its symbols, and close it with the final lease.
+//! Platform dynamic libraries for native clutches: open a library and look up
+//! its symbols. A library is never closed, so its code and the addresses taken
+//! from it stay valid for the rest of the process.
 
 use std::{
     error::Error,
     ffi::{CStr, c_char, c_void},
     fmt,
     path::Path,
-    sync::{Arc, LazyLock, Mutex},
 };
 
 #[cfg(unix)]
 use std::ffi::CString;
-
-// A C worker that received a producer may still be returning through library
-// code after its last send, and no callback reports when it has finished, so
-// such a library stays loaded for the process lifetime.
-static FOREIGN_WORKER_LIBRARIES: LazyLock<Mutex<Vec<Arc<LoadedLibrary>>>> =
-    LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// A native library that cannot be loaded or lacks a symbol.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,12 +35,6 @@ impl fmt::Display for NativeLibraryError {
 impl Error for NativeLibraryError {}
 
 pub(crate) struct LoadedLibrary(*mut c_void);
-
-// SAFETY: a platform library handle may be used and closed from any thread.
-unsafe impl Send for LoadedLibrary {}
-// SAFETY: symbol lookup through a shared handle is thread-safe on every
-// supported platform.
-unsafe impl Sync for LoadedLibrary {}
 
 impl LoadedLibrary {
     #[cfg(unix)]
@@ -90,8 +78,7 @@ impl LoadedLibrary {
     ///
     /// # Safety
     ///
-    /// The library must export `name` with exactly the type `T`, and the
-    /// caller must keep this library loaded while it uses the result.
+    /// The library must export `name` with exactly the type `T`.
     pub(crate) unsafe fn symbol<T>(&self, name: &CStr) -> Result<T, NativeLibraryError>
     where
         T: Copy,
@@ -110,36 +97,14 @@ impl LoadedLibrary {
     }
 }
 
-impl fmt::Debug for LoadedLibrary {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("<loaded native library>")
-    }
-}
-
-impl Drop for LoadedLibrary {
-    fn drop(&mut self) {
-        // SAFETY: this is the unique final lease for an open platform handle.
-        unsafe { close_library(self.0) };
-    }
-}
-
-/// Opens the library at `path` and returns a shared lease that closes it when
-/// the last holder drops it.
-pub(crate) fn library_lease(path: &Path) -> Result<Arc<LoadedLibrary>, NativeLibraryError> {
+/// Opens the library at `path`.
+pub(crate) fn open_library(path: &Path) -> Result<LoadedLibrary, NativeLibraryError> {
     let path = std::fs::canonicalize(path).map_err(|error| {
         NativeLibraryError::new(format!("cannot resolve native library path: {error}"))
     })?;
     // SAFETY: opening a library runs its initializers; clutch libraries are
     // trusted code selected by the clutch manifest.
-    Ok(Arc::new(unsafe { LoadedLibrary::open(&path) }?))
-}
-
-/// Keeps `library` loaded for the process lifetime.
-pub(crate) fn retain_library_for_foreign_worker(library: Arc<LoadedLibrary>) {
-    FOREIGN_WORKER_LIBRARIES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(library);
+    unsafe { LoadedLibrary::open(&path) }
 }
 
 #[cfg(unix)]
@@ -151,7 +116,6 @@ unsafe extern "C" {
     fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
     fn dlerror() -> *const c_char;
-    fn dlclose(handle: *mut c_void) -> i32;
 }
 
 #[cfg(target_os = "linux")]
@@ -160,7 +124,6 @@ unsafe extern "C" {
     fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
     fn dlerror() -> *const c_char;
-    fn dlclose(handle: *mut c_void) -> i32;
 }
 
 #[cfg(unix)]
@@ -186,26 +149,10 @@ unsafe fn loader_error() -> String {
         .into_owned()
 }
 
-#[cfg(unix)]
-unsafe fn close_library(handle: *mut c_void) {
-    if !handle.is_null() {
-        // SAFETY: `handle` is an open library handle owned by this final lease.
-        let _ = unsafe { dlclose(handle) };
-    }
-}
-
 #[cfg(windows)]
 unsafe fn loader_error() -> String {
     let error = unsafe { GetLastError() };
     format!("Windows error {error}")
-}
-
-#[cfg(windows)]
-unsafe fn close_library(handle: *mut c_void) {
-    if !handle.is_null() {
-        // SAFETY: `handle` is an open library handle owned by this final lease.
-        let _ = unsafe { FreeLibrary(handle) };
-    }
 }
 
 #[cfg(windows)]
@@ -214,5 +161,4 @@ unsafe extern "system" {
     fn LoadLibraryW(path: *const u16) -> *mut c_void;
     fn GetProcAddress(handle: *mut c_void, name: *const u8) -> *mut c_void;
     fn GetLastError() -> u32;
-    fn FreeLibrary(handle: *mut c_void) -> i32;
 }
