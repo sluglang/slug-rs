@@ -119,3 +119,31 @@ native tier's lift read unpacked `Op`. `NativeOperation` is a third, partial
 copy. Decide whether `Op` needs to outlive lowering before trimming
 `NativeOperation` on its own. Leave the packed dispatch loop alone: see the
 2026-10-12 record in `docs/planning/vm-optimization.md`.
+
+### 2. Does `Op` need to outlive lowering? (yes; read-only, no code)
+
+The question was whether the verifier and native tier could read packed
+instructions, so that `Op` could go. They should not. `a`, `b` and `c` are
+untyped and irregular: `MatchCase` stores target before operands,
+`ConstantBinary` leaves `a` empty, `CallPositional` uses `b` as the proven
+flag, and liveness hides move bits in operands that unpacking strips. Today
+those rules live mostly in packing, liveness and dispatch; reading packed
+instructions would spread them through every verifier and lift match.
+
+Not tried: the reverse, executing a compact typed `Op` and dropping
+`PackedOpcode`. `.cslug` would still need stable tags and a per-variant
+operand encoding, so much of pack/unpack would move into the codec, and the
+dispatch loop would be rewritten.
+
+Smaller candidates this turned up, none started:
+
+3. `NativeOperation` copies the `Op` variants `native_operation` runs. Now
+   that `Op` carries only ids and scalars it could take `Op`. Keep the two
+   from drifting: an op the compiler selects but the VM does not handle must
+   fail a test, not fall back to the interpreter silently.
+4. Verification unpacks a whole `Chunk`, cloning name, parameters, constants
+   and captures only to read them.
+5. `invalid_instructions` / `builder_limit_error` may duplicate what
+   verification rejects anyway, since oversized operands saturate. Unproven.
+6. The opcode set is listed by hand four times: `PackedOpcode`, `OPCODES`,
+   pack and unpack.
