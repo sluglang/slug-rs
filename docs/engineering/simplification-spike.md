@@ -61,11 +61,17 @@ interleaved `make bench-ab`, never against this table.
 
 ## Candidates
 
-1. Two forms of many bytecode ops. `Op` has an inline form (`GetGlobal(String)`)
-   and a `...Pooled(id)` twin for 26 operations, and `pack_instruction` lowers
-   both into `PackedInstruction`. `verify.rs`, `packing.rs`, the native tier
-   and `vm/native.rs` each carry arms for both. Question: does anything but
-   tests build the inline forms?
+1. Two forms of many bytecode ops. The compiler emits inline ops
+   (`GetGlobal(String)`, `Interpolate(Vec<String>)`); `Program` rewrites them
+   to `...Pooled(id)` twins in `pool_instruction_metadata`
+   (`bytecode/program/mod.rs`), and `pack_instruction` then lowers the pooled
+   twins to `PackedInstruction`. So 26 ops exist twice in one `Op` enum, and
+   the verifier, the native tier and `vm/native.rs` carry arms for both
+   although execution only ever sees the pooled form. Idea: lowering interns
+   directly (or inline and pooled become two types, not one enum), so the
+   inline variants, the rewrite pass and the unreachable arms go.
+   Tests build many inline ops by hand (about 80 uses), which would need to
+   move to a builder helper.
 
 ## Experiments
 
