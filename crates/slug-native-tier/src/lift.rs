@@ -49,6 +49,20 @@ pub fn lift(program: &Program, chunk: usize) -> Result<Function, String> {
             function.simple_patterns.insert(pattern.get(), simple);
         }
     }
+    let names: Vec<_> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .filter_map(|inst| match &inst.op {
+            Op::GetGlobalPooled(name) => Some(*name),
+            _ => None,
+        })
+        .collect();
+    for name in names {
+        if program.native_global_is(name, "len") && !function.len_names.contains(&name.get()) {
+            function.len_names.push(name.get());
+        }
+    }
     let parameter_patterns: Vec<_> = function
         .blocks
         .iter()
@@ -176,6 +190,7 @@ impl<'a> Lifter<'a> {
                 index_sites: Vec::new(),
                 simple_patterns: BTreeMap::new(),
                 parameter_items: BTreeMap::new(),
+                len_names: Vec::new(),
                 values: Vec::new(),
                 blocks: Vec::new(),
             },

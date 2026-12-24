@@ -402,7 +402,6 @@ pub(crate) mod offsets {
     pub(crate) const RECORD_COMPILED: i32 = offset_of!(CallRecord, compiled) as i32;
     pub(crate) const RECORD_CALLEE_GLOBALS: i32 = offset_of!(CallRecord, callee_globals) as i32;
     pub(crate) const RECORD_CLOSURE: i32 = offset_of!(CallRecord, closure) as i32;
-    pub(crate) const RECORD_IDENTITY: i32 = offset_of!(CallRecord, identity) as i32;
 }
 
 /// What a call site to a module-level name last called, for generated code
@@ -1000,13 +999,30 @@ pub(crate) extern "C" fn native_list_split(
     }
 }
 
-/// Writes the length `len` gives the value at `argument` to `out`, and
-/// drops the argument: `0`. For a value `len` does not take, as one the
-/// interpreter reports, `1`, with the argument still there.
-pub(crate) extern "C" fn native_length(argument: *mut Value, out: *mut Value) -> u32 {
-    // SAFETY: generated code passes an initialized argument it gives up
-    // and a slot holding no value that needs dropping.
+/// For a call of one argument at the site whose record is at `slot`, whose
+/// callee is `callee`: when the site recorded this callee as the host's
+/// `len`, writes the length of the value at `argument` to `out`, drops the
+/// argument, and returns `0`. Otherwise, or for a value `len` does not
+/// take, as one the interpreter reports, returns `1` with the argument
+/// still there.
+pub(crate) extern "C" fn native_length(
+    slot: *const AtomicPtr<CallRecord>,
+    callee: *const Value,
+    argument: *mut Value,
+    out: *mut Value,
+) -> u32 {
+    // SAFETY: generated code passes the address of a site of its own
+    // function's table, an initialized callee and argument, which it gives
+    // up on success, and a slot holding no value that needs dropping.
     unsafe {
+        let record = (*slot).load(Ordering::Acquire);
+        if record.is_null() {
+            return 1;
+        }
+        let words = callee.cast::<u64>();
+        if (*record).identity != [words.read(), words.add(1).read()] {
+            return 1;
+        }
         let Some(length) = Vm::native_length(&*argument) else {
             return 1;
         };

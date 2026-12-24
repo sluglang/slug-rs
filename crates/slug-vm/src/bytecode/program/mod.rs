@@ -699,6 +699,15 @@ impl Program {
             .collect()
     }
 
+    /// Whether global name `id` is `name`, for native code deciding where
+    /// a call may be of a builtin.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_global_is(&self, id: GlobalNameId, name: &str) -> bool {
+        self.global_name(id) == Some(name)
+    }
+
     pub(crate) fn match_pattern(&self, id: MatchPatternId) -> Option<&MatchPattern> {
         self.match_patterns.get(id.index())
     }

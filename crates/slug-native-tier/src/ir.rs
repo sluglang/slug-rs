@@ -217,6 +217,8 @@ pub struct Function {
     pub simple_patterns: BTreeMap<u32, (slug_vm::NativeSimpleTest, bool)>,
     /// For each parameter-list pattern, what each parameter's pattern
     /// tests, when native code can test them all.
+    /// The global names the function reads that are `len`.
+    pub len_names: Vec<u32>,
     pub parameter_items: BTreeMap<u32, Vec<slug_vm::NativeParameterItem>>,
     pub values: Vec<ValueDef>,
     /// The entry block is first; its parameters are the arguments.

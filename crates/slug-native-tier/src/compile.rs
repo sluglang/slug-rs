@@ -405,7 +405,7 @@ impl Runtime {
             unary: signature(&[pointer, pointer, pointer], &[types::I32]),
             global_address: signature(&[pointer, types::I32], &[pointer]),
             str_equals: signature(&[pointer, pointer], &[types::I32]),
-            length: signature(&[pointer, pointer], &[types::I32]),
+            length: signature(&[pointer, pointer, pointer, pointer], &[types::I32]),
             list_kind: signature(&[pointer], &[types::I32]),
             list_split: signature(&[pointer, pointer, pointer, pointer], &[]),
             index: signature(
@@ -2317,6 +2317,17 @@ impl<'a> Lowering<'a> {
         }
     }
 
+    /// Whether `value` is what a read of the global `len` gave.
+    fn reads_len(&self, value: ValueId) -> bool {
+        let ValueDef::Result { block, inst, .. } = self.function.values[value.index()] else {
+            return false;
+        };
+        matches!(
+            &self.function.blocks[block.index()].insts[inst].op,
+            Op::GetGlobalPooled(name) if self.function.len_names.contains(&name.get())
+        )
+    }
+
     /// Lowers a call of `count` arguments; a `proven` one, whose arguments
     /// pass the callee's entry checks, may enter past them.
     #[allow(clippy::too_many_lines)] // One call: operands, fast paths, the runtime call.
@@ -2342,7 +2353,7 @@ impl<'a> Lowering<'a> {
                 let slot = self.slot(inst.args[0].index());
                 // A call of one argument may be `len`, which its site
                 // learns.
-                let site = (count == 1).then(|| {
+                let site = (count == 1 && self.reads_len(inst.args[0])).then(|| {
                     let site = self.next_site;
                     self.next_site += 1;
                     site
@@ -2451,42 +2462,18 @@ impl<'a> Lowering<'a> {
         (callee, arguments, result): (CodeValue, CodeValue, CodeValue),
         (slow, done): (CodeBlock, CodeBlock),
     ) {
-        let pointer = self.pointer;
-        let flags = MemFlags::trusted();
         let address = self.sites + site * size_of::<usize>();
         let address = self
             .builder
             .ins()
-            .iconst(pointer, i64::try_from(address).expect("address fits"));
-        let record = self.builder.ins().atomic_load(pointer, flags, address);
-        let check = |lowering: &mut Self, failed: CodeValue| {
-            let next = lowering.builder.create_block();
-            lowering.builder.ins().brif(failed, slow, &[], next, &[]);
-            lowering.builder.switch_to_block(next);
-        };
-        let none = self.builder.ins().icmp_imm(IntCC::Equal, record, 0);
-        check(self, none);
-        for word in 0..2 {
-            let held = self.builder.ins().load(types::I64, flags, callee, word * 8);
-            let recorded = self.builder.ins().load(
-                types::I64,
-                flags,
-                record,
-                offsets::RECORD_IDENTITY + word * 8,
-            );
-            let other = self.builder.ins().icmp(IntCC::NotEqual, held, recorded);
-            check(self, other);
-        }
+            .iconst(self.pointer, address_constant(address));
         let status = self.call(
             self.runtime.length,
             runtime::native_length as *const () as usize,
-            &[arguments, result],
+            &[address, callee, arguments, result],
         )[0];
         let failed = self.builder.ins().icmp_imm(IntCC::NotEqual, status, 0);
-        let next = self.builder.create_block();
-        self.builder.ins().brif(failed, slow, &[], next, &[]);
-        self.builder.switch_to_block(next);
-        self.builder.ins().jump(done, &[]);
+        self.builder.ins().brif(failed, slow, &[], done, &[]);
     }
 
     /// Call site `site`'s record, continuing past checks that it still
