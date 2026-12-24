@@ -5,6 +5,7 @@
 //! the portable .cslug contract remains distinct.
 
 mod chunk;
+mod listed;
 mod liveness;
 mod metadata;
 mod op;

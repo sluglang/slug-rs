@@ -453,3 +453,73 @@ impl Program {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::{format, vec::Vec};
+
+    use super::{PackedInstruction, PackedOpcode, Program};
+
+    fn opcodes() -> impl Iterator<Item = PackedOpcode> {
+        (0..=u8::MAX).map_while(PackedOpcode::from_cslug_tag)
+    }
+
+    /// A `.cslug` artifact stores an opcode as its position, so the list may
+    /// only be appended to. Append the new name here too.
+    #[test]
+    fn opcode_tags_are_stable() {
+        let names = opcodes()
+            .map(|opcode| format!("{opcode:?}"))
+            .collect::<Vec<_>>();
+        let tagged = "\
+    Constant Interpolate Nil True False Pop Duplicate GetLocal SetLocal \
+    GetCapture SetCapture GetGlobal NotImplemented DefineGlobal \
+    CombineOverloads DefineMapGlobals RecordModuleTag SetGlobal MakeClosure \
+    List ListSpread Map StructSchema Struct StructCopy GetIndex GetSlice \
+    Add AddNum Subtract SubtractNum Multiply MultiplyNum Divide DivideNum \
+    Modulo ModuloNum BitAnd BitOr BitXor ShiftLeft ShiftRight ListAppend \
+    ListPrepend Negate Not BitNot Equal Greater GreaterNum Less LessNum \
+    GuardGreater GuardLess Jump JumpIfFalse JumpIfProvided Call \
+    CallPositional CallSpread CallSelected PipelineCall \
+    PipelineCallSelected Import Spawn Nursery Select SelectApply TryMatch \
+    MatchFailure Throw EnterScope LeaveScope Defer Recur RecurPositional \
+    Return GetIndexConstant JumpIfFalsePop LocalConstantBinary MatchCase \
+    CallGlobal ConstantBinary MatchLocals UpdateGlobal CopyGlobal \
+    CopyGlobalUpdate Fork UpdateCapture ReadIndex ReadIndexConstant \
+    CheckFailed CheckKinds";
+        assert_eq!(names, tagged.split_whitespace().collect::<Vec<_>>());
+    }
+
+    /// Packing and unpacking agree on which operand holds what.
+    #[test]
+    fn operands_survive_a_round_trip() {
+        // Each of 0, 1, and 2 is a valid operator, defer mode, and source.
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        for opcode in opcodes() {
+            for [a, b, c] in orders {
+                let packed = PackedInstruction {
+                    opcode,
+                    a,
+                    b,
+                    c,
+                    span: None,
+                };
+                let first = Program::unpack_instruction(&packed).expect("valid operands");
+                let again = Program::pack_instruction(&first);
+                let second = Program::unpack_instruction(&again).expect("packed by us");
+                assert_eq!(
+                    format!("{:?}", first.op),
+                    format!("{:?}", second.op),
+                    "{opcode:?} {a} {b} {c}"
+                );
+            }
+        }
+    }
+}

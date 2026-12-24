@@ -472,9 +472,10 @@ of an initialized module went from 0.21 s to 0.07 s. Two copies of each
 ### Checkpoint against master (`7294bfe3` against `0ae5bc1c`)
 
 `make bench-ab`, PGO, 7 interleaved rounds: geomean 1.00x tuned and 1.00x
-hold-out, every ratio within its spread (0.98x to 1.02x). Peak RSS is 10 to 22%
-lower on the five Crawl workloads other than `crawl-game` (`crawl-pages` 87.5 to
-68.4 MB) and 8% lower on `tiny-interpreter`.
+hold-out, ratios 0.98x to 1.02x, none slower beyond its spread. Peak RSS is 14
+to 22% lower on the four Crawl workloads other than `crawl-game` (`crawl-pages`
+87.5 to 68.4 MB) and 8% lower on `tiny-interpreter`; `invaders-game` rose from
+26.5 to 27.4 MB.
 
 ### 13. Sharing semantic snapshots (tried, not kept)
 
@@ -492,6 +493,21 @@ The copies are real, but with the shipped allocator they do not move the peak,
 and nothing gets simpler. It would not lower live memory either: the 5.6 MB in
 experiment 11 is the one copy the cache keeps. What would reduce that is the
 864-byte `SemanticBinding` per member, or not keeping snapshots in a plain run.
+
+### 14. The opcode list written once (kept)
+
+`PackedOpcode`, `BinaryOperator` and `GlobalUpdate` are declared by one small
+macro, `listed_enum!`, which also emits each enum's `ALL`, so the separate tag
+tables are gone, as is the native compiler's copy of the 20 binary operators.
+A missed or misplaced entry in the old opcode table compiled. Two tests were
+added first: one pins the 93 opcode names to their tags, which nothing did, and
+one unpacks, packs and unpacks every opcode with its operands in every order.
+
+`pack` and `unpack` stay as two matches. Both are exhaustive, so only operand
+order was unchecked, which the test now covers. Generating them from a table
+would need exceptions for `CallPositionalProven`, the two `ReadIndex` forms,
+the moved-local flag and `ConstantBinary`'s unused operand, trading two plain
+matches for a private macro language.
 
 ## Language changes that would simplify the implementation
 

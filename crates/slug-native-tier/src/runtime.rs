@@ -776,7 +776,7 @@ pub(crate) extern "C" fn native_binary(
     right: *const Value,
     out: *mut Value,
 ) -> u32 {
-    let Some(operator) = BINARY_OPERATORS.get(operator as usize) else {
+    let Some(operator) = BinaryOperator::from_code(operator) else {
         return 1;
     };
     // SAFETY: generated code passes its own context, and pointers to
@@ -784,7 +784,7 @@ pub(crate) extern "C" fn native_binary(
     // that needs dropping.
     unsafe {
         let vm = &*(*context).vm;
-        match vm.native_binary(*operator, &*left, &*right) {
+        match vm.native_binary(operator, &*left, &*right) {
             Some(value) => {
                 out.write(value);
                 0
@@ -804,14 +804,14 @@ pub(crate) extern "C" fn native_binary_moving(
     right: *const Value,
     out: *mut Value,
 ) -> u32 {
-    let Some(operator) = BINARY_OPERATORS.get(operator as usize) else {
+    let Some(operator) = BinaryOperator::from_code(operator) else {
         return 1;
     };
     // SAFETY: generated code passes its own context, its own initialized
     // slot for `left`, an initialized `right`, and a free slot.
     unsafe {
         let vm = &*(*context).vm;
-        produce(out, vm.native_binary_moving(*operator, &mut *left, &*right))
+        produce(out, vm.native_binary_moving(operator, &mut *left, &*right))
     }
 }
 
@@ -1369,30 +1369,6 @@ pub(crate) extern "C" fn native_exit(context: *mut Context, exit: u32, base: *co
         }));
     }
 }
-
-/// The operators generated code names by index.
-pub(crate) const BINARY_OPERATORS: [BinaryOperator; 20] = [
-    BinaryOperator::Add,
-    BinaryOperator::AddNum,
-    BinaryOperator::Subtract,
-    BinaryOperator::SubtractNum,
-    BinaryOperator::Multiply,
-    BinaryOperator::MultiplyNum,
-    BinaryOperator::Divide,
-    BinaryOperator::DivideNum,
-    BinaryOperator::Modulo,
-    BinaryOperator::ModuloNum,
-    BinaryOperator::Equal,
-    BinaryOperator::Greater,
-    BinaryOperator::GreaterNum,
-    BinaryOperator::Less,
-    BinaryOperator::LessNum,
-    BinaryOperator::BitAnd,
-    BinaryOperator::BitOr,
-    BinaryOperator::BitXor,
-    BinaryOperator::ShiftLeft,
-    BinaryOperator::ShiftRight,
-];
 
 /// The address of a function generated code calls.
 pub(crate) fn address(function: usize) -> i64 {

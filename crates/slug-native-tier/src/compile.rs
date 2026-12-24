@@ -49,9 +49,9 @@ use crate::{
     ir::{Block, Edge, Function, Inst, Terminator, ValueDef, ValueId},
     jit::Jit,
     runtime::{
-        self, BINARY_OPERATORS, CALL_DECLINED, CALL_RETURNED, Compiled, EXITED, ExitTable,
-        NO_CONSTANT, NO_SITE, RETURNED, SOURCE_CAPTURE, SOURCE_CELL, SOURCE_GLOBAL, SOURCE_VALUE,
-        STACK_BUDGET, layout, offsets,
+        self, CALL_DECLINED, CALL_RETURNED, Compiled, EXITED, ExitTable, NO_CONSTANT, NO_SITE,
+        RETURNED, SOURCE_CAPTURE, SOURCE_CELL, SOURCE_GLOBAL, SOURCE_VALUE, STACK_BUDGET, layout,
+        offsets,
     },
 };
 
@@ -1144,14 +1144,10 @@ impl<'a> Lowering<'a> {
                 scratch
             }
         };
-        let index = BINARY_OPERATORS
-            .iter()
-            .position(|known| *known == operator)
-            .expect("every operator has an index");
         let operator_code = self
             .builder
             .ins()
-            .iconst(types::I32, i64::try_from(index).expect("index fits"));
+            .iconst(types::I32, i64::from(operator.code()));
         let left_slot = self.address(left_slot);
         let right_address = self.address(right_address);
         let result_address = self.address(result);

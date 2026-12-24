@@ -1,3 +1,4 @@
+use super::listed::listed_enum;
 use alloc::string::String;
 
 use super::metadata::{
@@ -283,20 +284,20 @@ impl ReadSource {
     }
 }
 
-/// The operator of an `UpdateGlobal` instruction, which behaves exactly like
-/// its standalone instruction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GlobalUpdate {
-    Add,
-    Subtract,
-    Append,
+listed_enum! {
+    /// The operator of an `UpdateGlobal` instruction, which behaves exactly like
+    /// its standalone instruction.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    // Append new operators: a `.cslug` artifact stores the position as
+    // the operator's code.
+    pub enum GlobalUpdate {
+        Add,
+        Subtract,
+        Append,
+    }
 }
 
 impl GlobalUpdate {
-    // Append new operators: a `.cslug` artifact stores the position as the
-    // operator's code.
-    const ALL: [Self; 3] = [Self::Add, Self::Subtract, Self::Append];
-
     /// The update operator a standalone instruction performs, if any.
     #[must_use]
     pub fn of(op: &Op) -> Option<Self> {
@@ -337,59 +338,38 @@ pub enum DeferMode {
     Error,
 }
 
-/// An operator a fused `LocalConstantBinary` or `ConstantBinary` instruction
-/// can apply. Each one
-/// behaves exactly like its standalone instruction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BinaryOperator {
-    Add,
-    AddNum,
-    Subtract,
-    SubtractNum,
-    Multiply,
-    MultiplyNum,
-    Divide,
-    DivideNum,
-    Modulo,
-    ModuloNum,
-    Equal,
-    Greater,
-    GreaterNum,
-    Less,
-    LessNum,
-    BitAnd,
-    BitOr,
-    BitXor,
-    ShiftLeft,
-    ShiftRight,
+listed_enum! {
+    /// An operator a fused `LocalConstantBinary` or `ConstantBinary` instruction
+    /// can apply. Each one
+    /// behaves exactly like its standalone instruction.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    // Append new operators: a `.cslug` artifact stores the position as
+    // the operator's code.
+    pub enum BinaryOperator {
+        Add,
+        AddNum,
+        Subtract,
+        SubtractNum,
+        Multiply,
+        MultiplyNum,
+        Divide,
+        DivideNum,
+        Modulo,
+        ModuloNum,
+        Equal,
+        Greater,
+        GreaterNum,
+        Less,
+        LessNum,
+        BitAnd,
+        BitOr,
+        BitXor,
+        ShiftLeft,
+        ShiftRight,
+    }
 }
 
 impl BinaryOperator {
-    // Append new operators: a `.cslug` artifact stores the position as the
-    // operator's code.
-    const ALL: [Self; 20] = [
-        Self::Add,
-        Self::AddNum,
-        Self::Subtract,
-        Self::SubtractNum,
-        Self::Multiply,
-        Self::MultiplyNum,
-        Self::Divide,
-        Self::DivideNum,
-        Self::Modulo,
-        Self::ModuloNum,
-        Self::Equal,
-        Self::Greater,
-        Self::GreaterNum,
-        Self::Less,
-        Self::LessNum,
-        Self::BitAnd,
-        Self::BitOr,
-        Self::BitXor,
-        Self::ShiftLeft,
-        Self::ShiftRight,
-    ];
-
     /// The fusable operator a standalone instruction performs, if any.
     #[must_use]
     pub fn of(op: &Op) -> Option<Self> {
@@ -418,7 +398,11 @@ impl BinaryOperator {
         })
     }
 
-    pub(crate) fn code(self) -> u32 {
+    /// Its position in the list, which packed instructions and generated
+    /// code name it by.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn code(self) -> u32 {
         Self::ALL
             .iter()
             .position(|operator| *operator == self)
@@ -426,7 +410,9 @@ impl BinaryOperator {
             .expect("operator is listed")
     }
 
-    pub(crate) fn from_code(code: u32) -> Option<Self> {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn from_code(code: u32) -> Option<Self> {
         Self::ALL.get(usize::try_from(code).ok()?).copied()
     }
 }
