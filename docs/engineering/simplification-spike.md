@@ -554,6 +554,37 @@ read higher in that run; nine repeats of each binary put it 0.8 MB lower. Repeat
 also showed `defer-errors` retiring the same instructions (1.01x in time in that
 run) and `tiny-interpreter` with the same peak memory (higher in that run).
 
+### 17. Do the combined instructions earn their place? (yes; screened, no code)
+
+Rule set before measuring: a combined instruction is a removal candidate if the
+benchmarks stay within 1% overall with the native tier both on and off, and no
+workload is repeatably more than 3% slower without it. A temporary switch made
+the compiler emit the simpler sequences, so one PGO executable ran both forms:
+27 workloads, 5 rounds, identical output. Ratios below are geomeans against
+all instructions combined; above 1 is slower.
+
+| Not emitted | native on: instructions / time | native off: instructions / time |
+|---|---|---|
+| A `LocalConstantBinary` | 1.00 / 1.00 | 1.02 / 1.02 |
+| B A and `ConstantBinary` | 1.02 / 1.01 | 1.04 / 1.04 |
+| C `CallGlobal` | 1.05 / 1.04 | 1.01 / 1.01 |
+| D `ReadIndex`, `ReadIndexConstant` | 1.02 / 1.02 | 1.00 / 1.00 |
+| E D and `GetIndexConstant` | 1.04 / 1.03 | 1.03 / 1.02 |
+
+- None passes. `CallGlobal` matters most with native code (`fib` retires 1.96x
+  the instructions without it) and the index reads likewise (`crawl-game` 1.08x
+  for D, 1.22x for E).
+- A is the near miss: free with native code, 2% without, which is what an
+  embedded target runs (`typed-n-body` and `fib` about 1.09x).
+- The tier compiled the same number of functions either way (one fewer for B),
+  so these are not costs of lost native coverage.
+- Time per workload varied by up to about 10% on the shortest ones;
+  instructions are the steadier column. The executable's profile was trained on
+  the combined forms, which may flatter them.
+- Not screened: `ConstantBinary` alone, the in-place updates and matches (they
+  change what work is done, not only how many dispatches), `JumpIfFalsePop`,
+  and the fork workload D was built for, since D failed without it.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
