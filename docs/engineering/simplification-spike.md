@@ -317,6 +317,9 @@ does, as the spike preserves semantics.
 
 ### A. Require annotations where context does not give a parameter's type
 
+Status (2026-12-24): noted for further exploration. For now the spike keeps to
+simplifications that ask nothing more of people writing Slug.
+
 Today an unannotated parameter derives its type from how the body uses it
 (language specification, around "derives its type from constraints").
 `typecheck/constraints.rs` does that: 936 lines, with 422 lines of tests, and
