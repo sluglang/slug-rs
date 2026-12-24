@@ -408,8 +408,7 @@ fn typed_resources_are_released_by_unwinding_and_vm_teardown() {
     drop(vm);
     drop(loader);
 
-    // The escaped handle keeps the library loaded, so a new loader shares
-    // its release count.
+    // The library stays loaded, so a new loader shares its release count.
     let loader = ModuleLoader::with_clutch_repository(directory.path(), None, repository);
     let mut replacement = Vm::with_host(slug_vm::Shared::new(loader.clone()));
     let count = compile_files_program(&directory, &loader, "files.closedCount()");

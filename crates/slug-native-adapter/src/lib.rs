@@ -28,7 +28,6 @@ use alloc::{
     vec::Vec,
 };
 use core::{
-    any::Any,
     cell::OnceCell,
     fmt,
     sync::atomic::{AtomicBool, Ordering},
@@ -154,7 +153,6 @@ pub(crate) fn install_bindings(
     abi_version: u32,
     table: Vec<TableBinding>,
     expected: &[ExpectedBinding<'_>],
-    owner: &Rc<dyn Any>,
 ) -> Result<Installed, InstallError> {
     if abi_version != SHIM_ABI_VERSION {
         return Err(InstallError::new(format!(
@@ -214,7 +212,7 @@ pub(crate) fn install_bindings(
             missing.module, missing.name
         )));
     }
-    install_modules(modules, owner)
+    install_modules(modules)
 }
 
 /// A resource of one installed table: its module, name, and release binding.
@@ -270,10 +268,7 @@ fn typed_module(
 
 /// Installs every module of one table in one native resource scope, so a
 /// handle declared by one module can be passed to another.
-fn install_modules(
-    modules: BTreeMap<String, Vec<Verified>>,
-    owner: &Rc<dyn Any>,
-) -> Result<Installed, InstallError> {
+fn install_modules(modules: BTreeMap<String, Vec<Verified>>) -> Result<Installed, InstallError> {
     let mut functions_by_module = Vec::new();
     let mut releases = Vec::new();
     for (module, bindings) in modules {
@@ -300,7 +295,6 @@ fn install_modules(
             .map(|function| runtime_binding(&module_name, function, &resources).map(Rc::new))
             .collect::<Result<Vec<_>, _>>()?;
         let state = ModuleState {
-            _owner: owner.clone(),
             bindings: runtime.clone(),
             resources: slots.clone(),
             activity: activity.clone(),
@@ -318,7 +312,6 @@ fn install_modules(
                 .any(|(name, _): &(String, NativeModule)| *name == resource.module)
         {
             let state = ModuleState {
-                _owner: owner.clone(),
                 bindings: Vec::new(),
                 resources: slots.clone(),
                 activity: activity.clone(),

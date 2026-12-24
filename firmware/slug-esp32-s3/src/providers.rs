@@ -4,7 +4,12 @@
 //! VM lifetime. A program may select only a physical GPIO listed by the board
 //! profile; the provider configures it lazily on its first write.
 
-use alloc::{format, rc::Rc, string::{String, ToString}, vec, vec::Vec};
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 use core::cell::RefCell;
 
 use esp_hal::{
@@ -57,7 +62,14 @@ pub fn register(
         builtins.function("println", NativeArity::Variadic { minimum: 0 }, println),
         builtins.function("len", NativeArity::Exact(1), native_len),
         builtins.function("keys", NativeArity::Exact(1), native_keys),
-        builtins.function("chan", NativeArity::Range { minimum: 0, maximum: 1 }, native_channel),
+        builtins.function(
+            "chan",
+            NativeArity::Range {
+                minimum: 0,
+                maximum: 1,
+            },
+            native_channel,
+        ),
         builtins.function("close", NativeArity::Exact(1), native_close),
     ]
     .into_iter()
@@ -74,9 +86,8 @@ pub fn register(
     .into_iter()
     .collect::<Result<Vec<_>, _>>()
     .map_err(|error| StaticProviderError::Descriptor(error.to_string()))?;
-    let owner: Rc<dyn core::any::Any> = Rc::new(());
     functions.extend(
-        typed_provider_functions(&owner)
+        typed_provider_functions()
             .map_err(|error| StaticProviderError::Descriptor(error.to_string()))?,
     );
     host.install_static_providers([StaticProvider::new(functions)])
@@ -260,7 +271,9 @@ fn native_len(call: &mut NativeCall<'_>) -> NativeStatus {
 /// `slug.time.monotonicMs()`: milliseconds on the system timer the VM's
 /// timers read (`main.rs` gives it to `ArtifactHost::set_clock`).
 fn monotonic_ms(call: &mut NativeCall<'_>) -> NativeStatus {
-    let micros = esp_hal::time::Instant::now().duration_since_epoch().as_micros();
+    let micros = esp_hal::time::Instant::now()
+        .duration_since_epoch()
+        .as_micros();
     let Ok(milliseconds) = i64::try_from(micros / 1_000) else {
         return call.raise(NativeError::new(
             "native.range",

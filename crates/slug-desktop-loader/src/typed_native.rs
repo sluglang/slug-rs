@@ -3,7 +3,7 @@
 //!
 //! See `docs/decisions/2026-10-11-typed-native-manifest-bindings.md`.
 
-use std::{any::Any, path::Path, rc::Rc};
+use std::path::Path;
 
 use slug_native_adapter::{ExpectedBinding, Installed, abi::GetTable};
 use slug_native_manifest::{Binding, NativeManifest};
@@ -31,10 +31,9 @@ pub(crate) fn load(library: &Path, manifest: &NativeManifest) -> Result<Installe
             signature,
         })
         .collect::<Vec<_>>();
-    let owner: Rc<dyn Any> = Rc::new(());
     // SAFETY: the table belongs to a library that is never closed, and a
     // generated shim's entries follow the contract for the signatures it lists.
-    let installed = unsafe { slug_native_adapter::install(table, &expected, &owner) }
+    let installed = unsafe { slug_native_adapter::install(table, &expected) }
         .map_err(|error| error.to_string())?;
     // A fork may call only the functions the manifest declares thread-safe.
     for binding in manifest.bindings().filter(|binding| binding.thread_safe) {

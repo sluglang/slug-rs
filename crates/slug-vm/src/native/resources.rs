@@ -78,7 +78,7 @@ impl NativeResourceRegistry {
     ///
     /// This is the shutdown counterpart to ordinary `close`: it takes each
     /// payload after closing it, so a later Rust drop has only a tombstone to
-    /// observe.  Native plugin code can consequently be unloaded safely.
+    /// observe, and no release runs after the plugin's cleanup.
     #[doc(hidden)]
     #[must_use]
     pub fn finalize_all_for_shutdown(&self) -> Vec<String> {
