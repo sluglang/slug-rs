@@ -98,6 +98,26 @@ which functions still run in the interpreter in crawl-ticks and crawl-game
 (`execute_instruction` is about 4% of crawl-ticks), since compiling them is
 the only large untried item.
 
+## Addendum: what was measured after this record
+
+- **Interpreter share is about 1%.** All 75 hot functions in crawl-ticks
+  compile; early exits are about 6,500 a run. It is not a target.
+- **Stage 4 as written (records built and dropped in one function) has
+  nothing to remove in Crawl.** Native code builds 4 records in a
+  crawl-history run, none in crawl-game, 40 in crawl-ticks. Records are made
+  by the interpreter, or by `+` on an existing one. What allocates is
+  **closures**: about 1.0 million per crawl-history run (a helper `go`
+  defined inside a function, called once per activation) and about 200
+  thousand in crawl-game. A closure that captures a local costs about 79 ns
+  to make, call and drop (2 million in a loop: 177 ms against 19 ms with
+  the closure written out), which is 6 to 8% of crawl-history. Making
+  that cheaper needs a smaller `Closure` (one allocation for the closure
+  and its captures instead of two, one shared environment for the
+  program, globals and slots instead of three counted clones); a
+  reasonable estimate of what it recovers is 2 to 3%.
+- **One-hop reads.** Reading one constant key from a global, a capture or a
+  list without the chain layers took 2.7% off crawl-ticks and crawl-game.
+
 ## Open decisions
 
 1. Whether to accept not building the closure convention.
