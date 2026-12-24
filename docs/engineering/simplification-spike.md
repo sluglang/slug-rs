@@ -258,8 +258,9 @@ estimate.
 The hand-written lists disagree, and it shows. Probed on 4d0a33cc:
 
 - A `fork` in a tag argument or an enum payload default passes the check for
-  forks during initialization and fails only when run. One in a foreign
-  default passes the check too.
+  forks during initialization and fails only when run (fixed in experiment 8).
+  One in a foreign default passes too, rightly: that default is never
+  compiled.
 - Nil inference (`collect_nil_partitions`) does not enter `match`, indexing and
   other kinds. A body that works inside `if` is rejected in a single-arm
   `match`, or in an index.
@@ -300,6 +301,13 @@ not ten.
   clutches and the Crawl archive.
 
 The gaps in experiment 6 are still there, now written as explicit skips.
+
+### 8. The fork check enters tags and enum defaults (behaviour change)
+
+Agreed separately, as the spike otherwise preserves behaviour. A `fork` in a
+tag argument (on any declaration) or an enum payload default during module
+initialization is now reported when compiling, not when run, with a test for
+each position. A foreign parameter's default stays unchecked: it never runs.
 
 ## Language changes that would simplify the implementation
 

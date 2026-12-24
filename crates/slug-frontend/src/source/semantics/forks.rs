@@ -17,7 +17,7 @@ use slug_vm::SourceSpan;
 
 use super::{
     SourceError, SourceErrorCode,
-    ast::{Expr, ExprKind, MapPatternKey, Pattern, RestPattern},
+    ast::{Expr, ExprKind, MapPatternKey, Pattern, RestPattern, Tag},
 };
 
 /// Returns an error for the first write inside a fork to a binding declared
@@ -115,6 +115,12 @@ impl Analysis {
         })
     }
 
+    fn walk_tags(&mut self, tags: &[Tag]) -> Result<(), SourceError> {
+        tags.iter()
+            .flat_map(|tag| &tag.arguments)
+            .try_for_each(|argument| self.walk(argument))
+    }
+
     fn walk_pattern(&mut self, pattern: &Pattern) -> Result<(), SourceError> {
         super::stack::grow(|| match pattern {
             Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
@@ -168,7 +174,13 @@ impl Analysis {
     #[allow(clippy::too_many_lines)]
     fn walk(&mut self, expression: &Expr) -> Result<(), SourceError> {
         super::stack::grow(|| match &expression.kind {
-            ExprKind::Declare { pattern, value, .. } => {
+            ExprKind::Declare {
+                tags,
+                pattern,
+                value,
+                ..
+            } => {
+                self.walk_tags(tags)?;
                 self.walk_pattern(pattern)?;
                 self.walk(value)
             }
@@ -239,8 +251,16 @@ impl Analysis {
                 let names = error_name.iter().map(String::as_str).collect::<Vec<_>>();
                 self.walk_scoped(&names, &[value])
             }
-            // Their defaults are not walked.
-            ExprKind::Foreign { .. } | ExprKind::Enum { .. } => Ok(()),
+            // A declaration's tag arguments run with it. A foreign
+            // parameter's default never runs, so it is not walked.
+            ExprKind::Foreign { tags, .. } | ExprKind::Resource { tags, .. } => {
+                self.walk_tags(tags)
+            }
+            ExprKind::Enum { tags, .. } => {
+                self.walk_tags(tags)?;
+                // Its children are its payload cases' defaults.
+                expression.try_for_each_child(|child| self.walk(child))
+            }
             _ => expression.try_for_each_child(|child| self.walk(child)),
         })
     }

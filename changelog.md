@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A `fork` in a declaration's tag argument or an enum payload case's default,
+  at module top level, is now a compile error, `fork_during_initialization`, as
+  elsewhere in module initialization. It was accepted and failed when run.
 - `slug.fmt.xml.stringify` is about 8 times as fast on a large document, and
   `parse` about twice: `stringify` built one list of every piece of the output
   that each `:+` copied, which made it quadratic in the size of the document, and

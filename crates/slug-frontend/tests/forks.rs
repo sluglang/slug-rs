@@ -83,6 +83,29 @@ fn a_fork_in_module_top_level_code_is_reported() {
 }
 
 #[test]
+fn a_fork_in_what_a_declaration_runs_as_a_module_initializes_is_reported() {
+    // A declaration's tag arguments run with it, whatever it declares, and
+    // a payload case's defaults run when its enum is declared.
+    for source in [
+        "@testWith(fork { 1 })\nval a = 2\n",
+        "@testWith(fork { 1 })\nforeign clock = fn():num\n",
+        "@testWith(fork { 1 })\nresource Handle\n",
+        "@testWith(fork { 1 })\nenum Colour { Red }\n",
+        "enum Job { Run { task = fork { 1 } } }\n",
+    ] {
+        rejects(
+            source,
+            SourceErrorCode::ForkDuringInitialization,
+            "while a module initializes",
+        );
+    }
+    // A function's declarations run when it is called.
+    accepts("val main = fn() {\n    @testWith(fork { 1 })\n    val a = 2\n    a\n}\n");
+    // A foreign parameter's default is never run.
+    accepts("foreign wait = fn(seconds = fork { 1 }):num\n");
+}
+
+#[test]
 fn task_is_a_modifier_only_before_var() {
     accepts("val task = 1\ntask + 1\n");
     accepts("val task = 1\ntask\nvar x = 2\n");
