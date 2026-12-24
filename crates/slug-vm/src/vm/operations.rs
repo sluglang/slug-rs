@@ -525,8 +525,8 @@ pub(super) fn matches_pattern(
                     if *rest == MatchRest::Binding {
                         let rest_entries = entries
                             .iter()
-                            .filter(|(key, _)| !keys.iter().any(|pattern_key| key == pattern_key))
-                            .cloned()
+                            .filter(|(key, _)| !keys.iter().any(|pattern_key| *key == pattern_key))
+                            .map(|(key, value)| (key.clone(), value.clone()))
                             .collect();
                         bindings.push(Value::Map(Map::from_unique(rest_entries)));
                     }

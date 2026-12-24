@@ -69,6 +69,11 @@ pub enum Op {
     ListSpread(Vec<bool>),
     ListSpreadPooled(ListSpreadId),
     Map(usize),
+    /// A map of the string keys `fields` names, each given the value
+    /// that many pops below the top, in order. The keys are known when the
+    /// program is built, so every map this makes shares one shape.
+    Record(Vec<String>),
+    RecordPooled(StructFieldsId),
     StructSchema {
         case: Option<String>,
         fields: Vec<SchemaField>,

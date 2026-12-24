@@ -122,6 +122,7 @@ pub enum NativeOperation {
         has_step: bool,
     },
     Map(usize),
+    RecordPooled(StructFieldsId),
     InterpolatePooled(crate::bytecode::InterpolationId),
     Struct(Vec<String>),
     StructPooled(StructFieldsId),
@@ -163,6 +164,7 @@ impl NativeOperation {
                 has_step: *has_step,
             },
             Op::Map(count) => Self::Map(*count),
+            Op::RecordPooled(id) => Self::RecordPooled(*id),
             Op::InterpolatePooled(id) => Self::InterpolatePooled(*id),
             Op::Struct(names) => Self::Struct(names.clone()),
             Op::StructPooled(id) => Self::StructPooled(*id),
@@ -540,6 +542,7 @@ impl Vm {
     /// that cannot fail lets go of the variable's value first, as the
     /// interpreter does, so that the operand is all that holds it.
     #[doc(hidden)]
+    #[allow(clippy::too_many_lines, reason = "one arm for each operation")]
     pub fn native_operation(
         &self,
         caller: &Value,
@@ -569,6 +572,17 @@ impl Vm {
                 has_step,
             } => self.native_slice([*has_start, *has_end, *has_step], operands),
             Op::Map(count) => self.native_map(*count, operands),
+            Op::RecordPooled(id) => {
+                let Some(shape) = program.field_shape(*id) else {
+                    return Err(operands);
+                };
+                if shape.len() != operands.len() {
+                    return Err(operands);
+                }
+                #[cfg(feature = "metrics")]
+                self.record_collection_construction(operands.len());
+                Ok(Value::Map(Map::shaped(shape.clone(), operands)))
+            }
             Op::InterpolatePooled(id) => native_interpolate(program.interpolation(*id), operands),
             Op::Struct(_) | Op::StructPooled(_) => {
                 let names = match op {

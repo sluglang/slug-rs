@@ -1670,6 +1670,9 @@ impl Vm {
                 self.list_spread(spreads)?;
             }
             PackedOpcode::Map => self.construct_map(operand)?,
+            PackedOpcode::Record => {
+                self.construct_record(program, StructFieldsId::new(instruction.a))?;
+            }
             PackedOpcode::StructSchema => {
                 self.struct_schema(program, SchemaFieldsId::new(instruction.a))?;
             }
@@ -2498,6 +2501,19 @@ impl Vm {
             )
         })?;
         self.stack.push(Value::Map(map));
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn construct_record(&mut self, program: &Program, id: StructFieldsId) -> VmResult<()> {
+        let shape = program
+            .field_shape(id)
+            .expect("validated record shape metadata");
+        let values = self.pop_values(shape.len())?;
+        #[cfg(feature = "metrics")]
+        self.record_collection_construction(values.len());
+        self.stack
+            .push(Value::Map(Map::shaped(shape.clone(), values)));
         Ok(())
     }
 

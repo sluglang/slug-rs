@@ -17,7 +17,7 @@ pub(super) enum Formatting<'a> {
         first: bool,
     },
     Map {
-        entries: core::slice::Iter<'a, (Value, Value)>,
+        entries: crate::collections::MapIter<'a>,
         /// The value of the entry whose key was just written.
         value: Option<&'a Value>,
         first: bool,
@@ -63,7 +63,7 @@ impl Value {
             }
             Self::Map(entries) => {
                 f.write_str("{")?;
-                for (index, (key, value)) in entries.entries().iter().enumerate() {
+                for (index, (key, value)) in entries.iter().enumerate() {
                     if index > 0 {
                         f.write_str(", ")?;
                     }
@@ -107,7 +107,7 @@ impl Value {
                     Self::Map(entries) => {
                         f.write_str("{")?;
                         open.push(Formatting::Map {
-                            entries: entries.entries().iter(),
+                            entries: entries.iter(),
                             value: None,
                             first: true,
                         });

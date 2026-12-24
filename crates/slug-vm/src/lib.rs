@@ -35,6 +35,8 @@ pub use bytecode::{VerifiedChunk, VerifiedInstruction};
 pub use sync::Hint;
 #[doc(hidden)]
 pub use sync::{Code, SoloCell};
+/// The most keys a record literal's shape has.
+pub const SHAPE_LIMIT: usize = collections::SHAPE_LIMIT;
 #[cfg(feature = "native-hooks")]
 #[doc(hidden)]
 pub use tiering::{

@@ -316,6 +316,10 @@ impl Program {
                 "{} references missing schema field metadata",
                 location()
             )),
+            Op::RecordPooled(id) if self.field_shape(*id).is_none() => Err(format!(
+                "{} references missing record shape metadata",
+                location()
+            )),
             Op::StructPooled(id)
             | Op::StructCopyPooled(id)
             | Op::CopyGlobalPooled { fields: id, .. }
@@ -881,6 +885,13 @@ impl Program {
                     .iter()
                     .filter(|field| field.has_default)
                     .count(),
+                1,
+            ),
+            Op::Record(fields) => (fields.len(), 1),
+            Op::RecordPooled(id) => (
+                self.struct_fields(*id)
+                    .expect("validated record shape metadata")
+                    .len(),
                 1,
             ),
             Op::Struct(fields) | Op::StructCopy(fields) | Op::CopyGlobal { fields, .. } => {

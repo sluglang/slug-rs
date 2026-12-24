@@ -769,23 +769,46 @@ impl Compiler {
                     }
                 }
                 ExprKind::Map(entries) => {
-                    let mut constant_keys = HashSet::new();
-                    for (key, value) in entries {
-                        if let ExprKind::Value(constant) = &key.kind
-                            && let Some(canonical) = ConstantMapKey::new(constant)
-                            && !constant_keys.insert(canonical)
-                        {
-                            return Err(SourceError::semantic(
-                                SourceErrorCode::RepeatedMapKey,
-                                format!("map literal repeats key `{constant}`"),
-                                key.span.clone(),
-                            )
-                            .with_extent(key));
+                    // A literal of constant string keys, which every map it
+                    // makes shares one shape of, says its keys once.
+                    let names: Option<Vec<String>> = entries
+                        .iter()
+                        .map(|(key, _)| match &key.kind {
+                            ExprKind::Value(Value::Str(name)) => Some(name.to_string()),
+                            _ => None,
+                        })
+                        .collect();
+                    if let Some(names) = names
+                        && !names.is_empty()
+                        && names.len() <= slug_vm::SHAPE_LIMIT
+                        && names
+                            .iter()
+                            .enumerate()
+                            .all(|(index, name)| !names[..index].contains(name))
+                    {
+                        for (_, value) in entries {
+                            self.expression(state, value)?;
                         }
-                        self.expression(state, key)?;
-                        self.expression(state, value)?;
+                        state.emit(Op::Record(names), &expression.span);
+                    } else {
+                        let mut constant_keys = HashSet::new();
+                        for (key, value) in entries {
+                            if let ExprKind::Value(constant) = &key.kind
+                                && let Some(canonical) = ConstantMapKey::new(constant)
+                                && !constant_keys.insert(canonical)
+                            {
+                                return Err(SourceError::semantic(
+                                    SourceErrorCode::RepeatedMapKey,
+                                    format!("map literal repeats key `{constant}`"),
+                                    key.span.clone(),
+                                )
+                                .with_extent(key));
+                            }
+                            self.expression(state, key)?;
+                            self.expression(state, value)?;
+                        }
+                        state.emit(Op::Map(entries.len()), &expression.span);
                     }
-                    state.emit(Op::Map(entries.len()), &expression.span);
                 }
                 ExprKind::StructInit { schema, fields } => {
                     self.expression(state, schema)?;

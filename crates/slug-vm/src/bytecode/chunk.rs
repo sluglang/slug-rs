@@ -109,6 +109,7 @@ pub enum PackedOpcode {
     ReadIndexConstant,
     CheckFailed,
     CheckKinds,
+    Record,
 }
 
 impl PackedOpcode {
@@ -207,6 +208,7 @@ impl PackedOpcode {
             PackedOpcode::ReadIndexConstant,
             PackedOpcode::CheckFailed,
             PackedOpcode::CheckKinds,
+            PackedOpcode::Record,
         ];
         OPCODES.get(usize::from(tag)).copied()
     }

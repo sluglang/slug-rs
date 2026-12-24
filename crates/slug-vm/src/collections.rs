@@ -732,7 +732,175 @@ const INDEX_THRESHOLD: usize = 32;
 /// order is a storage detail and is never observable as map semantics.
 #[doc(hidden)]
 #[derive(Clone)]
-pub struct Map(crate::sync::Code<MapStorage>);
+pub struct Map(crate::sync::Code<MapRepr>);
+
+/// How a map keeps its entries.
+#[derive(Clone)]
+enum MapRepr {
+    /// Each entry its own key and value, with an index once large.
+    Hashed(MapStorage),
+    /// The entries of a map whose keys are `shape`'s, in its order, each
+    /// entry's key shared with every other map of the shape.
+    Shaped(ShapedStorage),
+}
+
+/// The keys of the maps built from one literal's constant string keys, in
+/// the order the literal gave them, which is the order the map keeps its
+/// entries in. A shape is never larger than [`SHAPE_LIMIT`] keys, so a
+/// lookup scans them as a small hashed map does.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct Shape {
+    keys: Box<[Value]>,
+}
+
+/// The most keys a shape has: the size past which a map is indexed.
+pub(crate) const SHAPE_LIMIT: usize = INDEX_THRESHOLD;
+
+impl Shape {
+    /// The shape of the distinct string keys `keys`, or `None` for more
+    /// than [`SHAPE_LIMIT`] of them.
+    pub(crate) fn new(keys: Vec<Str>) -> Option<crate::sync::Code<Self>> {
+        (keys.len() <= SHAPE_LIMIT).then(|| {
+            crate::sync::Code::new(Self {
+                keys: keys.into_iter().map(Value::Str).collect(),
+            })
+        })
+    }
+
+    /// The shape of the keys `names`, when they are distinct and few enough.
+    pub(crate) fn of_names(names: &[String]) -> Option<crate::sync::Code<Self>> {
+        let keys: Vec<Str> = names.iter().map(|name| Str::from(name.as_str())).collect();
+        if names
+            .iter()
+            .enumerate()
+            .any(|(index, name)| names[..index].contains(name))
+        {
+            return None;
+        }
+        Self::new(keys)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    fn position(&self, key: &Value) -> Option<usize> {
+        self.keys
+            .iter()
+            .position(|candidate| same_key(candidate, key))
+    }
+}
+
+#[derive(Clone)]
+struct ShapedStorage {
+    shape: crate::sync::Code<Shape>,
+    values: Vec<Value>,
+}
+
+impl Drop for ShapedStorage {
+    /// As a hashed map's storage does: nested values it alone holds are
+    /// taken apart with a loop.
+    fn drop(&mut self) {
+        crate::value::guarded_drop(core::mem::take(&mut self.values), |values, deferred| {
+            deferred.extend(values);
+        });
+    }
+}
+
+impl ShapedStorage {
+    /// The entries as a hashed map keeps them.
+    fn into_hashed(mut self) -> MapStorage {
+        let values = core::mem::take(&mut self.values);
+        let entries: Vec<(Value, Value)> = self.shape.keys.iter().cloned().zip(values).collect();
+        MapStorage::from_distinct(entries)
+    }
+
+    fn cloned_into_hashed(&self) -> MapStorage {
+        let entries: Vec<(Value, Value)> = self
+            .shape
+            .keys
+            .iter()
+            .cloned()
+            .zip(self.values.iter().cloned())
+            .collect();
+        MapStorage::from_distinct(entries)
+    }
+}
+
+impl MapRepr {
+    fn len(&self) -> usize {
+        match self {
+            Self::Hashed(storage) => storage.entries.len(),
+            Self::Shaped(storage) => storage.values.len(),
+        }
+    }
+
+    fn position(&self, key: &Value) -> Option<usize> {
+        match self {
+            Self::Hashed(storage) => storage.position(key),
+            Self::Shaped(storage) => storage.shape.position(key),
+        }
+    }
+
+    fn value_at(&self, position: usize) -> &Value {
+        match self {
+            Self::Hashed(storage) => &storage.entries[position].1,
+            Self::Shaped(storage) => &storage.values[position],
+        }
+    }
+
+    fn entry_at(&self, position: usize) -> Option<(&Value, &Value)> {
+        match self {
+            Self::Hashed(storage) => storage
+                .entries
+                .get(position)
+                .map(|(key, value)| (key, value)),
+            Self::Shaped(storage) => storage
+                .shape
+                .keys
+                .get(position)
+                .zip(storage.values.get(position)),
+        }
+    }
+}
+
+/// A map's entries, in storage order, as key and value.
+#[doc(hidden)]
+#[derive(Clone)]
+pub enum MapIter<'a> {
+    Hashed(core::slice::Iter<'a, (Value, Value)>),
+    Shaped(core::iter::Zip<core::slice::Iter<'a, Value>, core::slice::Iter<'a, Value>>),
+}
+
+impl<'a> Iterator for MapIter<'a> {
+    type Item = (&'a Value, &'a Value);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Hashed(entries) => entries.next().map(|(key, value)| (key, value)),
+            Self::Shaped(entries) => entries.next(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Hashed(entries) => entries.size_hint(),
+            Self::Shaped(entries) => entries.size_hint(),
+        }
+    }
+}
+
+impl DoubleEndedIterator for MapIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Hashed(entries) => entries.next_back().map(|(key, value)| (key, value)),
+            Self::Shaped(entries) => entries.next_back(),
+        }
+    }
+}
+
+impl ExactSizeIterator for MapIter<'_> {}
 
 #[derive(Clone)]
 struct MapStorage {
@@ -760,6 +928,12 @@ impl MapStorage {
             entries: Vec::with_capacity(capacity),
             index: None,
         }
+    }
+
+    /// Storage for `entries` whose keys are distinct.
+    fn from_distinct(entries: Vec<(Value, Value)>) -> Self {
+        let index = (entries.len() > INDEX_THRESHOLD).then(|| MapIndex::build(&entries));
+        Self { entries, index }
     }
 
     fn position(&self, key: &Value) -> Option<usize> {
@@ -948,7 +1122,7 @@ impl MapIndex {
     }
 }
 
-pub(crate) struct MapView<'a>(&'a [(Value, Value)]);
+pub(crate) struct MapView<'a>(&'a MapRepr);
 
 impl<'a> MapView<'a> {
     pub(crate) fn len(&self) -> usize {
@@ -956,11 +1130,22 @@ impl<'a> MapView<'a> {
     }
 
     pub(crate) fn get(&self, index: usize) -> Option<(&'a Value, &'a Value)> {
-        self.0.get(index).map(|(key, value)| (key, value))
+        self.0.entry_at(index)
     }
 
-    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &'a (Value, Value)> {
+    pub(crate) fn iter(&self) -> MapIter<'a> {
         self.0.iter()
+    }
+}
+
+impl MapRepr {
+    fn iter(&self) -> MapIter<'_> {
+        match self {
+            Self::Hashed(storage) => MapIter::Hashed(storage.entries.iter()),
+            Self::Shaped(storage) => {
+                MapIter::Shaped(storage.shape.keys.iter().zip(storage.values.iter()))
+            }
+        }
     }
 }
 
@@ -981,12 +1166,80 @@ impl Map {
     /// holds, leaving `nil` in its entry, which keeps its place; `None` when
     /// the map is shared or has no such key.
     pub(crate) fn take_string_field(&mut self, name: &str) -> Option<Value> {
-        let storage = crate::sync::Code::get_mut(&mut self.0)?;
-        let position = storage.position(&Value::string(name))?;
-        Some(core::mem::replace(
-            &mut storage.entries[position].1,
-            Value::Nil,
-        ))
+        let repr = crate::sync::Code::get_mut(&mut self.0)?;
+        let position = repr.position(&Value::string(name))?;
+        let slot = match repr {
+            MapRepr::Hashed(storage) => &mut storage.entries[position].1,
+            MapRepr::Shaped(storage) => &mut storage.values[position],
+        };
+        Some(core::mem::replace(slot, Value::Nil))
+    }
+
+    fn hashed(storage: MapStorage) -> Self {
+        #[cfg(feature = "shape-torture")]
+        if let Some(map) = Self::torture(&storage) {
+            return map;
+        }
+        Self(crate::sync::Code::new(MapRepr::Hashed(storage)))
+    }
+
+    /// For testing only: the map as a shaped one, whenever it can be, so
+    /// that a test run exercises shaped maps everywhere maps are made.
+    #[cfg(feature = "shape-torture")]
+    fn torture(storage: &MapStorage) -> Option<Self> {
+        std::thread_local! {
+            static SHAPES: core::cell::RefCell<Vec<crate::sync::Code<Shape>>> =
+                const { core::cell::RefCell::new(Vec::new()) };
+        }
+        if storage.entries.len() > SHAPE_LIMIT
+            || storage
+                .entries
+                .iter()
+                .any(|(key, _)| !matches!(key, Value::Str(_)))
+        {
+            return None;
+        }
+        SHAPES.with_borrow_mut(|shapes| {
+            let found = shapes.iter().find(|shape| {
+                shape.keys.len() == storage.entries.len()
+                    && shape
+                        .keys
+                        .iter()
+                        .zip(&storage.entries)
+                        .all(|(left, (right, _))| same_key(left, right))
+            });
+            let shape = if let Some(shape) = found {
+                shape.clone()
+            } else {
+                let keys = storage
+                    .entries
+                    .iter()
+                    .filter_map(|(key, _)| match key {
+                        Value::Str(key) => Some(key.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let shape = Shape::new(keys)?;
+                shapes.push(shape.clone());
+                shape
+            };
+            let values = storage
+                .entries
+                .iter()
+                .map(|(_, value)| value.clone())
+                .collect();
+            Some(Self::shaped(shape, values))
+        })
+    }
+
+    /// A map of `shape`, whose entries' values are `values`, in the shape's
+    /// key order.
+    pub(crate) fn shaped(shape: crate::sync::Code<Shape>, values: Vec<Value>) -> Self {
+        debug_assert_eq!(shape.len(), values.len());
+        Self(crate::sync::Code::new(MapRepr::Shaped(ShapedStorage {
+            shape,
+            values,
+        })))
     }
 
     /// Builds a map from host-supplied entries; a repeated key keeps its last
@@ -996,7 +1249,7 @@ impl Map {
         for (key, value) in entries {
             storage.insert(key, value);
         }
-        Self(crate::sync::Code::new(storage))
+        Self::hashed(storage)
     }
 
     /// Builds a map literal's entries in source order, or returns the first
@@ -1009,37 +1262,32 @@ impl Map {
             }
             storage.push_new(key, value);
         }
-        Ok(Self(crate::sync::Code::new(storage)))
+        Ok(Self::hashed(storage))
     }
 
     /// Builds a map from entries whose keys are already distinct, such as a
     /// subset of another map's entries.
     pub(crate) fn from_unique(entries: Vec<(Value, Value)>) -> Self {
-        let index = (entries.len() > INDEX_THRESHOLD).then(|| MapIndex::build(&entries));
-        Self(crate::sync::Code::new(MapStorage { entries, index }))
+        Self::hashed(MapStorage::from_distinct(entries))
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.0.entries.len()
+        self.0.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.0.entries.is_empty()
+        self.0.len() == 0
     }
 
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(Value, Value)> {
-        self.0.entries.iter()
-    }
-
-    /// The entries, in storage order, which is not map semantics.
-    pub(crate) fn entries(&self) -> &[(Value, Value)] {
-        &self.0.entries
+    /// The entries in storage order, which is not map semantics.
+    pub fn iter(&self) -> MapIter<'_> {
+        self.0.iter()
     }
 
     pub(crate) fn view(&self) -> MapView<'_> {
-        MapView(&self.0.entries)
+        MapView(&self.0)
     }
 
     #[cfg(feature = "metrics")]
@@ -1051,41 +1299,55 @@ impl Map {
     /// map, otherwise the entries scanned up to and including a match.
     #[cfg(feature = "metrics")]
     pub(crate) fn lookup_cost(&self, key: &Value) -> usize {
-        if self.0.index.is_some() {
-            1
-        } else {
-            self.0
+        match &*self.0 {
+            MapRepr::Hashed(storage) if storage.index.is_some() => 1,
+            repr => repr
                 .position(key)
-                .map_or(self.len(), |position| position + 1)
+                .map_or(repr.len(), |position| position + 1),
         }
     }
 
     pub(crate) fn get(&self, key: &Value) -> Option<&Value> {
         self.0
             .position(key)
-            .map(|position| &self.0.entries[position].1)
+            .map(|position| self.0.value_at(position))
     }
 
     /// Looks `key` up, trying the entry at `hint` first and leaving the found
     /// entry's position there for the next lookup.
     pub(crate) fn get_hinted(&self, key: &Value, hint: &crate::sync::Hint) -> Option<&Value> {
-        let entries = &self.0.entries;
-        if let Some((candidate, value)) = entries.get(hint.get() as usize)
-            && same_key(candidate, key)
-        {
-            return Some(value);
+        let guess = hint.get() as usize;
+        match &*self.0 {
+            MapRepr::Shaped(storage) => {
+                if let Some(candidate) = storage.shape.keys.get(guess)
+                    && same_key(candidate, key)
+                {
+                    return storage.values.get(guess);
+                }
+            }
+            MapRepr::Hashed(storage) => {
+                if let Some((candidate, value)) = storage.entries.get(guess)
+                    && same_key(candidate, key)
+                {
+                    return Some(value);
+                }
+            }
         }
         let position = self.0.position(key)?;
         hint.set(u32::try_from(position).expect("map length fits in u32"));
-        Some(&entries[position].1)
+        Some(self.0.value_at(position))
     }
 
     pub(crate) fn merge(self, other: &Self) -> Self {
-        let mut storage = self.into_storage();
+        let this = match self.replace_shaped(other.iter()) {
+            Ok(map) => return map,
+            Err(this) => this,
+        };
+        let mut storage = this.into_storage();
         for (key, value) in other.iter() {
             storage.insert(key.clone(), value.clone());
         }
-        Self(crate::sync::Code::new(storage))
+        Self::hashed(storage)
     }
 
     pub(crate) fn remove(self, key: &Value) -> Self {
@@ -1094,7 +1356,7 @@ impl Map {
         }
         let mut storage = self.into_storage();
         storage.remove(key);
-        Self(crate::sync::Code::new(storage))
+        Self::hashed(storage)
     }
 
     pub(crate) fn copy_string_fields(
@@ -1107,29 +1369,83 @@ impl Map {
                 return Err(format!("duplicate map key '{name}'"));
             }
         }
-        let mut storage = self.into_storage();
-        for (name, replacement) in names.iter().zip(replacements) {
-            storage.insert(Value::string(name.clone()), replacement.clone());
+        let keys: Vec<Value> = names
+            .iter()
+            .map(|name| Value::string(name.clone()))
+            .collect();
+        let this = match self.replace_shaped(keys.iter().zip(replacements)) {
+            Ok(map) => return Ok(map),
+            Err(this) => this,
+        };
+        let mut storage = this.into_storage();
+        for (key, replacement) in keys.into_iter().zip(replacements) {
+            storage.insert(key, replacement.clone());
         }
-        Ok(Self(crate::sync::Code::new(storage)))
+        Ok(Self::hashed(storage))
+    }
+
+    /// This map with each of `replacements`' keys given its value, when the
+    /// map is shaped and has every one of the keys, so that it keeps its
+    /// shape, and the map itself when it is not.
+    fn replace_shaped<'a>(
+        mut self,
+        replacements: impl Iterator<Item = (&'a Value, &'a Value)> + Clone,
+    ) -> Result<Self, Self> {
+        let MapRepr::Shaped(storage) = &*self.0 else {
+            return Err(self);
+        };
+        if replacements
+            .clone()
+            .any(|(key, _)| storage.shape.position(key).is_none())
+        {
+            return Err(self);
+        }
+        // Updated in place when nothing else holds the map, as a hashed
+        // map's `insert` is, and copied otherwise.
+        if crate::sync::Code::get_mut(&mut self.0).is_none() {
+            let MapRepr::Shaped(storage) = &*self.0 else {
+                return Err(self);
+            };
+            self = Self::shaped(storage.shape.clone(), storage.values.clone());
+        }
+        if let Some(MapRepr::Shaped(storage)) = crate::sync::Code::get_mut(&mut self.0) {
+            for (key, value) in replacements {
+                let position = storage
+                    .shape
+                    .position(key)
+                    .expect("every replaced key was found");
+                storage.values[position] = value.clone();
+            }
+        }
+        Ok(self)
     }
 
     /// Hands this map's keys and values to `pending` when it alone holds
     /// them, for [`crate::value::dismantle`].
     pub(crate) fn release_into(mut self, pending: &mut Vec<Value>) {
-        if let Some(storage) = crate::sync::Code::get_mut(&mut self.0) {
-            storage.index = None;
-            for (key, value) in storage.entries.drain(..) {
-                pending.push(key);
-                pending.push(value);
+        match crate::sync::Code::get_mut(&mut self.0) {
+            Some(MapRepr::Hashed(storage)) => {
+                storage.index = None;
+                for (key, value) in storage.entries.drain(..) {
+                    pending.push(key);
+                    pending.push(value);
+                }
             }
+            Some(MapRepr::Shaped(storage)) => pending.append(&mut storage.values),
+            None => {}
         }
     }
 
     /// The entry at `index` in insertion order.
     #[cfg_attr(not(feature = "concurrency"), allow(dead_code))]
-    pub(crate) fn entry_at(&self, index: usize) -> Option<&(Value, Value)> {
-        self.0.entries.get(index)
+    pub(crate) fn entry_at(&self, index: usize) -> Option<(&Value, &Value)> {
+        self.0.entry_at(index)
+    }
+
+    /// Whether the map keeps a hash index, for tests.
+    #[cfg(test)]
+    fn has_index(&self) -> bool {
+        matches!(&*self.0, MapRepr::Hashed(storage) if storage.index.is_some())
     }
 
     /// The address of this map's storage, which its copies share.
@@ -1137,8 +1453,17 @@ impl Map {
         crate::sync::Code::as_ptr(&self.0).cast::<()>() as usize
     }
 
+    /// The storage as a hashed map keeps it, taken from this map when
+    /// nothing else holds it, copied otherwise.
     fn into_storage(self) -> MapStorage {
-        crate::sync::Code::try_unwrap(self.0).unwrap_or_else(|storage| (*storage).clone())
+        match crate::sync::Code::try_unwrap(self.0) {
+            Ok(MapRepr::Hashed(storage)) => storage,
+            Ok(MapRepr::Shaped(storage)) => storage.into_hashed(),
+            Err(shared) => match &*shared {
+                MapRepr::Hashed(storage) => storage.clone(),
+                MapRepr::Shaped(storage) => storage.cloned_into_hashed(),
+            },
+        }
     }
 }
 
@@ -1178,8 +1503,8 @@ mod map_tests {
     #[test]
     fn indexes_only_maps_larger_than_the_threshold() {
         let threshold = i64::try_from(INDEX_THRESHOLD).unwrap();
-        assert!(int_map(threshold).0.index.is_none());
-        assert!(int_map(threshold + 1).0.index.is_some());
+        assert!(!int_map(threshold).has_index());
+        assert!(int_map(threshold + 1).has_index());
     }
 
     #[test]
@@ -1224,14 +1549,14 @@ mod map_tests {
     fn merge_across_the_threshold_replaces_and_adds_keys() {
         let threshold = i64::try_from(INDEX_THRESHOLD).unwrap();
         let base = int_map(threshold - 2);
-        assert!(base.0.index.is_none());
+        assert!(!base.has_index());
         let merged = base.merge(&Map::new(
             (threshold - 4..threshold + 4)
                 .map(|key| (Value::Int(key), Value::Int(-key)))
                 .collect(),
         ));
         assert_eq!(merged.len(), INDEX_THRESHOLD + 4);
-        assert!(merged.0.index.is_some());
+        assert!(merged.has_index());
         assert_eq!(merged.get(&Value::Int(0)), Some(&Value::Int(0)));
         assert_eq!(
             merged.get(&Value::Int(threshold - 3)),
@@ -1288,7 +1613,7 @@ mod map_tests {
                 }
             }
         }
-        assert!(map.0.index.is_some());
+        assert!(map.has_index());
     }
 
     #[test]

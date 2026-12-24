@@ -51,6 +51,9 @@ pub struct Program {
     capture_lists: Vec<Vec<Capture>>,
     schema_fields: Vec<SchemaFields>,
     struct_fields: Vec<Vec<String>>,
+    /// The shape of the maps `Record` makes of each field list, which
+    /// has one when its names are distinct and few enough.
+    field_shapes: Vec<Option<crate::sync::Code<crate::collections::Shape>>>,
     match_patterns: Vec<MatchPattern>,
     interpolations: Vec<Vec<String>>,
     list_spreads: Vec<Vec<bool>>,
@@ -166,6 +169,10 @@ impl Program {
             global_names,
             capture_lists,
             schema_fields,
+            field_shapes: struct_fields
+                .iter()
+                .map(|names| crate::collections::Shape::of_names(names))
+                .collect(),
             struct_fields,
             match_patterns,
             interpolations,
@@ -208,6 +215,28 @@ impl Program {
                 }
             }
         }
+        // The keys of a record's shape too, so that a read of a field by
+        // its constant finds the key by pointer.
+        self.field_shapes = self
+            .struct_fields
+            .iter()
+            .map(|names| {
+                let keys = names
+                    .iter()
+                    .map(|name| match shared.get(name.as_str()) {
+                        Some(crate::Value::Str(text)) => text.clone(),
+                        _ => crate::collections::Str::from(name.as_str()),
+                    })
+                    .collect::<Vec<_>>();
+                let distinct = names
+                    .iter()
+                    .enumerate()
+                    .all(|(index, name)| !names[..index].contains(name));
+                distinct
+                    .then(|| crate::collections::Shape::new(keys))
+                    .flatten()
+            })
+            .collect();
     }
 
     pub(crate) fn contains_non_finite_number(&self) -> bool {
@@ -552,6 +581,13 @@ impl Program {
     pub(crate) fn struct_fields(&self, id: StructFieldsId) -> Option<&[String]> {
         self.struct_fields.get(id.index()).map(Vec::as_slice)
     }
+    /// The shape of the maps the field list `id` makes, if it has one.
+    pub(crate) fn field_shape(
+        &self,
+        id: StructFieldsId,
+    ) -> Option<&crate::sync::Code<crate::collections::Shape>> {
+        self.field_shapes.get(id.index())?.as_ref()
+    }
 
     pub(crate) fn match_pattern(&self, id: MatchPatternId) -> Option<&MatchPattern> {
         self.match_patterns.get(id.index())
@@ -637,6 +673,9 @@ impl Program {
             )),
             Op::Struct(fields) => {
                 Some(Op::StructPooled(self.push_struct_fields(mem::take(fields))))
+            }
+            Op::Record(fields) => {
+                Some(Op::RecordPooled(self.push_struct_fields(mem::take(fields))))
             }
             Op::StructCopy(fields) => Some(Op::StructCopyPooled(
                 self.push_struct_fields(mem::take(fields)),
@@ -751,6 +790,8 @@ impl Program {
             u32::try_from(self.struct_fields.len())
                 .expect("private program has too many struct field lists"),
         );
+        self.field_shapes
+            .push(crate::collections::Shape::of_names(&fields));
         self.struct_fields.push(fields);
         id
     }

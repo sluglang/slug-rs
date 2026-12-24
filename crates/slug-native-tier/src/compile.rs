@@ -104,6 +104,7 @@ fn supported(op: &Op) -> bool {
             | Op::UpdateGlobalPooled { .. }
             | Op::CopyGlobalUpdatePooled { .. }
             | Op::Map(_)
+            | Op::RecordPooled(_)
             | Op::InterpolatePooled(_)
             | Op::MatchCasePooled { .. }
             | Op::MatchLocalsPooled { .. }
@@ -769,6 +770,7 @@ impl<'a> Lowering<'a> {
             | Op::UpdateGlobalPooled { .. }
             | Op::CopyGlobalUpdatePooled { .. }
             | Op::Map(_)
+            | Op::RecordPooled(_)
             | Op::InterpolatePooled(_) => self.lower_operation(inst, position)?,
             // Native code is entered only with every parameter passed.
             Op::JumpIfProvided { .. } => self.choice = Some(Choice::Target),
