@@ -674,6 +674,40 @@ change. It mostly does not return the retained memory: looped for 8 s,
 `http-server` 14 against 15 and `regex-scan` 19 against 23. It applies to the
 whole allocator, not only the tier, and was not tried with the tier off.
 
+### 20. One failure contract for the interpreter and native code (prototyped, not kept)
+
+The follow-up to experiment 4, for `UpdateGlobal` and `UpdateCapture`
+(`9c73a7e6`, reverted). Native code checked that it could run the update
+before taking any operand, then took them, ran it, and on failure left past the
+instruction with the error, as it already does for a failed builtin.
+
+It works:
+
+- Error text, spans and traces matched the interpreter: uncaught several calls
+  down, inside a deferred action, in a task, in a fork, and recovered by
+  `defer onerror` with the variable unchanged and a deferred read of the operand
+  intact. Leaving at the wrong instruction made the test fail, so it reaches the
+  new path. That test is kept.
+- Instructions retired were unchanged (`closure-accumulate`, `crawl-ticks`,
+  `crawl-history`, native on and off). `lint`, `test`, `slim`,
+  `test-native-tier`, `test-native-all` and `test-clutches` passed.
+
+It does not pay for itself:
+
+- The code grew. Only the capture update is shared by both sides; the
+  interpreter's global update also handles unresolved names and task views, so
+  it stays separate.
+- What a full conversion would remove is the hand-back: every other instruction
+  declines only on things checkable by reference (the variable, the task's view,
+  a binding operand, its metadata), so all could decide before taking operands,
+  and the restore loop, the `Err(operands)` returns and the clone made in case of
+  failure would go.
+- What it would add is each instruction's interpreter error reproduced as a kind
+  and message (not checked for maps, structs and slices), and a failure test for
+  each, since these paths rarely run.
+
+Two contracts side by side are worse than one, so the two were not kept alone.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
