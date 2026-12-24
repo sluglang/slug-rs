@@ -550,7 +550,9 @@ without an owner. `made_closure` builds the four closures, `native_update`
 serves `UpdateCapture`, and `rebind_closures` serves both interactive builds.
 Against the commit before them, `make bench-ab` gave 0.99x tuned and 1.00x
 hold-out with no workload slower beyond its spread. `regex-scan` peak memory
-read higher in that run; nine repeats of each binary put it 0.8 MB lower.
+read higher in that run; nine repeats of each binary put it 0.8 MB lower. Repeats
+also showed `defer-errors` retiring the same instructions (1.01x in time in that
+run) and `tiny-interpreter` with the same peak memory (higher in that run).
 
 ## Language changes that would simplify the implementation
 
