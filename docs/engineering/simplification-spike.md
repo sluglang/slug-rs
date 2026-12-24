@@ -587,6 +587,49 @@ all instructions combined; above 1 is slower.
   change what work is done, not only how many dispatches), `JumpIfFalsePop`,
   and the fork workload D was built for, since D failed without it.
 
+### 18. What the native tier costs and gives (measured, no code)
+
+Three sides, PGO with the same training set, 7 interleaved rounds, identical
+output: the shipped build (on), the same executable with `SLUG_NATIVE=off`, and
+a build without the `native` feature, so without `native-hooks` or Cranelift.
+
+Gains, as the time without the tier over the time with it:
+
+| | without the tier |
+|---|---|
+| 27 benchmarks, geomean | 1.19x tuned, 1.22x hold-out |
+| Crawl (`crawl-long`, 10x the ticks, 1.3 s) | 1.26x |
+| Other real programs | `http-server` 1.17x, `invaders-game` 1.44x, `tiny-interpreter` 0.97x |
+| `fib(34)`, 130 ms with the tier | 5.4x |
+| A typed float loop, 30M turns, 31 ms with the tier | 29x |
+| Hello world start | no difference (6 ms) |
+
+The short benchmarks understate compute-bound code: `fib` is 2.4x at 13 ms and
+5.4x at 130 ms. `SLUG_NATIVE=off` on the shipped build is 2 to 4% slower than
+the build without the tier: the cost of the hooks, mixed with a profile trained
+with the tier on.
+
+Costs:
+
+| | with | without |
+|---|---|---|
+| Executable | 6.2 MB | 4.1 MB |
+| Crates linked | 87 | 51 |
+| Peak RSS, geomean of benchmarks | 1.0 | 0.65 to 0.71 |
+| `unsafe` uses in `crates/*/src` | 150 | about 102 |
+
+- Code: about 6,900 lines in `slug-native-tier`, 1,400 in `vm/native.rs` (only
+  its two entry functions are called from the rest of the VM), 500 in
+  `tiering.rs` and about 60 other `native-hooks` sites.
+- Tests: `test-native-tier`, `test-native-on` and `test-native-all` take about
+  130 s locally on a warm build, against 53 s for the interpreter's `test`. CI
+  has a Windows job for the tier and steps in the arm64 job.
+- Upkeep: of 537 commits since it merged (2026-11-21), 40 touch the tier crate,
+  `tiering.rs` or `vm/native.rs`, 8 of them fixes.
+- Not a way out of the interpreter: it stays either way, as the fallback for
+  exits and as the only engine on embedded targets, which gain nothing from
+  removing the tier.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
