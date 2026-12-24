@@ -390,6 +390,45 @@ Linux and Windows were not tried; Linux is expected to return the old one, and
 Windows to refuse to replace the file, which is why one test now stages each
 clutch in its own directory.
 
+### 11. What a running program keeps (read only)
+
+macOS, release build, peak physical footprint unless said.
+
+| Program | From source | From `.cslug` |
+|---|---|---|
+| hello world | 2.4 MB | |
+| imports `slug.text.markdown` | 65 MB | 13 MB |
+| imports markdown, mustache, json, xml | 70 MB | 16 MB |
+
+The compiler dominates. A source run waiting after the import still holds
+65 MB: 43 MB with `MIMALLOC_PURGE_DELAY=0`, so about 22 MB is freed memory the
+allocator keeps, and 20 MB is live on the heap (system allocator, `heap`),
+against 9.8 MB from `.cslug`.
+
+Live allocations from source, by `malloc_history`:
+
+| MB | What |
+|---|---|
+| 6.4 | Two deep copies of each module's `Program`, in the graph's instance and in its record of it |
+| 5.6 | Each module's semantic snapshot, kept for later compilations |
+| 3.3 | The compiler's output and tables |
+
+From `.cslug`, the artifact host keeps the decoded program and installs a deep
+copy of it (3.1 MB of 12.3).
+
+`ModuleInstance.program` is never read by the binary. Deleting the field and
+the line that fills it (tried and reverted) took the peaks from 64 to 62 MB
+and 71 to 66 MB, and 2,000 runs of `import()` of an initialized module from
+0.21 s to 0.07 s: each one clones the whole instance, program included. The
+field is public in `slug-frontend`.
+
+Candidates, in order: delete that field (two lines); share the artifact's
+program with the VM instead of copying it, which `install` changing it in place
+may complicate; drop semantic snapshots a plain run no longer needs, which the
+REPL and computed imports do need. The compiler's peak is its own question and
+was not broken down. Growth over a long run, including what immortal code
+keeps, was not measured.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
