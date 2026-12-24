@@ -409,25 +409,39 @@ Live allocations from source, by `malloc_history`:
 
 | MB | What |
 |---|---|
-| 6.4 | Two deep copies of each module's `Program`, in the graph's instance and in its record of it |
-| 5.6 | Each module's semantic snapshot, kept for later compilations |
-| 3.3 | The compiler's output and tables |
+| 5.6 | The `members` tables of one module's semantic snapshot |
+| 6.1 | Two deep copies of markdown's `Program`: the one installed from the compile cache, and the instance's |
+| about 3 | The original `Program` in the compile cache, and the compiler's tables |
 
-From `.cslug`, the artifact host keeps the decoded program and installs a deep
-copy of it (3.1 MB of 12.3).
+So a source run holds three copies of each module's `Program`: cached,
+installed, and in the instance. From `.cslug`, the artifact host keeps the
+decoded program and installs a copy (3.1 MB of 12.3). The 43 MB footprint with
+purging is about 23 MB more than the live heap; that was not broken down.
 
-`ModuleInstance.program` is never read by the binary. Deleting the field and
-the line that fills it (tried and reverted) took the peaks from 64 to 62 MB
-and 71 to 66 MB, and 2,000 runs of `import()` of an initialized module from
-0.21 s to 0.07 s: each one clones the whole instance, program included. The
-field is public in `slug-frontend`.
+Three causes, each separate:
 
-Candidates, in order: delete that field (two lines); share the artifact's
-program with the VM instead of copying it, which `install` changing it in place
-may complicate; drop semantic snapshots a plain run no longer needs, which the
-REPL and computed imports do need. The compiler's peak is its own question and
-was not broken down. Growth over a long run, including what immortal code
-keeps, was not measured.
+- **Instance copy.** Nothing in the binary reads `ModuleInstance.program`.
+  Deleting it (tried and reverted) took the peaks from 64 to 62 MB and 71 to
+  66 MB, and 2,000 runs of `import()` of an initialized module from 0.21 s to
+  0.07 s, as each one clones the instance. The field is public in
+  `slug-frontend`; tests were not built in the trial.
+- **Interning tables.** `Program` keeps `span_ids` and `source_ids`, which only
+  building it reads. `span_ids` is 1.27 MB of each 3 MB copy of markdown.
+- **Large map literals.** The checker records a member for every key of a map
+  literal, and a `SemanticBinding` is 864 bytes, stored in the table.
+  `slug.text.markdown`'s `data.slug` holds literals of thousands of entries. One
+  2,125-entry literal alone peaks at 28 MB to compile.
+
+Candidates, in order: delete the instance's field; share one `Program` between
+the cache (or artifact) and the VM, where `install` takes it by value to intern
+string constants, and per-install state in chunks needs checking; keep the
+interning tables with the builder, not the program; make `SemanticBinding`
+small or shared.
+
+Growth: 5,000 REPL entries, and 5,000 reassignments of a function `var`, left
+the server at 2.4 MB, as 100 did. Redeclaring a function is rejected as a
+duplicate signature. Longer-lived hosts and other ways of retaining immortal
+code were not measured.
 
 ## Language changes that would simplify the implementation
 
