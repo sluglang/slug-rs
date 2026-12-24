@@ -469,6 +469,13 @@ it and allocator layout moves it a few MB either way. 2,000 runs of `import()`
 of an initialized module went from 0.21 s to 0.07 s. Two copies of each
 `Program` remain from source (cached and installed), and two from `.cslug`.
 
+### Checkpoint against master (`7294bfe3` against `0ae5bc1c`)
+
+`make bench-ab`, PGO, 7 interleaved rounds: geomean 1.00x tuned and 1.00x
+hold-out, every ratio within its spread (0.98x to 1.02x). Peak RSS is 10 to 22%
+lower on the five Crawl workloads other than `crawl-game` (`crawl-pages` 87.5 to
+68.4 MB) and 8% lower on `tiny-interpreter`.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
