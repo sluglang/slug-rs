@@ -25,7 +25,7 @@ impl Instruction {
     }
 }
 
-/// Stack-machine operations emitted by a future Slug compiler.
+/// Stack-machine operations emitted by the source frontend.
 #[derive(Clone, Debug)]
 pub enum Op {
     Constant(usize),

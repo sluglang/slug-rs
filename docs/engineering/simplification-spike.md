@@ -61,7 +61,7 @@ interleaved `make bench-ab`, never against this table.
 
 ## Candidates
 
-1. Two forms of many bytecode ops. The compiler emits inline ops
+1. (Done: experiment 1.) Two forms of many bytecode ops. The compiler emits inline ops
    (`GetGlobal(String)`, `Interpolate(Vec<String>)`); `Program` rewrites them
    to `...Pooled(id)` twins in `pool_instruction_metadata`
    (`bytecode/program/mod.rs`), and `pack_instruction` then lowers the pooled
@@ -93,8 +93,17 @@ Measured against 0ae5bc1c:
 - Release executable: 5,671,664 to 5,638,576 bytes (-33 KB). PGO: -17 KB.
 - `make bench-ab`: geomean 0.99x tuned, 0.99x hold-out; no workload outside
   0.97x to 1.02x.
-- Passed: `make test`, slim, cooperative, the native tier and native-on
-  suites, clippy, docs-check, and the ESP32-S3 checks.
+- Peak RSS: unchanged. Hello-world 6.1 MB on both. `http-server` reads 24 or
+  27.5 MB on either binary according to when the background native compile
+  lands (14.5 and 14.7 MB on both with `SLUG_NATIVE=off`), so a single median
+  can move 4 MB with no code change.
+- Behaviour: every metadata pool holds the same entries as master for all 28
+  benchmark programs, and `slug report` uses the same names. Only the order
+  differs: ids are assigned as code is emitted, so `.cslug` files can differ
+  by a few bytes (names with larger ids take a byte more).
+- Passed: `make lint`, `make test`, slim, cooperative, the native tier suites,
+  clutches, the Crawl archive, docs and website checks, and the ESP32-S3
+  checks.
 
 Cost: a chunk built by hand is now tied to the program its ids came from.
 Tests that build bytecode call `program.intern_global_name` and friends, and
@@ -103,5 +112,10 @@ in-process boundary, not a stable API). Using one program's ids in another
 fails verification when the id is out of range; an in-range id would
 silently name something else.
 
-Found on the way: `NativeOperation` is a second, partial copy of `Op`.
-Candidate 2.
+Found on the way, and the next thing to look at (candidate 2): with one form
+per op, `Op` and `PackedOpcode` are nearly one to one, joined by the pack and
+unpack code in `packing.rs`. After installation only the verifier and the
+native tier's lift read unpacked `Op`. `NativeOperation` is a third, partial
+copy. Decide whether `Op` needs to outlive lowering before trimming
+`NativeOperation` on its own. Leave the packed dispatch loop alone: see the
+2026-10-12 record in `docs/planning/vm-optimization.md`.

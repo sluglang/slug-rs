@@ -62,7 +62,7 @@ fn dispatches_empty_scope_entry_and_exit() {
 
 #[test]
 #[cfg(feature = "metrics")]
-fn dispatches_pooled_match() {
+fn dispatches_match_on_pattern_metadata() {
     let mut main = Chunk::new("main", 0);
     let one = main.constant(Value::Int(1));
     let mut program = Program::new();

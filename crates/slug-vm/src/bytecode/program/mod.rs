@@ -813,8 +813,9 @@ impl Program {
 
 /// Experimental bytecode assembly surface used by the source frontend.
 ///
-/// The builder is deliberately small: it transfers compiler-produced chunks
-/// and module metadata into a checked [`Program`]. It is an unstable in-process
+/// The builder is deliberately small: it interns the metadata that
+/// instructions refer to by id while the compiler emits them, and collects
+/// compiled chunks and module metadata into a checked [`Program`]. It is an unstable in-process
 /// boundary, not a portable bytecode format or a stable embedding API.
 #[doc(hidden)]
 pub struct ProgramBuilder {

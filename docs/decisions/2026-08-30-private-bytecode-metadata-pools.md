@@ -31,3 +31,10 @@ metadata, not an opcode encoding or `.cslug` compatibility contract.
 
 None for Slug source programs. Direct private-bytecode consumers construct
 chunks before adding them to a program, as before.
+
+## Update (2026-12-24)
+
+The build-time opcode forms were removed. Instructions carry pool indices from
+the start: the compiler interns into the program as it emits, and hand-built
+chunks do the same through `Program`'s interning methods. `add_chunk` no
+longer rewrites instructions.

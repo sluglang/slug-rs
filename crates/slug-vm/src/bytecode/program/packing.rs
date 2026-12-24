@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 impl Program {
     #[allow(clippy::too_many_lines)]
     pub(super) fn pack_instruction(instruction: &Instruction) -> PackedInstruction {
-        // Builder programs are intentionally malformed-testable; validation
-        // still observes the builder form during this transition.
+        // A count or index too large for an operand saturates, so that
+        // verification still rejects it.
         let operand = |value: usize| u32::try_from(value).unwrap_or(u32::MAX);
         let (opcode, a, b, c) = match &instruction.op {
             Op::Constant(v) => (PackedOpcode::Constant, operand(*v), 0, 0),
@@ -79,11 +79,11 @@ impl Program {
             Op::GetIndex => (PackedOpcode::GetIndex, 0, 0, 0),
             Op::GetIndexConstant(v) => (PackedOpcode::GetIndexConstant, operand(*v), 0, 0),
             Op::ReadIndex { source } => {
-                let (kind, a) = source.packed().expect("installed read sources are pooled");
+                let (kind, a) = source.packed().expect("read source operand fits");
                 (PackedOpcode::ReadIndex, a, kind, 0)
             }
             Op::ReadIndexConstant { source, constant } => {
-                let (kind, a) = source.packed().expect("installed read sources are pooled");
+                let (kind, a) = source.packed().expect("read source operand fits");
                 (PackedOpcode::ReadIndexConstant, a, kind, operand(*constant))
             }
             Op::GetSlice {
