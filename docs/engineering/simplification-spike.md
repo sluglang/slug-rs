@@ -598,10 +598,11 @@ Gains, as the time without the tier over the time with it:
 | | without the tier |
 |---|---|
 | 27 benchmarks, geomean | 1.19x tuned, 1.22x hold-out |
-| Crawl (`crawl-long`, 10x the ticks, 1.3 s) | 1.26x |
+| Crawl: five benchmarks, then a run ten times longer (1.3 s) | 1.09x to 1.19x, then 1.26x |
+| No faster with the tier | `typed-spectral-norm`, `graph-search`, `shared-append`, `tiny-interpreter` |
 | Other real programs | `http-server` 1.17x, `invaders-game` 1.44x, `tiny-interpreter` 0.97x |
 | `fib(34)`, 130 ms with the tier | 5.4x |
-| A typed float loop, 30M turns, 31 ms with the tier | 29x |
+| A typed float loop of two additions, 30M turns, 31 ms (best case) | 29x |
 | Hello world start | no difference (6 ms) |
 
 The short benchmarks understate compute-bound code: `fib` is 2.4x at 13 ms and
@@ -618,6 +619,10 @@ Costs:
 | Peak RSS, geomean of benchmarks | 1.0 | 0.65 to 0.71 |
 | `unsafe` uses in `crates/*/src` | 150 | about 102 |
 
+- Memory is spent at run time, not by linking: with `SLUG_NATIVE=off` the
+  shipped executable's peak is 0.71 of its peak with the tier on, against 0.69
+  for the build without it. Many programs peak 3 to 9 MB higher with the tier,
+  and `http-server` 26 MB against 13.5.
 - Code: about 6,900 lines in `slug-native-tier`, 1,400 in `vm/native.rs` (only
   its two entry functions are called from the rest of the VM), 500 in
   `tiering.rs` and about 60 other `native-hooks` sites.
@@ -625,7 +630,8 @@ Costs:
   130 s locally on a warm build, against 53 s for the interpreter's `test`. CI
   has a Windows job for the tier and steps in the arm64 job.
 - Upkeep: of 537 commits since it merged (2026-11-21), 40 touch the tier crate,
-  `tiering.rs` or `vm/native.rs`, 8 of them fixes.
+  `tiering.rs` or `vm/native.rs`. Of 8 fixes among them, 5 were defects in the
+  tier itself.
 - Not a way out of the interpreter: it stays either way, as the fallback for
   exits and as the only engine on embedded targets, which gain nothing from
   removing the tier.
