@@ -211,6 +211,10 @@ pub struct Function {
     /// For each constant, where its key value and index hint are, when it
     /// is a key `native_index_site` reads by.
     pub index_sites: Vec<Option<(usize, usize)>>,
+    /// For each pattern a match instruction names, by its index, what it
+    /// tests when native code can test that itself, and whether it binds
+    /// the value.
+    pub simple_patterns: BTreeMap<u32, (slug_vm::NativeSimpleTest, bool)>,
     pub values: Vec<ValueDef>,
     /// The entry block is first; its parameters are the arguments.
     pub blocks: Vec<Block>,

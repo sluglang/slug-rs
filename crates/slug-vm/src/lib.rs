@@ -97,6 +97,9 @@ pub use variables::{ModuleVariables, module_variables};
 /// The shared reference the values of the VM use: `Arc` in a build with
 /// `threads`, `Rc` otherwise.
 pub type Shared<T> = sync::Rc<T>;
+#[cfg(feature = "native-hooks")]
+#[doc(hidden)]
+pub use bytecode::NativeSimpleTest;
 #[cfg(not(feature = "concurrency"))]
 #[doc(hidden)]
 pub use vm::InteractiveExecution;

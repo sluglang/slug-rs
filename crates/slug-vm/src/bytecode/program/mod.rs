@@ -32,6 +32,22 @@ pub use verify::VerifiedChunk;
 pub use verify::VerifiedInstruction;
 
 /// All code available to a VM invocation.
+/// What a simple pattern tests of a value: see
+/// [`Program::native_simple_pattern`].
+#[cfg(feature = "native-hooks")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum NativeSimpleTest {
+    Always,
+    Nil,
+    Bool(bool),
+    Int(i64),
+    /// A string equal to the one in the pattern at this address.
+    Str(usize),
+    /// A value of one of these `check_kinds` bits.
+    Kinds(u32),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     chunks: Vec<CompiledChunk>,
@@ -587,6 +603,56 @@ impl Program {
         id: StructFieldsId,
     ) -> Option<&crate::sync::Code<crate::collections::Shape>> {
         self.field_shapes.get(id.index())?.as_ref()
+    }
+
+    /// What pattern `id` tests when native code can test it with no help
+    /// from the runtime, and whether it binds the value: a literal of
+    /// `nil`, a boolean, an integer, or a string; any value; or a value of
+    /// one of some kinds, which no `Binding` module reference is.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_simple_pattern(&self, id: MatchPatternId) -> Option<(NativeSimpleTest, bool)> {
+        use super::metadata::MatchType;
+        use crate::value::check_kinds as kinds;
+        let pattern = self.match_pattern(id)?;
+        let (inner, constraint) = match pattern {
+            MatchPattern::Constrained {
+                pattern,
+                constraint,
+            } => (&**pattern, Some(constraint)),
+            pattern => (pattern, None),
+        };
+        let binds = match inner {
+            MatchPattern::Binding => true,
+            MatchPattern::Wildcard => false,
+            MatchPattern::Literal(_) if constraint.is_none() => false,
+            _ => return None,
+        };
+        let test = match (inner, constraint) {
+            (MatchPattern::Literal(crate::Value::Nil), None) => NativeSimpleTest::Nil,
+            (MatchPattern::Literal(crate::Value::Bool(value)), None) => {
+                NativeSimpleTest::Bool(*value)
+            }
+            (MatchPattern::Literal(crate::Value::Int(value)), None) => {
+                NativeSimpleTest::Int(*value)
+            }
+            (MatchPattern::Literal(value @ crate::Value::Str(_)), None) => {
+                NativeSimpleTest::Str(core::ptr::from_ref(value) as usize)
+            }
+            (_, None) => NativeSimpleTest::Always,
+            (_, Some(constraint)) => NativeSimpleTest::Kinds(match constraint {
+                MatchType::Nil => kinds::NIL,
+                MatchType::Bool => kinds::BOOL,
+                MatchType::Num => kinds::NUM,
+                MatchType::Str => kinds::STR,
+                MatchType::Bytes => kinds::BYTES,
+                MatchType::List(None) => kinds::LIST,
+                MatchType::Map(None) => kinds::MAP,
+                _ => return None,
+            }),
+        };
+        Some((test, binds))
     }
 
     pub(crate) fn match_pattern(&self, id: MatchPatternId) -> Option<&MatchPattern> {

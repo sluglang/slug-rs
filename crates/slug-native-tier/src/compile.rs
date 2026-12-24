@@ -331,6 +331,8 @@ struct Runtime {
     /// `(context, value, out) -> status`: `Negate` and `Not`.
     unary: cranelift_codegen::ir::SigRef,
     index: cranelift_codegen::ir::SigRef,
+    /// `(value, literal) -> equal`: `native_str_equals`.
+    str_equals: cranelift_codegen::ir::SigRef,
     /// `(context, name) -> address`: `native_global_address`.
     global_address: cranelift_codegen::ir::SigRef,
     list: cranelift_codegen::ir::SigRef,
@@ -389,6 +391,7 @@ impl Runtime {
             operation: signature(&[pointer, types::I32, pointer, pointer], &[types::I32]),
             unary: signature(&[pointer, pointer, pointer], &[types::I32]),
             global_address: signature(&[pointer, types::I32], &[pointer]),
+            str_equals: signature(&[pointer, pointer], &[types::I32]),
             index: signature(
                 &[
                     pointer,
@@ -1405,6 +1408,30 @@ impl<'a> Lowering<'a> {
             ),
             Match::Case | Match::Try => (slots(&inst.args), None),
         };
+        let matched = if let Some(simple) =
+            self.simple_match(inst, pattern, kind, &operands, subjects.as_ref())
+        {
+            self.lower_simple_match(inst, simple, kind, pattern, operands, subjects)
+        } else {
+            self.emit_match_call(inst, pattern, operands, subjects, kind)
+        };
+        if let Some(matched) = matched {
+            self.choice = Some(Choice::Fallthrough(matched));
+        }
+        Ok(())
+    }
+
+    /// Calls the runtime for match `pattern` of `inst`, the values it
+    /// reads being at `operands` and `subjects`, and goes on if it ran;
+    /// whether it matched, unless the instruction always continues.
+    fn emit_match_call(
+        &mut self,
+        inst: &Inst,
+        pattern: slug_vm::MatchPatternId,
+        operands: Vec<u32>,
+        subjects: Option<Vec<u32>>,
+        kind: Match,
+    ) -> Option<CodeValue> {
         let site = self.matches.len();
         self.matches.push(runtime::MatchSite {
             pattern,
@@ -1436,14 +1463,197 @@ impl<'a> Lowering<'a> {
         let next = self.builder.create_block();
         self.builder.ins().brif(settled, next, &[], exit, &[]);
         self.builder.switch_to_block(next);
-        if !matches!(kind, Match::Try) {
-            let matched =
+        (!matches!(kind, Match::Try)).then(|| {
+            self.builder
+                .ins()
+                .icmp_imm(IntCC::Equal, status, i64::from(runtime::MATCHED))
+        })
+    }
+
+    /// What `pattern` of `inst` tests when native code does it with no
+    /// call: a match of the one value, binding at most it, with the
+    /// results it writes in the shape this lowering writes them.
+    fn simple_match(
+        &self,
+        inst: &Inst,
+        pattern: slug_vm::MatchPatternId,
+        kind: Match,
+        operands: &[u32],
+        subjects: Option<&Vec<u32>>,
+    ) -> Option<(slug_vm::NativeSimpleTest, bool)> {
+        if subjects.is_some() || !operands.is_empty() || inst.args.len() != 1 {
+            return None;
+        }
+        let (test, binds) = *self.function.simple_patterns.get(&pattern.get())?;
+        let expected = match kind {
+            Match::Case => 1 + usize::from(binds),
+            Match::Try => usize::from(binds) + 1,
+            Match::Parameters => return None,
+        };
+        (inst.results.len() == expected).then_some((test, binds))
+    }
+
+    /// A match of one value against a simple pattern, tested in place when
+    /// the value has a kind, and by the runtime when it is a module binding
+    /// the interpreter must resolve.
+    #[allow(clippy::too_many_lines)]
+    fn lower_simple_match(
+        &mut self,
+        inst: &Inst,
+        (test, binds): (slug_vm::NativeSimpleTest, bool),
+        kind: Match,
+        pattern: slug_vm::MatchPatternId,
+        operands: Vec<u32>,
+        subjects: Option<Vec<u32>>,
+    ) -> Option<CodeValue> {
+        use slug_vm::NativeSimpleTest as Test;
+        let is_case = matches!(kind, Match::Case);
+        let merge = self.builder.create_block();
+        if is_case {
+            self.builder.append_block_param(merge, types::I8);
+        }
+        let general = self.builder.create_block();
+        let value = self.slot(inst.args[0].index());
+        let tag = self.load_tag(value);
+        let known = self
+            .builder
+            .ins()
+            .icmp_imm(IntCC::UnsignedLessThan, tag, 64);
+        self.branch_unless(known, general);
+        let one = self.builder.ins().iconst(types::I64, 1);
+        let bit = self.builder.ins().ishl(one, tag);
+        let readable = self.builder.ins().iconst(
+            types::I64,
+            i64::from_ne_bytes(runtime::readable_tags().to_ne_bytes()),
+        );
+        let has_kind = self.builder.ins().band(bit, readable);
+        self.branch_unless(has_kind, general);
+        let ok = match test {
+            Test::Always => self.builder.ins().iconst(types::I8, 1),
+            Test::Nil => self.builder.ins().icmp_imm(IntCC::Equal, tag, layout::NIL),
+            Test::Bool(wanted) => {
+                let is_bool = self.builder.ins().icmp_imm(IntCC::Equal, tag, layout::BOOL);
+                let payload = self.load_payload(value, types::I8);
+                let same = self
+                    .builder
+                    .ins()
+                    .icmp_imm(IntCC::Equal, payload, i64::from(wanted));
+                self.builder.ins().band(is_bool, same)
+            }
+            Test::Int(wanted) => {
+                // An integer pattern may match a float, which is the
+                // runtime's to compare.
+                let is_float = self
+                    .builder
+                    .ins()
+                    .icmp_imm(IntCC::Equal, tag, layout::FLOAT);
+                let not_float = self.builder.ins().bnot(is_float);
+                self.branch_unless(not_float, general);
+                let is_int = self.builder.ins().icmp_imm(IntCC::Equal, tag, layout::INT);
+                let payload = self.load_payload(value, types::I64);
+                let same = self.builder.ins().icmp_imm(IntCC::Equal, payload, wanted);
+                self.builder.ins().band(is_int, same)
+            }
+            Test::Str(literal) => {
+                let join = self.builder.create_block();
+                self.builder.append_block_param(join, types::I8);
+                let is_text = self.builder.ins().icmp_imm(IntCC::Equal, tag, 5);
+                let string_block = self.builder.create_block();
+                let other = self.builder.create_block();
                 self.builder
                     .ins()
-                    .icmp_imm(IntCC::Equal, status, i64::from(runtime::MATCHED));
-            self.choice = Some(Choice::Fallthrough(matched));
+                    .brif(is_text, string_block, &[], other, &[]);
+                self.builder.switch_to_block(other);
+                let no = self.builder.ins().iconst(types::I8, 0);
+                self.builder.ins().jump(join, &[no]);
+                self.builder.switch_to_block(string_block);
+                let held = self.load_payload(value, types::I64);
+                let wanted = runtime::key_identity(literal);
+                let same = self.builder.ins().icmp_imm(
+                    IntCC::Equal,
+                    held,
+                    i64::try_from(wanted).expect("an address fits"),
+                );
+                let yes = self.builder.create_block();
+                let compare = self.builder.create_block();
+                self.builder.ins().brif(same, yes, &[], compare, &[]);
+                self.builder.switch_to_block(yes);
+                let one = self.builder.ins().iconst(types::I8, 1);
+                self.builder.ins().jump(join, &[one]);
+                self.builder.switch_to_block(compare);
+                let address = self.address(value);
+                let literal = self
+                    .builder
+                    .ins()
+                    .iconst(self.pointer, address_constant(literal));
+                let equal = self.call(
+                    self.runtime.str_equals,
+                    runtime::native_str_equals as *const () as usize,
+                    &[address, literal],
+                )[0];
+                let equal = self.builder.ins().ireduce(types::I8, equal);
+                self.builder.ins().jump(join, &[equal]);
+                self.builder.switch_to_block(join);
+                self.builder.block_params(join)[0]
+            }
+            Test::Kinds(kinds) => {
+                let accepted = self.builder.ins().iconst(
+                    types::I64,
+                    i64::from_ne_bytes(slug_vm::check_kinds::tag_mask(kinds).to_ne_bytes()),
+                );
+                let hit = self.builder.ins().band(bit, accepted);
+                self.builder.ins().icmp_imm(IntCC::NotEqual, hit, 0)
+            }
+        };
+        let yes = self.builder.create_block();
+        let no = self.builder.create_block();
+        self.builder.ins().brif(ok, yes, &[], no, &[]);
+        // Matched: the value, then what it binds, are written.
+        self.builder.switch_to_block(yes);
+        let results = &inst.results;
+        if is_case {
+            let first = self.slot(results[0].index());
+            self.clone_into(value, first);
+            if binds {
+                let second = self.slot(results[1].index());
+                self.clone_into(value, second);
+            }
+            let one = self.builder.ins().iconst(types::I8, 1);
+            self.builder.ins().jump(merge, &[one]);
+        } else {
+            if binds {
+                let binding = self.slot(results[0].index());
+                self.clone_into(value, binding);
+            }
+            let flag = self.slot(results[results.len() - 1].index());
+            let one = self.builder.ins().iconst(types::I8, 1);
+            self.store_bool(flag, one);
+            self.builder.ins().jump(merge, &[]);
         }
-        Ok(())
+        // Not matched: a case writes nothing, a try writes `nil` and false.
+        self.builder.switch_to_block(no);
+        if is_case {
+            let zero = self.builder.ins().iconst(types::I8, 0);
+            self.builder.ins().jump(merge, &[zero]);
+        } else {
+            if binds {
+                let binding = self.slot(results[0].index());
+                self.store_tag(binding, layout::NIL);
+            }
+            let flag = self.slot(results[results.len() - 1].index());
+            let zero = self.builder.ins().iconst(types::I8, 0);
+            self.store_bool(flag, zero);
+            self.builder.ins().jump(merge, &[]);
+        }
+        // Where the value has no kind to test, the runtime matches it.
+        self.builder.switch_to_block(general);
+        let matched = self.emit_match_call(inst, pattern, operands, subjects, kind);
+        match matched {
+            Some(matched) => self.builder.ins().jump(merge, &[matched]),
+            None => self.builder.ins().jump(merge, &[]),
+        };
+        self.builder.switch_to_block(merge);
+        is_case.then(|| self.builder.block_params(merge)[0])
     }
 
     /// An instruction that writes the value it pops to the place `operand`

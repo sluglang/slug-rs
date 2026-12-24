@@ -55,6 +55,32 @@ pub(crate) struct ShapedLayout {
 pub(crate) const SHAPED_TAG_OFFSET: i32 = 8;
 pub(crate) const SHAPED_TAG: i64 = 1;
 
+/// The tags of the values that have a kind, one bit each: every value but a
+/// module binding to resolve and the marker of a name not yet defined.
+pub(crate) fn readable_tags() -> u64 {
+    (0..64u64)
+        .filter(|tag| {
+            usize::try_from(*tag)
+                .ok()
+                .and_then(|tag| slug_vm::check_kinds::BY_TAG.get(tag).copied())
+                .is_some_and(|kind| kind != 0)
+        })
+        .fold(0u64, |mask, tag| mask | (1 << tag))
+}
+
+/// Whether string `value` equals the string literal at `literal`, which
+/// `native_simple_pattern` gave.
+pub(crate) extern "C" fn native_str_equals(value: *const Value, literal: usize) -> u32 {
+    // SAFETY: generated code passes an initialized string and the address of
+    // a string pattern literal of the program its code belongs to.
+    unsafe {
+        match (&*value, &*(literal as *const Value)) {
+            (Value::Str(left), Value::Str(right)) => u32::from(left == right),
+            _ => 0,
+        }
+    }
+}
+
 /// The layout of shaped maps, or `None` where it is not as generated code
 /// expects, which keeps it to calling the runtime.
 pub(crate) fn shaped_layout() -> Option<&'static ShapedLayout> {
@@ -114,14 +140,7 @@ fn probe_shaped_layout() -> Option<ShapedLayout> {
         }
         keys_length?;
         let keys_pointer = keys_pointer?;
-        let readable = (0..64u64)
-            .filter(|tag| {
-                usize::try_from(*tag)
-                    .ok()
-                    .and_then(|tag| slug_vm::check_kinds::BY_TAG.get(tag).copied())
-                    .is_some_and(|kind| kind != 0)
-            })
-            .fold(0u64, |mask, tag| mask | (1 << tag));
+        let readable = readable_tags();
         drop(map);
         Some(ShapedLayout {
             map_tag: i64::try_from(map_tag).ok()?,

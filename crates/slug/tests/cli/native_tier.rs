@@ -321,6 +321,32 @@ fn compiled_chains_of_constant_reads_match_the_interpreter() {
 }
 
 #[test]
+fn compiled_simple_patterns_match_the_interpreter() {
+    // Literals of every kind, an integer pattern against a float, kind
+    // constraints, a wildcard and a binding, over values of each kind.
+    let trace = same_with_and_without_native_code(
+        "simple_patterns",
+        "val kind = fn(v:any|nil):str {\n\
+             match v {\n\
+                 nil => \"nil\"\n\
+                 true => \"t\"\n\
+                 false => \"f\"\n\
+                 0 => \"zero\"\n\
+                 7 => \"seven\"\n\
+                 \"ab\" => \"ab\"\n\
+                 x:str => \"str \" + x\n\
+                 x:num => \"num\"\n\
+                 x:list<any> => \"list\"\n\
+             }\n\
+         }\n\
+         val vals:list<any|nil> = [nil, true, false, 0, 7, 7.0, 3, 0.0, \"ab\", \"cd\", [1], {a: 1}]\n\
+         val go = fn(i:num) { if (i < len(vals)) { println(kind(vals[i])); go(i + 1) } }\n\
+         val main = fn() { go(0); go(0) }\n",
+    );
+    assert!(trace.matches("native: compiled").count() >= 2, "{trace}");
+}
+
+#[test]
 fn compiled_closures_and_captured_locals_match_the_interpreter() {
     // Closures capturing locals, parameters, and captures; a captured
     // `var` changed before and after the capture, through the closure and

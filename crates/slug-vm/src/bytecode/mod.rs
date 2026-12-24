@@ -20,6 +20,8 @@ pub use metadata::{
 pub use op::{
     BinaryOperator, CallArgumentKind, DeferMode, GlobalUpdate, Instruction, Op, ReadSource,
 };
+#[cfg(feature = "native-hooks")]
+pub use program::NativeSimpleTest;
 pub use program::{BytecodeLayoutMetrics, Program, ProgramBuilder};
 
 #[doc(hidden)]

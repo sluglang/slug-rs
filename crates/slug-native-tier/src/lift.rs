@@ -33,6 +33,22 @@ pub fn lift(program: &Program, chunk: usize) -> Result<Function, String> {
     function.index_sites = (0..function.constants.len())
         .map(|constant| program.native_index_site(chunk, constant))
         .collect();
+    let patterns: Vec<_> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .filter_map(|inst| match &inst.op {
+            Op::MatchCasePooled { pattern, .. } | Op::TryMatchPooled { pattern, .. } => {
+                Some(*pattern)
+            }
+            _ => None,
+        })
+        .collect();
+    for pattern in patterns {
+        if let Some(simple) = program.native_simple_pattern(pattern) {
+            function.simple_patterns.insert(pattern.get(), simple);
+        }
+    }
     Ok(function)
 }
 
@@ -144,6 +160,7 @@ impl<'a> Lifter<'a> {
                 recur_values: Vec::new(),
                 constants: chunk.constants.clone(),
                 index_sites: Vec::new(),
+                simple_patterns: BTreeMap::new(),
                 values: Vec::new(),
                 blocks: Vec::new(),
             },
