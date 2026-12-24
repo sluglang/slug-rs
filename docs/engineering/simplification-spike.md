@@ -319,10 +319,18 @@ Measured by switching inference off: 5 of the 261 compiling `.slug` files stop
 compiling, from three sources (the `arcade` clutch, one eval review file, one
 legacy-syntax test). Each file reports only its first error, so more than
 three parameters may need annotations. Parameters typed by context, such as a
-lambda passed to a typed function, are not affected.
+lambda passed to a typed function, are not affected. The 256 files that compile
+either way give identical `.cslug` bytes, so inference changes what is
+accepted, not the code. Outside `constraints.rs` only `functions.rs` calls
+into it (`parameter_constraints`, `solved_parameter_types`), so nearly all of
+it would go.
 
-Not known: how much out-of-repo programs rely on it, or what the change does
-to checking time.
+The count covers tracked `.slug` files, not Slug source inside Rust tests or
+documentation examples. Not known: how much out-of-repo programs rely on it,
+or what the change does to checking time.
+
+Until this is decided, the `nil` inference gaps (experiment 6) are not worth
+fixing: A would delete that code.
 
 ### B. Delete the `copy` and `struct` migration errors
 
@@ -336,3 +344,14 @@ As closed records with a tag, not nominal structs, they would need no struct
 value, schema or construction instructions (experiment 5). Size not measured.
 [Remove structs](../decisions/2026-12-19-remove-structs.md) chose to keep
 them, so this would reopen that decision.
+
+### D. Run deferred actions at function exit, not block exit (not examined)
+
+It might remove `EnterScope` and `LeaveScope`, `contains_scoped_defer`, and
+the scope tracking in frames and native exits. Check what it would mean for
+`recur` and nested blocks first.
+
+### E. Reject uses of module names before initialization (not examined)
+
+`Value::Binding` checks recur throughout `vm/native.rs`. A compile-time rule
+might remove them. First check where a binding can reach the operand stack.

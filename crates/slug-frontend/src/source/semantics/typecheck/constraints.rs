@@ -339,9 +339,10 @@ impl ParameterConstraints {
                 }
             }
             ExprKind::Declare { value, .. } => self.collect_nil_partitions(value),
-            // Not entered, though a comparison to `nil` inside them says as much:
-            // names are matched here without scopes, so entering a pattern's scope
-            // would take its binding for the parameter it shadows.
+            // Not entered, though a comparison to `nil` inside them says as much.
+            // These are gaps kept as they were, not a rule. Closing the one for
+            // `match` needs scopes: names are matched here without them, so a
+            // pattern's binding would be taken for the parameter it shadows.
             ExprKind::Function { .. }
             | ExprKind::Foreign { .. }
             | ExprKind::Recur(_)
