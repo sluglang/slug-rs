@@ -170,3 +170,50 @@ case handles. Removing the `Map` case on purpose failed that test.
 Seen on the way: the `UpdateCapture` case repeats the body of `native_update`.
 The larger question is how much of the `native_*` code in `vm/native.rs`
 restates what the interpreter already does.
+
+### 4. Is `vm/native.rs` a second implementation? (mostly not; read-only)
+
+The value logic is already shared with the interpreter: `copy_value`,
+`construct_struct`, `list_append`, `matches_pattern`, `binary_values`,
+`apply_update` and so on. By role, the file's 1,444 lines are about 361 that
+run an instruction, 429 for reads, unary operators, closures and matching, and
+473 for calls and frames.
+
+What repeats is the sequence around the shared cores, chiefly for updates and
+copies (check that it cannot fail, release the variable, apply, assign). It is
+written twice because the two sides fail differently. The interpreter consumes
+its operands and raises. Native code must get its operands back untouched, so
+that the interpreter can rerun the instruction and raise there.
+
+Builtin calls already avoid this: `native_invoke` declines only before
+anything runs, and reports a failure past the call (`exit_after_call` and
+`NativeFailure`). Option: give `native_operation` the same contract, so one
+function per instruction takes owned operands and returns a value or
+`(kind, message)`, for both sides. The hand-back protocol and the operand
+restoring in `runtime.rs` would go. Not prototyped. To prove first:
+
+- Spans, traces and `defer` actions match at the failure exit. A moved operand
+  must not be a local that a `defer` can still read.
+- A failed operation leaves the variable unchanged, as now.
+- Plain numbers are not `update_cannot_fail`, so "decline unless it cannot
+  fail" is no substitute: `total = total + i` would leave native code.
+- The interpreter's handlers find the closure through the top frame; a shared
+  function needs it passed in. Share only handlers already out of line
+  (`ListAppend`, `ListPrepend` and global reads are inline on purpose), and
+  measure.
+
+The fallback, if the failure exit cannot be matched, is shared functions under
+today's contract: less gain, less risk. Either way the gain is modest, perhaps
+a couple of hundred lines (an estimate).
+
+Metrics differ today, without changing behaviour: native `+:` on bytes records
+no collection update, and a copy or update that fails in native code is
+recorded again when the interpreter reruns it.
+
+Also duplicated: closure construction (four places), and the frame built by
+`enter_native_call` and `push_native_frame`.
+
+An open question beyond this file: [remove structs](../decisions/2026-12-19-remove-structs.md)
+keeps the struct implementation for enum payload cases. Whether payload cases
+need a value kind, schema and instructions of their own has not been examined
+here.
