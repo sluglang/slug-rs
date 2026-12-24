@@ -235,14 +235,17 @@ fn persistently_copies_maps_through_private_bytecode() {
     ]));
     let timeout = main.constant(Value::Int(5_000));
     let mode = main.constant(Value::string("fast"));
+    let mut program = Program::new();
     main.emit(Op::Constant(original))
         .emit(Op::Constant(timeout))
         .emit(Op::Constant(mode))
-        .emit(Op::StructCopy(vec!["timeout".into(), "mode".into()]))
+        .emit(Op::StructCopy(
+            program.push_struct_fields(vec!["timeout".into(), "mode".into()]),
+        ))
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::map(vec![
             (Value::string("timeout"), Value::Int(5_000)),
             (Value::string("retries"), Value::Int(2)),
@@ -310,38 +313,45 @@ fn pipes_values_through_private_call_bytecode() {
     let mut main = Chunk::new("main", 0);
     let two = main.constant(Value::Int(2));
     let three = main.constant(Value::Int(3));
+    let mut program = Program::new();
     main.emit(Op::Constant(two))
-        .emit(Op::GetGlobal("add".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("add".into())))
         .emit(Op::Constant(three))
-        .emit(Op::PipelineCall(vec![CallArgumentKind::Positional]))
+        .emit(Op::PipelineCall(
+            program.push_call_arguments(vec![CallArgumentKind::Positional]),
+        ))
         .emit(Op::Return);
     let mut vm = Vm::new();
     let module = NativeModule::new("test.math", ()).unwrap();
     vm.define_native(module.function("add", NativeArity::Exact(2), add).unwrap())
         .unwrap();
 
-    assert_eq!(vm.run(&program_with_main(main), 0).unwrap(), Value::Int(5));
+    assert_eq!(
+        vm.run(&program_with(program, main), 0).unwrap(),
+        Value::Int(5)
+    );
 }
 
 #[test]
 fn matches_structs_through_private_pattern_bytecode() {
     let mut main = Chunk::new("main", 0);
     let name = main.constant(Value::string("Slug"));
-    main.emit(Op::StructSchema {
+    let mut program = Program::new();
+    main.emit(Op::StructSchema(program.push_schema_fields(SchemaFields {
         case: None,
         fields: vec![SchemaField {
             name: "name".into(),
             has_default: false,
             check: None,
         }],
-    })
-    .emit(Op::DefineGlobal("User".into()))
-    .emit(Op::GetGlobal("User".into()))
+    })))
+    .emit(Op::DefineGlobal(program.intern_global_name("User".into())))
+    .emit(Op::GetGlobal(program.intern_global_name("User".into())))
     .emit(Op::Constant(name))
-    .emit(Op::Struct(vec!["name".into()]))
-    .emit(Op::GetGlobal("User".into()))
+    .emit(Op::Struct(program.push_struct_fields(vec!["name".into()])))
+    .emit(Op::GetGlobal(program.intern_global_name("User".into())))
     .emit(Op::TryMatch {
-        pattern: slug_vm::MatchPattern::Constrained {
+        pattern: program.push_match_pattern(slug_vm::MatchPattern::Constrained {
             pattern: Box::new(slug_vm::MatchPattern::Map {
                 entries: vec![(
                     (slug_vm::MatchMapKey::String("name".into())),
@@ -351,14 +361,14 @@ fn matches_structs_through_private_pattern_bytecode() {
                 exact: false,
             }),
             constraint: slug_vm::MatchType::Struct(Some(0)),
-        },
+        }),
         bindings: 1,
         operands: 1,
     })
     .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::Bool(true)
     );
 }
@@ -366,22 +376,23 @@ fn matches_structs_through_private_pattern_bytecode() {
 #[test]
 fn matches_schema_values_through_private_pattern_bytecode() {
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::StructSchema {
+    let mut program = Program::new();
+    main.emit(Op::StructSchema(program.push_schema_fields(SchemaFields {
         case: None,
         fields: vec![],
-    })
+    })))
     .emit(Op::TryMatch {
-        pattern: slug_vm::MatchPattern::Constrained {
+        pattern: program.push_match_pattern(slug_vm::MatchPattern::Constrained {
             pattern: Box::new(slug_vm::MatchPattern::Wildcard),
             constraint: slug_vm::MatchType::Schema,
-        },
+        }),
         bindings: 0,
         operands: 0,
     })
     .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::Bool(true)
     );
 }
@@ -667,6 +678,7 @@ fn reuses_a_frame_for_tail_recursion() {
     let mut countdown = Chunk::new("countdown", 1);
     let zero = countdown.constant(Value::Int(0));
     let one = countdown.constant(Value::Int(1));
+    let mut program = Program::new();
     countdown
         .emit(Op::GetLocal(0))
         .emit(Op::Constant(zero))
@@ -679,19 +691,20 @@ fn reuses_a_frame_for_tail_recursion() {
         .emit(Op::GetLocal(0))
         .emit(Op::Constant(one))
         .emit(Op::Subtract)
-        .emit(Op::Recur(vec![CallArgumentKind::Positional]));
+        .emit(Op::Recur(
+            program.push_call_arguments(vec![CallArgumentKind::Positional]),
+        ));
 
     let mut main = Chunk::new("main", 0);
     let iterations = main.constant(Value::Int(100_000));
     main.emit(Op::MakeClosure {
         chunk: 0,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit(Op::Constant(iterations))
     .emit(Op::Call(1))
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(countdown);
     program.add_chunk(main);
     assert_eq!(
@@ -726,23 +739,24 @@ fn matches_list_patterns_and_exposes_bindings() {
         Value::Int(2),
         Value::Int(3),
     ]));
+    let mut program = Program::new();
     main.emit(Op::Constant(values))
         .emit(Op::Duplicate)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::List {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::List {
                 items: vec![slug_vm::MatchPattern::Binding],
                 rest: MatchRest::Binding,
-            },
+            }),
             bindings: 2,
             operands: 0,
         })
         .emit(Op::JumpIfFalse(12))
         .emit(Op::Pop)
-        .emit(Op::DefineGlobal("tail".into()))
-        .emit(Op::DefineGlobal("head".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("tail".into())))
+        .emit(Op::DefineGlobal(program.intern_global_name("head".into())))
         .emit(Op::Pop)
-        .emit(Op::GetGlobal("head".into()))
-        .emit(Op::GetGlobal("tail".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("head".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("tail".into())))
         .emit(Op::List(2))
         .emit(Op::Return)
         .emit(Op::Pop)
@@ -754,7 +768,7 @@ fn matches_list_patterns_and_exposes_bindings() {
 
     let mut vm = Vm::new();
     assert_eq!(
-        vm.run(&program_with_main(main), 0).unwrap(),
+        vm.run(&program_with(program, main), 0).unwrap(),
         Value::list(vec![
             Value::Int(1),
             Value::list(vec![Value::Int(2), Value::Int(3)]),
@@ -769,25 +783,28 @@ fn at_patterns_bind_whole_values_before_nested_bindings() {
     let whole = Value::list(vec![Value::Int(1), Value::Int(2), Value::Int(3)]);
     let mut main = Chunk::new("main", 0);
     let values = main.constant(whole.clone());
+    let mut program = Program::new();
     main.emit(Op::Constant(values))
         .emit(Op::Duplicate)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::At(Box::new(slug_vm::MatchPattern::List {
-                items: vec![slug_vm::MatchPattern::Binding],
-                rest: MatchRest::Binding,
-            })),
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::At(Box::new(
+                slug_vm::MatchPattern::List {
+                    items: vec![slug_vm::MatchPattern::Binding],
+                    rest: MatchRest::Binding,
+                },
+            ))),
             bindings: 3,
             operands: 0,
         })
         .emit(Op::JumpIfFalse(14))
         .emit(Op::Pop)
-        .emit(Op::DefineGlobal("tail".into()))
-        .emit(Op::DefineGlobal("head".into()))
-        .emit(Op::DefineGlobal("whole".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("tail".into())))
+        .emit(Op::DefineGlobal(program.intern_global_name("head".into())))
+        .emit(Op::DefineGlobal(program.intern_global_name("whole".into())))
         .emit(Op::Pop)
-        .emit(Op::GetGlobal("whole".into()))
-        .emit(Op::GetGlobal("head".into()))
-        .emit(Op::GetGlobal("tail".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("whole".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("head".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("tail".into())))
         .emit(Op::List(3))
         .emit(Op::Return)
         .emit(Op::Pop)
@@ -799,7 +816,7 @@ fn at_patterns_bind_whole_values_before_nested_bindings() {
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::list(vec![
             whole,
             Value::Int(1),
@@ -812,10 +829,11 @@ fn at_patterns_bind_whole_values_before_nested_bindings() {
 fn match_alternatives_rollback_before_retrying() {
     let mut main = Chunk::new("main", 0);
     let value = main.constant(Value::list(vec![Value::Int(1)]));
+    let mut program = Program::new();
     main.emit(Op::Constant(value))
         .emit(Op::Duplicate)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Alternatives(vec![
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Alternatives(vec![
                 slug_vm::MatchPattern::At(Box::new(slug_vm::MatchPattern::List {
                     items: vec![slug_vm::MatchPattern::Literal(Value::Int(2))],
                     rest: MatchRest::None,
@@ -824,15 +842,15 @@ fn match_alternatives_rollback_before_retrying() {
                     items: vec![slug_vm::MatchPattern::Binding],
                     rest: MatchRest::None,
                 },
-            ]),
+            ])),
             bindings: 1,
             operands: 0,
         })
         .emit(Op::JumpIfFalse(10))
         .emit(Op::Pop)
-        .emit(Op::DefineGlobal("value".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("value".into())))
         .emit(Op::Pop)
-        .emit(Op::GetGlobal("value".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("value".into())))
         .emit(Op::Return)
         .emit(Op::Pop)
         .emit(Op::Pop)
@@ -841,7 +859,7 @@ fn match_alternatives_rollback_before_retrying() {
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::Int(1)
     );
 }
@@ -851,18 +869,19 @@ fn pinned_patterns_compare_dynamic_operands() {
     let mut main = Chunk::new("main", 0);
     let subject = main.constant(Value::Int(3));
     let expected = main.constant(Value::Int(3));
+    let mut program = Program::new();
     main.emit(Op::Constant(subject))
         .emit(Op::Duplicate)
         .emit(Op::Constant(expected))
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Pinned(0),
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Pinned(0)),
             bindings: 0,
             operands: 1,
         })
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::Bool(true)
     );
 }
@@ -875,22 +894,23 @@ fn computed_map_pattern_keys_use_dynamic_operands() {
         (Value::string("extra"), Value::Bool(true)),
     ]));
     let key = main.constant(Value::Int(7));
+    let mut program = Program::new();
     main.emit(Op::Constant(value))
         .emit(Op::Duplicate)
         .emit(Op::Constant(key))
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Map {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Map {
                 entries: vec![(MatchMapKey::Operand(0), slug_vm::MatchPattern::Binding)],
                 rest: MatchRest::None,
                 exact: false,
-            },
+            }),
             bindings: 1,
             operands: 1,
         })
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::Bool(true)
     );
 }
@@ -900,21 +920,22 @@ fn rejects_unhashable_computed_map_pattern_keys() {
     let mut main = Chunk::new("main", 0);
     let value = main.constant(Value::map(Vec::new()));
     let key = main.constant(Value::map(Vec::new()));
+    let mut program = Program::new();
     main.emit(Op::Constant(value))
         .emit(Op::Duplicate)
         .emit(Op::Constant(key))
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Map {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Map {
                 entries: vec![(MatchMapKey::Operand(0), slug_vm::MatchPattern::Wildcard)],
                 rest: MatchRest::None,
                 exact: false,
-            },
+            }),
             bindings: 0,
             operands: 1,
         })
         .emit(Op::Return);
 
-    let error = Vm::new().run(&program_with_main(main), 0).unwrap_err();
+    let error = Vm::new().run(&program_with(program, main), 0).unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::Type);
     assert_eq!(error.message, "map cannot be used as a map key");
 }
@@ -923,16 +944,17 @@ fn rejects_unhashable_computed_map_pattern_keys() {
 fn rejects_missing_dynamic_pattern_operands() {
     let mut main = Chunk::new("main", 0);
     let subject = main.constant(Value::Int(3));
+    let mut program = Program::new();
     main.emit(Op::Constant(subject))
         .emit(Op::Duplicate)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Pinned(0),
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Pinned(0)),
             bindings: 0,
             operands: 0,
         })
         .emit(Op::Return);
 
-    let error = Vm::new().run(&program_with_main(main), 0).unwrap_err();
+    let error = Vm::new().run(&program_with(program, main), 0).unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert_eq!(error.message, "match pattern operand 0 does not exist");
 }
@@ -944,25 +966,26 @@ fn matches_map_patterns_and_exposes_string_key_bindings() {
         (Value::string("name"), Value::string("Slug")),
         (Value::string("extra"), Value::Bool(true)),
     ]));
+    let mut program = Program::new();
     main.emit(Op::Constant(value))
         .emit(Op::Duplicate)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Map {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Map {
                 entries: vec![(
                     MatchMapKey::String("name".into()),
                     slug_vm::MatchPattern::Binding,
                 )],
                 rest: MatchRest::None,
                 exact: false,
-            },
+            }),
             bindings: 1,
             operands: 0,
         })
         .emit(Op::JumpIfFalse(9))
         .emit(Op::Pop)
-        .emit(Op::DefineGlobal("name".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("name".into())))
         .emit(Op::Pop)
-        .emit(Op::GetGlobal("name".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("name".into())))
         .emit(Op::Return)
         .emit(Op::Pop)
         .emit(Op::Pop)
@@ -971,7 +994,7 @@ fn matches_map_patterns_and_exposes_string_key_bindings() {
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::string("Slug")
     );
 }
@@ -983,26 +1006,27 @@ fn captures_unmatched_map_entries_in_a_rest_binding() {
         (Value::string("name"), Value::string("Slug")),
         (Value::string("active"), Value::Bool(true)),
     ]));
+    let mut program = Program::new();
     main.emit(Op::Constant(value))
         .emit(Op::Duplicate)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Map {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Map {
                 entries: vec![(
                     MatchMapKey::String("name".into()),
                     slug_vm::MatchPattern::Binding,
                 )],
                 rest: MatchRest::Binding,
                 exact: false,
-            },
+            }),
             bindings: 2,
             operands: 0,
         })
         .emit(Op::JumpIfFalse(10))
         .emit(Op::Pop)
-        .emit(Op::DefineGlobal("rest".into()))
-        .emit(Op::DefineGlobal("name".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("rest".into())))
+        .emit(Op::DefineGlobal(program.intern_global_name("name".into())))
         .emit(Op::Pop)
-        .emit(Op::GetGlobal("rest".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("rest".into())))
         .emit(Op::Return)
         .emit(Op::Pop)
         .emit(Op::Pop)
@@ -1012,7 +1036,7 @@ fn captures_unmatched_map_entries_in_a_rest_binding() {
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::map(vec![(Value::string("active"), Value::Bool(true),)])
     );
 }
@@ -1024,23 +1048,24 @@ fn exact_map_patterns_reject_extra_entries() {
         (Value::string("name"), Value::string("Slug")),
         (Value::string("active"), Value::Bool(true)),
     ]));
+    let mut program = Program::new();
     main.emit(Op::Constant(value))
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Map {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Map {
                 entries: vec![(
                     MatchMapKey::String("name".into()),
                     slug_vm::MatchPattern::Binding,
                 )],
                 rest: MatchRest::None,
                 exact: true,
-            },
+            }),
             bindings: 1,
             operands: 0,
         })
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::Bool(false)
     );
 }
@@ -1076,13 +1101,16 @@ fn preserves_integer_precision_and_rejects_oversized_calls() {
 fn rejects_non_list_spread_arguments_in_private_bytecode() {
     let mut main = Chunk::new("main", 0);
     let value = main.constant(Value::Int(1));
+    let mut program = Program::new();
     main.emit(Op::Nil)
         .emit(Op::Constant(value))
-        .emit(Op::CallSpread(vec![CallArgumentKind::Spread]))
+        .emit(Op::CallSpread(
+            program.push_call_arguments(vec![CallArgumentKind::Spread]),
+        ))
         .emit(Op::Return);
 
     let error = Vm::new()
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("non-list call spread must be checked");
     assert_eq!(error.kind, RuntimeErrorKind::Type);
     assert_eq!(error.message, "call spread expects a list");
@@ -1091,21 +1119,20 @@ fn rejects_non_list_spread_arguments_in_private_bytecode() {
 #[test]
 fn rejects_missing_selected_callable_identity_in_private_bytecode() {
     let mut main = Chunk::new("main", 0);
+    let mut program = Program::new();
     main.emit(Op::Nil)
-        .emit(Op::CallSelected {
-            kinds: Vec::new(),
-            identity: 0,
-        })
+        .emit(Op::CallSelected(program.push_selected_call(Vec::new(), 0)))
         .emit(Op::Return);
 
     let error = Vm::new()
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("missing selected identity must be rejected");
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert_eq!(error.message, "selected callable identity does not exist");
 }
 
 fn selected_call_program(selected: usize) -> Program {
+    let mut program = ProgramBuilder::new();
     let mut answer = Chunk::new("answer", 0);
     answer.callable_identity = Some(0);
     let value = answer.constant(Value::Int(42));
@@ -1114,15 +1141,13 @@ fn selected_call_program(selected: usize) -> Program {
     let mut main = Chunk::new("main", 0);
     main.emit(Op::MakeClosure {
         chunk: 0,
-        captures: Vec::new(),
+        captures: program.push_capture_list(Vec::new()),
     })
-    .emit(Op::CallSelected {
-        kinds: Vec::new(),
-        identity: selected,
-    })
+    .emit(Op::CallSelected(
+        program.push_selected_call(Vec::new(), selected),
+    ))
     .emit(Op::Return);
 
-    let mut program = ProgramBuilder::new();
     program.add_chunk(answer);
     program.add_chunk(main);
     program.set_callable_identities(vec![
@@ -1156,6 +1181,7 @@ fn rejects_a_selected_call_whose_live_callee_has_another_identity() {
 
 #[test]
 fn rejects_structurally_invalid_private_bytecode_before_execution() {
+    let mut program = Program::new();
     let cases = [
         (Op::Constant(0), "references missing constant 0"),
         (Op::GetLocal(0), "references missing local 0"),
@@ -1164,14 +1190,17 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         (
             Op::MakeClosure {
                 chunk: 1,
-                captures: Vec::new(),
+                captures: program.push_capture_list(Vec::new()),
             },
             "references missing function chunk 1",
         ),
-        (Op::Select(Vec::new()), "has no select cases"),
+        (
+            Op::Select(program.push_select_cases(Vec::new())),
+            "has no select cases",
+        ),
         (
             Op::TryMatch {
-                pattern: slug_vm::MatchPattern::Wildcard,
+                pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
                 bindings: 1,
                 operands: 0,
             },
@@ -1179,7 +1208,7 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         ),
         (
             Op::TryMatch {
-                pattern: slug_vm::MatchPattern::Wildcard,
+                pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
                 bindings: 0,
                 operands: usize::MAX,
             },
@@ -1187,7 +1216,7 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         ),
         (
             Op::MatchCase {
-                pattern: slug_vm::MatchPattern::Wildcard,
+                pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
                 operands: 0,
                 target: 2,
             },
@@ -1195,7 +1224,7 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         ),
         (
             Op::MatchCase {
-                pattern: slug_vm::MatchPattern::Wildcard,
+                pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
                 operands: usize::MAX,
                 target: 1,
             },
@@ -1203,7 +1232,7 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         ),
         (
             Op::MatchLocals {
-                pattern: slug_vm::MatchPattern::Wildcard,
+                pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
                 operands: 0,
                 target: 1,
             },
@@ -1211,10 +1240,10 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         ),
         (
             Op::MatchLocals {
-                pattern: slug_vm::MatchPattern::List {
+                pattern: program.push_match_pattern(slug_vm::MatchPattern::List {
                     items: vec![slug_vm::MatchPattern::Wildcard],
                     rest: slug_vm::MatchRest::None,
-                },
+                }),
                 operands: 0,
                 target: 1,
             },
@@ -1225,7 +1254,7 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
         let mut main = Chunk::new("main", 0);
         main.emit(op).emit(Op::Return);
         let error = Vm::new()
-            .run(&program_with_main(main), 0)
+            .run(&program_with(program.clone(), main), 0)
             .expect_err("structural defect must be rejected before execution");
         assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
         assert!(error.message.contains(expected), "{}", error.message);
@@ -1237,21 +1266,22 @@ fn rejects_structurally_invalid_private_bytecode_before_execution() {
 fn match_case_program(subject: Value) -> Program {
     let mut main = Chunk::new("main", 0);
     let subject = main.constant(subject);
+    let mut program = Program::new();
     main.emit(Op::Constant(subject))
         .emit(Op::MatchCase {
-            pattern: slug_vm::MatchPattern::List {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::List {
                 items: vec![
                     slug_vm::MatchPattern::Binding,
                     slug_vm::MatchPattern::Binding,
                 ],
                 rest: slug_vm::MatchRest::None,
-            },
+            }),
             operands: 0,
             target: 3,
         })
         .emit(Op::Return)
         .emit(Op::Return);
-    program_with_main(main)
+    program_with(program, main)
 }
 
 /// Matches locals `[7, second]` against `[a, 8]`: a match returns `a`, and
@@ -1262,25 +1292,26 @@ fn match_locals_program(second: i64) -> Program {
     let first = main.constant(Value::Int(7));
     let second = main.constant(Value::Int(second));
     let missed = main.constant(Value::Str("missed".into()));
+    let mut program = Program::new();
     main.emit(Op::Constant(first))
         .emit(Op::SetLocal(0))
         .emit(Op::Constant(second))
         .emit(Op::SetLocal(1))
         .emit(Op::MatchLocals {
-            pattern: slug_vm::MatchPattern::List {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::List {
                 items: vec![
                     slug_vm::MatchPattern::Binding,
                     slug_vm::MatchPattern::Literal(Value::Int(8)),
                 ],
                 rest: slug_vm::MatchRest::None,
-            },
+            }),
             operands: 0,
             target: 6,
         })
         .emit(Op::Return)
         .emit(Op::Constant(missed))
         .emit(Op::Return);
-    program_with_main(main)
+    program_with(program, main)
 }
 
 #[test]
@@ -1314,12 +1345,13 @@ fn match_case_pushes_bindings_on_success_and_nothing_on_failure() {
 #[test]
 fn verifies_a_failed_match_case_jump_with_only_its_subject() {
     let mut main = Chunk::new("main", 0);
+    let mut program = Program::new();
     main.emit(Op::Nil)
         .emit(Op::MatchCase {
-            pattern: slug_vm::MatchPattern::List {
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::List {
                 items: vec![slug_vm::MatchPattern::Binding],
                 rest: slug_vm::MatchRest::None,
-            },
+            }),
             operands: 0,
             target: 3,
         })
@@ -1329,7 +1361,7 @@ fn verifies_a_failed_match_case_jump_with_only_its_subject() {
         .emit(Op::Return);
 
     let error = Vm::new()
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("the failure edge carries no bindings");
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert!(
@@ -1385,16 +1417,17 @@ fn rejects_a_constant_binary_without_its_constant_or_operand() {
 #[test]
 fn verifies_a_global_call_against_its_arguments_alone() {
     let mut main = Chunk::new("main", 0);
+    let mut program = Program::new();
     main.emit(Op::Nil)
         .emit(Op::CallGlobal {
-            name: "f".into(),
+            name: program.intern_global_name("f".into()),
             count: 2,
             proven: false,
         })
         .emit(Op::Return);
 
     let error = Vm::new()
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("the call has one of its two arguments");
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert!(
@@ -1409,9 +1442,10 @@ fn verifies_a_global_call_against_its_arguments_alone() {
 #[test]
 fn rejects_stack_underflow_after_try_match_before_execution() {
     let mut main = Chunk::new("main", 0);
+    let mut program = Program::new();
     main.emit(Op::Nil)
         .emit(Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Wildcard,
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
             bindings: 0,
             operands: 0,
         })
@@ -1420,7 +1454,7 @@ fn rejects_stack_underflow_after_try_match_before_execution() {
         .emit(Op::Return);
 
     let error = Vm::new()
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("match stack underflow must be rejected before execution");
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert!(
@@ -1483,11 +1517,14 @@ fn rejects_scope_depth_mismatches_at_control_flow_joins() {
 #[test]
 fn malformed_bytecode_does_not_mutate_globals_before_rejection() {
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::Nil).emit(Op::DefineGlobal("changed".into()));
+    let mut program = Program::new();
+    main.emit(Op::Nil).emit(Op::DefineGlobal(
+        program.intern_global_name("changed".into()),
+    ));
 
     let mut vm = Vm::new();
     let error = vm
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("fallthrough must be rejected before dispatch");
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert_eq!(vm.global("changed"), None);
@@ -1496,6 +1533,7 @@ fn malformed_bytecode_does_not_mutate_globals_before_rejection() {
 
 #[test]
 fn generated_malformed_private_bytecode_returns_checked_errors() {
+    let mut program = Program::new();
     let templates = [
         Op::Pop,
         Op::Add,
@@ -1506,20 +1544,20 @@ fn generated_malformed_private_bytecode_returns_checked_errors() {
         Op::Jump(usize::MAX),
         Op::MakeClosure {
             chunk: usize::MAX,
-            captures: Vec::new(),
+            captures: program.push_capture_list(Vec::new()),
         },
-        Op::Select(Vec::new()),
-        Op::MakeClosurePooled {
+        Op::Select(program.push_select_cases(Vec::new())),
+        Op::MakeClosure {
             chunk: 0,
             captures: CaptureListId::new(u32::MAX),
         },
         Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Wildcard,
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
             bindings: 0,
             operands: 0,
         },
         Op::TryMatch {
-            pattern: slug_vm::MatchPattern::Wildcard,
+            pattern: program.push_match_pattern(slug_vm::MatchPattern::Wildcard),
             bindings: 0,
             operands: usize::MAX,
         },
@@ -1538,7 +1576,7 @@ fn generated_malformed_private_bytecode_returns_checked_errors() {
         main.emit(Op::Return);
 
         let result = catch_unwind(AssertUnwindSafe(|| {
-            Vm::new().run(&program_with_main(main), 0)
+            Vm::new().run(&program_with(program.clone(), main), 0)
         }));
         let result = result.expect("malformed private bytecode must not panic");
         assert!(result.is_err());

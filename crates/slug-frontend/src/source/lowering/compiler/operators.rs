@@ -142,7 +142,8 @@ impl Compiler {
                         |place| matches!(place, CheckPlace::Field(field) if field == name),
                     )?;
                 }
-                state.emit(Op::StructCopy(names), &expression.span);
+                let fields = self.program.push_struct_fields(names);
+                state.emit(Op::StructCopy(fields), &expression.span);
             }
             Binary::Add => {
                 self.expression(state, right)?;

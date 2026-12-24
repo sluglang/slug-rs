@@ -171,9 +171,12 @@ fn private_select_await_resumes_a_suspended_task_frame_after_a_timer() {
     let mut child = Chunk::new("child", 0);
     let delay = child.constant(Value::Int(1));
     let result = child.constant(Value::Int(42));
+    let mut program = Program::new();
     child
         .emit(Op::Constant(delay))
-        .emit(Op::Select(vec![SelectCase::After { has_handler: false }]))
+        .emit(Op::Select(program.push_select_cases(vec![
+            SelectCase::After { has_handler: false },
+        ])))
         .emit(Op::SelectApply)
         .emit(Op::Pop)
         .emit(Op::Constant(result))
@@ -182,14 +185,15 @@ fn private_select_await_resumes_a_suspended_task_frame_after_a_timer() {
     let mut main = Chunk::new("main", 0);
     main.emit(Op::MakeClosure {
         chunk: 0,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit(Op::Spawn)
-    .emit(Op::Select(vec![SelectCase::Await { has_handler: false }]))
+    .emit(Op::Select(program.push_select_cases(vec![
+        SelectCase::Await { has_handler: false },
+    ])))
     .emit(Op::SelectApply)
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(child);
     program.add_chunk(main);
     assert_eq!(
@@ -414,11 +418,14 @@ fn cancellation_removes_select_channel_and_timer_waiters() {
 #[test]
 fn malformed_private_select_bytecode_returns_checked_errors() {
     let mut missing_operand = Chunk::new("main", 0);
+    let mut program = Program::new();
     missing_operand
-        .emit(Op::Select(vec![SelectCase::Receive { has_handler: false }]))
+        .emit(Op::Select(program.push_select_cases(vec![
+            SelectCase::Receive { has_handler: false },
+        ])))
         .emit(Op::Return);
     let error = Vm::new()
-        .run(&program_with_main(missing_operand), 0)
+        .run(&program_with(program, missing_operand), 0)
         .expect_err("select without its channel operand must fail");
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
 

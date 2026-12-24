@@ -1,9 +1,8 @@
-use alloc::{string::String, vec::Vec};
+use alloc::string::String;
 
 use super::metadata::{
-    CallArgumentsId, Capture, CaptureListId, GlobalNameId, InterpolationId, ListSpreadId,
-    MatchPattern, MatchPatternId, SchemaField, SchemaFieldsId, SelectCase, SelectCasesId,
-    SelectedCallId, SpanId, StructFieldsId,
+    CallArgumentsId, CaptureListId, GlobalNameId, InterpolationId, ListSpreadId, MatchPatternId,
+    SchemaFieldsId, SelectCasesId, SelectedCallId, SpanId, StructFieldsId,
 };
 
 /// One VM instruction. Opcode numbers are intentionally not stable.
@@ -30,8 +29,7 @@ impl Instruction {
 #[derive(Clone, Debug)]
 pub enum Op {
     Constant(usize),
-    Interpolate(Vec<String>),
-    InterpolatePooled(InterpolationId),
+    Interpolate(InterpolationId),
     Nil,
     True,
     False,
@@ -41,11 +39,9 @@ pub enum Op {
     SetLocal(usize),
     GetCapture(usize),
     SetCapture(usize),
-    GetGlobal(String),
-    GetGlobalPooled(GlobalNameId),
+    GetGlobal(GlobalNameId),
     NotImplemented,
-    DefineGlobal(String),
-    DefineGlobalPooled(GlobalNameId),
+    DefineGlobal(GlobalNameId),
     /// Combines the existing callable value above the new callable below it.
     CombineOverloads,
     /// Defines globals from the string keys of the map on top of the stack.
@@ -55,29 +51,17 @@ pub enum Op {
         tag: usize,
         arguments: usize,
     },
-    SetGlobal(String),
-    SetGlobalPooled(GlobalNameId),
+    SetGlobal(GlobalNameId),
     MakeClosure {
-        chunk: usize,
-        captures: Vec<Capture>,
-    },
-    MakeClosurePooled {
         chunk: usize,
         captures: CaptureListId,
     },
     List(usize),
-    ListSpread(Vec<bool>),
-    ListSpreadPooled(ListSpreadId),
+    ListSpread(ListSpreadId),
     Map(usize),
-    StructSchema {
-        case: Option<String>,
-        fields: Vec<SchemaField>,
-    },
-    StructSchemaPooled(SchemaFieldsId),
-    Struct(Vec<String>),
-    StructPooled(StructFieldsId),
-    StructCopy(Vec<String>),
-    StructCopyPooled(StructFieldsId),
+    StructSchema(SchemaFieldsId),
+    Struct(StructFieldsId),
+    StructCopy(StructFieldsId),
     GetIndex,
     /// `GetIndex` whose key is a value constant of the current chunk.
     GetIndexConstant(usize),
@@ -146,32 +130,15 @@ pub enum Op {
     /// A positional call of a module-level name, whose `count` arguments are
     /// on the stack without the callee: it reads the name itself.
     CallGlobal {
-        name: String,
-        count: usize,
-        /// Whether the arguments are proven, as for `CallPositionalProven`.
-        proven: bool,
-    },
-    CallGlobalPooled {
         name: GlobalNameId,
         count: usize,
         proven: bool,
     },
-    CallSpread(Vec<CallArgumentKind>),
-    CallSpreadPooled(CallArgumentsId),
-    CallSelected {
-        kinds: Vec<CallArgumentKind>,
-        identity: usize,
-    },
-    CallSelectedPooled(SelectedCallId),
-    PipelineCall(Vec<CallArgumentKind>),
-    PipelineCallPooled(CallArgumentsId),
-    PipelineCallSelected {
-        kinds: Vec<CallArgumentKind>,
-        identity: usize,
-    },
-    PipelineCallSelectedPooled(SelectedCallId),
-    Import(Vec<CallArgumentKind>),
-    ImportPooled(CallArgumentsId),
+    CallSpread(CallArgumentsId),
+    CallSelected(SelectedCallId),
+    PipelineCall(CallArgumentsId),
+    PipelineCallSelected(SelectedCallId),
+    Import(CallArgumentsId),
     Spawn,
     /// Starts a task that sees a snapshot of its captures and the module
     /// variables, from the closure on the stack.
@@ -179,16 +146,10 @@ pub enum Op {
     Nursery {
         has_limit: bool,
     },
-    Select(Vec<SelectCase>),
-    SelectPooled(SelectCasesId),
+    Select(SelectCasesId),
     /// Applies the selected case's optional handler to its result.
     SelectApply,
     TryMatch {
-        pattern: MatchPattern,
-        bindings: usize,
-        operands: usize,
-    },
-    TryMatchPooled {
         pattern: MatchPatternId,
         bindings: usize,
         operands: usize,
@@ -197,11 +158,6 @@ pub enum Op {
     /// pushes the pattern's bindings; a failure pushes nothing and jumps to
     /// `target`.
     MatchCase {
-        pattern: MatchPattern,
-        operands: usize,
-        target: usize,
-    },
-    MatchCasePooled {
         pattern: MatchPatternId,
         operands: usize,
         target: usize,
@@ -212,11 +168,6 @@ pub enum Op {
     /// which would otherwise build that list on every call. A match pushes
     /// the bindings; a failure pushes nothing and jumps to `target`.
     MatchLocals {
-        pattern: MatchPattern,
-        operands: usize,
-        target: usize,
-    },
-    MatchLocalsPooled {
         pattern: MatchPatternId,
         operands: usize,
         target: usize,
@@ -243,8 +194,7 @@ pub enum Op {
     Defer {
         mode: DeferMode,
     },
-    Recur(Vec<CallArgumentKind>),
-    RecurPooled(CallArgumentsId),
+    Recur(CallArgumentsId),
     RecurPositional(usize),
     Return,
     /// Applies `operator` to the two values on top of the stack, assigns the
@@ -254,20 +204,12 @@ pub enum Op {
     /// holds that value, the collection is updated in place instead of being
     /// copied, as `players = players + {[id]: player}` wants.
     UpdateGlobal {
-        name: String,
-        operator: GlobalUpdate,
-    },
-    UpdateGlobalPooled {
         name: GlobalNameId,
         operator: GlobalUpdate,
     },
     /// `StructCopy(fields)` whose result is assigned to the module-level
     /// `name` and pushed, updating in place as `UpdateGlobal` does.
     CopyGlobal {
-        name: String,
-        fields: Vec<String>,
-    },
-    CopyGlobalPooled {
         name: GlobalNameId,
         fields: StructFieldsId,
     },
@@ -278,11 +220,6 @@ pub enum Op {
     /// value, the last field's value is taken out of it first, so that the
     /// operator updates that collection in place too.
     CopyGlobalUpdate {
-        name: String,
-        fields: Vec<String>,
-        operator: GlobalUpdate,
-    },
-    CopyGlobalUpdatePooled {
         name: GlobalNameId,
         fields: StructFieldsId,
         operator: GlobalUpdate,
@@ -322,8 +259,7 @@ pub enum Op {
 pub enum ReadSource {
     Local(usize),
     Capture(usize),
-    Global(String),
-    GlobalPooled(GlobalNameId),
+    Global(GlobalNameId),
 }
 
 impl ReadSource {
@@ -333,8 +269,7 @@ impl ReadSource {
         match self {
             ReadSource::Local(slot) => Some((0, operand(*slot)?)),
             ReadSource::Capture(slot) => Some((1, operand(*slot)?)),
-            ReadSource::GlobalPooled(id) => Some((2, id.0)),
-            ReadSource::Global(_) => None,
+            ReadSource::Global(id) => Some((2, id.0)),
         }
     }
 
@@ -342,7 +277,7 @@ impl ReadSource {
         match kind {
             0 => Some(ReadSource::Local(a as usize)),
             1 => Some(ReadSource::Capture(a as usize)),
-            2 => Some(ReadSource::GlobalPooled(GlobalNameId(a))),
+            2 => Some(ReadSource::Global(GlobalNameId(a))),
             _ => None,
         }
     }

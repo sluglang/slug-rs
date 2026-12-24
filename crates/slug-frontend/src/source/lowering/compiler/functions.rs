@@ -342,7 +342,9 @@ impl Compiler {
                         if positional {
                             Op::RecurPositional(arguments.len())
                         } else {
-                            Op::Recur(kinds.expect("non-positional recur collected metadata"))
+                            Op::Recur(self.program.push_call_arguments(
+                                kinds.expect("non-positional recur collected metadata"),
+                            ))
                         },
                         &expression.span,
                     );
@@ -449,6 +451,7 @@ impl Compiler {
             None => format!("<fn #{index}>"),
         };
         self.chunks.push(chunk);
+        let captures = self.program.push_capture_list(captures);
         state.emit(
             Op::MakeClosure {
                 chunk: index,

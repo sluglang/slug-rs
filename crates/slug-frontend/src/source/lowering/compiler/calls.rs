@@ -34,7 +34,7 @@ impl Compiler {
             if let ExprKind::Call { callee, arguments } = &expression.kind {
                 self.expression(state, callee)?;
                 if self.unchecked_calls.contains(&expression.span) {
-                    Self::emit_unchecked_call_guard(state, &expression.span);
+                    self.emit_unchecked_call_guard(state, &expression.span);
                 }
                 let mut kinds = Vec::with_capacity(arguments.len());
                 for argument in arguments {
@@ -55,20 +55,19 @@ impl Compiler {
                     self.expression(state, argument)?;
                 }
                 let op = if let Some(identity) = self.selected_identity(&expression.span) {
-                    Op::PipelineCallSelected { kinds, identity }
+                    Op::PipelineCallSelected(self.program.push_selected_call(kinds, identity))
                 } else {
-                    Op::PipelineCall(kinds)
+                    Op::PipelineCall(self.program.push_call_arguments(kinds))
                 };
                 state.emit(op, &expression.span);
             } else {
                 self.expression(state, expression)?;
-                let op = self.selected_identity(&expression.span).map_or_else(
-                    || Op::PipelineCall(Vec::new()),
-                    |identity| Op::PipelineCallSelected {
-                        kinds: Vec::new(),
-                        identity,
-                    },
-                );
+                let op = match self.selected_identity(&expression.span) {
+                    Some(identity) => Op::PipelineCallSelected(
+                        self.program.push_selected_call(Vec::new(), identity),
+                    ),
+                    None => Op::PipelineCall(self.program.push_call_arguments(Vec::new())),
+                };
                 state.emit(op, &expression.span);
             }
             Ok(())
@@ -123,7 +122,7 @@ impl Compiler {
         if !import {
             self.expression(state, callee)?;
             if self.unchecked_calls.contains(&expression.span) {
-                Self::emit_unchecked_call_guard(state, &expression.span);
+                self.emit_unchecked_call_guard(state, &expression.span);
             }
         }
         // A module function can be read after the arguments when
@@ -170,7 +169,7 @@ impl Compiler {
             self.expression(state, argument)?;
         }
         let op = if import {
-            Op::Import(kinds)
+            Op::Import(self.program.push_call_arguments(kinds))
         } else if let Some(name) = global {
             Op::CallGlobal {
                 name,
@@ -178,13 +177,13 @@ impl Compiler {
                 proven,
             }
         } else if let Some(identity) = self.selected_identity(&expression.span) {
-            Op::CallSelected { kinds, identity }
+            Op::CallSelected(self.program.push_selected_call(kinds, identity))
         } else if positional && proven {
             Op::CallPositionalProven(arguments.len())
         } else if positional {
             Op::CallPositional(arguments.len())
         } else {
-            Op::CallSpread(kinds)
+            Op::CallSpread(self.program.push_call_arguments(kinds))
         };
         state.emit(op, &expression.span);
         Ok(())
@@ -253,7 +252,10 @@ impl Compiler {
         let builtin = Builtin::named(name)?;
         // The callee was read as a module-level name, so no local binds it.
         if !self.fixed_builtins
-            || state.trailing_global() != Some(name.as_str())
+            || state
+                .trailing_global()
+                .and_then(|id| self.program.global_name(id))
+                != Some(name.as_str())
             || self.globals.contains_key(name)
             || self.selected_calls.contains_key(&expression.span)
             || !arguments
@@ -277,7 +279,13 @@ impl Compiler {
     ) -> Result<(), SourceError> {
         reject_builtin_import(arguments)?;
         let span = &expression.span;
-        state.emit(Op::GetGlobal(slug_vm::INTERFACE_IMPORT.into()), span);
+        state.emit(
+            Op::GetGlobal(
+                self.program
+                    .intern_global_name(slug_vm::INTERFACE_IMPORT.into()),
+            ),
+            span,
+        );
         for field in &interface.fields {
             let constant = state.constant(Value::string(field.clone()));
             state.emit(Op::Constant(constant), span);

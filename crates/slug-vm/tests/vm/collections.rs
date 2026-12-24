@@ -98,16 +98,19 @@ fn records_unique_map_copy_update_costs() {
     let key = main.constant(Value::string("name"));
     let initial = main.constant(Value::string("Slug"));
     let replacement = main.constant(Value::string("VM"));
+    let mut program = Program::new();
     main.emit(Op::Constant(key))
         .emit(Op::Constant(initial))
         .emit(Op::Map(1))
         .emit(Op::Constant(replacement))
-        .emit(Op::StructCopy(vec!["name".into()]))
+        .emit(Op::StructCopy(
+            program.push_struct_fields(vec!["name".into()]),
+        ))
         .emit(Op::Return);
 
     let mut vm = Vm::new();
     assert_eq!(
-        vm.run(&program_with_main(main), 0).unwrap(),
+        vm.run(&program_with(program, main), 0).unwrap(),
         Value::map(vec![(Value::string("name"), Value::string("VM"),)])
     );
     let metrics = vm.metrics();
@@ -211,8 +214,9 @@ fn constructs_structs_with_stored_defaults_and_field_access() {
     let mut main = Chunk::new("main", 0);
     let name = main.constant(Value::string("Slug"));
     let field = main.constant(Value::string("name"));
+    let mut program = Program::new();
     main.emit(Op::True)
-        .emit(Op::StructSchema {
+        .emit(Op::StructSchema(program.push_schema_fields(SchemaFields {
             case: None,
             fields: vec![
                 SchemaField {
@@ -226,17 +230,17 @@ fn constructs_structs_with_stored_defaults_and_field_access() {
                     check: None,
                 },
             ],
-        })
-        .emit(Op::DefineGlobal("User".into()))
-        .emit(Op::GetGlobal("User".into()))
+        })))
+        .emit(Op::DefineGlobal(program.intern_global_name("User".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("User".into())))
         .emit(Op::Constant(name))
-        .emit(Op::Struct(vec!["name".into()]))
+        .emit(Op::Struct(program.push_struct_fields(vec!["name".into()])))
         .emit(Op::Constant(field))
         .emit(Op::GetIndex)
         .emit(Op::Return);
 
     assert_eq!(
-        Vm::new().run(&program_with_main(main), 0).unwrap(),
+        Vm::new().run(&program_with(program, main), 0).unwrap(),
         Value::string("Slug")
     );
 }
@@ -244,7 +248,8 @@ fn constructs_structs_with_stored_defaults_and_field_access() {
 #[test]
 fn rejects_duplicate_fields_in_struct_schema_bytecode() {
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::StructSchema {
+    let mut program = Program::new();
+    main.emit(Op::StructSchema(program.push_schema_fields(SchemaFields {
         case: None,
         fields: vec![
             SchemaField {
@@ -258,10 +263,10 @@ fn rejects_duplicate_fields_in_struct_schema_bytecode() {
                 check: None,
             },
         ],
-    })
+    })))
     .emit(Op::Return);
 
-    let error = Vm::new().run(&program_with_main(main), 0).unwrap_err();
+    let error = Vm::new().run(&program_with(program, main), 0).unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode);
     assert_eq!(error.message, "duplicate struct schema field 'name'");
 }
@@ -399,11 +404,12 @@ fn last_read_of_a_captured_local_preserves_the_closure_binding() {
     let mut main = Chunk::new("main", 0);
     main.locals = 2;
     let one = main.constant(Value::Int(1));
+    let mut program = Program::new();
     main.emit(Op::List(0))
         .emit(Op::SetLocal(0))
         .emit(Op::MakeClosure {
             chunk: 1,
-            captures: vec![Capture::Local(0)],
+            captures: program.push_capture_list(vec![Capture::Local(0)]),
         })
         .emit(Op::SetLocal(1))
         .emit(Op::GetLocal(0))
@@ -416,7 +422,6 @@ fn last_read_of_a_captured_local_preserves_the_closure_binding() {
     let mut captured = Chunk::new("captured", 0);
     captured.emit(Op::GetCapture(0)).emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(main);
     program.add_chunk(captured);
     assert_eq!(Vm::new().run(&program, 0).unwrap(), Value::list(Vec::new()));

@@ -756,10 +756,7 @@ mod tests {
             uncompiled_calls: 40,
             interpreted: vec![
                 interpreted("slow", "instruction 3, Spawn, is not compiled yet"),
-                interpreted(
-                    "cold",
-                    "instruction 8, CallSpreadPooled(..), is not compiled yet",
-                ),
+                interpreted("cold", "instruction 8, CallSpread(..), is not compiled yet"),
                 // Hot, but never the innermost function of a sample.
                 interpreted("unseen", "it has too many values"),
             ],

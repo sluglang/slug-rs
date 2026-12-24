@@ -21,7 +21,7 @@ use super::metadata::{
     SchemaFieldsId, SelectCase, SelectCasesId, SelectedCallId, SourceId, SourceSpan, SpanId,
     StructFieldsId,
 };
-use super::op::{CallArgumentKind, Op, ReadSource};
+use super::op::{CallArgumentKind, Op};
 
 mod packing;
 mod verify;
@@ -278,7 +278,6 @@ impl Program {
             if let Some(span) = instruction.span {
                 instruction.span = span_remap.get(span.index()).copied().or(Some(span));
             }
-            self.pool_instruction_metadata(&mut instruction.op);
         }
         let mut code: Vec<_> = chunk.code.iter().map(Self::pack_instruction).collect();
         liveness::mark_last_local_reads(&mut code, chunk.locals, &self.capture_lists);
@@ -581,122 +580,12 @@ impl Program {
         self.select_cases.get(id.index()).map(Vec::as_slice)
     }
 
-    #[allow(clippy::too_many_lines)]
-    fn pool_instruction_metadata(&mut self, op: &mut Op) {
-        if let Op::ReadIndex { source } | Op::ReadIndexConstant { source, .. } = op
-            && let ReadSource::Global(name) = source
-        {
-            *source = ReadSource::GlobalPooled(self.intern_global_name(mem::take(name)));
-            return;
-        }
-        let pooled = match op {
-            Op::GetGlobal(name) => Some(Op::GetGlobalPooled(
-                self.intern_global_name(mem::take(name)),
-            )),
-            Op::DefineGlobal(name) => Some(Op::DefineGlobalPooled(
-                self.intern_global_name(mem::take(name)),
-            )),
-            Op::SetGlobal(name) => Some(Op::SetGlobalPooled(
-                self.intern_global_name(mem::take(name)),
-            )),
-            Op::CallGlobal {
-                name,
-                count,
-                proven,
-            } => Some(Op::CallGlobalPooled {
-                name: self.intern_global_name(mem::take(name)),
-                count: *count,
-                proven: *proven,
-            }),
-            Op::MakeClosure { chunk, captures } => Some(Op::MakeClosurePooled {
-                chunk: *chunk,
-                captures: self.push_capture_list(mem::take(captures)),
-            }),
-            Op::StructSchema { case, fields } => Some(Op::StructSchemaPooled(
-                self.push_schema_fields(SchemaFields {
-                    case: case.take(),
-                    fields: mem::take(fields),
-                }),
-            )),
-            Op::Struct(fields) => {
-                Some(Op::StructPooled(self.push_struct_fields(mem::take(fields))))
-            }
-            Op::StructCopy(fields) => Some(Op::StructCopyPooled(
-                self.push_struct_fields(mem::take(fields)),
-            )),
-            Op::UpdateGlobal { name, operator } => Some(Op::UpdateGlobalPooled {
-                name: self.intern_global_name(mem::take(name)),
-                operator: *operator,
-            }),
-            Op::CopyGlobal { name, fields } => Some(Op::CopyGlobalPooled {
-                name: self.intern_global_name(mem::take(name)),
-                fields: self.push_struct_fields(mem::take(fields)),
-            }),
-            Op::CopyGlobalUpdate {
-                name,
-                fields,
-                operator,
-            } => Some(Op::CopyGlobalUpdatePooled {
-                name: self.intern_global_name(mem::take(name)),
-                fields: self.push_struct_fields(mem::take(fields)),
-                operator: *operator,
-            }),
-            Op::TryMatch {
-                pattern,
-                bindings,
-                operands,
-            } => Some(Op::TryMatchPooled {
-                pattern: self.push_match_pattern(mem::replace(pattern, MatchPattern::Wildcard)),
-                bindings: *bindings,
-                operands: *operands,
-            }),
-            Op::MatchCase {
-                pattern,
-                operands,
-                target,
-            } => Some(Op::MatchCasePooled {
-                pattern: self.push_match_pattern(mem::replace(pattern, MatchPattern::Wildcard)),
-                operands: *operands,
-                target: *target,
-            }),
-            Op::MatchLocals {
-                pattern,
-                operands,
-                target,
-            } => Some(Op::MatchLocalsPooled {
-                pattern: self.push_match_pattern(mem::replace(pattern, MatchPattern::Wildcard)),
-                operands: *operands,
-                target: *target,
-            }),
-            Op::Interpolate(parts) => Some(Op::InterpolatePooled(
-                self.push_interpolation(mem::take(parts)),
-            )),
-            Op::ListSpread(spreads) => Some(Op::ListSpreadPooled(
-                self.push_list_spread(mem::take(spreads)),
-            )),
-            Op::CallSpread(kinds) => Some(Op::CallSpreadPooled(
-                self.push_call_arguments(mem::take(kinds)),
-            )),
-            Op::PipelineCall(kinds) => Some(Op::PipelineCallPooled(
-                self.push_call_arguments(mem::take(kinds)),
-            )),
-            Op::Import(kinds) => Some(Op::ImportPooled(self.push_call_arguments(mem::take(kinds)))),
-            Op::Recur(kinds) => Some(Op::RecurPooled(self.push_call_arguments(mem::take(kinds)))),
-            Op::CallSelected { kinds, identity } => Some(Op::CallSelectedPooled(
-                self.push_selected_call(mem::take(kinds), *identity),
-            )),
-            Op::PipelineCallSelected { kinds, identity } => Some(Op::PipelineCallSelectedPooled(
-                self.push_selected_call(mem::take(kinds), *identity),
-            )),
-            Op::Select(cases) => Some(Op::SelectPooled(self.push_select_cases(mem::take(cases)))),
-            _ => None,
-        };
-        if let Some(pooled) = pooled {
-            *op = pooled;
-        }
-    }
-
-    fn intern_global_name(&mut self, name: String) -> GlobalNameId {
+    /// The id of a global name, added if it is new.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn intern_global_name(&mut self, name: String) -> GlobalNameId {
         if let Some(index) = self
             .global_names
             .iter()
@@ -711,7 +600,12 @@ impl Program {
         id
     }
 
-    fn push_capture_list(&mut self, captures: Vec<Capture>) -> CaptureListId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_capture_list(&mut self, captures: Vec<Capture>) -> CaptureListId {
         let id = CaptureListId(
             u32::try_from(self.capture_lists.len())
                 .expect("private program has too many capture lists"),
@@ -720,7 +614,12 @@ impl Program {
         id
     }
 
-    fn push_schema_fields(&mut self, fields: SchemaFields) -> SchemaFieldsId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_schema_fields(&mut self, fields: SchemaFields) -> SchemaFieldsId {
         let id = SchemaFieldsId(
             u32::try_from(self.schema_fields.len())
                 .expect("private program has too many schema field lists"),
@@ -729,7 +628,12 @@ impl Program {
         id
     }
 
-    fn push_struct_fields(&mut self, fields: Vec<String>) -> StructFieldsId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_struct_fields(&mut self, fields: Vec<String>) -> StructFieldsId {
         let id = StructFieldsId(
             u32::try_from(self.struct_fields.len())
                 .expect("private program has too many struct field lists"),
@@ -738,7 +642,12 @@ impl Program {
         id
     }
 
-    fn push_match_pattern(&mut self, pattern: MatchPattern) -> MatchPatternId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_match_pattern(&mut self, pattern: MatchPattern) -> MatchPatternId {
         let id = MatchPatternId(
             u32::try_from(self.match_patterns.len())
                 .expect("private program has too many match patterns"),
@@ -747,7 +656,12 @@ impl Program {
         id
     }
 
-    fn push_interpolation(&mut self, values: Vec<String>) -> InterpolationId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_interpolation(&mut self, values: Vec<String>) -> InterpolationId {
         let id = InterpolationId(
             u32::try_from(self.interpolations.len()).expect("too many interpolations"),
         );
@@ -755,14 +669,24 @@ impl Program {
         id
     }
 
-    fn push_list_spread(&mut self, values: Vec<bool>) -> ListSpreadId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_list_spread(&mut self, values: Vec<bool>) -> ListSpreadId {
         let id =
             ListSpreadId(u32::try_from(self.list_spreads.len()).expect("too many list spreads"));
         self.list_spreads.push(values);
         id
     }
 
-    fn push_call_arguments(&mut self, values: Vec<CallArgumentKind>) -> CallArgumentsId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_call_arguments(&mut self, values: Vec<CallArgumentKind>) -> CallArgumentsId {
         let id = CallArgumentsId(
             u32::try_from(self.call_arguments.len()).expect("too many call descriptors"),
         );
@@ -770,7 +694,12 @@ impl Program {
         id
     }
 
-    fn push_selected_call(
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_selected_call(
         &mut self,
         values: Vec<CallArgumentKind>,
         identity: usize,
@@ -783,7 +712,12 @@ impl Program {
         id
     }
 
-    fn push_select_cases(&mut self, values: Vec<SelectCase>) -> SelectCasesId {
+    /// Adds metadata an instruction refers to, returning its id.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the pool would outgrow the ids instructions can hold.
+    pub fn push_select_cases(&mut self, values: Vec<SelectCase>) -> SelectCasesId {
         let id =
             SelectCasesId(u32::try_from(self.select_cases.len()).expect("too many select cases"));
         self.select_cases.push(values);
@@ -897,6 +831,112 @@ impl ProgramBuilder {
 
     pub fn add_chunk(&mut self, chunk: Chunk) -> usize {
         self.program.add_chunk(chunk)
+    }
+
+    /// As [`Program::intern_global_name`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn intern_global_name(&mut self, name: String) -> GlobalNameId {
+        self.program.intern_global_name(name)
+    }
+
+    /// As [`Program::push_capture_list`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_capture_list(&mut self, captures: Vec<Capture>) -> CaptureListId {
+        self.program.push_capture_list(captures)
+    }
+
+    /// As [`Program::push_schema_fields`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_schema_fields(&mut self, fields: SchemaFields) -> SchemaFieldsId {
+        self.program.push_schema_fields(fields)
+    }
+
+    /// As [`Program::push_struct_fields`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_struct_fields(&mut self, fields: Vec<String>) -> StructFieldsId {
+        self.program.push_struct_fields(fields)
+    }
+
+    /// As [`Program::push_match_pattern`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_match_pattern(&mut self, pattern: MatchPattern) -> MatchPatternId {
+        self.program.push_match_pattern(pattern)
+    }
+
+    /// As [`Program::push_interpolation`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_interpolation(&mut self, values: Vec<String>) -> InterpolationId {
+        self.program.push_interpolation(values)
+    }
+
+    /// As [`Program::push_list_spread`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_list_spread(&mut self, values: Vec<bool>) -> ListSpreadId {
+        self.program.push_list_spread(values)
+    }
+
+    /// As [`Program::push_call_arguments`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_call_arguments(&mut self, values: Vec<CallArgumentKind>) -> CallArgumentsId {
+        self.program.push_call_arguments(values)
+    }
+
+    /// As [`Program::push_selected_call`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_selected_call(
+        &mut self,
+        values: Vec<CallArgumentKind>,
+        identity: usize,
+    ) -> SelectedCallId {
+        self.program.push_selected_call(values, identity)
+    }
+
+    /// As [`Program::push_select_cases`].
+    ///
+    /// # Panics
+    ///
+    /// As that function does.
+    pub fn push_select_cases(&mut self, values: Vec<SelectCase>) -> SelectCasesId {
+        self.program.push_select_cases(values)
+    }
+
+    /// The field names a struct instruction refers to.
+    #[must_use]
+    pub fn struct_fields(&self, id: StructFieldsId) -> Option<&[String]> {
+        self.program.struct_fields(id)
+    }
+
+    /// As [`Program::global_name`].
+    #[must_use]
+    pub fn global_name(&self, id: GlobalNameId) -> Option<&str> {
+        self.program.global_name(id)
     }
 
     pub fn set_bindings(&mut self, bindings: Vec<String>) {

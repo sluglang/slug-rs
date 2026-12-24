@@ -164,22 +164,6 @@ impl Program {
             Op::Map(count) if count.checked_mul(2).is_none() => {
                 Err(format!("{} has too many map operands", location()))
             }
-            Op::Select(cases)
-                if cases
-                    .iter()
-                    .try_fold(0usize, |count, case| {
-                        count.checked_add(match case {
-                            SelectCase::Receive { has_handler }
-                            | SelectCase::After { has_handler }
-                            | SelectCase::Await { has_handler } => 1 + usize::from(*has_handler),
-                            SelectCase::Send { has_handler } => 2 + usize::from(*has_handler),
-                            SelectCase::Default { has_handler } => usize::from(*has_handler),
-                        })
-                    })
-                    .is_none() =>
-            {
-                Err(format!("{} has too many select operands", location()))
-            }
             Op::Constant(index) if chunk.constants.get(*index).is_none() => Err(format!(
                 "{} references missing constant {index}",
                 location()
@@ -231,9 +215,7 @@ impl Program {
             | Op::JumpIfFalsePop(target)
             | Op::JumpIfProvided { target, .. }
             | Op::MatchCase { target, .. }
-            | Op::MatchCasePooled { target, .. }
             | Op::MatchLocals { target, .. }
-            | Op::MatchLocalsPooled { target, .. }
                 if *target >= chunk.code.len() =>
             {
                 Err(format!(
@@ -249,9 +231,7 @@ impl Program {
             | Op::JumpIfFalsePop(target)
             | Op::JumpIfProvided { target, .. }
             | Op::MatchCase { target, .. }
-            | Op::MatchCasePooled { target, .. }
             | Op::MatchLocals { target, .. }
-            | Op::MatchLocalsPooled { target, .. }
                 if *target <= instruction_index =>
             {
                 Err(format!(
@@ -259,6 +239,23 @@ impl Program {
                     location()
                 ))
             }
+            Op::GetGlobal(id)
+            | Op::DefineGlobal(id)
+            | Op::SetGlobal(id)
+            | Op::CallGlobal { name: id, .. }
+            | Op::UpdateGlobal { name: id, .. }
+            | Op::CopyGlobal { name: id, .. }
+            | Op::CopyGlobalUpdate { name: id, .. }
+            | Op::ReadIndex {
+                source: ReadSource::Global(id),
+            }
+            | Op::ReadIndexConstant {
+                source: ReadSource::Global(id),
+                ..
+            } if self.global_name(*id).is_none() => Err(format!(
+                "{} references missing global name metadata",
+                location()
+            )),
             Op::MakeClosure {
                 chunk: target,
                 captures,
@@ -266,44 +263,10 @@ impl Program {
                 "{} references missing function chunk {target}",
                 location()
             )),
+            Op::MakeClosure { captures, .. } if self.capture_list(*captures).is_none() => Err(
+                format!("{} references missing capture metadata", location()),
+            ),
             Op::MakeClosure { captures, .. }
-                if captures.iter().any(
-                    |capture| matches!(capture, Capture::Local(slot) if *slot >= chunk.locals),
-                ) =>
-            {
-                Err(format!("{} captures a missing local", location()))
-            }
-            Op::GetGlobalPooled(id)
-            | Op::DefineGlobalPooled(id)
-            | Op::SetGlobalPooled(id)
-            | Op::CallGlobalPooled { name: id, .. }
-            | Op::UpdateGlobalPooled { name: id, .. }
-            | Op::CopyGlobalPooled { name: id, .. }
-            | Op::CopyGlobalUpdatePooled { name: id, .. }
-            | Op::ReadIndex {
-                source: ReadSource::GlobalPooled(id),
-            }
-            | Op::ReadIndexConstant {
-                source: ReadSource::GlobalPooled(id),
-                ..
-            } if self.global_name(*id).is_none() => Err(format!(
-                "{} references missing global name metadata",
-                location()
-            )),
-            Op::MakeClosurePooled {
-                chunk: target,
-                captures,
-            } if self.chunk(*target).is_none() => Err(format!(
-                "{} references missing function chunk {target}",
-                location()
-            )),
-            Op::MakeClosurePooled { captures, .. } if self.capture_list(*captures).is_none() => {
-                Err(format!(
-                    "{} references missing capture metadata",
-                    location()
-                ))
-            }
-            Op::MakeClosurePooled { captures, .. }
                 if self.capture_list(*captures).is_some_and(|captures| {
                     captures.iter().any(
                         |capture| matches!(capture, Capture::Local(slot) if *slot >= chunk.locals),
@@ -312,14 +275,14 @@ impl Program {
             {
                 Err(format!("{} captures a missing local", location()))
             }
-            Op::StructSchemaPooled(id) if self.schema_fields(*id).is_none() => Err(format!(
+            Op::StructSchema(id) if self.schema_fields(*id).is_none() => Err(format!(
                 "{} references missing schema field metadata",
                 location()
             )),
-            Op::StructPooled(id)
-            | Op::StructCopyPooled(id)
-            | Op::CopyGlobalPooled { fields: id, .. }
-            | Op::CopyGlobalUpdatePooled { fields: id, .. }
+            Op::Struct(id)
+            | Op::StructCopy(id)
+            | Op::CopyGlobal { fields: id, .. }
+            | Op::CopyGlobalUpdate { fields: id, .. }
                 if self.struct_fields(*id).is_none() =>
             {
                 Err(format!(
@@ -327,28 +290,25 @@ impl Program {
                     location()
                 ))
             }
-            Op::CopyGlobalUpdatePooled { fields: id, .. }
+            Op::CopyGlobalUpdate { fields: id, .. }
                 if self.struct_fields(*id).is_some_and(<[String]>::is_empty) =>
             {
                 Err(format!("{} updates no copied field", location()))
             }
-            Op::InterpolatePooled(id) if self.interpolation(*id).is_none() => Err(format!(
+            Op::Interpolate(id) if self.interpolation(*id).is_none() => Err(format!(
                 "{} references missing interpolation metadata",
                 location()
             )),
-            Op::ListSpreadPooled(id) if self.list_spread(*id).is_none() => Err(format!(
+            Op::ListSpread(id) if self.list_spread(*id).is_none() => Err(format!(
                 "{} references missing list spread metadata",
                 location()
             )),
-            Op::CallSpreadPooled(id)
-            | Op::PipelineCallPooled(id)
-            | Op::ImportPooled(id)
-            | Op::RecurPooled(id)
+            Op::CallSpread(id) | Op::PipelineCall(id) | Op::Import(id) | Op::Recur(id)
                 if self.call_arguments(*id).is_none() =>
             {
                 Err(format!("{} references missing call metadata", location()))
             }
-            Op::CallSelectedPooled(id) | Op::PipelineCallSelectedPooled(id) => {
+            Op::CallSelected(id) | Op::PipelineCallSelected(id) => {
                 let (kinds, identity) = self.selected_call(*id).ok_or_else(|| {
                     format!("{} references missing selected call metadata", location())
                 })?;
@@ -360,13 +320,8 @@ impl Program {
                 }
                 Ok(())
             }
-            Op::SelectPooled(id) if self.select_cases(*id).is_none() => {
+            Op::Select(id) if self.select_cases(*id).is_none() => {
                 Err(format!("{} references missing select metadata", location()))
-            }
-            Op::CallSelected { identity, .. } | Op::PipelineCallSelected { identity, .. }
-                if self.callable_identity(*identity).is_none() =>
-            {
-                Err("selected callable identity does not exist".into())
             }
             Op::RecordModuleTag {
                 declaration, tag, ..
@@ -380,29 +335,10 @@ impl Program {
                     location()
                 ))
             }
-            Op::Select(cases) if cases.is_empty() => {
-                Err(format!("{} has no select cases", location()))
-            }
-            Op::SelectPooled(id)
-                if self.select_cases(*id).is_some_and(<[SelectCase]>::is_empty) =>
-            {
+            Op::Select(id) if self.select_cases(*id).is_some_and(<[SelectCase]>::is_empty) => {
                 Err(format!("{} has no select cases", location()))
             }
             Op::TryMatch {
-                pattern,
-                bindings,
-                operands,
-            } => {
-                if operands.checked_add(1).is_none() || bindings.checked_add(1).is_none() {
-                    return Err("match stack count is too large".into());
-                }
-                Self::validate_pattern(pattern, *operands)?;
-                if Self::pattern_bindings(pattern) != Some(*bindings) {
-                    return Err("match pattern binding count is invalid".into());
-                }
-                Ok(())
-            }
-            Op::TryMatchPooled {
                 pattern,
                 bindings,
                 operands,
@@ -421,9 +357,6 @@ impl Program {
             }
             Op::MatchLocals {
                 pattern, operands, ..
-            } => Self::validate_local_list_pattern(pattern, *operands, chunk.locals),
-            Op::MatchLocalsPooled {
-                pattern, operands, ..
             } => {
                 let pattern = self.match_pattern(*pattern).ok_or_else(|| {
                     format!("{} references missing match pattern metadata", location())
@@ -436,18 +369,6 @@ impl Program {
                 if operands.checked_add(1).is_none() {
                     return Err("match stack count is too large".into());
                 }
-                Self::validate_pattern(pattern, *operands)?;
-                Self::pattern_bindings(pattern)
-                    .and_then(|bindings| bindings.checked_add(1))
-                    .map(|_| ())
-                    .ok_or_else(|| "match pattern binding count is invalid".into())
-            }
-            Op::MatchCasePooled {
-                pattern, operands, ..
-            } => {
-                if operands.checked_add(1).is_none() {
-                    return Err("match stack count is too large".into());
-                }
                 let pattern = self.match_pattern(*pattern).ok_or_else(|| {
                     format!("{} references missing match pattern metadata", location())
                 })?;
@@ -457,24 +378,6 @@ impl Program {
                     .map(|_| ())
                     .ok_or_else(|| "match pattern binding count is invalid".into())
             }
-            Op::GetGlobal(_)
-            | Op::DefineGlobal(_)
-            | Op::SetGlobal(_)
-            | Op::CallGlobal { .. }
-            | Op::MakeClosure { .. }
-            | Op::StructSchema { .. }
-            | Op::Struct(_)
-            | Op::StructCopy(_)
-            | Op::UpdateGlobal { .. }
-            | Op::CopyGlobal { .. }
-            | Op::CopyGlobalUpdate { .. }
-            | Op::ReadIndex {
-                source: ReadSource::Global(_),
-            }
-            | Op::ReadIndexConstant {
-                source: ReadSource::Global(_),
-                ..
-            } => Err(format!("{} retains unpooled opcode metadata", location())),
             _ => Ok(()),
         }
     }
@@ -621,7 +524,7 @@ impl Program {
             | Op::MatchFailure { .. }
             | Op::CheckFailed(_)
             | Op::NotImplemented => Vec::new(),
-            Op::Recur(_) | Op::RecurPooled(_) | Op::RecurPositional(_) => return None,
+            Op::Recur(_) | Op::RecurPositional(_) => return None,
             Op::Jump(target) => vec![(*target, height)],
             Op::JumpIfFalse(target)
             | Op::JumpIfFalsePop(target)
@@ -630,19 +533,15 @@ impl Program {
                 .flatten()
                 .collect(),
             // A failed match jumps with only the matched value left.
-            Op::MatchCase { target, .. } | Op::MatchCasePooled { target, .. } => {
-                [Some((*target, remaining + 1)), next]
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
+            Op::MatchCase { target, .. } => [Some((*target, remaining + 1)), next]
+                .into_iter()
+                .flatten()
+                .collect(),
             // `MatchLocals` has no subject, so a failure leaves nothing.
-            Op::MatchLocals { target, .. } | Op::MatchLocalsPooled { target, .. } => {
-                [Some((*target, remaining)), next]
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }
+            Op::MatchLocals { target, .. } => [Some((*target, remaining)), next]
+                .into_iter()
+                .flatten()
+                .collect(),
             _ => next.into_iter().collect(),
         })
     }
@@ -834,12 +733,9 @@ impl Program {
             | Op::LocalConstantBinary { .. }
             | Op::GetCapture(_)
             | Op::GetGlobal(_)
-            | Op::GetGlobalPooled(_)
             | Op::ReadIndexConstant { .. }
-            | Op::MakeClosure { .. }
-            | Op::MakeClosurePooled { .. } => (0, 1),
-            Op::Interpolate(parts) => (parts.len().saturating_sub(1), 1),
-            Op::InterpolatePooled(id) => (
+            | Op::MakeClosure { .. } => (0, 1),
+            Op::Interpolate(id) => (
                 self.interpolation(*id)
                     .expect("validated interpolation metadata")
                     .len()
@@ -850,9 +746,7 @@ impl Program {
             | Op::SetLocal(_)
             | Op::SetCapture(_)
             | Op::DefineGlobal(_)
-            | Op::DefineGlobalPooled(_)
             | Op::SetGlobal(_)
-            | Op::SetGlobalPooled(_)
             | Op::DefineMapGlobals
             | Op::Defer { .. }
             | Op::JumpIfFalsePop(_)
@@ -860,21 +754,15 @@ impl Program {
             | Op::Return => (1, 0),
             Op::Duplicate => (1, 2),
             Op::RecordModuleTag { arguments, .. } => (*arguments, 0),
-            Op::List(count) | Op::CallGlobal { count, .. } | Op::CallGlobalPooled { count, .. } => {
-                (*count, 1)
-            }
-            Op::ListSpread(spreads) => (spreads.len(), 1),
-            Op::ListSpreadPooled(id) => (
+            Op::List(count) | Op::CallGlobal { count, .. } => (*count, 1),
+            Op::ListSpread(id) => (
                 self.list_spread(*id)
                     .expect("validated list spread metadata")
                     .len(),
                 1,
             ),
             Op::Map(count) => (count.saturating_mul(2), 1),
-            Op::StructSchema { fields, .. } => {
-                (fields.iter().filter(|field| field.has_default).count(), 1)
-            }
-            Op::StructSchemaPooled(id) => (
+            Op::StructSchema(id) => (
                 self.schema_fields(*id)
                     .expect("validated schema field metadata")
                     .fields
@@ -883,12 +771,7 @@ impl Program {
                     .count(),
                 1,
             ),
-            Op::Struct(fields) | Op::StructCopy(fields) | Op::CopyGlobal { fields, .. } => {
-                (fields.len() + 1, 1)
-            }
-            Op::StructPooled(id)
-            | Op::StructCopyPooled(id)
-            | Op::CopyGlobalPooled { fields: id, .. } => (
+            Op::Struct(id) | Op::StructCopy(id) | Op::CopyGlobal { fields: id, .. } => (
                 self.struct_fields(*id)
                     .expect("validated struct field metadata")
                     .len()
@@ -897,8 +780,7 @@ impl Program {
             ),
             // The base, every replacement but the last, and the last's two
             // operands.
-            Op::CopyGlobalUpdate { fields, .. } => (fields.len() + 2, 1),
-            Op::CopyGlobalUpdatePooled { fields: id, .. } => (
+            Op::CopyGlobalUpdate { fields: id, .. } => (
                 self.struct_fields(*id)
                     .expect("validated struct field metadata")
                     .len()
@@ -908,7 +790,6 @@ impl Program {
             Op::CombineOverloads
             | Op::GetIndex
             | Op::UpdateGlobal { .. }
-            | Op::UpdateGlobalPooled { .. }
             | Op::UpdateCapture { .. }
             | Op::Add
             | Op::AddNum
@@ -963,15 +844,14 @@ impl Program {
             Op::Call(count) | Op::CallPositional(count) | Op::CallPositionalProven(count) => {
                 (count.checked_add(1).unwrap_or(0), 1)
             }
-            Op::CallSpread(kinds) | Op::CallSelected { kinds, .. } => (kinds.len() + 1, 1),
-            Op::CallSpreadPooled(id) => (
+            Op::CallSpread(id) => (
                 self.call_arguments(*id)
                     .expect("validated call metadata")
                     .len()
                     + 1,
                 1,
             ),
-            Op::CallSelectedPooled(id) => (
+            Op::CallSelected(id) => (
                 self.call_arguments(
                     self.selected_call(*id)
                         .expect("validated selected call metadata")
@@ -982,17 +862,14 @@ impl Program {
                     + 1,
                 1,
             ),
-            Op::PipelineCall(kinds) | Op::PipelineCallSelected { kinds, .. } => {
-                (kinds.len() + 2, 1)
-            }
-            Op::PipelineCallPooled(id) => (
+            Op::PipelineCall(id) => (
                 self.call_arguments(*id)
                     .expect("validated call metadata")
                     .len()
                     + 2,
                 1,
             ),
-            Op::PipelineCallSelectedPooled(id) => (
+            Op::PipelineCallSelected(id) => (
                 self.call_arguments(
                     self.selected_call(*id)
                         .expect("validated selected call metadata")
@@ -1003,28 +880,14 @@ impl Program {
                     + 2,
                 1,
             ),
-            Op::Import(kinds) => (kinds.len(), 1),
-            Op::ImportPooled(id) => (
+            Op::Import(id) => (
                 self.call_arguments(*id)
                     .expect("validated call metadata")
                     .len(),
                 1,
             ),
             Op::Nursery { has_limit } => (1 + usize::from(*has_limit), 1),
-            Op::Select(cases) => (
-                cases
-                    .iter()
-                    .map(|case| match case {
-                        SelectCase::Receive { has_handler }
-                        | SelectCase::After { has_handler }
-                        | SelectCase::Await { has_handler } => 1 + usize::from(*has_handler),
-                        SelectCase::Send { has_handler } => 2 + usize::from(*has_handler),
-                        SelectCase::Default { has_handler } => usize::from(*has_handler),
-                    })
-                    .sum(),
-                1,
-            ),
-            Op::SelectPooled(id) => (
+            Op::Select(id) => (
                 self.select_cases(*id)
                     .expect("validated select metadata")
                     .iter()
@@ -1040,25 +903,10 @@ impl Program {
             ),
             Op::TryMatch {
                 bindings, operands, ..
-            }
-            | Op::TryMatchPooled {
-                bindings, operands, ..
             } => (operands + 1, bindings + 1),
             // The value under the operands stays; the effect is the success
             // path's, and `validate_stack` gives the failure jump its own.
-            Op::MatchCase {
-                pattern, operands, ..
-            } => (
-                operands + 1,
-                Self::pattern_bindings(pattern).expect("validated match pattern") + 1,
-            ),
             Op::MatchLocals {
-                pattern, operands, ..
-            } => (
-                *operands,
-                Self::pattern_bindings(pattern).expect("validated match pattern"),
-            ),
-            Op::MatchLocalsPooled {
                 pattern, operands, ..
             } => (
                 *operands,
@@ -1068,7 +916,7 @@ impl Program {
                 )
                 .expect("validated match pattern"),
             ),
-            Op::MatchCasePooled {
+            Op::MatchCase {
                 pattern, operands, ..
             } => (
                 operands + 1,
@@ -1079,8 +927,7 @@ impl Program {
                 .expect("validated match pattern")
                     + 1,
             ),
-            Op::Recur(kinds) => (kinds.len(), 0),
-            Op::RecurPooled(id) => (
+            Op::Recur(id) => (
                 self.call_arguments(*id)
                     .expect("validated call metadata")
                     .len(),

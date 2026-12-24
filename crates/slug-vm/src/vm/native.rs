@@ -122,12 +122,10 @@ pub enum NativeOperation {
         has_step: bool,
     },
     Map(usize),
-    InterpolatePooled(crate::bytecode::InterpolationId),
-    Struct(Vec<String>),
-    StructPooled(StructFieldsId),
-    StructCopy(Vec<String>),
-    StructCopyPooled(StructFieldsId),
-    CopyGlobalPooled {
+    Interpolate(crate::bytecode::InterpolationId),
+    Struct(StructFieldsId),
+    StructCopy(StructFieldsId),
+    CopyGlobal {
         name: GlobalNameId,
         fields: StructFieldsId,
     },
@@ -135,11 +133,11 @@ pub enum NativeOperation {
         slot: usize,
         operator: GlobalUpdate,
     },
-    UpdateGlobalPooled {
+    UpdateGlobal {
         name: GlobalNameId,
         operator: GlobalUpdate,
     },
-    CopyGlobalUpdatePooled {
+    CopyGlobalUpdate {
         name: GlobalNameId,
         fields: StructFieldsId,
         operator: GlobalUpdate,
@@ -163,12 +161,10 @@ impl NativeOperation {
                 has_step: *has_step,
             },
             Op::Map(count) => Self::Map(*count),
-            Op::InterpolatePooled(id) => Self::InterpolatePooled(*id),
-            Op::Struct(names) => Self::Struct(names.clone()),
-            Op::StructPooled(id) => Self::StructPooled(*id),
-            Op::StructCopy(names) => Self::StructCopy(names.clone()),
-            Op::StructCopyPooled(id) => Self::StructCopyPooled(*id),
-            Op::CopyGlobalPooled { name, fields } => Self::CopyGlobalPooled {
+            Op::Interpolate(id) => Self::Interpolate(*id),
+            Op::Struct(id) => Self::Struct(*id),
+            Op::StructCopy(id) => Self::StructCopy(*id),
+            Op::CopyGlobal { name, fields } => Self::CopyGlobal {
                 name: *name,
                 fields: *fields,
             },
@@ -176,15 +172,15 @@ impl NativeOperation {
                 slot: *slot,
                 operator: *operator,
             },
-            Op::UpdateGlobalPooled { name, operator } => Self::UpdateGlobalPooled {
+            Op::UpdateGlobal { name, operator } => Self::UpdateGlobal {
                 name: *name,
                 operator: *operator,
             },
-            Op::CopyGlobalUpdatePooled {
+            Op::CopyGlobalUpdate {
                 name,
                 fields,
                 operator,
-            } => Self::CopyGlobalUpdatePooled {
+            } => Self::CopyGlobalUpdate {
                 name: *name,
                 fields: *fields,
                 operator: *operator,
@@ -505,13 +501,9 @@ impl Vm {
                 has_step,
             } => self.native_slice([*has_start, *has_end, *has_step], operands),
             Op::Map(count) => self.native_map(*count, operands),
-            Op::InterpolatePooled(id) => native_interpolate(program.interpolation(*id), operands),
-            Op::Struct(_) | Op::StructPooled(_) => {
-                let names = match op {
-                    Op::Struct(names) => Some(names.as_slice()),
-                    Op::StructPooled(id) => fields(*id),
-                    _ => None,
-                };
+            Op::Interpolate(id) => native_interpolate(program.interpolation(*id), operands),
+            Op::Struct(id) => {
+                let names = fields(*id);
                 let Some(names) = names else {
                     return Err(operands);
                 };
@@ -522,12 +514,8 @@ impl Vm {
                 }
                 built.map_err(|_| operands)
             }
-            Op::StructCopy(_) | Op::StructCopyPooled(_) => {
-                let names = match op {
-                    Op::StructCopy(names) => Some(names.as_slice()),
-                    Op::StructCopyPooled(id) => fields(*id),
-                    _ => None,
-                };
+            Op::StructCopy(id) => {
+                let names = fields(*id);
                 let Some(names) = names else {
                     return Err(operands);
                 };
@@ -538,7 +526,7 @@ impl Vm {
                 self.record_copy(&operands[0]);
                 Self::native_copy(names, operands)
             }
-            Op::CopyGlobalPooled { name, fields: id } => {
+            Op::CopyGlobal { name, fields: id } => {
                 let (Some(cell), Some(names)) = (self.native_variable(caller, *name), fields(*id))
                 else {
                     return Err(operands);
@@ -579,7 +567,7 @@ impl Vm {
                 drop(cell.replace(value.clone()));
                 Ok(value)
             }
-            Op::UpdateGlobalPooled { .. } | Op::CopyGlobalUpdatePooled { .. } => {
+            Op::UpdateGlobal { .. } | Op::CopyGlobalUpdate { .. } => {
                 self.native_global_update(caller, op, operands)
             }
         }
@@ -598,13 +586,13 @@ impl Vm {
             return Err(operands);
         };
         match op {
-            NativeOperation::UpdateGlobalPooled { name, operator } => {
+            NativeOperation::UpdateGlobal { name, operator } => {
                 let Some(cell) = self.native_variable(caller, *name) else {
                     return Err(operands);
                 };
                 self.native_update(&cell, *operator, operands)
             }
-            NativeOperation::CopyGlobalUpdatePooled {
+            NativeOperation::CopyGlobalUpdate {
                 name,
                 fields,
                 operator,

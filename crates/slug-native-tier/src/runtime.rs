@@ -344,17 +344,17 @@ pub(crate) struct Compiled {
     defers: bool,
 }
 
-/// A `MatchCasePooled` [`native_match`] runs: its pattern, the slots of
+/// A `MatchCase` [`native_match`] runs: its pattern, the slots of
 /// the value and the pattern's operands, and how many values it pushes
 /// when it matches, the value first.
 pub(crate) struct MatchSite {
     pub(crate) pattern: MatchPatternId,
     pub(crate) operands: Vec<u32>,
     pub(crate) results: usize,
-    /// A `TryMatchPooled`, which always continues: it pushes the bindings,
+    /// A `TryMatch`, which always continues: it pushes the bindings,
     /// or `nil` for each when the pattern fails, then whether it matched.
     pub(crate) tries: bool,
-    /// For a `MatchLocalsPooled`, the slots of the parameters its items
+    /// For a `MatchLocals`, the slots of the parameters its items
     /// match, item `i` against parameter `i`; `operands` then holds only
     /// the pattern's operands, and it pushes only the bindings.
     pub(crate) subjects: Option<Vec<u32>>,

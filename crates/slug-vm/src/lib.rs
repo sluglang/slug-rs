@@ -59,6 +59,8 @@ pub use bytecode::{
     SchemaFieldsId, SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
 };
 #[doc(hidden)]
+pub use bytecode::{CallArgumentsId, InterpolationId, ListSpreadId, SelectCasesId, SelectedCallId};
+#[doc(hidden)]
 pub use native::native_resource_registry;
 pub use native::{
     NativeArity, NativeCall, NativeChannelProducer, NativeDescriptorError, NativeEnumCase,

@@ -31,10 +31,11 @@ fn calls_closures_and_preserves_captured_values() {
         .emit(Op::Return);
 
     let mut factory = Chunk::new("factory", 1);
+    let mut program = Program::new();
     factory
         .emit(Op::MakeClosure {
             chunk: 0,
-            captures: vec![Capture::Local(0)],
+            captures: program.push_capture_list(vec![Capture::Local(0)]),
         })
         .emit(Op::Return);
 
@@ -42,14 +43,13 @@ fn calls_closures_and_preserves_captured_values() {
     let forty = main.constant(Value::Int(40));
     main.emit(Op::MakeClosure {
         chunk: 1,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit(Op::Constant(forty))
     .emit(Op::Call(1))
     .emit(Op::Call(0))
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(inner);
     program.add_chunk(factory);
     program.add_chunk(main);
@@ -74,30 +74,32 @@ fn closures_share_mutable_captures() {
     let mut factory = Chunk::new("factory", 0);
     factory.locals = 1;
     let zero = factory.constant(Value::Int(0));
+    let mut program = Program::new();
     factory
         .emit(Op::Constant(zero))
         .emit(Op::SetLocal(0))
         .emit(Op::MakeClosure {
             chunk: 0,
-            captures: vec![Capture::Local(0)],
+            captures: program.push_capture_list(vec![Capture::Local(0)]),
         })
         .emit(Op::Return);
 
     let mut main = Chunk::new("main", 0);
     main.emit(Op::MakeClosure {
         chunk: 1,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit(Op::Call(0))
-    .emit(Op::DefineGlobal("counter".into()))
-    .emit(Op::GetGlobal("counter".into()))
+    .emit(Op::DefineGlobal(
+        program.intern_global_name("counter".into()),
+    ))
+    .emit(Op::GetGlobal(program.intern_global_name("counter".into())))
     .emit(Op::Call(0))
     .emit(Op::Pop)
-    .emit(Op::GetGlobal("counter".into()))
+    .emit(Op::GetGlobal(program.intern_global_name("counter".into())))
     .emit(Op::Call(0))
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(counter);
     program.add_chunk(factory);
     program.add_chunk(main);
@@ -112,34 +114,35 @@ fn cached_global_reads_observe_reassignment_and_redefinition() {
     // `read` caches the slot for `x` on its first call; later writes replace
     // the value in that slot, so every call must see the current value.
     let mut read = Chunk::new("read", 0);
-    read.emit(Op::GetGlobal("x".into())).emit(Op::Return);
+    let mut program = Program::new();
+    read.emit(Op::GetGlobal(program.intern_global_name("x".into())))
+        .emit(Op::Return);
 
     let mut main = Chunk::new("main", 0);
     let one = main.constant(Value::Int(1));
     let ten = main.constant(Value::Int(10));
     let hundred = main.constant(Value::Int(100));
     main.emit(Op::Constant(one))
-        .emit(Op::DefineGlobal("x".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("x".into())))
         .emit(Op::MakeClosure {
             chunk: 0,
-            captures: vec![],
+            captures: program.push_capture_list(vec![]),
         })
-        .emit(Op::DefineGlobal("read".into()))
-        .emit(Op::GetGlobal("read".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("read".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("read".into())))
         .emit(Op::Call(0))
         .emit(Op::Constant(ten))
-        .emit(Op::SetGlobal("x".into()))
-        .emit(Op::GetGlobal("read".into()))
+        .emit(Op::SetGlobal(program.intern_global_name("x".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("read".into())))
         .emit(Op::Call(0))
         .emit(Op::Add)
         .emit(Op::Constant(hundred))
-        .emit(Op::DefineGlobal("x".into()))
-        .emit(Op::GetGlobal("read".into()))
+        .emit(Op::DefineGlobal(program.intern_global_name("x".into())))
+        .emit(Op::GetGlobal(program.intern_global_name("read".into())))
         .emit(Op::Call(0))
         .emit(Op::Add)
         .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(read);
     program.add_chunk(main);
     assert_eq!(
@@ -160,13 +163,16 @@ fn keeps_globals_across_runs_and_calls_explicit_native_functions() {
 
     let mut main = Chunk::new("main", 0);
     let twenty_one = main.constant(Value::Int(21));
-    main.emit(Op::GetGlobal("double".into()))
+    let mut program = Program::new();
+    main.emit(Op::GetGlobal(program.intern_global_name("double".into())))
         .emit(Op::Constant(twenty_one))
         .emit(Op::Call(1))
-        .emit(Op::DefineGlobal("answer".into()))
-        .emit(Op::GetGlobal("answer".into()))
+        .emit(Op::DefineGlobal(
+            program.intern_global_name("answer".into()),
+        ))
+        .emit(Op::GetGlobal(program.intern_global_name("answer".into())))
         .emit(Op::Return);
-    let program = program_with_main(main);
+    let program = program_with(program, main);
     let mut vm = Vm::new();
     let module = NativeModule::new("test.math", ()).unwrap();
     vm.define_native(
@@ -249,16 +255,18 @@ fn positional_native_calls_keep_checked_arity_and_errors() {
     let mut vm = Vm::new();
     vm.define_native(module.function("add", NativeArity::Exact(2), add).unwrap())
         .unwrap();
+    let mut program = Program::new();
+    let add = program.intern_global_name("add".into());
     let call = |arguments: &[Value]| {
         let mut main = Chunk::new("main", 0);
-        main.emit(Op::GetGlobal("add".into()));
+        main.emit(Op::GetGlobal(add));
         for argument in arguments {
             let constant = main.constant(argument.clone());
             main.emit(Op::Constant(constant));
         }
         main.emit(Op::CallPositional(arguments.len()))
             .emit(Op::Return);
-        program_with_main(main)
+        program_with(program.clone(), main)
     };
 
     assert_eq!(
@@ -316,15 +324,18 @@ fn reports_checked_native_conversion_and_structured_errors() {
     )
     .unwrap();
 
+    let mut program = Program::new();
     let mut wrong_type = Chunk::new("wrong_type", 0);
     let text = wrong_type.constant(Value::string("not an integer"));
     wrong_type
-        .emit(Op::GetGlobal("require_integer".into()))
+        .emit(Op::GetGlobal(
+            program.intern_global_name("require_integer".into()),
+        ))
         .emit(Op::Constant(text))
         .emit(Op::Call(1))
         .emit(Op::Return);
     let error = vm
-        .run(&program_with_main(wrong_type), 0)
+        .run(&program_with(program, wrong_type), 0)
         .expect_err("native conversion should fail");
     assert_eq!(error.kind, RuntimeErrorKind::Native);
     assert_eq!(
@@ -332,13 +343,14 @@ fn reports_checked_native_conversion_and_structured_errors() {
         Some("native.type")
     );
 
+    let mut program = Program::new();
     let mut structured = Chunk::new("structured", 0);
     structured
-        .emit(Op::GetGlobal("fail".into()))
+        .emit(Op::GetGlobal(program.intern_global_name("fail".into())))
         .emit(Op::Call(0))
         .emit(Op::Return);
     let error = vm
-        .run(&program_with_main(structured), 0)
+        .run(&program_with(program, structured), 0)
         .expect_err("native error should fail");
     let native = error.native.as_deref().expect("structured native error");
     assert_eq!(native.code, "test.failure");
@@ -362,11 +374,12 @@ fn contains_native_panics_and_callback_contract_violations() {
     }
 
     fn calls(name: &str) -> Program {
+        let mut program = Program::new();
         let mut main = Chunk::new("main", 0);
-        main.emit(Op::GetGlobal(name.into()))
+        main.emit(Op::GetGlobal(program.intern_global_name(name.into())))
             .emit(Op::Call(0))
             .emit(Op::Return);
-        program_with_main(main)
+        program_with(program, main)
     }
 
     let module = NativeModule::new("test.contract", ()).unwrap();
@@ -417,15 +430,20 @@ fn validates_native_resource_types_and_closes_resources_on_teardown() {
     let mut vm = Vm::new();
     native_resource_fixture::install(&mut vm, &module);
 
+    let mut program = Program::new();
     let mut wrong = Chunk::new("wrong", 0);
     wrong
-        .emit(Op::GetGlobal("wrong_resource".into()))
-        .emit(Op::GetGlobal("make_resource".into()))
+        .emit(Op::GetGlobal(
+            program.intern_global_name("wrong_resource".into()),
+        ))
+        .emit(Op::GetGlobal(
+            program.intern_global_name("make_resource".into()),
+        ))
         .emit(Op::Call(0))
         .emit(Op::Call(1))
         .emit(Op::Return);
     let error = vm
-        .run(&program_with_main(wrong), 0)
+        .run(&program_with(program, wrong), 0)
         .expect_err("resource type mismatch should fail");
     assert_eq!(
         error.native.as_ref().map(|error| error.code.as_str()),
@@ -433,24 +451,32 @@ fn validates_native_resource_types_and_closes_resources_on_teardown() {
     );
     assert_eq!(closed.get(), 0);
 
+    let mut program = Program::new();
     let mut explicit_close = Chunk::new("explicit_close", 0);
     explicit_close
-        .emit(Op::GetGlobal("close_resource".into()))
-        .emit(Op::GetGlobal("make_resource".into()))
+        .emit(Op::GetGlobal(
+            program.intern_global_name("close_resource".into()),
+        ))
+        .emit(Op::GetGlobal(
+            program.intern_global_name("make_resource".into()),
+        ))
         .emit(Op::Call(0))
         .emit(Op::Call(1))
         .emit(Op::Return);
     assert_eq!(
-        vm.run(&program_with_main(explicit_close), 0).unwrap(),
+        vm.run(&program_with(program, explicit_close), 0).unwrap(),
         Value::Nil
     );
     assert_eq!(closed.get(), 1);
 
+    let mut program = Program::new();
     let mut make = Chunk::new("make", 0);
-    make.emit(Op::GetGlobal("make_resource".into()))
-        .emit(Op::Call(0))
-        .emit(Op::Return);
-    let resource = vm.run(&program_with_main(make), 0).unwrap();
+    make.emit(Op::GetGlobal(
+        program.intern_global_name("make_resource".into()),
+    ))
+    .emit(Op::Call(0))
+    .emit(Op::Return);
+    let resource = vm.run(&program_with(program, make), 0).unwrap();
     drop(vm);
     assert_eq!(closed.get(), 2);
     drop(resource);
@@ -469,13 +495,14 @@ fn retries_native_resource_close_after_busy_and_panicking_attempts() {
         ("make_resource", "busy_then_close"),
         ("make_panicking_resource", "retry_close"),
     ] {
+        let mut program = Program::new();
         let mut main = Chunk::new("main", 0);
-        main.emit(Op::GetGlobal(closer.into()))
-            .emit(Op::GetGlobal(factory.into()))
+        main.emit(Op::GetGlobal(program.intern_global_name(closer.into())))
+            .emit(Op::GetGlobal(program.intern_global_name(factory.into())))
             .emit(Op::Call(0))
             .emit(Op::Call(1))
             .emit(Op::Return);
-        assert_eq!(vm.run(&program_with_main(main), 0).unwrap(), Value::Nil);
+        assert_eq!(vm.run(&program_with(program, main), 0).unwrap(), Value::Nil);
     }
 
     assert_eq!(closed.get(), 2);
@@ -490,11 +517,14 @@ fn closes_a_native_resource_retained_by_structured_error_data() {
     native_resource_fixture::install(&mut vm, &module);
 
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::GetGlobal("fail_with_resource".into()))
-        .emit(Op::Call(0))
-        .emit(Op::Return);
+    let mut program = Program::new();
+    main.emit(Op::GetGlobal(
+        program.intern_global_name("fail_with_resource".into()),
+    ))
+    .emit(Op::Call(0))
+    .emit(Op::Return);
     let error = vm
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("native resource error should fail");
     assert!(matches!(
         error
@@ -520,11 +550,14 @@ fn shared_loader_closes_native_resources_only_after_its_last_runtime_owner() {
     let mut first = Vm::with_module_loader(loader.clone());
     native_resource_fixture::install(&mut first, &module);
 
+    let mut program = Program::new();
     let mut make = Chunk::new("make", 0);
-    make.emit(Op::GetGlobal("make_resource".into()))
-        .emit(Op::Call(0))
-        .emit(Op::Return);
-    let resource = first.run(&program_with_main(make), 0).unwrap();
+    make.emit(Op::GetGlobal(
+        program.intern_global_name("make_resource".into()),
+    ))
+    .emit(Op::Call(0))
+    .emit(Op::Return);
+    let resource = first.run(&program_with(program, make), 0).unwrap();
     let second = Vm::with_module_loader(loader.clone());
 
     drop(second);
@@ -543,7 +576,8 @@ fn rejects_non_finite_native_results() {
     }
 
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::GetGlobal("nan".into()))
+    let mut program = Program::new();
+    main.emit(Op::GetGlobal(program.intern_global_name("nan".into())))
         .emit(Op::Call(0))
         .emit(Op::Return);
     let module = NativeModule::new("test.non_finite", ()).unwrap();
@@ -552,7 +586,7 @@ fn rejects_non_finite_native_results() {
         .unwrap();
 
     let error = vm
-        .run(&program_with_main(main), 0)
+        .run(&program_with(program, main), 0)
         .expect_err("native NaN must not enter Slug");
     assert_eq!(error.kind, RuntimeErrorKind::NativeContract);
     assert!(error.message.contains("non-finite number"));
@@ -581,8 +615,9 @@ fn rejects_non_finite_numbers_nested_in_native_results() {
         ("listed", listed as fn(&mut NativeCall<'_>) -> NativeStatus),
         ("mapped", mapped),
     ] {
+        let mut program = Program::new();
         let mut main = Chunk::new("main", 0);
-        main.emit(Op::GetGlobal(name.into()))
+        main.emit(Op::GetGlobal(program.intern_global_name(name.into())))
             .emit(Op::Call(0))
             .emit(Op::Return);
         let mut vm = Vm::new();
@@ -593,14 +628,15 @@ fn rejects_non_finite_numbers_nested_in_native_results() {
         )
         .unwrap();
         let error = vm
-            .run(&program_with_main(main), 0)
+            .run(&program_with(program, main), 0)
             .expect_err("a nested non-finite number must not enter Slug");
         assert_eq!(error.kind, RuntimeErrorKind::NativeContract, "{name}");
         assert!(error.message.contains("non-finite number"), "{name}");
     }
 
+    let mut program = Program::new();
     let mut main = Chunk::new("main", 0);
-    main.emit(Op::GetGlobal("finite".into()))
+    main.emit(Op::GetGlobal(program.intern_global_name("finite".into())))
         .emit(Op::Call(0))
         .emit(Op::Return);
     let mut vm = Vm::new();
@@ -610,7 +646,7 @@ fn rejects_non_finite_numbers_nested_in_native_results() {
             .unwrap(),
     )
     .unwrap();
-    assert!(vm.run(&program_with_main(main), 0).is_ok());
+    assert!(vm.run(&program_with(program, main), 0).is_ok());
 }
 
 #[test]
@@ -673,10 +709,11 @@ fn reports_function_names_and_call_sites_in_frames() {
         .emit(Op::Return);
 
     let mut outer = Chunk::new("outer", 0);
+    let mut program = Program::new();
     outer
         .emit(Op::MakeClosure {
             chunk: 0,
-            captures: vec![],
+            captures: program.push_capture_list(vec![]),
         })
         .emit_at(Op::Call(0), SourceSpan::new("outer.slug", 7, 3))
         .emit(Op::Return);
@@ -684,12 +721,11 @@ fn reports_function_names_and_call_sites_in_frames() {
     let mut main = Chunk::new("main", 0);
     main.emit(Op::MakeClosure {
         chunk: 1,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit_at(Op::Call(0), SourceSpan::new("main.slug", 2, 1))
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(inner);
     program.add_chunk(outer);
     program.add_chunk(main);
