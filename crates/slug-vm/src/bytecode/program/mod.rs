@@ -48,6 +48,22 @@ pub enum NativeSimpleTest {
     Kinds(u32),
 }
 
+/// What a parameter's pattern tests: see
+/// [`Program::native_parameter_items`].
+#[cfg(feature = "native-hooks")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeParameterItem {
+    /// `_`: anything, binding nothing.
+    Ignore,
+    /// A name: anything, bound.
+    Bind,
+    /// `[]`: a list with no elements.
+    EmptyList,
+    /// `[head, ...tail]`: a list with an element, binding it and the rest.
+    HeadTail,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Program {
     chunks: Vec<CompiledChunk>,
@@ -653,6 +669,34 @@ impl Program {
             }),
         };
         Some((test, binds))
+    }
+
+    /// What each parameter's pattern of parameter-list pattern `id` tests,
+    /// when every one is of a kind native code tests with no help from the
+    /// runtime: `None` otherwise.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_parameter_items(&self, id: MatchPatternId) -> Option<Vec<NativeParameterItem>> {
+        use super::metadata::MatchRest;
+        let MatchPattern::List { items, .. } = self.match_pattern(id)? else {
+            return None;
+        };
+        items
+            .iter()
+            .map(|item| match item {
+                MatchPattern::Wildcard => Some(NativeParameterItem::Ignore),
+                MatchPattern::Binding => Some(NativeParameterItem::Bind),
+                MatchPattern::List { items, rest } => match (items.as_slice(), rest) {
+                    ([], MatchRest::None) => Some(NativeParameterItem::EmptyList),
+                    ([MatchPattern::Binding], MatchRest::Binding) => {
+                        Some(NativeParameterItem::HeadTail)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
     }
 
     pub(crate) fn match_pattern(&self, id: MatchPatternId) -> Option<&MatchPattern> {

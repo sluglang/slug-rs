@@ -49,6 +49,20 @@ pub fn lift(program: &Program, chunk: usize) -> Result<Function, String> {
             function.simple_patterns.insert(pattern.get(), simple);
         }
     }
+    let parameter_patterns: Vec<_> = function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .filter_map(|inst| match &inst.op {
+            Op::MatchLocalsPooled { pattern, .. } => Some(*pattern),
+            _ => None,
+        })
+        .collect();
+    for pattern in parameter_patterns {
+        if let Some(items) = program.native_parameter_items(pattern) {
+            function.parameter_items.insert(pattern.get(), items);
+        }
+    }
     Ok(function)
 }
 
@@ -161,6 +175,7 @@ impl<'a> Lifter<'a> {
                 constants: chunk.constants.clone(),
                 index_sites: Vec::new(),
                 simple_patterns: BTreeMap::new(),
+                parameter_items: BTreeMap::new(),
                 values: Vec::new(),
                 blocks: Vec::new(),
             },

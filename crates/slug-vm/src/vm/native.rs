@@ -1500,6 +1500,39 @@ impl Vm {
         chunk.native.tick(&closure.program, closure.chunk)
     }
 
+    /// How a list pattern sees `value`: `1` for a list with no elements,
+    /// `2` for one with some, `3` for anything else.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_list_kind(value: &Value) -> u32 {
+        match value {
+            Value::List(values) if values.is_empty() => 1,
+            Value::List(_) => 2,
+            _ => 3,
+        }
+    }
+
+    /// The first element of list `value` and the list of the rest, which
+    /// `[head, ...tail]` binds, or `None` for a list with no elements or
+    /// anything else.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_list_split(&self, value: &Value) -> Option<(Value, Value)> {
+        let Value::List(values) = value else {
+            return None;
+        };
+        let head = values.iter().next()?.clone();
+        #[cfg(feature = "metrics")]
+        {
+            self.metrics.borrow_mut().list_views_created += 1;
+        }
+        #[cfg(not(feature = "metrics"))]
+        let _ = self;
+        Some((head, Value::List(values.view(1, values.len()))))
+    }
+
     /// The length `len` gives `value`, as the host's builtin does: the
     /// characters of a string, the bytes of a byte string, the elements of
     /// a list or map. `None` for anything else.

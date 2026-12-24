@@ -99,7 +99,7 @@ pub use variables::{ModuleVariables, module_variables};
 pub type Shared<T> = sync::Rc<T>;
 #[cfg(feature = "native-hooks")]
 #[doc(hidden)]
-pub use bytecode::NativeSimpleTest;
+pub use bytecode::{NativeParameterItem, NativeSimpleTest};
 #[cfg(not(feature = "concurrency"))]
 #[doc(hidden)]
 pub use vm::InteractiveExecution;

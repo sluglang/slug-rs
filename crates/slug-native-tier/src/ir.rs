@@ -215,6 +215,9 @@ pub struct Function {
     /// tests when native code can test that itself, and whether it binds
     /// the value.
     pub simple_patterns: BTreeMap<u32, (slug_vm::NativeSimpleTest, bool)>,
+    /// For each parameter-list pattern, what each parameter's pattern
+    /// tests, when native code can test them all.
+    pub parameter_items: BTreeMap<u32, Vec<slug_vm::NativeParameterItem>>,
     pub values: Vec<ValueDef>,
     /// The entry block is first; its parameters are the arguments.
     pub blocks: Vec<Block>,

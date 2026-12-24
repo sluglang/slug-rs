@@ -373,6 +373,44 @@ fn compiled_calls_of_a_value_match_the_interpreter() {
 }
 
 #[test]
+fn compiled_list_patterns_on_parameters_match_the_interpreter() {
+    // The two list patterns recursion over a list is written with, on a
+    // list, on the empty list, and on a pair of parameters matched
+    // together; a rest that is itself matched again.
+    let trace = same_with_and_without_native_code(
+        "list_parameters",
+        "val sum = fn(xs:list<num>, total:num):num {\n\
+             match xs {\n\
+                 [] => total\n\
+                 [head, ...rest] => recur(rest, total + head)\n\
+             }\n\
+         }\n\
+         val zip = fn(xs:list<num>, ys:list<str>, out:list<any|nil>):list<any|nil> {\n\
+             match [xs, ys] {\n\
+                 [[], _] => out\n\
+                 [_, []] => out\n\
+                 [[x, ...more], [y, ...others]] => recur(more, others, out :+ [x, y])\n\
+             }\n\
+         }\n\
+         val pairs = fn(xs:list<num>):list<num> {\n\
+             match xs {\n\
+                 [a, b, ...rest] => [a + b] + pairs(rest)\n\
+                 [a] => [a]\n\
+                 [] => []\n\
+             }\n\
+         }\n\
+         val main = fn() {\n\
+             val go = fn(i:num) {\n\
+                 if (i < 30) { sum([1, 2, 3, 4], 0); zip([1, 2, 3], [\"a\", \"b\"], []); pairs([1, 2, 3, 4, 5]); go(i + 1) }\n\
+             }\n\
+             go(0)\n\
+             println(sum([], 0), sum([5, 6, 7], 1), zip([1, 2], [\"a\", \"b\", \"c\"], []), zip([], [], []), pairs([1, 2, 3, 4, 5]))\n\
+         }\n",
+    );
+    assert!(trace.matches("native: compiled").count() >= 2, "{trace}");
+}
+
+#[test]
 fn compiled_closures_and_captured_locals_match_the_interpreter() {
     // Closures capturing locals, parameters, and captures; a captured
     // `var` changed before and after the capture, through the closure and

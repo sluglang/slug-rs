@@ -974,6 +974,32 @@ unsafe fn record_length(context: &Context, site: u32, callee: &Value) {
     }
 }
 
+/// How a list pattern sees the value at `value`: see
+/// [`Vm::native_list_kind`].
+pub(crate) extern "C" fn native_list_kind(value: *const Value) -> u32 {
+    // SAFETY: generated code passes an initialized value.
+    unsafe { Vm::native_list_kind(&*value) }
+}
+
+/// Writes the first element of the list at `value` to `head` and the rest
+/// to `tail`, which `native_list_kind` said has an element.
+pub(crate) extern "C" fn native_list_split(
+    context: *mut Context,
+    value: *const Value,
+    head: *mut Value,
+    tail: *mut Value,
+) {
+    // SAFETY: generated code passes its own context, a list with an
+    // element, and two free slots.
+    unsafe {
+        let (first, rest) = (*(*context).vm)
+            .native_list_split(&*value)
+            .expect("the list has an element");
+        head.write(first);
+        tail.write(rest);
+    }
+}
+
 /// Writes the length `len` gives the value at `argument` to `out`, and
 /// drops the argument: `0`. For a value `len` does not take, as one the
 /// interpreter reports, `1`, with the argument still there.

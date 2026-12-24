@@ -338,6 +338,10 @@ struct Runtime {
     /// `(context, value, out) -> status`: `Negate` and `Not`.
     unary: cranelift_codegen::ir::SigRef,
     index: cranelift_codegen::ir::SigRef,
+    /// `(value) -> kind`: `native_list_kind`.
+    list_kind: cranelift_codegen::ir::SigRef,
+    /// `(context, value, head, tail)`: `native_list_split`.
+    list_split: cranelift_codegen::ir::SigRef,
     /// `(argument, out) -> status`: `native_length`.
     length: cranelift_codegen::ir::SigRef,
     /// `(value, literal) -> equal`: `native_str_equals`.
@@ -402,6 +406,8 @@ impl Runtime {
             global_address: signature(&[pointer, types::I32], &[pointer]),
             str_equals: signature(&[pointer, pointer], &[types::I32]),
             length: signature(&[pointer, pointer], &[types::I32]),
+            list_kind: signature(&[pointer], &[types::I32]),
+            list_split: signature(&[pointer, pointer, pointer, pointer], &[]),
             index: signature(
                 &[
                     pointer,
@@ -1418,7 +1424,11 @@ impl<'a> Lowering<'a> {
             ),
             Match::Case | Match::Try => (slots(&inst.args), None),
         };
-        let matched = if let Some(simple) =
+        let matched = if let Some(items) =
+            self.parameter_items(inst, pattern, kind, &operands, subjects.as_ref())
+        {
+            self.lower_parameter_match(inst, &items, pattern, operands, subjects)
+        } else if let Some(simple) =
             self.simple_match(inst, pattern, kind, &operands, subjects.as_ref())
         {
             self.lower_simple_match(inst, simple, kind, pattern, operands, subjects)
@@ -1478,6 +1488,131 @@ impl<'a> Lowering<'a> {
                 .ins()
                 .icmp_imm(IntCC::Equal, status, i64::from(runtime::MATCHED))
         })
+    }
+
+    /// What each parameter's pattern of `inst`, a parameter-list match,
+    /// tests, when native code tests them all and the results are what
+    /// they bind.
+    fn parameter_items(
+        &self,
+        inst: &Inst,
+        pattern: slug_vm::MatchPatternId,
+        kind: Match,
+        operands: &[u32],
+        subjects: Option<&Vec<u32>>,
+    ) -> Option<Vec<slug_vm::NativeParameterItem>> {
+        use slug_vm::NativeParameterItem as Item;
+        if !matches!(kind, Match::Parameters) || !operands.is_empty() {
+            return None;
+        }
+        let subjects = subjects?;
+        let items = self.function.parameter_items.get(&pattern.get())?;
+        let bound: usize = items
+            .iter()
+            .map(|item| match item {
+                Item::Ignore | Item::EmptyList => 0,
+                Item::Bind => 1,
+                Item::HeadTail => 2,
+            })
+            .sum();
+        (items.len() <= subjects.len() && inst.results.len() == bound).then(|| items.clone())
+    }
+
+    /// A parameter-list match whose items are tested in place: every item
+    /// is tested first, then what they bind is written. A parameter that
+    /// is not what the test expects of the kind of value, such as a module
+    /// binding, leaves the match to the runtime.
+    fn lower_parameter_match(
+        &mut self,
+        inst: &Inst,
+        items: &[slug_vm::NativeParameterItem],
+        pattern: slug_vm::MatchPatternId,
+        operands: Vec<u32>,
+        subjects: Option<Vec<u32>>,
+    ) -> Option<CodeValue> {
+        use slug_vm::NativeParameterItem as Item;
+        let merge = self.builder.create_block();
+        self.builder.append_block_param(merge, types::I8);
+        let general = self.builder.create_block();
+        let no = self.builder.create_block();
+        let slots: Vec<usize> = subjects
+            .as_ref()
+            .expect("a parameter match has subjects")
+            .iter()
+            .map(|slot| *slot as usize)
+            .collect();
+        let binding = runtime::binding_tag();
+        for (item, slot) in items.iter().zip(&slots) {
+            let value = self.slot(*slot);
+            match item {
+                Item::Ignore | Item::Bind => {
+                    let tag = self.load_tag(value);
+                    let bound = self.builder.ins().icmp_imm(IntCC::Equal, tag, binding);
+                    let next = self.builder.create_block();
+                    self.builder.ins().brif(bound, general, &[], next, &[]);
+                    self.builder.switch_to_block(next);
+                }
+                Item::EmptyList | Item::HeadTail => {
+                    let address = self.address(value);
+                    let kind = self.call(
+                        self.runtime.list_kind,
+                        runtime::native_list_kind as *const () as usize,
+                        &[address],
+                    )[0];
+                    let other = self.builder.ins().icmp_imm(IntCC::Equal, kind, 3);
+                    let next = self.builder.create_block();
+                    self.builder.ins().brif(other, general, &[], next, &[]);
+                    self.builder.switch_to_block(next);
+                    let wanted = if matches!(item, Item::EmptyList) {
+                        1
+                    } else {
+                        2
+                    };
+                    let differs = self.builder.ins().icmp_imm(IntCC::NotEqual, kind, wanted);
+                    let next = self.builder.create_block();
+                    self.builder.ins().brif(differs, no, &[], next, &[]);
+                    self.builder.switch_to_block(next);
+                }
+            }
+        }
+        // Every item matched: write what they bind, in order.
+        let mut written = 0;
+        for (item, slot) in items.iter().zip(&slots) {
+            let value = self.slot(*slot);
+            match item {
+                Item::Ignore | Item::EmptyList => {}
+                Item::Bind => {
+                    let target = self.slot(inst.results[written].index());
+                    self.clone_into(value, target);
+                    written += 1;
+                }
+                Item::HeadTail => {
+                    let address = self.address(value);
+                    let head = self.slot(inst.results[written].index());
+                    let head = self.address(head);
+                    let tail = self.slot(inst.results[written + 1].index());
+                    let tail = self.address(tail);
+                    self.call(
+                        self.runtime.list_split,
+                        runtime::native_list_split as *const () as usize,
+                        &[self.context, address, head, tail],
+                    );
+                    written += 2;
+                }
+            }
+        }
+        let yes = self.builder.ins().iconst(types::I8, 1);
+        self.builder.ins().jump(merge, &[yes]);
+        self.builder.switch_to_block(no);
+        let none = self.builder.ins().iconst(types::I8, 0);
+        self.builder.ins().jump(merge, &[none]);
+        self.builder.switch_to_block(general);
+        let matched = self
+            .emit_match_call(inst, pattern, operands, subjects, Match::Parameters)
+            .expect("a parameter match gives whether it matched");
+        self.builder.ins().jump(merge, &[matched]);
+        self.builder.switch_to_block(merge);
+        Some(self.builder.block_params(merge)[0])
     }
 
     /// What `pattern` of `inst` tests when native code does it with no
