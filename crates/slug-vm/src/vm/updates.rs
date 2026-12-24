@@ -65,9 +65,7 @@ impl Vm {
         if update_cannot_fail(operator, &left, &right) {
             self.release_global(id);
         }
-        let value = self
-            .apply_update(operator, left, right)
-            .map_err(|(kind, message)| self.error_at(kind, message))?;
+        let value = self.apply_update(operator, left, right)?;
         self.assign_global(program, id, value)
     }
 
@@ -105,10 +103,7 @@ impl Vm {
                 _ => None,
             });
         }
-        replacements.push(
-            self.apply_update(operator, left, right)
-                .map_err(|(kind, message)| self.error_at(kind, message))?,
-        );
+        replacements.push(self.apply_update(operator, left, right)?);
         #[cfg(feature = "metrics")]
         self.record_copy(&base);
         let value = copy_value(base, fields, &replacements)
@@ -116,51 +111,30 @@ impl Vm {
         self.assign_global(program, id, value)
     }
 
-    /// `operator` applied to the two values, or why it cannot be.
-    #[cfg_attr(not(feature = "metrics"), allow(clippy::unused_self))]
     pub(super) fn apply_update(
         &self,
         operator: GlobalUpdate,
         left: Value,
         right: Value,
-    ) -> Result<Value, (RuntimeErrorKind, String)> {
+    ) -> VmResult<Value> {
         match operator {
             GlobalUpdate::Add => {
                 #[cfg(feature = "metrics")]
                 self.record_add(&left, &right);
-                add(left, right)
+                add(left, right).map_err(|(kind, message)| self.error_at(kind, message))
             }
             GlobalUpdate::Subtract => {
                 #[cfg(feature = "metrics")]
                 self.record_subtract(&left);
-                subtract(left, right)
+                subtract(left, right).map_err(|(kind, message)| self.error_at(kind, message))
             }
             GlobalUpdate::Append => {
                 #[cfg(feature = "metrics")]
                 self.record_list_append(&left);
-                list_append(left, right).map_err(|message| (RuntimeErrorKind::Type, message))
+                list_append(left, right)
+                    .map_err(|message| self.error_at(RuntimeErrorKind::Type, message))
             }
         }
-    }
-
-    /// Applies `operator` to the two values and assigns the result to
-    /// `cell`, which lets go of its value first when nothing can fail, so
-    /// that an operand nothing else holds is updated in place. A failure
-    /// leaves the cell as it was.
-    pub(super) fn update_cell(
-        &self,
-        cell: &crate::value::BindingCell,
-        operator: GlobalUpdate,
-        left: Value,
-        right: Value,
-    ) -> Result<Value, (RuntimeErrorKind, String)> {
-        if update_cannot_fail(operator, &left, &right) {
-            // Dropped once the cell is no longer borrowed.
-            drop(cell.replace(Value::Nil));
-        }
-        let value = self.apply_update(operator, left, right)?;
-        drop(cell.replace(value.clone()));
-        Ok(value)
     }
 
     /// Copies the struct or map under the stack's `fields` replacements with
@@ -223,9 +197,12 @@ impl Vm {
             ));
         }
         let (left, right) = self.pop_pair()?;
-        let value = self
-            .update_cell(&cell, operator, left, right)
-            .map_err(|(kind, message)| self.error_at(kind, message))?;
+        if update_cannot_fail(operator, &left, &right) {
+            // Dropped once the cell is no longer borrowed.
+            drop(cell.replace(Value::Nil));
+        }
+        let value = self.apply_update(operator, left, right)?;
+        drop(cell.replace(value.clone()));
         self.stack.push(value);
         Ok(())
     }

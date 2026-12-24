@@ -147,22 +147,10 @@ pub struct NativeDeferred {
     pub depth: u32,
 }
 
-/// What native code did that failed, past the instruction, for the
-/// interpreter to report as that instruction's error.
+/// A builtin's call native code made that failed, for the interpreter to
+/// report as its own call's error.
 #[doc(hidden)]
-pub enum NativeFailure {
-    /// A builtin's call.
-    Builtin(BuiltinFailure),
-    /// An instruction native code ran itself.
-    Operation {
-        kind: crate::RuntimeErrorKind,
-        message: alloc::string::String,
-    },
-}
-
-/// A builtin's call that failed.
-#[doc(hidden)]
-pub struct BuiltinFailure {
+pub struct NativeFailure {
     pub(crate) callee: Value,
     pub(crate) invocation: crate::native::NativeInvocation,
 }

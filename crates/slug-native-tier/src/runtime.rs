@@ -1070,57 +1070,6 @@ pub(crate) extern "C" fn native_operation(
     }
 }
 
-/// [`native_update`]'s status: the update failed, its failure recorded.
-pub(crate) const UPDATE_FAILED: u32 = 2;
-
-/// Runs the update `site` on the values in the frame at `base`, writing its
-/// value to `out`. Returns 1, having taken nothing, when the interpreter
-/// must run it.
-pub(crate) extern "C" fn native_update(
-    context: *mut Context,
-    site: u32,
-    base: *mut Value,
-    out: *mut Value,
-) -> u32 {
-    // SAFETY: as for `native_operation`.
-    unsafe {
-        let context = &*context;
-        let compiled = &*context.compiled;
-        let operation = &compiled.operations[site as usize];
-        let vm = &*context.vm;
-        let Some(target) = vm.native_update_target(&*context.closure, &operation.op) else {
-            return 1;
-        };
-        // A popped binding is resolved first, which the interpreter does.
-        if operation
-            .operands
-            .iter()
-            .any(|slot| matches!(*base.add(*slot as usize), Value::Binding { .. }))
-        {
-            return 1;
-        }
-        let take = |index: usize| {
-            let slot = base.add(operation.operands[index] as usize);
-            if operation.moves[index] {
-                std::ptr::replace(slot, Value::Nil)
-            } else {
-                (*slot).clone()
-            }
-        };
-        let left = take(0);
-        match vm.native_update(&target, left, take(1)) {
-            Ok(value) => {
-                out.write(value);
-                0
-            }
-            Err(failure) => {
-                (*context.root).failure = Some(failure);
-                UPDATE_FAILED
-            }
-        }
-    }
-}
-
 /// [`native_match`]'s status: the pattern matched, its results written;
 /// it did not; or the interpreter must run it.
 pub(crate) const MATCHED: u32 = 0;
