@@ -293,6 +293,9 @@ not ten.
 - `crates/*/src`: +97 / -681 lines.
 - All 290 `.slug` files in the repo give the same exit code, diagnostics and
   `.cslug` bytes as before, checked after each commit.
+- `make bench-ab` against `ef063b88`: geomean 1.00x tuned, 1.00x hold-out;
+  no workload outside 0.99x to 1.02x. Release executable unchanged in size
+  (32 bytes smaller).
 - Passed: lint, tests, slim, cooperative, the native suite on whole programs,
   clutches and the Crawl archive.
 
