@@ -650,20 +650,6 @@ impl ParameterConstraints {
                 self.reachable = false;
                 Ok(())
             }
-            ExprKind::Assign { value, .. }
-            | ExprKind::Defer { value, .. }
-            | ExprKind::Spawn { body: value, .. }
-            | ExprKind::Prefix { value, .. }
-            | ExprKind::TypeApply { callee: value, .. } => {
-                self.collect_known_calls(value, environment)
-            }
-            ExprKind::Recur(arguments) => self.collect_known_call_arguments(arguments, environment),
-            ExprKind::Nursery { limit, body } => {
-                if let Some(limit) = limit {
-                    self.collect_known_calls(limit, environment)?;
-                }
-                self.collect_known_calls(body, environment)
-            }
             ExprKind::Select(cases) => {
                 for case in cases {
                     match &case.kind {
@@ -724,16 +710,6 @@ impl ParameterConstraints {
                 self.join(vec![skipped, evaluated]);
                 Ok(())
             }
-            ExprKind::Binary { left, right, .. } => {
-                self.collect_known_calls(left, environment)?;
-                self.collect_known_calls(right, environment)
-            }
-            ExprKind::Block(values) => {
-                for value in values {
-                    self.collect_known_calls(value, environment)?;
-                }
-                Ok(())
-            }
             ExprKind::If {
                 condition,
                 then_branch,
@@ -754,64 +730,11 @@ impl ParameterConstraints {
                 self.join(vec![then, otherwise]);
                 Ok(())
             }
-            ExprKind::List(values) => {
-                for value in values {
-                    self.collect_known_calls(
-                        match value {
-                            ListElement::Value(value) | ListElement::Spread(value) => value,
-                        },
-                        environment,
-                    )?;
-                }
-                Ok(())
+            // A nested function has parameters of its own.
+            ExprKind::Function { .. } | ExprKind::Foreign { .. } | ExprKind::Enum { .. } => Ok(()),
+            _ => {
+                expression.try_for_each_child(|child| self.collect_known_calls(child, environment))
             }
-            ExprKind::Map(entries) => {
-                for (key, value) in entries {
-                    self.collect_known_calls(key, environment)?;
-                    self.collect_known_calls(value, environment)?;
-                }
-                Ok(())
-            }
-            ExprKind::StructInit { schema, fields } => {
-                self.collect_known_calls(schema, environment)?;
-                for (_, value) in fields {
-                    self.collect_known_calls(value, environment)?;
-                }
-                Ok(())
-            }
-            ExprKind::StructCopy { value, fields } => {
-                self.collect_known_calls(value, environment)?;
-                for (_, replacement) in fields {
-                    self.collect_known_calls(replacement, environment)?;
-                }
-                Ok(())
-            }
-            ExprKind::Index { collection, index } => {
-                self.collect_known_calls(collection, environment)?;
-                self.collect_known_calls(index, environment)
-            }
-            ExprKind::Slice {
-                collection,
-                start,
-                end,
-                step,
-            } => {
-                self.collect_known_calls(collection, environment)?;
-                for bound in [start, end, step].into_iter().flatten() {
-                    self.collect_known_calls(bound, environment)?;
-                }
-                Ok(())
-            }
-            ExprKind::Function { .. }
-            | ExprKind::Foreign { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::TypeAlias { .. }
-            | ExprKind::Value(_)
-            | ExprKind::Interpolate(_)
-            | ExprKind::Documentation(_)
-            | ExprKind::NotImplemented
-            | ExprKind::Name(_) => Ok(()),
         })
     }
 
