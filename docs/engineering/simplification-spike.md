@@ -354,7 +354,7 @@ tests pass; the 4 allocations Miri reports as leaked are what three tests make
 immortal on purpose. A run of all `slug-vm` unit tests printed no result in ten
 minutes and was stopped. A Miri job limited to `sync` would be cheap (42 s).
 
-### 10. Native libraries are never closed (kept, pending the decision)
+### 10. Native libraries are never closed (kept; accepted 2026-12-24)
 
 Closes were logged in the four native CLI suites and the desktop loader's
 unit tests; only `tests/typed_native.rs` closed any. A close here is the last

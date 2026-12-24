@@ -1,5 +1,10 @@
 # Deterministic Native Clutch Shutdown
 
+## Status
+
+Accepted, but for releasing the final dynamic library lease, superseded by
+[native libraries stay loaded](2026-12-24-native-libraries-stay-loaded.md).
+
 ## Context
 
 The version-0 native clutch loader retained every dynamic library for the

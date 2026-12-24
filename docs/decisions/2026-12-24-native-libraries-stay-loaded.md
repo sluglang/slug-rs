@@ -2,8 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-24), on the simplification spike. If accepted, supersedes one
-step of [deterministic native clutch
+Accepted (2026-12-24), on the simplification spike. Supersedes one step of [deterministic native clutch
 shutdown](2026-09-07-deterministic-native-clutch-shutdown.md): releasing the
 final dynamic library lease.
 
