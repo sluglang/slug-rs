@@ -1523,19 +1523,14 @@ impl Vm {
             PackedOpcode::Constant => {
                 let value = match chunk.constants.get(operand) {
                     Some(crate::Constant::Value(value)) => value.clone(),
-                    Some(crate::Constant::Function(function)) => {
-                        Value::Closure(crate::sync::Code::new(Closure {
-                            chunk: *function,
-                            captures: Vec::new(),
-                            program: self.active_program()?,
-                            globals: self.globals.clone(),
-                            global_slots: Some(self.shared_global_slots(program)),
-                            #[cfg(feature = "concurrency")]
-                            capture_sources: Vec::new(),
-                            #[cfg(feature = "concurrency")]
-                            domain: self.domain(),
-                        }))
-                    }
+                    Some(crate::Constant::Function(function)) => self.made_closure(
+                        *function,
+                        Vec::new(),
+                        &[],
+                        self.active_program()?,
+                        self.globals.clone(),
+                        self.shared_global_slots(program),
+                    ),
                     None => {
                         return Err(self.error_at(
                             RuntimeErrorKind::InvalidBytecode,
@@ -2133,6 +2128,34 @@ impl Vm {
             .map_err(|message| self.error_at(RuntimeErrorKind::Name, message))
     }
 
+    /// A closure that running code makes: a function constant, with no
+    /// captures, or `MakeClosure`, with `captures` taken from
+    /// `capture_sources`. It belongs to the running task's fork domain.
+    #[cfg_attr(not(feature = "concurrency"), allow(clippy::unused_self))]
+    fn made_closure(
+        &self,
+        chunk: usize,
+        captures: Vec<crate::value::BindingCell>,
+        capture_sources: &[Capture],
+        program: crate::sync::Code<Program>,
+        globals: GlobalEnvironment,
+        global_slots: GlobalSlots,
+    ) -> Value {
+        #[cfg(not(feature = "concurrency"))]
+        let _ = capture_sources;
+        Value::Closure(crate::sync::Code::new(Closure {
+            chunk,
+            captures,
+            program,
+            globals,
+            global_slots: Some(global_slots),
+            #[cfg(feature = "concurrency")]
+            capture_sources: capture_sources.to_vec(),
+            #[cfg(feature = "concurrency")]
+            domain: self.domain(),
+        }))
+    }
+
     /// The slot cache for a closure created by the active frame, which shares
     /// that frame's program and global environment.
     fn shared_global_slots(&self, program: &Program) -> GlobalSlots {
@@ -2413,18 +2436,15 @@ impl Vm {
                     }),
             })
             .collect::<VmResult<Vec<_>>>()?;
-        self.stack
-            .push(Value::Closure(crate::sync::Code::new(Closure {
-                chunk,
-                captures,
-                program: self.active_program()?,
-                globals: self.globals.clone(),
-                global_slots: Some(self.shared_global_slots(program)),
-                #[cfg(feature = "concurrency")]
-                capture_sources: capture_sources.to_vec(),
-                #[cfg(feature = "concurrency")]
-                domain: self.domain(),
-            })));
+        let closure = self.made_closure(
+            chunk,
+            captures,
+            capture_sources,
+            self.active_program()?,
+            self.globals.clone(),
+            self.shared_global_slots(program),
+        );
+        self.stack.push(closure);
         Ok(())
     }
 

@@ -339,24 +339,19 @@ impl Vm {
                 Capture::Capture(slot) => closure.captures.get(*slot).cloned(),
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Value::Closure(crate::sync::Code::new(
-            crate::value::Closure {
+        Some(
+            self.made_closure(
                 chunk,
-                captures: cells,
-                program: closure.program.clone(),
-                globals: closure.globals.clone(),
-                global_slots: Some(
-                    closure
-                        .global_slots
-                        .clone()
-                        .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
-                ),
-                #[cfg(feature = "concurrency")]
-                capture_sources: captures.to_vec(),
-                #[cfg(feature = "concurrency")]
-                domain: self.domain(),
-            },
-        )))
+                cells,
+                captures,
+                closure.program.clone(),
+                closure.globals.clone(),
+                closure
+                    .global_slots
+                    .clone()
+                    .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
+            ),
+        )
     }
 
     /// Constant `index` of `caller`'s chunk, as `Constant` pushes it: a
@@ -372,24 +367,19 @@ impl Vm {
             Constant::Value(value) => return Some(value.clone()),
             Constant::Function(chunk) => *chunk,
         };
-        Some(Value::Closure(crate::sync::Code::new(
-            crate::value::Closure {
+        Some(
+            self.made_closure(
                 chunk,
-                captures: Vec::new(),
-                program: closure.program.clone(),
-                globals: closure.globals.clone(),
-                global_slots: Some(
-                    closure
-                        .global_slots
-                        .clone()
-                        .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
-                ),
-                #[cfg(feature = "concurrency")]
-                capture_sources: Vec::new(),
-                #[cfg(feature = "concurrency")]
-                domain: self.domain(),
-            },
-        )))
+                Vec::new(),
+                &[],
+                closure.program.clone(),
+                closure.globals.clone(),
+                closure
+                    .global_slots
+                    .clone()
+                    .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
+            ),
+        )
     }
 
     /// A list of `values`, as `List` makes it.
@@ -492,20 +482,7 @@ impl Vm {
                 let Some(cell) = closure.captures.get(*slot).cloned() else {
                     return Err(operands);
                 };
-                let [left, right] = <[Value; 2]>::try_from(operands)?;
-                let value = if update_cannot_fail(*operator, &left, &right) {
-                    drop(cell.replace(Value::Nil));
-                    // It cannot fail, as checked.
-                    self.apply_update(*operator, left, right)
-                        .map_err(|_| Vec::new())?
-                } else {
-                    match self.apply_update(*operator, left.clone(), right.clone()) {
-                        Ok(value) => value,
-                        Err(_) => return Err(Vec::from([left, right])),
-                    }
-                };
-                drop(cell.replace(value.clone()));
-                Ok(value)
+                self.native_update(&cell, *operator, operands)
             }
             Op::UpdateGlobal { .. } | Op::CopyGlobalUpdate { .. } => {
                 self.native_global_update(caller, op, operands)

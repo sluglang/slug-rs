@@ -99,8 +99,7 @@ impl InteractiveTask {
                 // session. Read its current value before synchronizing so a
                 // redeclaration cannot store the binding wrapper in itself.
                 let value = value.resolve().unwrap_or_else(|_| value.clone());
-                let value =
-                    Self::rebind_interactive_value(value, &self.globals, &environment.globals);
+                let value = rebind_closures(value, &self.globals, &environment.globals);
                 let mutable = program
                     .declarations()
                     .iter()
@@ -135,40 +134,6 @@ impl InteractiveTask {
         environment
             .imported_globals
             .clone_from(&self.imported_globals.borrow());
-    }
-
-    pub(super) fn rebind_interactive_value(
-        value: Value,
-        task_globals: &GlobalEnvironment,
-        session_globals: &GlobalEnvironment,
-    ) -> Value {
-        match value {
-            Value::Closure(closure)
-                if crate::sync::Code::ptr_eq(&closure.globals, task_globals) =>
-            {
-                Value::Closure(crate::sync::Code::new(Closure {
-                    chunk: closure.chunk,
-                    captures: closure.captures.clone(),
-                    program: closure.program.clone(),
-                    globals: session_globals.clone(),
-                    global_slots: Some(global_slots(&closure.program)),
-                    #[cfg(feature = "concurrency")]
-                    capture_sources: closure.capture_sources.clone(),
-                    #[cfg(feature = "concurrency")]
-                    domain: closure.domain,
-                }))
-            }
-            Value::Overloads(values) => Value::Overloads(Rc::new(
-                values
-                    .iter()
-                    .cloned()
-                    .map(|value| {
-                        Self::rebind_interactive_value(value, task_globals, session_globals)
-                    })
-                    .collect(),
-            )),
-            value => value,
-        }
     }
 }
 
@@ -458,11 +423,7 @@ impl Vm {
                 // session. Read its current value before synchronizing so a
                 // redeclaration cannot store the binding wrapper in itself.
                 let value = value.resolve().unwrap_or_else(|_| value.clone());
-                let value = Self::rebind_slim_interactive_value(
-                    value,
-                    &source.globals,
-                    &destination.globals,
-                );
+                let value = rebind_closures(value, &source.globals, &destination.globals);
                 let mutable = program
                     .declarations()
                     .iter()
@@ -496,31 +457,36 @@ impl Vm {
             .imported_globals
             .clone_from(&source.imported_globals);
     }
+}
 
-    #[cfg(not(feature = "concurrency"))]
-    pub(super) fn rebind_slim_interactive_value(
-        value: Value,
-        source: &GlobalEnvironment,
-        destination: &GlobalEnvironment,
-    ) -> Value {
-        match value {
-            Value::Closure(closure) if crate::sync::Code::ptr_eq(&closure.globals, source) => {
-                Value::Closure(crate::sync::Code::new(Closure {
-                    chunk: closure.chunk,
-                    captures: closure.captures.clone(),
-                    program: closure.program.clone(),
-                    globals: destination.clone(),
-                    global_slots: Some(global_slots(&closure.program)),
-                }))
-            }
-            Value::Overloads(values) => Value::Overloads(Rc::new(
-                values
-                    .iter()
-                    .cloned()
-                    .map(|value| Self::rebind_slim_interactive_value(value, source, destination))
-                    .collect(),
-            )),
-            value => value,
+/// `value` with each closure over `source`'s globals, alone or an overload,
+/// moved to `destination`'s.
+fn rebind_closures(
+    value: Value,
+    source: &GlobalEnvironment,
+    destination: &GlobalEnvironment,
+) -> Value {
+    match value {
+        Value::Closure(closure) if crate::sync::Code::ptr_eq(&closure.globals, source) => {
+            Value::Closure(crate::sync::Code::new(Closure {
+                chunk: closure.chunk,
+                captures: closure.captures.clone(),
+                program: closure.program.clone(),
+                globals: destination.clone(),
+                global_slots: Some(global_slots(&closure.program)),
+                #[cfg(feature = "concurrency")]
+                capture_sources: closure.capture_sources.clone(),
+                #[cfg(feature = "concurrency")]
+                domain: closure.domain,
+            }))
         }
+        Value::Overloads(values) => Value::Overloads(Rc::new(
+            values
+                .iter()
+                .cloned()
+                .map(|value| rebind_closures(value, source, destination))
+                .collect(),
+        )),
+        value => value,
     }
 }
