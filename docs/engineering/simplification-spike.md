@@ -282,3 +282,54 @@ For an implementation:
 Also seen: `collect` and `collect_known_calls` repeat the same path and join
 logic for `if`, `match`, `select` and short-circuit operators. One flow walk
 may be the larger win, with more risk. Not examined further.
+
+### 7. The frontend walkers use the shared traversal (kept)
+
+The work from experiment 6, with behaviour unchanged. `Expr` gained
+`try_for_each_child`, and seven walkers keep only their special cases and
+deliberate skips. A new expression kind now needs three exhaustive matches,
+not ten.
+
+- `crates/*/src`: +97 / -681 lines.
+- All 290 `.slug` files in the repo give the same exit code, diagnostics and
+  `.cslug` bytes as before, checked after each commit.
+- Passed: lint, tests, slim, cooperative, the native suite on whole programs,
+  clutches and the Crawl archive.
+
+The gaps in experiment 6 are still there, now written as explicit skips.
+
+## Language changes that would simplify the implementation
+
+Added to the brief on 2026-12-24: record where a small language change would
+remove a lot of code. These are options for a decision, not work the spike
+does, as the spike preserves semantics.
+
+### A. Require annotations where context does not give a parameter's type
+
+Today an unannotated parameter derives its type from how the body uses it
+(language specification, around "derives its type from constraints").
+`typecheck/constraints.rs` does that: 936 lines, with 422 lines of tests, and
+two of the walkers above (`collect`, `collect_known_calls`) and the `nil` walk
+with their gaps.
+
+Measured by switching inference off: 5 of the 261 compiling `.slug` files stop
+compiling, from three sources (the `arcade` clutch, one eval review file, one
+legacy-syntax test). Each file reports only its first error, so more than
+three parameters may need annotations. Parameters typed by context, such as a
+lambda passed to a typed function, are not affected.
+
+Not known: how much out-of-repo programs rely on it, or what the change does
+to checking time.
+
+### B. Delete the `copy` and `struct` migration errors
+
+Already decided for 0.12.0 ([releasing](releasing.md)). Only error messages
+change. `copy_removal.rs` is 193 lines, plus the `struct` rewrite in the
+parser and the `StructCopy` expression arms (experiment 5).
+
+### C. Make enum payload cases structural
+
+As closed records with a tag, not nominal structs, they would need no struct
+value, schema or construction instructions (experiment 5). Size not measured.
+[Remove structs](../decisions/2026-12-19-remove-structs.md) chose to keep
+them, so this would reopen that decision.
