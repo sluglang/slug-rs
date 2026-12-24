@@ -576,8 +576,10 @@ all instructions combined; above 1 is slower.
   for D, 1.22x for E).
 - A is the near miss: free with native code, 2% without, which is what an
   embedded target runs (`typed-n-body` and `fib` about 1.09x).
-- The tier compiled the same number of functions either way (one fewer for B),
-  so these are not costs of lost native coverage.
+- The tier compiled the same functions either way (one fewer for B), so none
+  was declined. C and D cost far more with native code on than off, which
+  suggests it compiles the combined forms better; the generated code was not
+  examined, and early exits were not compared separately.
 - Time per workload varied by up to about 10% on the shortest ones;
   instructions are the steadier column. The executable's profile was trained on
   the combined forms, which may flatter them.
