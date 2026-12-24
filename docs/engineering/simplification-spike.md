@@ -242,3 +242,43 @@ The variant itself is still needed to build the fix. All of it, with the
 Not examined: whether `MatchType::Schema` is reachable from source (it has a
 `.cslug` tag and a VM test), and whether `DeclaredStruct` alone could identify
 a case, replacing the `Struct(Some(operand))` form.
+
+### 6. How many tree walks does the frontend need to spell out? (read-only)
+
+Ten functions name all 32 `ExprKind` variants. One is the shared traversal,
+`Expr::for_each_child`, and two really dispatch on every kind
+(`expression_inner` in lowering, `check_expression_inner`). The other seven
+mostly recurse into children: `contains_scoped_defer`, `forks::walk`,
+`updates::walk`, `validate_expression_inner`, `collect`,
+`collect_known_calls` and `collect_nil_partitions`. They could keep their
+special arms and send the rest to the shared traversal, so a new kind would
+need three exhaustive matches, not ten. Perhaps 400 to 500 lines, a rough
+estimate.
+
+The hand-written lists disagree, and it shows. Probed on 4d0a33cc:
+
+- A `fork` in a tag argument or an enum payload default passes the check for
+  forks during initialization and fails only when run. One in a foreign
+  default passes the check too.
+- Nil inference (`collect_nil_partitions`) does not enter `match`, indexing and
+  other kinds. A body that works inside `if` is rejected in a single-arm
+  `match`, or in an index.
+- Simply visiting every child there is wrong: it matches names without scopes,
+  so a `match` pattern that rebinds a parameter's name then rejects a program
+  that works today.
+
+For an implementation:
+
+- Add a fallible `try_for_each_child` and build `for_each_child` on it.
+- It does not visit expressions inside patterns, so walkers that handle
+  patterns keep their `Declare` and `Match` arms.
+- Deliberate skips stay explicit (nested functions in the constraint walkers,
+  for one). Visit order differs for tags in `collect_known_calls`.
+- A fallback arm stops the compiler asking each walker about a new kind. The
+  exhaustive lists did not prevent the gaps above.
+- Keep today's skips in the fork and nil walkers until the behaviour changes
+  are agreed; each is its own change with a test.
+
+Also seen: `collect` and `collect_known_calls` repeat the same path and join
+logic for `if`, `match`, `select` and short-circuit operators. One flow walk
+may be the larger win, with more risk. Not examined further.
