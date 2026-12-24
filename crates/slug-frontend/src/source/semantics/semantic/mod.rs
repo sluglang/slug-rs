@@ -1211,9 +1211,12 @@ fn distinct_tags(left: &Type, right: &Type) -> bool {
             || matches!((left, right), (Type::Number(left), Some(Type::Number(right))) if left != right)
     };
     match (left, right) {
-        (Type::Record { fields, .. }, Type::Record { .. }) => fields
-            .iter()
-            .any(|(name, value)| differ(value, right.record_field(name))),
+        // Only a literal field can differ, so the other side is searched
+        // for those alone.
+        (Type::Record { fields, .. }, Type::Record { .. }) => fields.iter().any(|(name, value)| {
+            matches!(value, Type::Text(_) | Type::Number(_))
+                && differ(value, right.record_field(name))
+        }),
         (Type::Tuple(lefts), Type::Tuple(rights)) => lefts
             .iter()
             .zip(rights)
