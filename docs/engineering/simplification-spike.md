@@ -650,10 +650,13 @@ switch); and the tier as shipped. Medians of 9, peak footprint:
 | of which live heap | 1 to 1.7 MB (system allocator, `heap`) |
 | Running the native code | nothing consistent |
 
-So the cost is compiling, and most of what stays is memory the compiler freed
-that the allocator still holds. The tier's own tables and code are at most
-about 1.7 MB: there is little to gain from shrinking them. The retained and
-live figures are single samples.
+So the cost is compiling. Live data explains only 1 to 1.7 MB of what stays:
+the tier's own tables and code are small, and there is little to gain from
+shrinking them. The rest appears to be free or fragmented space in the
+allocator, but why it stays was not established (the live heap was read with the
+system allocator, the retained figure with mimalloc). The retained and live
+figures are single samples. In the 8 s samples the shipped tier also held 1 to
+3 MB more than compiling alone, in all four programs, unexplained.
 
 Two settings that need no code, 27 benchmarks, 9 rounds:
 
@@ -664,10 +667,12 @@ Two settings that need no code, 27 benchmarks, 9 rounds:
 | `SLUG_NATIVE_THRESHOLD=100000` | 1.16x | 0.76x | 0.81x |
 
 Higher thresholds buy memory with speed, so the default stays. Returning freed
-memory at once is free in time and saves several MB in some programs
-(`tiny-interpreter` 29 to 24 MB, `crawl-history` 63 to 54) but none in others
-and no RSS overall. It applies to the whole allocator, not only the tier, and
-was not tried with the tier off.
+memory at once is free in time and lowers some peaks (`tiny-interpreter` 29 to
+24 MB, `crawl-history` 63 to 54), while others peak higher and RSS does not
+change. It mostly does not return the retained memory: looped for 8 s,
+`invaders-game` held 19 MB against 18, `tiny-interpreter` 29 against 29,
+`http-server` 14 against 15 and `regex-scan` 19 against 23. It applies to the
+whole allocator, not only the tier, and was not tried with the tier off.
 
 ## Language changes that would simplify the implementation
 
