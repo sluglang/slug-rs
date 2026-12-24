@@ -519,6 +519,31 @@ instructions alone, so `unpack_chunk` is gone, and with it the only place a
 of four library modules retires about 2% fewer instructions (132.3M to
 129.9M, median of five). Compiled output is unchanged.
 
+### 16. Repeated update, closure and frame code (read-only)
+
+The repetition noted in experiment 4, sorted by whether it can drift
+unnoticed. Worth changing:
+
+- The `UpdateCapture` arm of `native_operation` repeats `native_update` after
+  its view and slot checks.
+- A frame has `cleanup_action`, `cleanup_recovers` and `cleanup_owner_depth`.
+  Every site sets the first exactly when the last is `Some`, and the other two
+  are read only for a cleanup action, so one `Option` holds all three.
+  `push_native_frame` never sets `recovers` because native code drops
+  `onerror` actions and runs defers only on success.
+- `Constant` and `MakeClosure`, interpreted and native, each write out the
+  `Closure` they make, with its feature-gated fields.
+- `rebind_interactive_value` (concurrency) and `rebind_slim_interactive_value`
+  (without it) are the same function.
+
+Left alone:
+
+- `Frame` literals: the compiler rejects a missing field, and calls are hot.
+- Global updates, interpreted and native: the interpreter handles unresolved
+  names, task views and fork errors and consumes its operands; native code
+  declines and hands them back. Only the shared failure contract of
+  experiment 4 would join them, and it needs a prototype first.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
