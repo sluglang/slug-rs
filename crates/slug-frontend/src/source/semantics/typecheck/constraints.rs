@@ -13,8 +13,8 @@ use super::patterns::{is_irrefutable_pattern, spans_families};
 use crate::source::{
     SourceError, SourceErrorCode,
     ast::{
-        Binary, CallArgument, Expr, ExprKind, ListElement, MapPatternKey, MatchCase, Parameter,
-        Pattern, Prefix, SelectCaseKind, Tag,
+        Binary, CallArgument, Expr, ExprKind, MapPatternKey, MatchCase, Parameter, Pattern, Prefix,
+        SelectCaseKind, Tag,
     },
     environment::Environment,
     semantic::Type,
@@ -338,46 +338,10 @@ impl ParameterConstraints {
                     self.collect_nil_partitions(else_branch);
                 }
             }
-            ExprKind::Block(values) => {
-                for value in values {
-                    self.collect_nil_partitions(value);
-                }
-            }
-            ExprKind::Declare { value, .. }
-            | ExprKind::Assign { value, .. }
-            | ExprKind::Return { value }
-            | ExprKind::Throw { value }
-            | ExprKind::Defer { value, .. }
-            | ExprKind::Spawn { body: value, .. }
-            | ExprKind::Prefix { value, .. }
-            | ExprKind::TypeApply { callee: value, .. } => self.collect_nil_partitions(value),
-            ExprKind::Call { callee, arguments } => {
-                self.collect_nil_partitions(callee);
-                for argument in arguments {
-                    self.collect_nil_partitions(match argument {
-                        CallArgument::Positional(value)
-                        | CallArgument::Named { value, .. }
-                        | CallArgument::Spread(value) => value,
-                    });
-                }
-            }
-            ExprKind::Binary { left, right, .. } => {
-                self.collect_nil_partitions(left);
-                self.collect_nil_partitions(right);
-            }
-            ExprKind::List(values) => {
-                for value in values {
-                    self.collect_nil_partitions(match value {
-                        ListElement::Value(value) | ListElement::Spread(value) => value,
-                    });
-                }
-            }
-            ExprKind::Map(entries) => {
-                for (key, value) in entries {
-                    self.collect_nil_partitions(key);
-                    self.collect_nil_partitions(value);
-                }
-            }
+            ExprKind::Declare { value, .. } => self.collect_nil_partitions(value),
+            // Not entered, though a comparison to `nil` inside them says as much:
+            // names are matched here without scopes, so entering a pattern's scope
+            // would take its binding for the parameter it shadows.
             ExprKind::Function { .. }
             | ExprKind::Foreign { .. }
             | ExprKind::Recur(_)
@@ -388,14 +352,8 @@ impl ParameterConstraints {
             | ExprKind::StructCopy { .. }
             | ExprKind::Index { .. }
             | ExprKind::Slice { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::TypeAlias { .. }
-            | ExprKind::Value(_)
-            | ExprKind::Interpolate(_)
-            | ExprKind::Documentation(_)
-            | ExprKind::NotImplemented
-            | ExprKind::Name(_) => {}
+            | ExprKind::Enum { .. } => {}
+            _ => expression.for_each_child(|child| self.collect_nil_partitions(child)),
         });
     }
 
