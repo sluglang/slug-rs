@@ -15,7 +15,7 @@
 //!
 //! It reads only what the checker recorded, after it has run.
 
-use std::collections::HashSet;
+use crate::fxhash::HashSet;
 
 use slug_vm::Value;
 
@@ -46,12 +46,12 @@ fn survey(expressions: &[Expr], analysis: &SemanticAnalysis) -> Vec<Finding> {
         modules: imported_modules(expressions),
         module_values: module_values(expressions),
         caught: Vec::new(),
-        callees: HashSet::new(),
-        shadowed: HashSet::new(),
-        discarded: HashSet::new(),
+        callees: HashSet::default(),
+        shadowed: HashSet::default(),
+        discarded: HashSet::default(),
         parameters: Vec::new(),
         findings: Vec::new(),
-        seen: HashSet::new(),
+        seen: HashSet::default(),
     };
     survey.visit_sequence(expressions);
     survey.findings
@@ -282,7 +282,7 @@ struct Survey<'a> {
     /// The calls whose results are discarded, which need no type.
     discarded: HashSet<*const Expr>,
     /// The module's own top-level names, with where each is declared.
-    module_values: std::collections::HashMap<String, (u32, u32)>,
+    module_values: crate::fxhash::HashMap<String, (u32, u32)>,
     /// The names `onerror` handlers bind around where the survey is.
     caught: Vec<String>,
     /// The unannotated parameters of each enclosing function literal, with
@@ -734,7 +734,7 @@ impl Survey<'_> {
 }
 
 /// The names the module declares at its top level, with where.
-fn module_values(expressions: &[Expr]) -> std::collections::HashMap<String, (u32, u32)> {
+fn module_values(expressions: &[Expr]) -> crate::fxhash::HashMap<String, (u32, u32)> {
     expressions
         .iter()
         .filter_map(|expression| match &expression.kind {

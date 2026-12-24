@@ -2,7 +2,7 @@
 //! expressions in tail position that may become tail calls, and whether a
 //! body holds a `defer` scoped to it.
 
-use std::collections::HashSet;
+use crate::fxhash::HashSet;
 
 use slug_vm::ParameterSignature;
 use slug_vm::{CallArgumentKind, Capture, Chunk, Op, SourceSpan};
@@ -45,7 +45,7 @@ pub(super) fn plain_parameters(
     parameters: &[Parameter],
     span: &SourceSpan,
 ) -> Result<Vec<String>, SourceError> {
-    let mut names = HashSet::new();
+    let mut names = HashSet::default();
     let mut plain = Vec::with_capacity(parameters.len());
     for parameter in parameters {
         if !parameter.discard && !names.insert(&parameter.name) {

@@ -3,6 +3,7 @@
 //! The public surface is deliberately pre-release. It is the one-way source
 //! frontend for the private bytecode runtime, not a second stable embedding API.
 
+mod fxhash;
 mod module;
 mod report;
 mod source;

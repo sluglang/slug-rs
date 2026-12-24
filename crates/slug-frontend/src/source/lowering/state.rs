@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::{
     BinaryOperator, Capture, Chunk, Constant, GlobalUpdate, Instruction, MatchPattern, Op,
@@ -60,12 +60,12 @@ impl State {
     pub(super) fn root() -> Self {
         Self {
             chunk: Chunk::new("main", 0),
-            scopes: vec![HashMap::new()],
-            callables: vec![HashSet::new()],
-            hoisted: vec![HashSet::new()],
-            later: vec![HashSet::new()],
-            outer_later: HashSet::new(),
-            outer: HashMap::new(),
+            scopes: vec![HashMap::default()],
+            callables: vec![HashSet::default()],
+            hoisted: vec![HashSet::default()],
+            later: vec![HashSet::default()],
+            outer_later: HashSet::default(),
+            outer: HashMap::default(),
             captures: Vec::new(),
             root: true,
             next_local: 0,
@@ -73,7 +73,7 @@ impl State {
         }
     }
     pub(super) fn function(parameters: &[String], outer: HashMap<String, Binding>) -> Self {
-        let mut parameters_scope = HashMap::new();
+        let mut parameters_scope = HashMap::default();
         for (slot, name) in parameters.iter().enumerate() {
             parameters_scope.insert(
                 name.clone(),
@@ -86,10 +86,10 @@ impl State {
         Self {
             chunk: Chunk::new("<fn>", parameters.len()),
             scopes: vec![parameters_scope],
-            callables: vec![HashSet::new()],
-            hoisted: vec![HashSet::new()],
-            later: vec![HashSet::new()],
-            outer_later: HashSet::new(),
+            callables: vec![HashSet::default()],
+            hoisted: vec![HashSet::default()],
+            later: vec![HashSet::default()],
+            outer_later: HashSet::default(),
             outer,
             captures: Vec::new(),
             root: false,
@@ -417,10 +417,10 @@ impl State {
         !self.root
     }
     pub(super) fn enter_scope(&mut self) {
-        self.scopes.push(HashMap::new());
-        self.callables.push(HashSet::new());
-        self.hoisted.push(HashSet::new());
-        self.later.push(HashSet::new());
+        self.scopes.push(HashMap::default());
+        self.callables.push(HashSet::default());
+        self.hoisted.push(HashSet::default());
+        self.later.push(HashSet::default());
     }
     pub(super) fn leave_scope(&mut self) {
         self.scopes.pop();

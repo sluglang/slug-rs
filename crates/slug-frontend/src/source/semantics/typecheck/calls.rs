@@ -3,7 +3,7 @@
 
 use super::nil_starts::explain_nil_start;
 
-use std::collections::HashMap;
+use crate::fxhash::HashMap;
 
 use slug_vm::{SourceSpan, Value};
 
@@ -661,7 +661,7 @@ pub(super) fn expect_function_argument(
     if parameter.variadic {
         return;
     }
-    let mut substitutions = expected_result.map_or_else(HashMap::new, |expected| {
+    let mut substitutions = expected_result.map_or_else(HashMap::default, |expected| {
         expected_seed(signature, earlier, expected, &value.span)
     });
     for (earlier_parameter, actual) in signature.parameters.iter().zip(earlier) {
@@ -743,7 +743,7 @@ pub(super) fn accumulator_seed(
     // What the function literal given a parameter that returns the
     // accumulator, `fn(...):A`, returns, checked with `seed` for it.
     let result_with = |seed: &Type| -> Option<Type> {
-        let mut trial = environment.trial(HashMap::new());
+        let mut trial = environment.trial(HashMap::default());
         let mut actuals = piped.into_iter().cloned().collect::<Vec<_>>();
         let mut made = None;
         for (position, argument) in arguments.iter().enumerate() {
@@ -804,14 +804,14 @@ pub(super) fn expected_seed(
     expected: &Type,
     span: &SourceSpan,
 ) -> HashMap<usize, Type> {
-    let mut from_arguments = HashMap::new();
+    let mut from_arguments = HashMap::default();
     for (parameter, actual) in signature.parameters.iter().zip(actuals) {
         if parameter.variadic || holds_unknown(actual) || matches!(actual, Type::Function(_)) {
             continue;
         }
         let _ = infer(&parameter.value_type, actual, &mut from_arguments, span);
     }
-    let mut from_expected = HashMap::new();
+    let mut from_expected = HashMap::default();
     let _ = infer(&signature.result, expected, &mut from_expected, span);
     from_expected
         .into_iter()

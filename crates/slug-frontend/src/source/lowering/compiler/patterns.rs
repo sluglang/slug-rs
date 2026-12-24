@@ -1,7 +1,7 @@
 //! Patterns: lowering `match` cases and destructuring patterns to the VM's
 //! match patterns, and binding the names a pattern introduces.
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::{MatchMapKey, MatchPattern, MatchRest, MatchType, Op, SourceSpan, Value};
 
@@ -379,7 +379,7 @@ pub(super) fn pattern_bindings(
 
     let mut names = Vec::new();
     collect(pattern, &mut names);
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     if let Some(name) = names.iter().find(|name| !seen.insert(name.as_str())) {
         return Err(SourceError::semantic(
             SourceErrorCode::DuplicateName,

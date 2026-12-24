@@ -1,7 +1,7 @@
 //! Generic calls: instantiating a candidate signature, binding its
 //! arguments, and inferring its type parameters.
 
-use std::collections::HashMap;
+use crate::fxhash::HashMap;
 
 use slug_vm::{CallableIdentity, SourceSpan};
 
@@ -52,7 +52,7 @@ pub(super) fn instantiate_candidate(
     {
         expected_seed(signature, actuals, expected, span)
     } else {
-        HashMap::new()
+        HashMap::default()
     };
     // The parameters of the functions a generic literal is written in are
     // fixed types in it: each stands for itself, which an argument must be.
@@ -506,13 +506,13 @@ pub(in crate::source) fn instantiate_poly(poly: &Type, expected: &[Type]) -> Opt
         return None;
     }
     let span = SourceSpan::new("<internal>", 1, 1);
-    let mut bound = HashMap::new();
+    let mut bound = HashMap::default();
     pin_other_generics(signature, *first..*first + names.0.len(), &mut bound);
     for (parameter, given) in signature.iter().zip(expected).skip(1) {
         infer(parameter, given, &mut bound, &span).ok()?;
     }
     // What the parameters leave open, the result fixes.
-    let mut from_result = HashMap::new();
+    let mut from_result = HashMap::default();
     let _ = infer(&signature[0], &expected[0], &mut from_result, &span);
     for index in *first..*first + names.0.len() {
         if let std::collections::hash_map::Entry::Vacant(slot) = bound.entry(index) {
@@ -577,14 +577,14 @@ pub(in crate::source) fn generalises(given: &Type, expected: &Type) -> bool {
         return false;
     }
     let span = SourceSpan::new("<internal>", 1, 1);
-    let mut bound = HashMap::new();
+    let mut bound = HashMap::default();
     pin_other_generics(&parts, own.iter().copied(), &mut bound);
     for (parameter, rigid) in parts.iter().zip(wanted).skip(1) {
         if infer(parameter, rigid, &mut bound, &span).is_err() {
             return false;
         }
     }
-    let mut from_result = HashMap::new();
+    let mut from_result = HashMap::default();
     let _ = infer(&parts[0], &wanted[0], &mut from_result, &span);
     for index in own {
         if let std::collections::hash_map::Entry::Vacant(slot) = bound.entry(index) {

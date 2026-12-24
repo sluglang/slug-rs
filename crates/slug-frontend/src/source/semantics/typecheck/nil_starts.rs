@@ -1,7 +1,9 @@
 //! `var`s declared `nil`: inferring their types from their first
 //! assignments, and explaining a `nil` start in an error.
 
-use std::{collections::HashMap, rc::Rc};
+use std::rc::Rc;
+
+use crate::fxhash::HashMap;
 
 use slug_vm::{SourceSpan, Value};
 
@@ -57,7 +59,7 @@ pub(super) fn infer_nil_starts(
         // when it finds exactly the types it was seeded with. A trial checks no
         // assignment to these vars, so a later assignment of another type is
         // reported by the real check rather than ending the trial.
-        let mut seed = HashMap::new();
+        let mut seed = HashMap::default();
         for round in 0..MAX_NIL_START_ROUNDS {
             let mut trial = environment.trial(seed.clone());
             if scoped {
@@ -79,7 +81,7 @@ pub(super) fn infer_nil_starts(
                 }
             }
             let mut assignments = trial.trial_assignments();
-            let mut next = HashMap::new();
+            let mut next = HashMap::default();
             let mut settled = true;
             for site in &sites {
                 let mut found = assignments.remove(site).unwrap_or_default();

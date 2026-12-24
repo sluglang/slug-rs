@@ -4,7 +4,7 @@
 //! It preserves the resolver-backed, commit-after-success behavior used by the
 //! interactive server.
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::Program;
 

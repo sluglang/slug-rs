@@ -1,7 +1,7 @@
 //! Operators and indexing: binary operations, comparisons, indexes, and
 //! slices.
 
-use std::collections::HashSet;
+use crate::fxhash::HashSet;
 
 use slug_vm::Op;
 
@@ -125,7 +125,7 @@ impl Compiler {
                     unreachable!("a field merge is a map literal");
                 };
                 let names = right.field_merge_names().expect("checked above");
-                let mut seen = HashSet::new();
+                let mut seen = HashSet::default();
                 for ((key, replacement), name) in entries.iter().zip(&names) {
                     if !seen.insert(name.as_str()) {
                         return Err(SourceError::semantic(

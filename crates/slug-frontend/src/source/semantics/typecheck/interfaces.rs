@@ -178,7 +178,7 @@ pub(in crate::source) fn modules_interface_mismatch(
     let names = modules.iter().map(|(name, _)| name.clone()).collect();
     let mut snapshots = modules
         .into_iter()
-        .collect::<std::collections::HashMap<_, _>>();
+        .collect::<crate::fxhash::HashMap<_, _>>();
     let imports = ImportSnapshots::resolve(names, false, |name| {
         snapshots
             .remove(name)

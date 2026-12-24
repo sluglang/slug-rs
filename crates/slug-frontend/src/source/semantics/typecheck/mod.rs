@@ -38,7 +38,7 @@ use self::operators::check_index;
 use self::structs::check_struct_copy;
 use self::structs::check_struct_init;
 
-use std::collections::HashMap;
+use crate::fxhash::HashMap;
 
 use slug_vm::{SourceSpan, Value, ValueKind};
 
@@ -425,7 +425,7 @@ fn check_expression_inner(
                 }
                 // A literal whose keys are all distinct string constants
                 // has a record type, which says what each key holds.
-                let mut names = std::collections::HashSet::new();
+                let mut names = crate::fxhash::HashSet::default();
                 let fields = entries
                     .iter()
                     .zip(&values)

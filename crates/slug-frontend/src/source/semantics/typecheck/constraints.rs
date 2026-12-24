@@ -2,7 +2,7 @@
 //! path through a function's body puts on its parameters, joined over the
 //! paths that finish.
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::{SourceSpan, Value};
 
@@ -75,7 +75,7 @@ impl ParameterConstraints {
                 .collect(),
             reachable: true,
             exits: Vec::new(),
-            facts: HashMap::new(),
+            facts: HashMap::default(),
             returns: false,
         }
     }
@@ -990,7 +990,7 @@ pub(super) fn parameter_constraints(
     constraints.collect_known_calls(body, environment)?;
     constraints.finish();
     constraints.combine(operators)?;
-    constraints.narrow_from_nested_functions(body, environment, &HashSet::new())?;
+    constraints.narrow_from_nested_functions(body, environment, &HashSet::default())?;
     // A parameter tested against `nil` takes `nil` as well as what its other
     // uses require.
     constraints.collect_nil_partitions(body);

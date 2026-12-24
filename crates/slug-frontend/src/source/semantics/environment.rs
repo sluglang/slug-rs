@@ -1,9 +1,6 @@
-use std::{
-    cell::RefCell,
-    collections::BTreeMap,
-    collections::{HashMap, HashSet},
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::{CallableIdentity, ForeignResourceSignature, SourcePosition, SourceSpan};
 
@@ -258,11 +255,11 @@ impl SemanticBinding {
         Self {
             value_type,
             callables: Vec::new(),
-            members: HashMap::new(),
-            required_fields: HashSet::new(),
+            members: HashMap::default(),
+            required_fields: HashSet::default(),
             schema_identity: None,
             resource_identity: None,
-            type_members: HashMap::new(),
+            type_members: HashMap::default(),
             module_binding: false,
             schemas: Vec::new(),
             declared: None,
@@ -272,7 +269,7 @@ impl SemanticBinding {
             key_of: None,
             keys_of: None,
             unavailable_module: None,
-            member_facts: HashMap::new(),
+            member_facts: HashMap::default(),
             schema_arity: 0,
             selection: None,
         }
@@ -282,11 +279,11 @@ impl SemanticBinding {
         Self {
             value_type: function_value_type(&signature),
             callables: vec![signature],
-            members: HashMap::new(),
-            required_fields: HashSet::new(),
+            members: HashMap::default(),
+            required_fields: HashSet::default(),
             schema_identity: None,
             resource_identity: None,
-            type_members: HashMap::new(),
+            type_members: HashMap::default(),
             module_binding: false,
             schemas: Vec::new(),
             declared: None,
@@ -296,7 +293,7 @@ impl SemanticBinding {
             key_of: None,
             keys_of: None,
             unavailable_module: None,
-            member_facts: HashMap::new(),
+            member_facts: HashMap::default(),
             schema_arity: 0,
             selection: None,
         }
@@ -315,7 +312,7 @@ impl SemanticBinding {
             value_type,
             callables: Vec::new(),
             members,
-            required_fields: HashSet::new(),
+            required_fields: HashSet::default(),
             schema_identity: None,
             resource_identity: None,
             type_members,
@@ -328,7 +325,7 @@ impl SemanticBinding {
             key_of: None,
             keys_of: None,
             unavailable_module: None,
-            member_facts: HashMap::new(),
+            member_facts: HashMap::default(),
             schema_arity: 0,
             selection: None,
         }
@@ -766,7 +763,7 @@ impl Environment {
             .as_ref()
             .map(|function| Rc::new(RefCell::new(function.borrow().clone())));
         trial.nil_starts = Rc::new(RefCell::new(NilStarts {
-            trial: Some(HashMap::new()),
+            trial: Some(HashMap::default()),
             inferred: seed,
         }));
         trial
@@ -1671,7 +1668,7 @@ impl Environment {
         let mut interface_spans = records.interface_imports.keys().collect::<Vec<_>>();
         interface_spans.sort_by_key(|span| (span.path.clone(), span.line, span.column));
         let mut interfaces = Vec::new();
-        let mut interface_imports = HashMap::new();
+        let mut interface_imports = HashMap::default();
         for span in interface_spans {
             let (interface, checked) = &records.interface_imports[span];
             let fields = match interface.unfolded() {

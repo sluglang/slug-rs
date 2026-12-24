@@ -363,7 +363,7 @@ fn generic_list_element_inference_preserves_known_result_types() {
 
     for element in [Type::Str, database, status, user] {
         let actual = Type::List(Some(Box::new(element.clone())));
-        let mut substitutions = HashMap::new();
+        let mut substitutions = HashMap::default();
         infer(
             &signature.parameters[0].value_type,
             &actual,
@@ -420,7 +420,7 @@ fn generic_inference_descends_through_structured_container_positions() {
     ];
 
     for (expected, actual) in cases {
-        let mut substitutions = HashMap::new();
+        let mut substitutions = HashMap::default();
         infer(&expected, &actual, &mut substitutions, &span)
             .expect("infer through structured generic position");
         assert_ne!(substitute(&expected, &substitutions), expected);
@@ -443,7 +443,7 @@ fn repeated_generic_parameters_require_one_exact_non_nil_type() {
             vec![Type::List(Some(Box::new(Type::Str))), Type::Str],
         ),
     ] {
-        let mut substitutions = HashMap::new();
+        let mut substitutions = HashMap::default();
         for (expected, actual) in expected.iter().zip(&actuals) {
             infer(expected, actual, &mut substitutions, &span)
                 .expect("matching occurrences infer the same type");
@@ -451,7 +451,7 @@ fn repeated_generic_parameters_require_one_exact_non_nil_type() {
         assert_eq!(substitutions.get(&0), Some(&Type::Str));
     }
 
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(&Type::Generic(0), &Type::Str, &mut substitutions, &span)
         .expect("first occurrence infers string");
     let error = infer(&Type::Generic(0), &Type::Num, &mut substitutions, &span)
@@ -472,14 +472,14 @@ fn nullable_generic_positions_extract_the_non_nil_type() {
             Type::List(Some(Box::new(Type::union([Type::Str, Type::Nil])))),
         ),
     ] {
-        let mut substitutions = HashMap::new();
+        let mut substitutions = HashMap::default();
         infer(&expected, &actual, &mut substitutions, &span)
             .expect("nullable position infers its non-nil component");
         assert_eq!(substitutions.get(&0), Some(&Type::Str));
     }
 
     // A bare parameter takes the whole type, `nil` included.
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(
         &Type::Generic(0),
         &Type::union([Type::Str, Type::Nil]),
@@ -501,7 +501,7 @@ fn independent_generic_parameters_do_not_contaminate_each_other() {
         Box::new(Type::Generic(1)),
     )));
     let actual = Type::Map(Some((Box::new(Type::Str), Box::new(Type::Num))));
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(&expected, &actual, &mut substitutions, &span)
         .expect("independent map key and value generics infer");
     assert_eq!(substitutions.get(&0), Some(&Type::Str));
@@ -527,7 +527,7 @@ fn explicit_generic_arguments_match_inferred_substitutions() {
         bounds: Vec::new(),
     };
     let actual = Type::List(Some(Box::new(Type::Str)));
-    let mut inferred = HashMap::new();
+    let mut inferred = HashMap::default();
     infer(
         &signature.parameters[0].value_type,
         &actual,
@@ -535,7 +535,7 @@ fn explicit_generic_arguments_match_inferred_substitutions() {
         &SourceSpan::new("test", 1, 1),
     )
     .expect("infer explicit-equivalent substitution");
-    let explicit = HashMap::from([(0, Type::Str)]);
+    let explicit = [(0, Type::Str)].into_iter().collect();
     assert_eq!(
         substitute(&signature.result, &inferred),
         substitute(&signature.result, &explicit)
@@ -556,7 +556,7 @@ fn known_list_spreads_infer_a_sole_variadic_generic_parameter() {
     let actuals = [actual];
     let bound = bind_arguments(&parameters, &[ArgumentShape::Spread], &actuals)
         .expect("known spread binds");
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(
         &bound.values[0].1.value_type,
         bound.values[0].2,
@@ -575,7 +575,7 @@ fn nullable_generic_lists_preserve_invariant_nominal_elements() {
     let file_list = Type::List(Some(Box::new(Type::union([file.clone(), Type::Nil]))));
     let socket_list = Type::List(Some(Box::new(Type::union([socket, Type::Nil]))));
     let span = SourceSpan::new("test", 1, 1);
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(&expected, &file_list, &mut substitutions, &span)
         .expect("nullable file list infers File");
     assert_eq!(substitutions.get(&0), Some(&file));
@@ -603,7 +603,7 @@ fn named_generic_arguments_contribute_without_defaulted_parameters() {
     let actuals = [Type::Str];
     let bound = bind_arguments(&parameters, &[ArgumentShape::Named("value")], &actuals)
         .expect("named required argument binds with omitted default");
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(
         &bound.values[0].1.value_type,
         bound.values[0].2,
@@ -616,7 +616,7 @@ fn named_generic_arguments_contribute_without_defaulted_parameters() {
 
 #[test]
 fn unresolved_generic_substitutions_remain_unknown_not_any() {
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     infer(
         &Type::Generic(0),
         &Type::Unknown,

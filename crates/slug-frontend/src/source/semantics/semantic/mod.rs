@@ -6,7 +6,7 @@
 //! - `resolve`: annotations resolved to types, through names and aliases.
 //! - `display`: types written as source spells them.
 
-use std::collections::HashMap;
+use crate::fxhash::HashMap;
 use std::hash::{Hash, Hasher};
 
 mod assignability;
@@ -273,7 +273,7 @@ std::thread_local! {
     /// A generic schema's fields refer to its type parameters as
     /// `Type::Generic(i)`; the count is kept with them.
     static SCHEMA_FIELDS: std::cell::RefCell<HashMap<SchemaIdentity, SchemaFields>> =
-        std::cell::RefCell::new(HashMap::new());
+        std::cell::RefCell::new(HashMap::default());
 }
 
 /// Records the field types of the schema `identity` names, for comparing its
@@ -581,7 +581,7 @@ std::thread_local! {
     /// and values are, would otherwise compare the same pairs again and
     /// again at that cost.
     static RECURSIVE_ASSIGNABLE: std::cell::RefCell<HashMap<(Type, Type, Proving), bool>> =
-        std::cell::RefCell::new(HashMap::new());
+        std::cell::RefCell::new(HashMap::default());
 }
 
 std::thread_local! {
@@ -603,7 +603,7 @@ std::thread_local! {
     /// types inside it unfold from here too. The entry keeps its body alive,
     /// so the address is not reused.
     static UNFOLDINGS: std::cell::RefCell<Unfoldings> =
-        std::cell::RefCell::new(HashMap::new());
+        std::cell::RefCell::new(HashMap::default());
 }
 
 /// Forgets the unfoldings and assignability decisions kept for recursive

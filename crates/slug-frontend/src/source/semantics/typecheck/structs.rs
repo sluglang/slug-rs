@@ -8,13 +8,13 @@ use super::nil_starts::explain_nil_start;
 use super::operators::check_field_update;
 use super::operators::require_operation_operand;
 use super::require;
+use crate::fxhash::HashMap;
 use crate::source::SourceError;
 use crate::source::SourceErrorCode;
 use crate::source::ast::Expr;
 use crate::source::environment::CheckPlace;
 use crate::source::environment::Environment;
 use crate::source::semantic::Type;
-use std::collections::HashMap;
 
 /// A struct construction: its schema, and each field against it.
 pub(super) fn check_struct_init(
@@ -28,13 +28,13 @@ pub(super) fn check_struct_init(
     require_operation_operand(&Type::Schema, &schema_type, &expression.span)?;
     let schema_binding = expression_binding(schema, environment)
         .filter(|binding| binding.value_type == Type::Schema);
-    let mut provided = std::collections::HashSet::new();
+    let mut provided = crate::fxhash::HashSet::default();
     // A generic schema's type arguments are inferred from the
     // fields given.
     let generic = schema_binding
         .as_ref()
         .is_some_and(|schema| schema.schema_arity > 0);
-    let mut substitutions = HashMap::new();
+    let mut substitutions = HashMap::default();
     for (name, value) in fields {
         if !provided.insert(name) {
             return Err(SourceError::semantic(

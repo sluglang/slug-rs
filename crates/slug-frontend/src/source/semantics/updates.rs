@@ -14,7 +14,7 @@
 //! one that declares it: a path that leaves that function reaches the `var`
 //! again only by calling it, which makes a new one.
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::{SourcePosition, SourceSpan};
 
@@ -30,7 +30,7 @@ use super::{
 /// inside it makes to the assigned `var`.
 pub(super) fn check_lost_updates(expressions: &[Expr]) -> Result<(), SourceError> {
     let mut analysis = Analysis::default();
-    analysis.scopes.push(HashMap::new());
+    analysis.scopes.push(HashMap::default());
     analysis.predeclare(expressions);
     for expression in expressions {
         analysis.walk(expression);
@@ -170,7 +170,7 @@ impl<'a> Analysis<'a> {
 
     fn walk_scoped(&mut self, bindings: &[&'a str], expressions: &[&'a Expr]) {
         super::stack::grow(|| {
-            self.scopes.push(HashMap::new());
+            self.scopes.push(HashMap::default());
             for name in bindings {
                 self.declare(name, Symbol::Other);
             }
@@ -185,7 +185,7 @@ impl<'a> Analysis<'a> {
         super::stack::grow(|| {
             self.enclosing.push(function);
             self.active.push(Vec::new());
-            self.scopes.push(HashMap::new());
+            self.scopes.push(HashMap::default());
             for parameter in parameters {
                 self.declare(&parameter.name, Symbol::Other);
             }
@@ -317,7 +317,7 @@ impl<'a> Analysis<'a> {
                 }
             }
             ExprKind::Block(values) => {
-                self.scopes.push(HashMap::new());
+                self.scopes.push(HashMap::default());
                 self.predeclare(values);
                 for value in values {
                     self.walk(value);
@@ -461,7 +461,7 @@ impl<'a> Analysis<'a> {
     fn report(&self) -> Result<(), SourceError> {
         for assignment in &self.assignments {
             for &(function, callee, call) in &assignment.calls {
-                if !self.reaches(function, assignment.var, &mut HashSet::new()) {
+                if !self.reaches(function, assignment.var, &mut HashSet::default()) {
                     continue;
                 }
                 let Some(read) = assignment

@@ -11,7 +11,7 @@
 //! throughout it. Only what is written inside the fork is checked here; a
 //! write reached through a call fails when it runs.
 
-use std::collections::HashMap;
+use crate::fxhash::HashMap;
 
 use slug_vm::SourceSpan;
 
@@ -34,7 +34,7 @@ pub(super) fn check_forks(expressions: &[Expr], interactive: bool) -> Result<(),
         interactive,
         ..Analysis::default()
     };
-    analysis.scopes.push(HashMap::new());
+    analysis.scopes.push(HashMap::default());
     analysis.predeclare(expressions);
     for expression in expressions {
         analysis.walk(expression)?;
@@ -106,7 +106,7 @@ impl Analysis {
 
     fn walk_scoped(&mut self, bindings: &[&str], expressions: &[&Expr]) -> Result<(), SourceError> {
         super::stack::grow(|| {
-            self.scopes.push(HashMap::new());
+            self.scopes.push(HashMap::default());
             for name in bindings {
                 self.declare(name, false);
             }
@@ -191,7 +191,7 @@ impl Analysis {
                 parameters, body, ..
             } => {
                 self.functions += 1;
-                self.scopes.push(HashMap::new());
+                self.scopes.push(HashMap::default());
                 for parameter in parameters {
                     self.declare(&parameter.name, false);
                 }
@@ -227,7 +227,7 @@ impl Analysis {
             }
             ExprKind::Recur(arguments) => self.walk_arguments(arguments),
             ExprKind::Block(values) => {
-                self.scopes.push(HashMap::new());
+                self.scopes.push(HashMap::default());
                 self.predeclare(values);
                 let result = values.iter().try_for_each(|value| self.walk(value));
                 self.scopes.pop();

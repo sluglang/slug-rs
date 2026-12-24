@@ -13,7 +13,8 @@
 //! - `patterns`: `match` cases and destructuring patterns.
 //! - `checks`: runtime checks at typed boundaries.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use slug_vm::{
     CallableIdentity, Chunk, ForeignResourceSignature, ModuleDeclaration, ModuleTag, Op, Program,
@@ -129,7 +130,13 @@ pub(super) struct CompiledProgram {
 
 impl Compiler {
     pub(super) fn new(path: &str, expressions: Vec<Expr>, analysis: &SemanticAnalysis) -> Self {
-        Self::with_globals(path, expressions, analysis, HashMap::new(), HashSet::new())
+        Self::with_globals(
+            path,
+            expressions,
+            analysis,
+            HashMap::default(),
+            HashSet::default(),
+        )
     }
 
     pub(super) fn with_globals(
@@ -155,7 +162,7 @@ impl Compiler {
             expressions,
             chunks: Vec::new(),
             function_name: None,
-            chunk_names: HashSet::new(),
+            chunk_names: HashSet::default(),
             globals,
             callable_globals,
             module_functions,
@@ -179,7 +186,7 @@ impl Compiler {
             module_name: None,
             selected_globals: analysis.selected_globals.clone(),
             import_exports: analysis.import_exports.clone(),
-            assets: super::assets::Assets::new(),
+            assets: super::assets::Assets::default(),
         }
     }
 
@@ -510,7 +517,7 @@ impl Compiler {
         }
         program.set_bindings(bindings);
         program.set_declarations(self.declarations);
-        let mut seen_exports = HashSet::new();
+        let mut seen_exports = HashSet::default();
         exports.retain(|name| seen_exports.insert(name.clone()));
         program.set_exports(exports);
         program.set_entrypoint(entrypoint);
@@ -791,7 +798,7 @@ impl Compiler {
                         }
                         state.emit(Op::Record(names), &expression.span);
                     } else {
-                        let mut constant_keys = HashSet::new();
+                        let mut constant_keys = HashSet::default();
                         for (key, value) in entries {
                             if let ExprKind::Value(constant) = &key.kind
                                 && let Some(canonical) = ConstantMapKey::new(constant)

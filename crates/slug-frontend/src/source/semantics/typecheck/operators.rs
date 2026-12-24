@@ -9,7 +9,7 @@ use super::declarations::known_struct_field_type;
 use super::narrowing::apply_flow_facts;
 use super::narrowing::condition_facts;
 
-use std::collections::HashSet;
+use crate::fxhash::HashSet;
 
 use slug_vm::{SourceSpan, Value};
 
@@ -310,7 +310,7 @@ pub(super) fn check_field_update(
     type_parameters: &[String],
 ) -> Result<Type, SourceError> {
     let schema = known_struct_schema(&result, environment);
-    let mut replaced = HashSet::new();
+    let mut replaced = HashSet::default();
     let mut map_replacements = Vec::new();
     let mut record_fields = Vec::new();
     for &(name, key, replacement) in fields {

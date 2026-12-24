@@ -1,7 +1,7 @@
 //! The module as a whole: its entrypoint, its tags and struct schemas, and
 //! the declarations it exports.
 
-use std::collections::HashSet;
+use crate::fxhash::HashSet;
 
 use slug_vm::{Entrypoint, EntrypointArguments, Op, SchemaField, SourceSpan};
 
@@ -135,7 +135,7 @@ impl Compiler {
         expression: &Expr,
         case: Option<&str>,
     ) -> Result<(), SourceError> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for field in fields {
             if !seen.insert(field.name.as_str()) {
                 return Err(SourceError::semantic(

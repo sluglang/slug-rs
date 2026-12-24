@@ -2,7 +2,7 @@
 //! in, its imports, the functions and values it predeclares, and what it
 //! exports.
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::Value;
 
@@ -67,7 +67,7 @@ pub(in crate::source) fn is_import_callee(callee: &Expr) -> bool {
 /// `export val word = word` is let be: it binds the name to what it already
 /// is, to export it.
 fn reject_rebound_imports(expressions: &[Expr]) -> Result<(), SourceError> {
-    let mut imported: HashSet<&str> = HashSet::new();
+    let mut imported: HashSet<&str> = HashSet::default();
     for expression in expressions {
         let ExprKind::Declare { pattern, value, .. } = &expression.kind else {
             continue;
@@ -124,10 +124,10 @@ pub(super) fn analyze_expressions(
         }
     }
     declare_vm_builtins(&mut environment);
-    let mut exports = HashMap::new();
-    let mut types = HashMap::new();
-    let mut resource_names = HashSet::new();
-    let mut enum_names = HashSet::new();
+    let mut exports = HashMap::default();
+    let mut types = HashMap::default();
+    let mut resource_names = HashSet::default();
+    let mut enum_names = HashSet::default();
     for expression in expressions {
         if let ExprKind::Resource { exported, name, .. } = &expression.kind {
             if !resource_names.insert(name.clone()) {
@@ -223,8 +223,8 @@ pub(super) fn interface_snapshot(
     expressions: &[Expr],
     mut environment: Environment,
 ) -> Result<SemanticAnalysis, SourceError> {
-    let mut exports = HashMap::new();
-    let mut types = HashMap::new();
+    let mut exports = HashMap::default();
+    let mut types = HashMap::default();
     for expression in expressions {
         let declares_type = matches!(
             &expression.kind,
@@ -308,7 +308,7 @@ impl ModuleOrder {
     /// declaration: naming one there names the builtin, as it runs, so it
     /// does not check the module's function of that name first.
     pub(super) fn new(expressions: &[Expr], builtin: &dyn Fn(&str) -> bool) -> Self {
-        let mut functions: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut functions: HashMap<String, Vec<usize>> = HashMap::default();
         let is_function = expressions
             .iter()
             .enumerate()
@@ -787,8 +787,8 @@ pub(super) fn imported_modules(
     arguments: &[CallArgument],
     environment: &Environment,
 ) -> Option<SemanticBinding> {
-    let mut result: HashMap<String, SemanticBinding> = HashMap::new();
-    let mut type_members = HashMap::new();
+    let mut result: HashMap<String, SemanticBinding> = HashMap::default();
+    let mut type_members = HashMap::default();
     let mut schemas = Vec::new();
     for argument in arguments {
         let CallArgument::Positional(Expr {

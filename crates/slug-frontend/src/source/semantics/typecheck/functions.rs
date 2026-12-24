@@ -3,7 +3,9 @@
 
 use crate::source::environment::function_value_type;
 
-use std::{collections::HashMap, rc::Rc};
+use std::rc::Rc;
+
+use crate::fxhash::HashMap;
 
 use slug_vm::{SourceSpan, Value};
 
@@ -47,7 +49,7 @@ pub(super) fn recursive_result(
         return None;
     };
     let mut named = Vec::new();
-    let itself = HashMap::from([(name.to_string(), Vec::new())]);
+    let itself = [(name.to_string(), Vec::new())].into_iter().collect();
     named_functions(value, &itself, &[], &mut named);
     if named.is_empty() {
         return None;

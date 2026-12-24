@@ -4,7 +4,7 @@
 //! uses is read once through the host. The checker then types each call
 //! `bytes`, and lowering emits the bytes read as a constant.
 
-use std::collections::HashMap;
+use crate::fxhash::HashMap;
 
 use slug_vm::Value;
 
@@ -50,7 +50,7 @@ pub(super) fn load(
     expressions: &[Expr],
     mut read: impl FnMut(&str) -> Result<Vec<u8>, String>,
 ) -> Result<Assets, SourceError> {
-    let mut assets = Assets::new();
+    let mut assets = Assets::default();
     for expression in expressions {
         visit(expression, &mut assets, &mut read)?;
     }

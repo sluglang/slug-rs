@@ -1,6 +1,6 @@
 //! Type aliases: resolving a module's aliases, and expanding recursive ones.
 
-use std::collections::{HashMap, HashSet};
+use crate::fxhash::{HashMap, HashSet};
 
 use slug_vm::SourceSpan;
 
@@ -17,7 +17,7 @@ pub(super) fn resolve_type_aliases(
     resource_names: &HashSet<String>,
     enum_names: &HashSet<String>,
 ) -> Result<(), SourceError> {
-    let mut aliases = HashMap::new();
+    let mut aliases = HashMap::default();
     for expression in expressions {
         let ExprKind::TypeAlias {
             name,
