@@ -221,7 +221,7 @@ impl Vm {
         if self.view.is_some() {
             return None;
         }
-        self.with_native_global(caller, name, |value| core::ptr::from_ref(value))
+        self.with_native_global(caller, name, core::ptr::from_ref)
     }
 
     /// Calls `read` with module-level name `name` as code in `caller` reads
