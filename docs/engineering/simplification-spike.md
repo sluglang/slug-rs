@@ -636,6 +636,39 @@ Costs:
   exits and as the only engine on embedded targets, which gain nothing from
   removing the tier.
 
+### 19. Where the native tier's memory goes (measured, no code)
+
+Four runs of one build separated the parts: native off; the tier installed with
+a threshold nothing reaches; chunks compiled but never installed (a temporary
+switch); and the tier as shipped. Medians of 9, peak footprint:
+
+| Part | Cost |
+|---|---|
+| Setting up the tier and its thread | 0 to 0.4 MB |
+| Compiling, at the peak | fib 1.8 MB (1 function), `invaders-game` 8, `crawl-ticks` 3, `http-server` 11, `tiny-interpreter` 11, `regex-scan` 11 |
+| Compiling, still held seconds later | 7 to 8 MB in four programs looped for 8 s |
+| of which live heap | 1 to 1.7 MB (system allocator, `heap`) |
+| Running the native code | nothing consistent |
+
+So the cost is compiling, and most of what stays is memory the compiler freed
+that the allocator still holds. The tier's own tables and code are at most
+about 1.7 MB: there is little to gain from shrinking them. The retained and
+live figures are single samples.
+
+Two settings that need no code, 27 benchmarks, 9 rounds:
+
+| Setting | Time | Peak footprint | Peak RSS |
+|---|---|---|---|
+| `MIMALLOC_PURGE_DELAY=0` | 1.00x | 0.96x (0.75x to 1.25x) | 1.00x |
+| `SLUG_NATIVE_THRESHOLD=10000` | 1.04x | 0.95x | 0.96x |
+| `SLUG_NATIVE_THRESHOLD=100000` | 1.16x | 0.76x | 0.81x |
+
+Higher thresholds buy memory with speed, so the default stays. Returning freed
+memory at once is free in time and saves several MB in some programs
+(`tiny-interpreter` 29 to 24 MB, `crawl-history` 63 to 54) but none in others
+and no RSS overall. It applies to the whole allocator, not only the tier, and
+was not tried with the tier off.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
