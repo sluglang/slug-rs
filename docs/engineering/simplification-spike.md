@@ -519,7 +519,7 @@ instructions alone, so `unpack_chunk` is gone, and with it the only place a
 of four library modules retires about 2% fewer instructions (132.3M to
 129.9M, median of five). Compiled output is unchanged.
 
-### 16. Repeated update, closure and frame code (read-only)
+### 16. Repeated update, closure and frame code (kept)
 
 The repetition noted in experiment 4, sorted by whether it can drift
 unnoticed. Worth changing:
@@ -543,6 +543,14 @@ Left alone:
   names, task views and fork errors and consumes its operands; native code
   declines and hands them back. Only the shared failure contract of
   experiment 4 would join them, and it needs a prototype first.
+
+All four were then made. `Frame` holds `cleanup: Option<CleanupAction>`, which
+also replaced `NativeCleanup` and the run-time check for a recovering action
+without an owner. `made_closure` builds the four closures, `native_update`
+serves `UpdateCapture`, and `rebind_closures` serves both interactive builds.
+Against the commit before them, `make bench-ab` gave 0.99x tuned and 1.00x
+hold-out with no workload slower beyond its spread. `regex-scan` peak memory
+read higher in that run; nine repeats of each binary put it 0.8 MB lower.
 
 ## Language changes that would simplify the implementation
 
