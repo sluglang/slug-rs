@@ -14,8 +14,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slug_vm::{
     BinaryOperator, Capture, DeferMode, GlobalNameId, MatchPatternId, NativeCode, NativeDeferred,
-    NativeFailure, NativeFrame, NativeLocal, NativeOperation, NativeOutcome, NativeReadSource,
-    NativeScopes, Value, Vm,
+    NativeFailure, NativeFrame, NativeLocal, NativeOutcome, NativeReadSource, NativeScopes, Op,
+    Value, Vm,
 };
 
 /// Where generated code finds a [`Value`]'s parts. `Value` is `repr(u64)`
@@ -363,7 +363,7 @@ pub(crate) struct MatchSite {
 /// An instruction [`native_operation`] runs: its operands' slots, and
 /// which of them it reads for the last time and so may move.
 pub(crate) struct Operation {
-    pub(crate) op: NativeOperation,
+    pub(crate) op: Op,
     pub(crate) operands: Vec<u32>,
     pub(crate) moves: Vec<bool>,
 }

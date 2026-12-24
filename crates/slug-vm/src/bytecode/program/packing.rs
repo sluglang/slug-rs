@@ -236,7 +236,7 @@ impl Program {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub(super) fn unpack_instruction(
+    pub(crate) fn unpack_instruction(
         instruction: &PackedInstruction,
     ) -> Result<Instruction, String> {
         let n = |value: u32| value as usize;

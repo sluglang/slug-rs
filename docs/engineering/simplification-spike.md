@@ -147,3 +147,26 @@ Smaller candidates this turned up, none started:
    verification rejects anyway, since oversized operands saturate. Unproven.
 6. The opcode set is listed by hand four times: `PackedOpcode`, `OPCODES`,
    pack and unpack.
+
+### 3. `NativeOperation` removed (kept)
+
+Candidate 3. `native_operation` takes `Op`, and `Vm::has_native_operation`
+replaces the three lists of the same instructions (`NativeOperation::of` and
+two in the native compiler).
+
+The trade: the enum made a missing case in the VM a compile error. Now it
+would fall back to the interpreter, so a test enumerates every opcode and
+runs each one the predicate accepts, and a debug assertion names one that no
+case handles. Removing the `Map` case on purpose failed that test.
+
+- `crates/*/src`: +91 / -128 lines, the new test included.
+- Release executable: 5,638,576 to 5,638,560 bytes.
+- `make bench-ab` against `cd75d747`: geomean 0.99x tuned, 1.00x hold-out;
+  no workload outside 0.94x to 1.02x.
+- Passed: lint, tests, slim, cooperative, the native tier suites, clutches,
+  the Crawl archive and the ESP32-S3 checks. Lint, tests, slim, cooperative
+  and two native suites ran again after the test and rename.
+
+Seen on the way: the `UpdateCapture` case repeats the body of `native_update`.
+The larger question is how much of the `native_*` code in `vm/native.rs`
+restates what the interpreter already does.

@@ -42,7 +42,7 @@ use cranelift_codegen::{
     },
 };
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use slug_vm::{BinaryOperator, Constant, NativeOperation, Op, ReadSource, Value};
+use slug_vm::{BinaryOperator, Constant, Op, ReadSource, Value, Vm};
 
 use crate::{
     ir::Snapshot,
@@ -91,17 +91,6 @@ fn supported(op: &Op) -> bool {
             | Op::GetLocal(_)
             | Op::SetLocal(_)
             | Op::MakeClosure { .. }
-            | Op::ListAppend
-            | Op::ListPrepend
-            | Op::GetSlice { .. }
-            | Op::Struct(_)
-            | Op::StructCopy(_)
-            | Op::CopyGlobal { .. }
-            | Op::UpdateCapture { .. }
-            | Op::UpdateGlobal { .. }
-            | Op::CopyGlobalUpdate { .. }
-            | Op::Map(_)
-            | Op::Interpolate(_)
             | Op::MatchCase { .. }
             | Op::MatchLocals { .. }
             | Op::TryMatch { .. }
@@ -127,7 +116,7 @@ fn supported(op: &Op) -> bool {
                 source: ReadSource::Local(_) | ReadSource::Capture(_) | ReadSource::Global(_),
                 ..
             }
-    )
+    ) || Vm::has_native_operation(op)
 }
 
 /// Why a function does not compile, or `Ok` if it can.
@@ -721,17 +710,7 @@ impl<'a> Lowering<'a> {
                     *index,
                 );
             }
-            Op::ListAppend
-            | Op::ListPrepend
-            | Op::GetSlice { .. }
-            | Op::Struct(_)
-            | Op::StructCopy(_)
-            | Op::CopyGlobal { .. }
-            | Op::UpdateCapture { .. }
-            | Op::UpdateGlobal { .. }
-            | Op::CopyGlobalUpdate { .. }
-            | Op::Map(_)
-            | Op::Interpolate(_) => self.lower_operation(inst, position)?,
+            op if Vm::has_native_operation(op) => self.lower_operation(inst, position),
             // Native code is entered only with every parameter passed.
             Op::JumpIfProvided { .. } => self.choice = Some(Choice::Target),
             Op::Not => self.lower_not(inst),
@@ -1288,11 +1267,7 @@ impl<'a> Lowering<'a> {
     /// An instruction the VM's `native_operation` runs on its operands,
     /// moving each it reads for the last time: instruction `index` of
     /// block `block`.
-    fn lower_operation(
-        &mut self,
-        inst: &Inst,
-        (block, index): (usize, usize),
-    ) -> Result<(), String> {
+    fn lower_operation(&mut self, inst: &Inst, (block, index): (usize, usize)) {
         let operands = inst
             .args
             .iter()
@@ -1305,7 +1280,7 @@ impl<'a> Lowering<'a> {
             .collect();
         let site = self.operations.len();
         self.operations.push(runtime::Operation {
-            op: NativeOperation::of(&inst.op).ok_or("not an operation")?,
+            op: inst.op.clone(),
             operands,
             moves,
         });
@@ -1323,7 +1298,6 @@ impl<'a> Lowering<'a> {
             &[self.context, site, base, out],
         )[0];
         self.exit_unless_ok(inst, status);
-        Ok(())
     }
 
     /// A `MatchCase`, `TryMatch`, or `MatchLocals`: the
@@ -2768,7 +2742,7 @@ fn owning_values(function: &Function) -> Vec<bool> {
                     // Every operation the VM runs for native code makes a
                     // value: an update's is the value it assigned, which the
                     // variable holds too.
-                    op => NativeOperation::of(op).is_some(),
+                    op => Vm::has_native_operation(op),
                 },
             };
             if owns {
@@ -2785,7 +2759,7 @@ fn owning_values(function: &Function) -> Vec<bool> {
 mod tests {
     use super::owning_values;
     use crate::lift::lift;
-    use slug_vm::{NativeOperation, Op};
+    use slug_vm::{Op, Vm};
 
     #[test]
     fn every_operation_the_vm_runs_owns_its_result() {
@@ -2812,7 +2786,7 @@ mod tests {
             };
             let owning = owning_values(&function);
             for inst in function.blocks.iter().flat_map(|block| &block.insts) {
-                if NativeOperation::of(&inst.op).is_some() {
+                if Vm::has_native_operation(&inst.op) {
                     operations += 1;
                     for result in &inst.results {
                         assert!(

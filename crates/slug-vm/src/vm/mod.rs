@@ -45,8 +45,6 @@ mod installation;
 #[cfg(feature = "native-hooks")]
 mod native;
 #[cfg(feature = "native-hooks")]
-pub use native::NativeOperation;
-#[cfg(feature = "native-hooks")]
 pub use native::NativeReadSource;
 mod foreign;
 mod interactive;
