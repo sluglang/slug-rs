@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 use crate::bytecode::{GlobalNameId, GlobalUpdate};
 use crate::collections::{List, Map, is_map_key};
 use crate::native::NativeInvocation;
-use crate::tiering::{NativeCell, NativeFailure, NativeLocal};
+use crate::tiering::{BuiltinFailure, NativeCell, NativeFailure, NativeLocal};
 use crate::value::{UNRESOLVED_GLOBAL, binding_cell};
 use crate::{Capture, Constant, MatchPatternId, Op, Value};
 
@@ -474,19 +474,10 @@ impl Vm {
                 drop(cell.replace(value.clone()));
                 Ok(value)
             }
-            Op::UpdateCapture { slot, operator } => {
-                #[cfg(feature = "concurrency")]
-                if self.view.is_some() {
-                    return Err(operands);
-                }
-                let Some(cell) = closure.captures.get(*slot).cloned() else {
-                    return Err(operands);
-                };
-                self.native_update(&cell, *operator, operands)
-            }
-            Op::UpdateGlobal { .. } | Op::CopyGlobalUpdate { .. } => {
-                self.native_global_update(caller, op, operands)
-            }
+            Op::CopyGlobalUpdate { .. } => self.native_global_update(caller, op, operands),
+            // Run by `native_update`, which takes operands only once it
+            // knows it will run them.
+            Op::UpdateGlobal { .. } | Op::UpdateCapture { .. } => Err(operands),
             // The interpreter runs it, which is right but never meant:
             // `has_native_operation` and these arms must list the same ops.
             _ => {
@@ -499,8 +490,8 @@ impl Vm {
         }
     }
 
-    /// An `UpdateGlobal` or `CopyGlobalUpdate` for [`Vm::native_operation`],
-    /// out of line, so that the other operations' code stays as it was.
+    /// A `CopyGlobalUpdate` for [`Vm::native_operation`], out of line, so
+    /// that the other operations' code stays as it was.
     #[inline(never)]
     fn native_global_update(
         &self,
@@ -508,57 +499,69 @@ impl Vm {
         op: &Op,
         operands: Vec<Value>,
     ) -> Result<Value, Vec<Value>> {
-        let Value::Closure(closure) = caller else {
-            return Err(operands);
-        };
-        match op {
-            Op::UpdateGlobal { name, operator } => {
-                let Some(cell) = self.native_variable(caller, *name) else {
-                    return Err(operands);
-                };
-                self.native_update(&cell, *operator, operands)
-            }
+        let (
+            Value::Closure(closure),
             Op::CopyGlobalUpdate {
                 name,
                 fields,
                 operator,
-            } => {
-                let (Some(cell), Some(names)) = (
-                    self.native_variable(caller, *name),
-                    closure.program.struct_fields(*fields),
-                ) else {
-                    return Err(operands);
-                };
-                self.native_copy_update(&cell, names, *operator, operands)
+            },
+        ) = (caller, op)
+        else {
+            return Err(operands);
+        };
+        let (Some(cell), Some(names)) = (
+            self.native_variable(caller, *name),
+            closure.program.struct_fields(*fields),
+        ) else {
+            return Err(operands);
+        };
+        self.native_copy_update(&cell, names, *operator, operands)
+    }
+
+    /// The variable an `UpdateGlobal` or `UpdateCapture` in `caller` assigns
+    /// and its operator, when native code may run it: otherwise, decided
+    /// before any operand is taken, the interpreter runs it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_update_target(
+        &self,
+        caller: &Value,
+        op: &Op,
+    ) -> Option<(crate::value::BindingCell, GlobalUpdate)> {
+        match op {
+            Op::UpdateGlobal { name, operator } => {
+                Some((self.native_variable(caller, *name)?, *operator))
             }
-            _ => Err(operands),
+            Op::UpdateCapture { slot, operator } => {
+                #[cfg(feature = "concurrency")]
+                if self.view.is_some() {
+                    return None;
+                }
+                let Value::Closure(closure) = caller else {
+                    return None;
+                };
+                Some((closure.captures.get(*slot)?.clone(), *operator))
+            }
+            _ => None,
         }
     }
 
-    /// `operator` applied to `operands`, the two values, assigned to
-    /// `cell`, as `UpdateGlobal` assigns (and `UpdateCapture`): the cell lets
-    /// go of its value first when nothing can fail, so that an operand
-    /// nothing else holds is updated in place.
-    fn native_update(
+    /// Runs the update [`Vm::native_update_target`] allowed, or gives the
+    /// failure for the interpreter to report past the instruction.
+    ///
+    /// # Errors
+    ///
+    /// The update's failure, the variable unchanged.
+    #[doc(hidden)]
+    pub fn native_update(
         &self,
-        cell: &crate::value::BindingCell,
-        operator: GlobalUpdate,
-        operands: Vec<Value>,
-    ) -> Result<Value, Vec<Value>> {
-        let [left, right] = <[Value; 2]>::try_from(operands)?;
-        let value = if update_cannot_fail(operator, &left, &right) {
-            drop(cell.replace(Value::Nil));
-            // It cannot fail, as checked.
-            self.apply_update(operator, left, right)
-                .map_err(|_| Vec::new())?
-        } else {
-            match self.apply_update(operator, left.clone(), right.clone()) {
-                Ok(value) => value,
-                Err(_) => return Err(Vec::from([left, right])),
-            }
-        };
-        drop(cell.replace(value.clone()));
-        Ok(value)
+        target: &(crate::value::BindingCell, GlobalUpdate),
+        left: Value,
+        right: Value,
+    ) -> Result<Value, NativeFailure> {
+        self.update_cell(&target.0, target.1, left, right)
+            .map_err(|(kind, message)| NativeFailure::Operation { kind, message })
     }
 
     /// A `CopyGlobalUpdate` of `operands`, the copied value, the other
@@ -859,9 +862,11 @@ impl Vm {
         {
             return None;
         }
-        let failure = |invocation| NativeFailure {
-            callee: callee.clone(),
-            invocation,
+        let failure = |invocation| {
+            NativeFailure::Builtin(BuiltinFailure {
+                callee: callee.clone(),
+                invocation,
+            })
         };
         Some(match self.start_native(function, arguments, signature) {
             // A result the interpreter would accept, settled as it settles
@@ -883,7 +888,10 @@ impl Vm {
     /// The error a builtin's failed call reports, in the frame on top,
     /// which native code left past the call.
     pub(super) fn native_raise(&mut self, failure: NativeFailure) -> crate::RuntimeError {
-        let NativeFailure { callee, invocation } = failure;
+        let (callee, invocation) = match failure {
+            NativeFailure::Builtin(failed) => (failed.callee, failed.invocation),
+            NativeFailure::Operation { kind, message } => return self.error_at(kind, message),
+        };
         let settled = match native_callable(&callee) {
             Some((function, signature)) => {
                 self.settle_native(function, invocation, signature, None)

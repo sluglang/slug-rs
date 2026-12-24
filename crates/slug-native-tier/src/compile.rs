@@ -1288,12 +1288,32 @@ impl<'a> Lowering<'a> {
         let base = self.address(base);
         let result = self.slot(inst.results[0].index());
         let out = self.address(result);
+        if !matches!(inst.op, Op::UpdateGlobal { .. } | Op::UpdateCapture { .. }) {
+            let status = self.call(
+                self.runtime.operation,
+                runtime::native_operation as *const () as usize,
+                &[self.context, site, base, out],
+            )[0];
+            self.exit_unless_ok(inst, status);
+            return;
+        }
         let status = self.call(
             self.runtime.operation,
-            runtime::native_operation as *const () as usize,
+            runtime::native_update as *const () as usize,
             &[self.context, site, base, out],
         )[0];
-        self.exit_unless_ok(inst, status);
+        let past = self.exit_after_call(inst);
+        let before = self.exit_block(inst);
+        let stopped = self.builder.create_block();
+        let next = self.builder.create_block();
+        self.builder.ins().brif(status, stopped, &[], next, &[]);
+        self.builder.switch_to_block(stopped);
+        let failed =
+            self.builder
+                .ins()
+                .icmp_imm(IntCC::Equal, status, i64::from(runtime::UPDATE_FAILED));
+        self.builder.ins().brif(failed, past, &[], before, &[]);
+        self.builder.switch_to_block(next);
     }
 
     /// A `MatchCase`, `TryMatch`, or `MatchLocals`: the
