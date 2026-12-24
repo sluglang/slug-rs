@@ -1219,6 +1219,27 @@ pub(crate) extern "C" fn native_index_chain(
     unsafe {
         let context = &*context;
         let sites = std::slice::from_raw_parts(sites, count as usize);
+        if count == 1 {
+            let vm = &*context.vm;
+            let held = match source {
+                SOURCE_VALUE => Some(collection),
+                SOURCE_CAPTURE => vm.native_capture_address(&*context.closure, operand as usize),
+                SOURCE_GLOBAL => {
+                    vm.native_global_address(&*context.closure, GlobalNameId::new(operand))
+                }
+                _ => None,
+            };
+            if let Some(held) = held
+                && let Some(value) = vm.native_index_one(
+                    &*held,
+                    &*(sites[0].0 as *const Value),
+                    &*(sites[0].1 as *const slug_vm::Hint),
+                )
+            {
+                out.write(value);
+                return 0;
+            }
+        }
         let first = &*(sites[0].0 as *const Value);
         let first_hint = &*(sites[0].1 as *const slug_vm::Hint);
         let mut refs = [(first, first_hint); MAX_CHAIN];

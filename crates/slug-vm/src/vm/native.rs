@@ -224,6 +224,57 @@ impl Vm {
         self.with_native_global(caller, name, core::ptr::from_ref)
     }
 
+    /// The address of capture `index` of `caller`'s value, as
+    /// [`Vm::native_global_address`] gives a name's.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_capture_address(&self, caller: &Value, index: usize) -> Option<*const Value> {
+        #[cfg(feature = "concurrency")]
+        if self.view.is_some() {
+            return None;
+        }
+        let Value::Closure(closure) = caller else {
+            return None;
+        };
+        let cell = closure.captures.get(index)?;
+        let value = cell.borrow();
+        Some(core::ptr::from_ref(&*value))
+    }
+
+    /// A read of one constant key from `collection`, as the first hop of
+    /// [`Vm::native_index_chain`] does, or `None` where the interpreter
+    /// must make it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_index_one(
+        &self,
+        collection: &Value,
+        key: &Value,
+        hint: &crate::sync::Hint,
+    ) -> Option<Value> {
+        match collection {
+            Value::Map(map) => {
+                #[cfg(feature = "metrics")]
+                {
+                    self.metrics.borrow_mut().collection_lookups += 1;
+                }
+                match map.get_hinted(key, hint) {
+                    None => Some(Value::Nil),
+                    Some(entry @ Value::Binding { .. }) => {
+                        let value = self.member_value(entry.read_out());
+                        (!matches!(value, Value::Binding { .. })).then_some(value)
+                    }
+                    Some(entry) => Some(entry.clone()),
+                }
+            }
+            Value::List(_) => {
+                let value = self.index_read(collection, key, Some(hint)).ok()?;
+                (!matches!(value, Value::Binding { .. })).then_some(value)
+            }
+            _ => None,
+        }
+    }
+
     /// Calls `read` with module-level name `name` as code in `caller` reads
     /// it, in place where it can be, as `global_value` reads it otherwise.
     fn with_native_global<R>(
