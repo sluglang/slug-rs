@@ -750,6 +750,38 @@ pub(crate) extern "C" fn native_call(
     unsafe {
         let context = &*context;
         let root = context.root;
+        // A closure held as a value, called with every argument and with
+        // code to enter, is entered where it is: no clone of it, and no
+        // count on its code.
+        if !callee.is_null()
+            && matches!(&*callee, Value::Closure(_))
+            && stack_used(&*root) < STACK_BUDGET
+            && !(*context.vm).native_needs_attention()
+            && !std::slice::from_raw_parts(arguments, count as usize)
+                .iter()
+                .any(|value| matches!(value, Value::Binding { .. }))
+            && let Some(code) = (*context.vm).native_entry_ref(&*callee, count as usize)
+            && let Some(compiled) = code.as_any().downcast_ref::<Compiled>()
+            && compiled.arity == count as usize
+        {
+            let outcome = compiled.enter(
+                context.vm,
+                callee,
+                root,
+                arguments,
+                past_checks != 0,
+            );
+            return match outcome {
+                Ok(value) => {
+                    out.write(value);
+                    CALL_RETURNED
+                }
+                Err(exited) => {
+                    (*root).frames.push(exited.into_frame((*callee).clone()));
+                    CALL_EXITED
+                }
+            };
+        }
         let arguments_slice = std::slice::from_raw_parts_mut(arguments, count as usize);
         let target = {
             let vm = &*context.vm;

@@ -1471,6 +1471,35 @@ impl Vm {
         Some((Value::Closure(closure), code))
     }
 
+    /// The native code of `callee`, a closure an exact positional call of
+    /// `count` arguments enters, as [`Vm::native_entry`] finds it but
+    /// borrowed from `callee`, counting the call: the call neither clones
+    /// the closure nor counts a reference to its code.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_entry_ref<'a>(
+        &self,
+        callee: &'a Value,
+        count: usize,
+    ) -> Option<&'a alloc::sync::Arc<dyn crate::tiering::NativeCode>> {
+        let Value::Closure(closure) = callee else {
+            return None;
+        };
+        #[cfg(feature = "concurrency")]
+        if closure.domain != self.domain && !closure.captures.is_empty() {
+            return None;
+        }
+        let chunk = closure.program.chunk(closure.chunk)?;
+        if !(chunk.fewest_positional()..=chunk.arity).contains(&count)
+            || !chunk.binds_full_positional_calls
+            || chunk.locals < chunk.arity
+        {
+            return None;
+        }
+        chunk.native.tick(&closure.program, closure.chunk)
+    }
+
     /// The default of parameter `slot` of `closure`, a closure
     /// [`Vm::native_entry`] entered for a call that left it out.
     #[cfg(feature = "native-hooks")]
