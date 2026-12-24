@@ -372,8 +372,8 @@ the list kept for foreign workers), then the adapter's `owner` argument, which
 had nothing left to keep alive. The second changes a public signature of
 `slug-native-adapter` and its generated code, and can be dropped on its own.
 What no longer has to be understood: when a library may safely close, why
-producer libraries differ, and what order teardown must take for that. Net 32
-fewer lines of code. `unsafe` in the desktop loader fell from 33 to 26; the
+producer libraries differ, and what order teardown must take for that. The loader
+and adapter sources are about 70 lines smaller. `unsafe` in the desktop loader fell from 33 to 26; the
 adapter's count is unchanged. The adapter's state is still declared thread-safe by an `unsafe` call,
 since its `Rc` and `OnceCell` fields remain.
 
