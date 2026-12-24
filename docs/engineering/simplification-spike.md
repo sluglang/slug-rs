@@ -476,6 +476,23 @@ hold-out, every ratio within its spread (0.98x to 1.02x). Peak RSS is 10 to 22%
 lower on the five Crawl workloads other than `crawl-game` (`crawl-pages` 87.5 to
 68.4 MB) and 8% lower on `tiny-interpreter`.
 
+### 13. Sharing semantic snapshots (tried, not kept)
+
+The module graph deep-copies a `ModuleSnapshot` when it caches it and on every
+reuse, and importers only read it, so it can be an `Rc` (a small change in the
+frontend: compiled output unchanged, lint clean). Median of five runs:
+
+| Source run | Shipped allocator | System allocator |
+|---|---|---|
+| imports markdown, peak | 65.3 to 67.0 MB | 66.6 to 59.7 MB |
+| four imports, peak | 60.8 to 60.8 MB | 64.8 to 61.3 MB |
+| instructions | unchanged | about 1% fewer |
+
+The copies are real, but with the shipped allocator they do not move the peak,
+and nothing gets simpler. It would not lower live memory either: the 5.6 MB in
+experiment 11 is the one copy the cache keeps. What would reduce that is the
+864-byte `SemanticBinding` per member, or not keeping snapshots in a plain run.
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
