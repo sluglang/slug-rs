@@ -309,6 +309,51 @@ tag argument (on any declaration) or an enum payload default during module
 initialization is now reported when compiling, not when run, with a test for
 each position. A foreign parameter's default stays unchecked: it never runs.
 
+### 9. Where the `unsafe` is (read only)
+
+About 150 occurrences in `src/` (see the baseline). The figure is a poor
+measure on its own: it counts function pointer types and the paired Unix and
+Windows versions, and misses trusted code with no keyword (the loads and
+stores `compile.rs` emits, the C that `slug-native-manifest` generates, and
+safe functions with preconditions, such as `copy_bytes` and the runtime's
+`extern "C"` helpers). Stating those preconditions honestly would raise it.
+
+| Where | What it is |
+|---|---|
+| native-adapter `raw.rs` | Reading shim tables, calling entries, and the producer functions: the C interface |
+| native-tier `runtime.rs` | 26 helpers generated code calls, most repeating one contract, and the value layout |
+| desktop-loader `dynamic_library.rs` | Opening, looking up and closing libraries on each platform |
+| vm `sync.rs` | `Code`, `SoloCell`, `Sendable` |
+| slug `watch.rs` | Signals |
+
+Candidates, neither prototyped:
+
+1. **Never unload native libraries.** Where threads are on, a module's natives
+   become immortal when it initializes, so as read (not checked at run time) a
+   declared library is already never unloaded. Deciding so would remove the
+   close calls on both platforms, the lease, the list of libraries kept for
+   foreign workers and perhaps the `owner` argument. It reverses part of
+   [Deterministic native clutch shutdown](../decisions/2026-09-07-deterministic-native-clutch-shutdown.md).
+   To check first: builds without `threads`, a failed install, and Windows,
+   where a loaded DLL cannot be replaced. Resources must still be released.
+2. **State the helper contract in types.** `extern "C"` functions can take
+   `&Context`, `&Value` and `&mut MaybeUninit<Value>`, so most simple helpers
+   would need no `unsafe`. This states the trust in generated code once; it
+   does not remove it. To check first: that no call passes an output slot, or a
+   moved operand, that is also another argument, which references forbid and
+   pointers allow. `native_call`, `native_cleanup` and `native_exit` stay raw.
+
+Left alone: `Code` has measured fork scaling behind it
+([decision](../decisions/2026-11-08-immortal-code-objects.md)); the producer
+functions are a versioned C interface; the signal code is small.
+
+Verification: that decision says `Code`'s `unsafe` is checked by Miri. It was,
+when it landed, but nothing in the Makefile or CI repeats it (CI does run
+ThreadSanitizer on the fork fixtures). Run today, the 8 `sync` and 2 `value`
+tests pass; the 4 allocations Miri reports as leaked are what three tests make
+immortal on purpose. A run of all `slug-vm` unit tests printed no result in ten
+minutes and was stopped. A Miri job limited to `sync` would be cheap (42 s).
+
 ## Language changes that would simplify the implementation
 
 Added to the brief on 2026-12-24: record where a small language change would
