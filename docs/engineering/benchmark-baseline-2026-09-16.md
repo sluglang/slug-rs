@@ -454,7 +454,61 @@ because an identity is now a shared `Rc<str>` rather than an owned `String`. The
 from per-operation cost rather than different execution. The native-call breakdown is recorded in
 [`typed-native-call-dispatch-spike-results.md`](../planning/completed/typed-native-call-dispatch-spike-results.md).
 
-## Current values — 2026-12-21
+## Current values — 2026-12-24
+
+The source benchmarks as of `a27b7b4d`, the code released as 0.11.1. The tree
+was clean and the build was the profile-guided one `make bench-source` makes.
+The machine's load average was about 3.
+
+| Field                              | Value                                           |
+|------------------------------------|-------------------------------------------------|
+| Slug runtime revision              | `a27b7b4d96b992c8867635fe21ec2f53cc6a5087`      |
+| Slug executable                    | `target/pgo/slug` (`slug-vm 0.11.0`)            |
+| CPython executable                 | `/usr/bin/python3`                              |
+| CPython version                    | `Python 3.9.6`                                  |
+| Warmup runs per runtime/workload   | 3                                               |
+| Timed samples per runtime/workload | 15                                              |
+
+The caveats under the 2026-12-21 values apply: CPython 3.9 is old, and these
+are single runs.
+
+| Workload             | Slug median | CPython median | Slug / CPython | Less startup |
+|----------------------|------------:|---------------:|---------------:|-------------:|
+| startup              |    3.407 ms |      19.726 ms |          0.17x |            - |
+| function-call        |    5.165 ms |      27.097 ms |          0.19x |            - |
+| typed-n-body         |    4.188 ms |      22.424 ms |          0.19x |            - |
+| typed-spectral-norm  |    4.277 ms |      20.546 ms |          0.21x |            - |
+| binary-trees         |    8.109 ms |      29.959 ms |          0.27x |        0.46x |
+| fannkuch-redux       |   24.220 ms |      31.797 ms |          0.76x |        1.72x |
+| shared-append        |   57.077 ms |      53.345 ms |          1.07x |        1.60x |
+| higher-order         |   15.672 ms |      28.141 ms |          0.56x |        1.46x |
+| closure-accumulate   |   21.718 ms |      36.563 ms |          0.59x |        1.09x |
+| fib                  |    9.095 ms |      54.923 ms |          0.17x |        0.16x |
+| defer-errors         |   27.286 ms |      36.434 ms |          0.75x |        1.43x |
+| word-frequency       |   13.170 ms |      32.160 ms |          0.41x |        0.79x |
+| string-building      |    6.902 ms |      24.706 ms |          0.28x |        0.70x |
+| expression-evaluator |   56.355 ms |      82.932 ms |          0.68x |        0.84x |
+| graph-search         |    9.194 ms |      23.270 ms |          0.40x |        1.63x |
+| text-wrap            |   24.587 ms |      36.514 ms |          0.67x |        1.26x |
+| polymorphic-record   |  231.993 ms |     178.206 ms |          1.30x |        1.44x |
+
+| Workload (no CPython twin) | Slug median |
+|----------------------------|------------:|
+| invaders-game              |  230.987 ms |
+| crawl-game                 |  318.032 ms |
+| crawl-ticks                |  337.129 ms |
+| crawl-history              | 1129.045 ms |
+| crawl-pages                |  509.884 ms |
+| crawl-crowd                |  885.756 ms |
+| http-server                |  281.316 ms |
+| tiny-interpreter           |  458.297 ms |
+| stack-machine              |  101.863 ms |
+| queens-knapsack            |   13.608 ms |
+| regex-scan                 |  164.307 ms |
+
+`expression-evaluator`, `text-wrap`, `polymorphic-record`, `crawl-pages`, `stack-machine`, `queens-knapsack`, and `regex-scan` are hold-outs.
+
+## Values — 2026-12-21
 
 The source benchmarks as of `e398084a`, which has the compiled-code parameter
 re-check fixes and the compile-time binding of a builtin's named arguments.

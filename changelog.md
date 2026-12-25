@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.1 (2026-12-25)
+
 - Compiling a program that imports a large typed module is faster: importing
   the Crawl clutch takes about 6% less time.
 - A run-time check of a `list`, `map` or record type is faster: it stops at the
