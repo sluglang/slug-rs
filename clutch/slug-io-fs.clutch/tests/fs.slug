@@ -191,6 +191,15 @@ val directoriesListMakeAndRemove = fn() {
 }
 
 @test
+val removeAllRemovesAFile = fn() {
+    inDirectory(fn(root) {
+        fs.close(fs.openWrite(root + "/file"))
+        fs.removeAll(root + "/file")
+        assertEqual(fs.list(root), [])
+    })
+}
+
+@test
 val renameReplacesAtomically = fn() {
     inDirectory(fn(root) {
         val write = fn(path:str, text:str) {

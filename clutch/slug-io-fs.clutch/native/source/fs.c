@@ -1248,6 +1248,13 @@ static void run_remove_all(job *work) {
     if (errno == ENOENT) { reply_status(work, SLUG_FS_OK); return; }
     { reply_system(work, errno); return; }
   }
+  /* A file or a link is removed as it is: macOS's nftw walks only a
+   * directory. */
+  if (!S_ISDIR(info.st_mode)) {
+    if (remove(work->path) != 0 && errno != ENOENT) { reply_system(work, errno); return; }
+    reply_status(work, SLUG_FS_OK);
+    return;
+  }
   remove_failure = 0;
   if (nftw(work->path, remove_walked, 16, FTW_DEPTH | FTW_PHYS) != 0) {
     { reply_system(work, remove_failure != 0 ? remove_failure : errno); return; }

@@ -6,6 +6,10 @@
   `readAt(file, offset, maxBytes)`, `writeAt(file, offset, content)`, and
   `size(file)`. They leave the position of `read`, `readLine`, and `write`
   alone.
+- **`slug.io.fs.removeAll` deleted what a symbolic link pointed at** on macOS:
+  given a link to a directory, it removed everything in the directory. It now
+  removes only the link, as documented. It also removes a plain file there,
+  which failed with `not_directory`.
 
 ## 0.11.1 (2026-12-25)
 

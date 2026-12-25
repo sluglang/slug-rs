@@ -492,3 +492,36 @@ println((fs.stat("ROOT/file") ?? {}).kind)
         "native.io unsupported\nfile\n"
     );
 }
+
+// Here rather than in the clutch's suite: Slug cannot make a link.
+#[cfg(unix)]
+#[test]
+fn remove_all_removes_a_link_and_leaves_what_it_points_at() {
+    let root = std::env::temp_dir().join(format!("slug-cli-remove-link-{}", std::process::id()));
+    let target = root.join("target");
+    let link = root.join("link");
+    let program = root.join("program.slug");
+    fs::create_dir_all(target.join("sub")).expect("create link target");
+    fs::write(target.join("sub/kept"), "kept").expect("write link target's file");
+    std::os::unix::fs::symlink(&target, &link).expect("link to the target");
+    fs::write(
+        &program,
+        format!(
+            "val fs = import(\"slug.io.fs\")\nfs.removeAll(\"{}\")\n",
+            slug_path(&link)
+        ),
+    )
+    .expect("write removing source");
+    let output = slug().arg(&program).output().expect("run removing source");
+    let link_remains = fs::symlink_metadata(&link).is_ok();
+    let kept = fs::read_to_string(target.join("sub/kept"));
+    fs::remove_dir_all(root).expect("remove link fixture root");
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!link_remains);
+    assert_eq!(kept.expect("the target's file remains"), "kept");
+}
