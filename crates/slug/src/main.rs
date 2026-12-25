@@ -6,6 +6,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use slug::commands::Command;
 use slug::{
     DesktopLoader, ProgramLayout, build_default_host_vm, capability_report_json,
     default_library_root,
@@ -353,6 +354,20 @@ fn main() -> ExitCode {
     {
         return slug::run_server();
     }
+    // Before any option or setting is read: these words are half typed.
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "__complete")
+    {
+        let words = env::args_os()
+            .skip(2)
+            .map(|word| word.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        for line in slug::completion::complete(&words) {
+            println!("{line}");
+        }
+        return ExitCode::SUCCESS;
+    }
     let mut args = env::args();
     let executable = args.next().unwrap_or_else(|| "slug".into());
     let mut remaining = args.collect::<Vec<_>>().into_iter().peekable();
@@ -384,53 +399,26 @@ fn main() -> ExitCode {
     if run {
         return run_command(&mut remaining, json, allow_unexported);
     }
-    match remaining.next().as_deref() {
+    let word = remaining.next();
+    if let Some(command) = word.as_deref().and_then(Command::named) {
+        return match command {
+            Command::Compile => compile_command(&mut remaining, json),
+            Command::Pack => pack_command(&mut remaining, json),
+            Command::Stage => stage_command(&remaining.collect::<Vec<_>>(), json),
+            Command::Init | Command::Add | Command::Remove | Command::Deps | Command::Repo => {
+                dependency_command(command.name(), &remaining.collect::<Vec<_>>(), json)
+            }
+            Command::Profile => profile_command(&mut remaining, json, allow_unexported),
+            Command::Report => report_command(&mut remaining, json),
+            Command::Completions => completions_command(&mut remaining, json),
+        };
+    }
+    match word.as_deref() {
         Some("--version" | "-V") => {
             println!("slug-vm {}{}", env!("CARGO_PKG_VERSION"), build_details());
             ExitCode::SUCCESS
         }
         Some("--help" | "-h") | None => print_usage(&executable),
-        Some("compile") => compile_command(&mut remaining, json),
-        Some("pack") if !slug::deps::forks().is_empty() => {
-            eprint_startup_error(
-                "usage",
-                "pack",
-                "pack does not take --fork: an archive must depend on pinned hashes".into(),
-                json,
-            );
-            ExitCode::from(1)
-        }
-        Some("pack") => {
-            let (Some(directory), output, None) =
-                (remaining.next(), remaining.next(), remaining.next())
-            else {
-                eprint_startup_error(
-                    "usage",
-                    "pack",
-                    "pack requires a clutch directory and accepts an output directory".into(),
-                    json,
-                );
-                return ExitCode::from(1);
-            };
-            pack(&directory, output.as_deref(), json)
-        }
-        Some("stage") => stage_command(&remaining.collect::<Vec<_>>(), json),
-        Some(command @ ("init" | "add" | "remove" | "deps" | "repo")) => {
-            dependency_command(command, &remaining.collect::<Vec<_>>(), json)
-        }
-        Some("profile") => profile_command(&mut remaining, json, allow_unexported),
-        Some("report") => {
-            let (Some(path), None) = (remaining.next(), remaining.next()) else {
-                eprint_startup_error(
-                    "usage",
-                    "report",
-                    "report requires exactly one .slug or .cslug path".into(),
-                    json,
-                );
-                return ExitCode::from(1);
-            };
-            report(&path, json)
-        }
         Some(url) if url.contains("://") => {
             eprint_startup_error(
                 "usage",
@@ -444,6 +432,56 @@ fn main() -> ExitCode {
     }
 }
 
+/// `slug pack directory [output-directory]`.
+fn pack_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> ExitCode {
+    let fail = |message: &str| {
+        eprint_startup_error("usage", "pack", message.into(), json);
+        ExitCode::from(1)
+    };
+    if !slug::deps::forks().is_empty() {
+        return fail("pack does not take --fork: an archive must depend on pinned hashes");
+    }
+    let (Some(directory), output, None) = (remaining.next(), remaining.next(), remaining.next())
+    else {
+        return fail("pack requires a clutch directory and accepts an output directory");
+    };
+    pack(&directory, output.as_deref(), json)
+}
+
+/// `slug report path`.
+fn report_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> ExitCode {
+    let (Some(path), None) = (remaining.next(), remaining.next()) else {
+        eprint_startup_error(
+            "usage",
+            "report",
+            "report requires exactly one .slug or .cslug path".into(),
+            json,
+        );
+        return ExitCode::from(1);
+    };
+    report(&path, json)
+}
+
+/// `slug completions shell`: prints the script that completes `slug` there.
+fn completions_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> ExitCode {
+    let shell = (remaining.next(), remaining.next());
+    let script = match &shell {
+        (Some(shell), None) => slug::completion::script(shell),
+        _ => None,
+    };
+    let Some(script) = script else {
+        eprint_startup_error(
+            "usage",
+            "completions",
+            "usage: completions zsh|bash|fish".into(),
+            json,
+        );
+        return ExitCode::from(1);
+    };
+    print!("{script}");
+    ExitCode::SUCCESS
+}
+
 /// `slug --watch target [arguments...]`: runs the target as `slug` or `slug
 /// run` would, without the `--watch` options, and restarts it when its
 /// sources change.
@@ -455,21 +493,7 @@ fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool)
     let Some(target) = target else {
         return fail("--watch requires a target".into());
     };
-    if !run
-        && matches!(
-            target,
-            "compile"
-                | "pack"
-                | "stage"
-                | "init"
-                | "add"
-                | "remove"
-                | "deps"
-                | "repo"
-                | "report"
-                | "profile"
-        )
-    {
+    if !run && Command::named(target).is_some() {
         return fail(format!(
             "--watch runs a program, and `{target}` is a command"
         ));
@@ -725,8 +749,14 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} [--diagnostic-format=json] stage app.clutch...\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} add name|archive name|archive...\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n  {executable} profile [-o file.pprof] [--period-us n] program [arguments...]\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]",
         env!("CARGO_PKG_VERSION"),
+    );
+    for line in Command::ALL.into_iter().flat_map(Command::usage) {
+        println!("  {executable} {line}");
+    }
+    println!(
+        "\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution."
     );
     ExitCode::SUCCESS
 }

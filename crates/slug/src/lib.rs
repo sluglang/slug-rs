@@ -3,6 +3,8 @@
 //! CLI parsing, environment and configuration policy, entry lookup, builtin
 //! registration, and VM/frontend assembly belong here.
 
+pub mod commands;
+pub mod completion;
 mod configuration;
 mod conformance;
 pub mod deps;
