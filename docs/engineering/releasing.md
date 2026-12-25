@@ -2,7 +2,8 @@
 
 Releases publish the Slug CLI as one archive per platform, and the standard
 clutches as clutch archives with a catalogue pinning them, all built by
-`.github/workflows/release.yml`.
+`.github/workflows/release.yml`. Publishing a release then pushes its container
+image to `ghcr.io/sluglang/slug`, through `.github/workflows/image.yml`.
 
 ## What a release contains
 
@@ -78,6 +79,20 @@ clears it).
    only once the release is published. Then check one from a new project:
    `slug init` and `slug add slug-core` with the released `slug`, and an empty
    `SLUG_ROOT`.
+5. Check that the container image went out. Publishing starts the `Image`
+   workflow, which pushes `ghcr.io/sluglang/slug:<version>`, and `:latest` for
+   the latest release, only if both architectures pass `docker/smoke.sh`:
+
+   ```sh
+   gh run list --workflow image.yml --limit 1
+   ```
+
+   If it failed, fix the cause on `master`, then build from the published
+   release:
+
+   ```sh
+   gh workflow run image.yml -f version=<version>
+   ```
 
 ## Removing deprecated code
 

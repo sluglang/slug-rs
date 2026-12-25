@@ -18,26 +18,47 @@ chmod 755 "$scratch"
 
 docker run --rm "$image" --version | grep -F "slug-vm $version "
 
-# A script outside any project fetches what it imports, native parts included.
+# A server written here, so that the check depends on nothing but the release
+# and its catalogue. A script outside any project fetches what it imports,
+# native parts included.
 cat >"$scratch/probe.slug" <<'SLUG'
-val db = import("slug.db.sqlite")
-val tcp = import("slug.net.tcp")
+val sqlite = import("slug.db.sqlite")
 val random = import("slug.random.secure")
-val main = fn() { println("natives loaded") }
+val tcp = import("slug.net.tcp")
+val http = import("slug.net.http")
+val signal = import("slug.os.signal")
+
+val main = fn() {
+    val db = sqlite.open("probe.db")
+    sqlite.exec(db, "CREATE TABLE started (token TEXT)")
+    sqlite.exec(db, "INSERT INTO started VALUES ('yes')")
+    random.bytes(16)
+    val listener = tcp.listen("0.0.0.0", 8080)
+    val stop = signal.notify(["int", "term"])
+    spawn { select { recv stop }; tcp.close(listener) }
+    nursery {
+        http.serve(listener, fn(request) {
+            val rows = sqlite.query(db, "SELECT token FROM started") as list<{token: str}>
+            match rows {
+                [row] => "served ${row.token}"
+                _ => "no row"
+            }
+        })
+    }
+    sqlite.close(db)
+    println("Saved.")
+}
 SLUG
 chmod 644 "$scratch/probe.slug"
-docker run --rm -v "$scratch:/probe:ro" "$image" run /probe/probe.slug | grep -x "natives loaded"
 
-# Crawl, served as the documentation shows, but pinned to one release, so that
-# rebuilding an older image does not run a Crawl that needs a newer Slug.
-crawl=https://github.com/sluglang/crawl/releases/download/v0.1.0/crawl-0.1.0.clutch
-crawl_sha256=ae45d468acbbd03f40af081ceea0278428e20db1225b3f7bd8114b1f4bcb7807
-docker run -d --name "$name" -p 127.0.0.1:8080:8080 "$image" \
-  run "$crawl#sha256=$crawl_sha256" --host=0.0.0.0 --size=4 --history=2
+# Served as the documentation shows, on a published port, and writing in the
+# working directory the image gives a program.
+docker run -d --name "$name" -p 127.0.0.1:8080:8080 -v "$scratch:/probe:ro" "$image" \
+  run /probe/probe.slug
 
 served=
 for _ in $(seq 60); do
-  if curl --fail --silent --max-time 5 http://127.0.0.1:8080/ >/dev/null; then
+  if [ "$(curl --silent --max-time 5 http://127.0.0.1:8080/)" = "served yes" ]; then
     served=yes
     break
   fi
