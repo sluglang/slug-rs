@@ -365,6 +365,35 @@ fn a_blocked_program_runs_the_defers_of_its_forks() {
 
 /// The outer fork has nothing deferred, and still passes the inner one's host
 /// calls on to the program.
+/// Cancelled while running rather than waiting, a fork runs what it deferred
+/// on the way, and a failure there is reported all the same.
+#[test]
+fn a_failed_cleanup_in_a_busy_fork_is_reported() {
+    let (success, stdout, stderr) = run(
+        "cancel-busy-fork-cleanup",
+        "val [started, ready] = chan<num>(1)\n\
+         val spin = fn(n:num):num { if (n > 0) { recur(n + 1) } else { 0 } }\n\
+         val work = fn() {\n\
+           defer { throw \"busy broke\" }\n\
+           send(started, 1)\n\
+           spin(1)\n\
+         }\n\
+         val main = fn() {\n\
+           val attempt = fn() {\n\
+             defer onerror(e) { println(e) }\n\
+             nursery fn() {\n\
+               fork { work() }\n\
+               spawn { recv(ready); throw \"boom\" }\n\
+             }\n\
+           }\n\
+           attempt()\n\
+         }\n",
+    );
+    assert!(success, "{stderr}");
+    assert_eq!(stdout, "boom\n");
+    assert!(stderr.contains("busy broke"), "{stderr}");
+}
+
 #[test]
 fn a_failed_cleanup_in_a_fork_inside_a_fork_is_reported() {
     let (success, stdout, stderr) = run(

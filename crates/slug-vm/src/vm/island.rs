@@ -908,6 +908,13 @@ impl Vm {
                 // cancellation, which wakes this thread, ends the wait.
                 super::ExecutionOutcome::Settled(result) => loop {
                     if control.cancelled() {
+                        // Cancelled while running, it ran what it deferred
+                        // within `execute`: nothing else reports a failure
+                        // there, as `release_island` does for one that waited.
+                        if self.unwinding.is_some() {
+                            let cancellation = self.cancelled_error();
+                            self.warn_failed_cleanup(result, &cancellation);
+                        }
                         return None;
                     }
                     if let Some(settled) = self.settle_tasks_available(&result) {
@@ -1191,7 +1198,11 @@ impl VmHost for ForkHost {
     }
 
     fn warn(&self, message: String) {
-        self.remote.tell(move |host| host.warn(message));
+        // Not `tell`, which skips a cancelled fork's requests: a fork passing
+        // on a warning from one inside it may itself be cancelled by then,
+        // and nothing else would ever report what the warning says.
+        let host = self.remote.host.clone();
+        self.remote.parent.request(move || host.warn(message));
     }
 
     /// The spawner's host outlives its forks and shuts down with it.

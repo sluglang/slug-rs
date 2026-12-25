@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A warning from a fork inside a cancelled fork, such as that a deferred block
+  failed, is no longer lost.
+
 - Native clutch libraries built from C are now optimised: they were compiled
   with no `-O` flag. BIP-340 verification in `slug-crypto` is about 25 times
   faster, and SHA-256 and HMAC about 4 times.
