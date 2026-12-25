@@ -100,6 +100,10 @@ or exit status 137. Clear the flag on the unpacked directory:
 xattr -dr com.apple.quarantine slug-<version>-macos-aarch64
 ```
 
+For Tab completion, add the line for your shell, such as
+`eval "$(slug completions zsh)"` for zsh; see
+[shell completion](docs/reference/cli.md#shell-completion).
+
 `slug init app` starts a project: it pins `slug-core`, and copies in the
 language documentation and instructions for coding agents.
 The [developer commands](docs/reference/cli.md) cover running, testing,

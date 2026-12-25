@@ -38,6 +38,8 @@ mod catalogue;
 mod clutch_programs;
 #[path = "cli/collections.rs"]
 mod collections;
+#[path = "cli/completion.rs"]
+mod completion;
 #[cfg(feature = "concurrency")]
 #[path = "cli/concurrency.rs"]
 mod concurrency;

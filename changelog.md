@@ -36,6 +36,8 @@
 - `[native.rust]` with `crate = "native/rs"` has a clutch's Rust crate built
   and linked with no script. `slug-crypto` and `slug-archive-zip` use it. An
   earlier `slug` refuses a manifest or archive that has the table.
+- `slug completions zsh|bash|fish` prints a script that completes commands,
+  program names, catalogue names and dependency labels on Tab.
 
 ## 0.11.1 (2026-12-25)
 

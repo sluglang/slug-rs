@@ -176,6 +176,21 @@ slug repo purge --all|hash...  remove archives and their cached libraries
 The store is shared by every project. Purged archives are fetched again when
 needed.
 
+## Shell completion
+
+Add the line for your shell to its startup file:
+
+```sh
+eval "$(slug completions zsh)"       # in ~/.zshrc
+eval "$(slug completions bash)"      # in ~/.bashrc
+slug completions fish | source       # in ~/.config/fish/config.fish
+```
+
+Tab then completes commands, their arguments, the programs of a clutch or
+project after `:`, catalogue names for `add`, and dependency labels for
+`remove`. Completing reads manifests and the catalogue; it never runs a
+program or fetches anything.
+
 ## Staging native code
 
 ```sh
