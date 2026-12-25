@@ -70,6 +70,8 @@ pub fn build_dynamic(
     let mut command = Command::new(c_compiler());
     command
         .args(SHIM_C_FLAGS)
+        // Without it the compiler optimises nothing.
+        .arg("-O2")
         .arg(format!("-D{DYNAMIC_DEFINE}"))
         .arg("-I")
         .arg(clutch_root)
