@@ -27,12 +27,8 @@ sources = ["native/source/hash.c", "native/source/schnorr.c", "native/source/arg
 "linux-x86_64" = "native/linux-x86_64/libslug_crypto.so"
 "windows-x86_64" = "native/windows-x86_64/slug_crypto.dll"
 
-[native.link_args]
-"macos-aarch64" = ["native/macos-aarch64/libslug_argon2_rs.a"]
-"macos-x86_64" = ["native/macos-x86_64/libslug_argon2_rs.a"]
-"linux-aarch64" = ["native/linux-aarch64/libslug_argon2_rs.a", "-lpthread", "-ldl"]
-"linux-x86_64" = ["native/linux-x86_64/libslug_argon2_rs.a", "-lpthread", "-ldl"]
-"windows-x86_64" = ["native/windows-x86_64/slug_argon2_rs.lib", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lkernel32", "-ldbghelp"]
+[native.rust]
+crate = "native/argon2-rs"
 
 [native.resources."slug.crypto.hash".Sha256]
 type = "slug_hash_sha256"

@@ -22,6 +22,139 @@ pub fn c_compiler() -> String {
     env::var("CC").unwrap_or_else(|_| if cfg!(windows) { "clang" } else { "cc" }.into())
 }
 
+/// Stages the clutch directory at `clutch_root` for `platform`, which is the
+/// host's: runs its `native/stage-prerequisites.sh`, if it has one, and builds
+/// the dynamic library its manifest names. Returns the library's path.
+///
+/// This runs what the directory holds, so call it only on one the user named.
+///
+/// # Errors
+///
+/// Returns a checked error when the manifest cannot be read, the script fails,
+/// or [`build_dynamic`] does.
+pub fn stage(clutch_root: &Path, platform: &str) -> Result<PathBuf, ManifestError> {
+    // Not `canonicalize`: its `\\?\` paths on Windows are not ones every tool
+    // here takes.
+    let root = std::path::absolute(clutch_root).map_err(|error| {
+        ManifestError::new("clutch", format!("{}: {error}", clutch_root.display()))
+    })?;
+    let file = root.join("clutch.toml");
+    let source = fs::read_to_string(&file).map_err(|error| {
+        ManifestError::new(
+            "manifest",
+            format!("cannot read {}: {error}", file.display()),
+        )
+    })?;
+    let manifest = NativeManifest::from_clutch_source(&source)?;
+    // The provider prefixes the shim's symbols: `slug-io-fs` is `slug_io_fs`.
+    let name = source
+        .parse::<toml::Table>()
+        .ok()
+        .and_then(|table| Some(table.get("name")?.as_str()?.to_owned()))
+        .or_else(|| Some(root.file_stem()?.to_str()?.to_owned()))
+        .ok_or_else(|| ManifestError::new("manifest", "the clutch has no name"))?;
+    let provider = name.replace(['.', '-'], "_");
+    let script = "native/stage-prerequisites.sh";
+    if root.join(script).is_file() {
+        run(
+            Command::new("sh")
+                .arg(script)
+                .arg(platform)
+                .current_dir(&root),
+            script,
+        )?;
+    }
+    build_dynamic(&root, &manifest, &provider, platform)
+}
+
+/// Runs `command`, whose output goes where this process's does.
+fn run(command: &mut Command, what: &str) -> Result<(), ManifestError> {
+    let status = command.status().map_err(|error| {
+        ManifestError::new(
+            what,
+            format!(
+                "cannot start {}: {error}",
+                command.get_program().to_string_lossy()
+            ),
+        )
+    })?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(ManifestError::new(what, format!("failed: {status}")))
+    }
+}
+
+/// Builds the Rust crate in `directory` of the clutch and returns its static
+/// library, built for the host, as its own lockfile has it.
+fn build_crate(
+    clutch_root: &Path,
+    directory: &str,
+    platform: &str,
+) -> Result<PathBuf, ManifestError> {
+    let at = "native.rust.crate";
+    let root = clutch_root.join(contained(directory, at)?);
+    let file = root.join("Cargo.toml");
+    let table = fs::read_to_string(&file)
+        .map_err(|error| format!("cannot read {}: {error}", file.display()))
+        .and_then(|source| {
+            source
+                .parse::<toml::Table>()
+                .map_err(|error| format!("{}: {error}", file.display()))
+        })
+        .map_err(|message| ManifestError::new(at, message))?;
+    let named = |section: &str| table.get(section)?.get("name")?.as_str();
+    let name = named("lib")
+        .map(str::to_owned)
+        .or_else(|| Some(named("package")?.replace('-', "_")))
+        .ok_or_else(|| ManifestError::new(at, "Cargo.toml names no package"))?;
+    let target = root.join("target");
+    // From the crate's directory, so that its own toolchain file applies.
+    run(
+        Command::new("cargo")
+            .args(["build", "--quiet", "--release", "--locked", "--target-dir"])
+            .arg(&target)
+            .current_dir(&root),
+        at,
+    )?;
+    let built = target
+        .join("release")
+        .join(if platform.starts_with("windows-") {
+            format!("{name}.lib")
+        } else {
+            format!("lib{name}.a")
+        });
+    if built.is_file() {
+        Ok(built)
+    } else {
+        Err(ManifestError::new(
+            at,
+            format!(
+                "cargo built no {}; `crate-type` must include \"staticlib\"",
+                built.display()
+            ),
+        ))
+    }
+}
+
+/// The system libraries Rust's standard library needs beside a static library.
+fn rust_system_libraries(platform: &str) -> &'static [&'static str] {
+    if platform.starts_with("windows-") {
+        &[
+            "-lws2_32",
+            "-luserenv",
+            "-lntdll",
+            "-lbcrypt",
+            "-lkernel32",
+            "-ldbghelp",
+        ]
+    } else if platform.starts_with("linux-") {
+        &["-lpthread", "-ldl"]
+    } else {
+        &[]
+    }
+}
+
 /// Generates the shim for `manifest` and compiles it, with the manifest's
 /// sources and link libraries, into the dynamic library the manifest names
 /// for `platform`. On Linux it also links libm, so that every platform offers
@@ -83,12 +216,18 @@ pub fn build_dynamic(
     for library in &manifest.link {
         command.arg(format!("-l{library}"));
     }
+    if let Some(directory) = &manifest.rust {
+        command.arg(build_crate(clutch_root, directory, platform)?);
+    }
     for argument in manifest.link_args.get(platform).into_iter().flatten() {
         if argument.starts_with('-') {
             command.arg(argument);
         } else {
             command.arg(clutch_root.join(contained(argument, "native.link_args")?));
         }
+    }
+    if manifest.rust.is_some() {
+        command.args(rust_system_libraries(platform));
     }
     // The C math functions are part of the C library everywhere except Linux,
     // where they live in a separate libm.
@@ -140,7 +279,7 @@ fn link_flags(platform: &str) -> Vec<String> {
     flags
 }
 
-fn contained<'a>(path: &'a str, location: &str) -> Result<&'a Path, ManifestError> {
+pub(crate) fn contained<'a>(path: &'a str, location: &str) -> Result<&'a Path, ManifestError> {
     let relative = Path::new(path);
     if relative.as_os_str().is_empty()
         || relative

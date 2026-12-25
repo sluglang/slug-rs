@@ -78,6 +78,7 @@ slug add <archive> [label]  # pin an archive by path or URL
 slug deps tree              # what the project depends on
 slug deps fetch             # fetch it all, for offline runs
 slug remove <label>
+slug stage <dir>.clutch      # build a local clutch's native library
 ```
 
 `project.toml` pins each dependency by hash:

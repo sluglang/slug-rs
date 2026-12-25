@@ -604,3 +604,19 @@ open = { symbol = "db_open", signature = "(cstr path, out handle<Database> datab
         );
     }
 }
+
+#[test]
+fn reads_the_rust_crate_and_refuses_a_bad_one() {
+    let manifest = |rust: &str| format!("[native]\nprofile = \"core\"\n[native.rust]\n{rust}");
+    let parsed = NativeManifest::from_clutch_source(&manifest("crate = \"native/rs\"\n"))
+        .expect("valid manifest");
+    assert_eq!(parsed.rust.as_deref(), Some("native/rs"));
+    for (rust, location) in [
+        ("crate = \"../rs\"\n", "native.rust.crate"),
+        ("", "native.rust"),
+        ("crate = \"rs\"\nfeatures = []\n", "native.rust"),
+    ] {
+        let error = NativeManifest::from_clutch_source(&manifest(rust)).expect_err(rust);
+        assert!(error.location.starts_with(location), "{rust}: {error}");
+    }
+}

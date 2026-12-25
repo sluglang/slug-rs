@@ -73,6 +73,8 @@ mod profile;
 mod records_and_structs;
 #[path = "cli/report.rs"]
 mod report;
+#[path = "cli/stage.rs"]
+mod stage;
 #[path = "cli/stdin.rs"]
 mod stdin;
 #[path = "cli/type_aliases.rs"]

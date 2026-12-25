@@ -14,7 +14,7 @@
 # Development-native clutch staging outputs
 /clutch/*/native/macos-*/
 /clutch/*/native/linux-*/
-/clutch/slug-crypto.clutch/native/argon2-rs/target/
+/clutch/*/native/*/target/
 
 # Host-specific benchmark evidence; scripts recreate these files locally.
 /docs/planning/local/
@@ -28,4 +28,3 @@
 # The theme the site fetches, kept by SSG.
 /website/.ssg/
 /scripts/regex-corpus/target/
-/clutch/slug-archive-zip.clutch/native/codec-rs/target/

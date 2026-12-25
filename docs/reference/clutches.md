@@ -148,6 +148,28 @@ vendored static library. `slug.arcade` uses it for its vendored raylib:
 "macos-aarch64" = ["native/macos-aarch64/libraylib.a", "-Wl,-framework,Cocoa"]
 ```
 
+### Staging a clutch
+
+```text
+slug stage path/to/app.clutch...
+```
+
+builds each named clutch directory's native library for this platform, at the
+path `[native.libraries]` gives it:
+
+1. `native/stage-prerequisites.sh`, when there is one, runs with `sh` from the
+   clutch root, the platform as its argument. It is for what has to be built
+   first and is not a Rust crate, such as a vendored C library.
+2. The crate `[native.rust]` names is built, which needs `cargo`.
+3. The shim and the clutch's C sources are compiled and linked with `$CC`, or
+   else `cc`, or `clang` on Windows.
+
+Staging runs what the directory holds, so it happens only to one you name:
+nothing that fetches, loads, or packs a clutch stages it. An archive holds the
+libraries its clutch directory had when [packed](#packing-a-clutch), one for
+each platform its manifest lists, so build the others on those platforms and
+gather them before packing.
+
 ### Rust code in a clutch
 
 A clutch writes its native code in Rust as a static library with a C
@@ -186,17 +208,22 @@ practical:
   not shipped. An unexpectedly large one is usually a table or an export:
   `size -m` and `nm -gU` show which on macOS.
 
-`native/stage-prerequisites.sh` runs `cargo build --release --locked` and
-copies the library to `native/<platform>/`, named `lib<name>.a`, or
-`<name>.lib` on Windows. `native.link_args` names it for each platform, with
-`-lpthread -ldl` on Linux and the system libraries Rust's standard library
-needs on Windows.
+The manifest names the crate, and `[native.libraries]` the library to make:
 
-A new crate is also added to:
+```toml
+[native.rust]
+crate = "native/codec-rs"
+```
 
-- `.gitignore`, for its `target/`.
-- `make deny`, `.github/workflows/deny.yml`, the comment in `deny.toml`, and
-  `.github/dependabot.yml`.
+[Staging](#staging-a-clutch) builds the crate with its own lockfile, links the
+static library, and adds the system libraries Rust's standard library needs,
+so `native.link_args` names none of this. A clutch has one such crate. Commit
+`Cargo.lock`, which `cargo deny` reads for security advisories.
+
+A new crate in this repository is also added to:
+
+- `.github/dependabot.yml`. `make deny` and CI find it from the manifest, and
+  fail if Dependabot does not.
 - The Windows clutch lists in `.github/workflows/release.yml`.
 - A `make` target that CI runs, for its `cargo test` if it has tests.
 

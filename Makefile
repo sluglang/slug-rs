@@ -174,8 +174,9 @@ docs-check:
 deny:
 	cargo deny check advisories sources
 	cargo deny --manifest-path firmware/slug-esp32-s3/Cargo.toml check advisories sources
-	cargo deny --manifest-path clutch/slug-crypto.clutch/native/argon2-rs/Cargo.toml check advisories sources
-	cargo deny --manifest-path clutch/slug-archive-zip.clutch/native/codec-rs/Cargo.toml check advisories sources
+	manifests=$$(python3 -I scripts/rust-clutch-crates.py) && for manifest in $$manifests; do \
+		cargo deny --manifest-path $$manifest check advisories sources || exit 1; \
+	done
 
 # CI runs the two halves as parallel jobs: what Cargo builds and tests, and
 # the whole Slug programs run on the checked binary.

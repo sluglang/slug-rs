@@ -1,5 +1,5 @@
 # Deflate and CRC-32 for `slug.archive.zip`, built into a static library by
-# `native/stage-prerequisites.sh` and linked into the clutch's C shim. It is
+# `slug stage`, as `[native.rust]` asks, and linked into the clutch's C shim. It is
 # not a member of the repository's workspace: its dependencies, and so its
 # lockfile, belong to this clutch alone, and `cargo deny` reads the lockfile
 # beside this file.

@@ -10,12 +10,18 @@ on:
     paths:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
+      - "clutch/*/clutch.toml"
+      - scripts/rust-clutch-crates.py
+      - .github/dependabot.yml
       - deny.toml
       - .github/workflows/deny.yml
   pull_request:
     paths:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
+      - "clutch/*/clutch.toml"
+      - scripts/rust-clutch-crates.py
+      - .github/dependabot.yml
       - deny.toml
       - .github/workflows/deny.yml
   schedule:
@@ -30,12 +36,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The clutches' crates come from their manifests, so none is left out.
+  lockfiles:
+    runs-on: ubuntu-latest
+    outputs:
+      manifests: ${{ steps.list.outputs.manifests }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - id: list
+        run: |
+          manifests=$(python3 -I scripts/rust-clutch-crates.py --json Cargo.toml firmware/slug-esp32-s3/Cargo.toml)
+          echo "manifests=$manifests" >> "$GITHUB_OUTPUT"
+
   deny:
+    needs: lockfiles
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        manifest: [Cargo.toml, firmware/slug-esp32-s3/Cargo.toml, clutch/slug-crypto.clutch/native/argon2-rs/Cargo.toml, clutch/slug-archive-zip.clutch/native/codec-rs/Cargo.toml]
+        manifest: ${{ fromJSON(needs.lockfiles.outputs.manifests) }}
     steps:
       # Pinned by commit: a tag can be moved.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

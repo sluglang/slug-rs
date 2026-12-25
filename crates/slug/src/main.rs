@@ -414,6 +414,7 @@ fn main() -> ExitCode {
             };
             pack(&directory, output.as_deref(), json)
         }
+        Some("stage") => stage_command(&remaining.collect::<Vec<_>>(), json),
         Some(command @ ("init" | "add" | "remove" | "deps" | "repo")) => {
             dependency_command(command, &remaining.collect::<Vec<_>>(), json)
         }
@@ -457,7 +458,16 @@ fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool)
     if !run
         && matches!(
             target,
-            "compile" | "pack" | "init" | "add" | "remove" | "deps" | "repo" | "report" | "profile"
+            "compile"
+                | "pack"
+                | "stage"
+                | "init"
+                | "add"
+                | "remove"
+                | "deps"
+                | "repo"
+                | "report"
+                | "profile"
         )
     {
         return fail(format!(
@@ -628,6 +638,36 @@ fn compile_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> 
     compile(&source_path, &output_path, json)
 }
 
+/// `slug stage app.clutch...`: builds each named clutch directory's native
+/// library for this platform.
+fn stage_command(directories: &[String], json: bool) -> ExitCode {
+    let fail = |kind, message: String| {
+        eprint_startup_error(kind, "stage", message, json);
+        ExitCode::from(1)
+    };
+    if directories.is_empty() {
+        return fail(
+            "usage",
+            "stage requires one or more clutch directories".into(),
+        );
+    }
+    let platform = match slug_desktop_loader::clutch::current_platform() {
+        Ok(platform) => platform,
+        Err(message) => return fail("artifact", message),
+    };
+    for directory in directories {
+        let path = Path::new(directory);
+        if !directory.trim_end_matches(['/', '\\']).ends_with(".clutch") || !path.is_dir() {
+            return fail("usage", format!("{directory} is not a clutch directory"));
+        }
+        match slug_native_manifest::stage(path, platform) {
+            Ok(library) => println!("staged {}", library.display()),
+            Err(error) => return fail("artifact", format!("{directory}: {error}")),
+        }
+    }
+    ExitCode::SUCCESS
+}
+
 /// Runs `init`, `add`, `remove`, `deps`, or `repo`, and prints what it returns.
 fn dependency_command(command: &str, arguments: &[String], json: bool) -> ExitCode {
     let arguments = arguments.iter().map(String::as_str).collect::<Vec<_>>();
@@ -685,7 +725,7 @@ fn print_usage(executable: &str) -> ExitCode {
         "slim build"
     };
     println!(
-        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} add name|archive name|archive...\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n  {executable} profile [-o file.pprof] [--period-us n] program [arguments...]\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
+        "slug-vm {} ({build})\n\nUsage:\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.slug [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] app.clutch[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] project-directory[:program] [arguments...]\n  {executable} [--diagnostic-format=json] [--allow-unexported] program.cslug [arguments...]\n  {executable} run [options] any-of-the-above [arguments...]\n  {executable} [run] --watch [options] any-of-the-above [arguments...]\n  {executable} run [options] https://host/app.clutch[:program][#sha256=hash] [arguments...]\n  {executable} [--diagnostic-format=json] pack app.clutch|project [output-directory]\n  {executable} [--diagnostic-format=json] stage app.clutch...\n  {executable} init [directory] | --sync\n  {executable} add name|archive [label]\n  {executable} add name|archive name|archive...\n  {executable} remove label\n  {executable} deps tree | fetch [--all-platforms]\n  {executable} repo install archive | list | find name | purge --all|hash...\n  {executable} [--diagnostic-format=json] compile program.slug output.cslug\n  {executable} [--diagnostic-format=json] report program.slug|program.cslug\n  {executable} profile [-o file.pprof] [--period-us n] program [arguments...]\n\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution.",
         env!("CARGO_PKG_VERSION"),
     );
     ExitCode::SUCCESS

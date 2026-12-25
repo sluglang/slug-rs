@@ -26,11 +26,11 @@ serde_json = "1"
 slug-desktop-loader = { path = "../slug-desktop-loader" }
 slug-frontend = { path = "../slug-frontend", default-features = false }
 slug-loader = { path = "../slug-loader" }
+slug-native-manifest = { path = "../slug-native-manifest" }
 slug-native-tier = { path = "../slug-native-tier", optional = true }
 slug-vm = { path = "../slug-vm", default-features = false }
 toml = "0.8"
 toml_edit = "0.22"
 
 [dev-dependencies]
-slug-native-manifest = { path = "../slug-native-manifest" }
 slug-nil-loader = { path = "../slug-nil-loader" }
