@@ -21,6 +21,7 @@ and ask before building or staging one. An embedded host has its own modules.
 | Clutch | Modules | What it is for |
 |---|---|---|
 | `slug-arcade` | `slug.arcade` | A 1-bit arcade display, keyboard input, sound, and a 60 Hz frame clock, on macOS and Linux. |
+| `slug-archive-zip` | `slug.archive.zip` | Zip archives of any size: reading, inspecting, and writing them. |
 | `slug-core` | `slug.bytes`, `slug.fmt.json`, `slug.fmt.toml`, `slug.fmt.xml`, `slug.io.stdin`, `slug.math`, `slug.os.signal`, `slug.random`, `slug.std`, `slug.string`, `slug.test`, `slug.text.regex`, `slug.time`, `slug.time.calendar` | Collections, strings, bytes, numbers, JSON and TOML, regular expressions, test assertions, clocks, seeded random numbers, standard input, and stop signals. |
 | `slug-crypto` | `slug.crypto.argon2`, `slug.crypto.hash`, `slug.crypto.hmac`, `slug.crypto.schnorr` | SHA-256 content hashes, HMAC-SHA256 message authentication codes, Argon2id password hashing, and BIP-340 signature verification. |
 | `slug-db-sqlite` | `slug.db.sqlite`, `slug.db.sqlite.statement`, `slug.db.sqlite.transaction` | SQLite databases, prepared statements, and transactions. On macOS and Linux it links the system's SQLite; on Windows, which has none, staging builds SQLite's amalgamation (3.55.0), as `native/VENDOR.md` describes. |

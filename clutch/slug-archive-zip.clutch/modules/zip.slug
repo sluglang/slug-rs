@@ -1,0 +1,890 @@
+/**
+ * slug.archive.zip — zip archives of any size. Close what you open, with
+ * `defer`.
+ *
+ * The clutch's docs/ describes it in full.
+ */
+
+val fs = import("slug.io.fs")
+val time = import("slug.time")
+val {toParts, fromParts, daysInMonth} = import("slug.time.calendar")
+val {toBytes, fromBytes, split, startsWith, endsWith, chr, isLetter} = import("slug.string")
+val {findAny} = import("slug.bytes")
+val {div} = import("slug.math")
+
+resource Inflater
+resource Deflater
+
+// Typed native bindings, declared in this clutch's manifest.
+foreign inflaterRaw = fn():Inflater|nil
+foreign inflateRaw = fn(codec:Inflater, data:bytes, max:num):[num, bytes|nil]
+foreign deflaterRaw = fn(level:num):Deflater|nil
+foreign deflateRaw = fn(codec:Deflater, data:bytes, finish:bool):[bool, bytes|nil]
+foreign crc32Raw = fn(previous:num, data:bytes):num
+
+// The most of a file in memory at once while its data passes through.
+val CHUNK = 65536
+// What one read of a file may ask for, and a read of the directory does.
+val MAX_READ = 16777216
+val DIRECTORY_CHUNK = 1048576
+
+val DEFAULT_MAX_DIRECTORY = 67108864
+val DEFAULT_MAX_SIZE = 67108864
+val DEFAULT_LEVEL = 6
+
+val STORED = 0
+val DEFLATED = 8
+val ENCRYPTED = 1
+val UTF8_NAME = 2048
+
+val LOCAL_HEADER = 0x04034b50
+val CENTRAL_HEADER = 0x02014b50
+val END_RECORD = 0x06054b50
+val END_RECORD_64 = 0x06064b50
+val LOCATOR_64 = 0x07064b50
+val LOCAL_LENGTH = 30
+val CENTRAL_LENGTH = 46
+val END_LENGTH = 22
+val END_64_LENGTH = 56
+val LOCATOR_LENGTH = 20
+
+// A field holding its largest value says its real one is in the zip64 data.
+val IN_ZIP64_16 = 0xffff
+val IN_ZIP64_32 = 0xffffffff
+
+// 1980-01-01 00:00 UTC, the earliest a zip can say.
+val EPOCH_MS = 315532800000
+
+// Made on Unix, to zip 4.5, and the modes of what `add` writes there.
+val MADE_BY = 813
+val FILE_ATTRIBUTES = 33188 * 65536
+val DIRECTORY_ATTRIBUTES = 16877 * 65536 + 16
+
+// The characters of code page 437 from 0x80, which names not marked as UTF-8
+// are written in.
+val CP437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ "
+
+/**
+ * One entry of an archive, as its directory describes it. `name` ends in `/`
+ * for a directory and is not safe to use as a path without checking it.
+ */
+export type Entry = {|
+    name: str, size: num, compressedSize: num, method: num, crc: num,
+    modifiedMs: num, directory: bool, encrypted: bool,
+    offset: num, rawName: bytes, flags: num, dosTime: num, dosDate: num,
+    madeBy: num, attributes: num
+|}
+
+// Where an archive's bytes come from: `read` gives exactly `length` of them.
+type Source = {| size: num, read: fn(num, num):bytes, release: fn():nil |}
+
+/** An open archive: its entries, in the directory's order, and its comment. */
+export type Archive = {|
+    entries: list<Entry>, comment: str, byName: map<str, num>,
+    source: Source, directoryStart: num, close: fn():nil
+|}
+
+/** One entry's data, a chunk at a time. */
+export type Reader = {| next: fn():bytes|nil, close: fn():nil |}
+
+/** How `add` writes an entry. */
+export type AddOptions = {store: bool|nil, level: num|nil, modifiedMs: num|nil}
+
+/** An archive being written. */
+export type Writer = {|
+    add: fn(str, str|bytes|fn():bytes|nil, AddOptions):nil,
+    addFrom: fn(Archive, Entry):nil,
+    finish: fn():nil,
+    close: fn():nil
+|}
+
+type OpenOptions = {maxDirectoryBytes: num|nil}
+type ReadOptions = {maxSize: num|nil}
+type CreateOptions = {zip64From: num|nil}
+
+val invalid = fn(message:str):never {
+    throw Error(type = "zip.invalid", msg = message)
+}
+
+val unsupported = fn(message:str):never {
+    throw Error(type = "zip.unsupported", msg = message)
+}
+
+val limited = fn(message:str):never {
+    throw Error(type = "zip.limit", msg = message)
+}
+
+val misused = fn(message:str):never {
+    throw Error(type = "zip.argument", msg = message)
+}
+
+val least = fn(left:num, right:num):num { if (left < right) { left } else { right } }
+
+// ---- Numbers, least significant byte first ------------------------------
+
+val u16 = fn(data:bytes, at:num):num { data[at] + data[at + 1] * 256 }
+val u32 = fn(data:bytes, at:num):num { u16(data, at) + u16(data, at + 2) * 65536 }
+val u64 = fn(data:bytes, at:num):num {
+    val high = u32(data, at + 4)
+    // Under 2^52, so that no sum of a few of them overflows.
+    if (high >= 0x00100000) { invalid("a size or offset is too large") }
+    u32(data, at) + high * 4294967296
+}
+
+val le16 = fn(value:num):bytes { 0x"" :+ (value & 255) :+ ((value >> 8) & 255) }
+val le32 = fn(value:num):bytes { le16(value & 0xffff) + le16((value >> 16) & 0xffff) }
+val le64 = fn(value:num):bytes { le32(value & 0xffffffff) + le32(value >> 32) }
+
+// `parts` end to end, joining neighbours in turn so that each byte is copied
+// a number of times that grows with the logarithm of their count.
+val join = fn(parts:list<bytes>):bytes {
+    if (len(parts) == 0) { return 0x"" }
+    if (len(parts) == 1) { return parts[0] }
+    val pairs = fn(at:num, joined:list<bytes>):list<bytes> {
+        if (at >= len(parts)) { return joined }
+        if (at + 1 == len(parts)) { return joined :+ parts[at] }
+        recur(at + 2, joined :+ (parts[at] + parts[at + 1]))
+    }
+    recur(pairs(0, []))
+}
+
+// ---- Names and times ------------------------------------------------------
+
+val fromCp437 = fn(data:bytes, at:num = 0, text:str = ""):str {
+    if (at == len(data)) { return text }
+    val byte = data[at]
+    val character = if (byte < 128) { chr(byte) } else { CP437[byte - 128] }
+    recur(data, at + 1, text + character)
+}
+
+val utf8 = fn(data:bytes):str|nil {
+    defer onerror(err) {
+        match err {
+            {type: "string.utf8"} => nil
+            _ => throw err
+        }
+    }
+    fromBytes(data)
+}
+
+val nameOf = fn(raw:bytes, flags:num):str {
+    match utf8(raw) {
+        nil => {
+            if (flags & UTF8_NAME != 0) { invalid("an entry's name is not the UTF-8 it says it is") }
+            fromCp437(raw)
+        }
+        name => name
+    }
+}
+
+// Every byte below a space, and DEL.
+val CONTROLS = 0x"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f7f"
+
+// Throws unless `name` is a relative `/`-separated path, which is what `add`
+// and `addFrom` write.
+val checkName = fn(name:str):bytes {
+    val raw = toBytes(name)
+    val path = if (endsWith(name, "/")) { name[0:len(name) - 1] } else { name }
+    val segments = split(path + "/", "/")
+    val bad = fn(at:num):bool {
+        if (at == len(segments) - 1) { return false }
+        val segment = segments[at]
+        if (segment == "" || segment == "." || segment == "..") { return true }
+        recur(at + 1)
+    }
+    val drive = len(name) >= 2 && name[1] == ":" && isLetter(name[0])
+    if (path == "" || bad(0) || drive || split(name, "\\") != [name] || findAny(raw, CONTROLS) != nil) {
+        misused("an entry's name is a relative `/`-separated path, not `${name}`")
+    }
+    if (len(raw) > 65535) { misused("an entry's name is at most 65535 bytes") }
+    raw
+}
+
+// Zip says no time zone, so its times are read and written as UTC.
+val dosTimeAndDate = fn(ms:num):[num, num] {
+    val parts = toParts(ms)
+    if (parts.year < 1980 || parts.year > 2107) {
+        misused("a zip holds times from 1980 to 2107, not the year ${parts.year}")
+    }
+    [
+        (parts.hour << 11) | (parts.minute << 5) | div(parts.second, 2),
+        ((parts.year - 1980) << 9) | (parts.month << 5) | parts.day,
+    ]
+}
+
+val msOf = fn(dosTime:num, dosDate:num):num {
+    val year = 1980 + (dosDate >> 9)
+    val month = (dosDate >> 5) & 15
+    val day = dosDate & 31
+    val hour = dosTime >> 11
+    val minute = (dosTime >> 5) & 63
+    val second = (dosTime & 31) * 2
+    // What some writers leave for no time, and other nonsense.
+    if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) { return EPOCH_MS }
+    if (day < 1 || day > daysInMonth(year, month)) { return EPOCH_MS }
+    fromParts({year: year, month: month, day: day, hour: hour, minute: minute, second: second, millisecond: 0})
+}
+
+// ---- Reading --------------------------------------------------------------
+
+val outOfMemory = fn(work:str):never {
+    throw Error(type = "native.alloc", msg = "cannot ${work}: out of memory")
+}
+
+val bytesSource = fn(data:bytes):Source {
+    {
+        size: len(data),
+        read: fn(offset:num, length:num):bytes {
+            if (offset < 0 || length < 0 || offset + length > len(data)) { invalid("the archive is truncated") }
+            data[offset:offset + length]
+        },
+        release: fn():nil { nil },
+    }
+}
+
+val fileSource = fn(file:fs.File):Source {
+    {
+        size: fs.size(file),
+        read: fn(offset:num, length:num):bytes {
+            if (offset < 0 || length < 0) { invalid("the archive is truncated") }
+            val gather = fn(done:num, parts:list<bytes>):bytes {
+                if (done == length) { return join(parts) }
+                match fs.readAt(file, offset + done, least(length - done, MAX_READ)) {
+                    nil => invalid("the archive is truncated")
+                    part => recur(done + len(part), parts :+ part)
+                }
+            }
+            gather(0, [])
+        },
+        release: fn():nil { fs.close(file) },
+    }
+}
+
+// Where the end record starts in `tail`, the file's last bytes: the last one
+// whose comment runs to the end.
+val findEnd = fn(tail:bytes, at:num):num {
+    if (at < 0) { invalid("this is not a zip archive") }
+    if (tail[at] == 0x50 && u32(tail, at) == END_RECORD && at + END_LENGTH + u16(tail, at + 20) == len(tail)) {
+        return at
+    }
+    recur(tail, at - 1)
+}
+
+// Where the directory is: its entry count, size, stated offset, and where it
+// ends, which the zip64 record moves.
+val locate = fn(source:Source, endAt:num, end:bytes):{count: num, length: num, offset: num, stop: num} {
+    if (u16(end, 4) != 0 && u16(end, 4) != IN_ZIP64_16) { unsupported("the archive spans more than one disk") }
+    val plain = {count: u16(end, 10), length: u32(end, 12), offset: u32(end, 16), stop: endAt}
+    if (endAt < LOCATOR_LENGTH) { return plain }
+    val locator = source.read(endAt - LOCATOR_LENGTH, LOCATOR_LENGTH)
+    if (u32(locator, 0) != LOCATOR_64) { return plain }
+    val isRecord = fn(at:num):bool {
+        at >= 0 && at + END_64_LENGTH <= endAt - LOCATOR_LENGTH && u32(source.read(at, 4), 0) == END_RECORD_64
+    }
+    // Right before the locator, which holds whatever precedes the archive;
+    // where the locator says, when the record carries more than usual.
+    val beside = endAt - LOCATOR_LENGTH - END_64_LENGTH
+    val at = if (isRecord(beside)) { beside } else { u64(locator, 8) }
+    if (!isRecord(at)) { invalid("the zip64 end record is missing") }
+    val record = source.read(at, END_64_LENGTH)
+    if (u32(record, 16) != 0 || u32(record, 20) != 0) { unsupported("the archive spans more than one disk") }
+    {count: u64(record, 32), length: u64(record, 40), offset: u64(record, 48), stop: at}
+}
+
+// The values an entry's zip64 extra field holds: those whose header fields
+// are full, in this order.
+val widened = fn(extra:bytes, size:num, compressed:num, local:num):[num, num, num] {
+    if (size != IN_ZIP64_32 && compressed != IN_ZIP64_32 && local != IN_ZIP64_32) {
+        return [size, compressed, local]
+    }
+    val find = fn(at:num):bytes {
+        if (at + 4 > len(extra)) { invalid("an entry is missing its zip64 sizes") }
+        val length = u16(extra, at + 2)
+        if (at + 4 + length > len(extra)) { invalid("an entry's extra field is truncated") }
+        if (u16(extra, at) == 1) { return extra[at + 4:at + 4 + length] }
+        recur(at + 4 + length)
+    }
+    val field = find(0)
+    val take = fn(value:num, at:num):[num, num] {
+        if (value != IN_ZIP64_32) { return [value, at] }
+        if (at + 8 > len(field)) { invalid("an entry is missing its zip64 sizes") }
+        [u64(field, at), at + 8]
+    }
+    val [wideSize, afterSize] = take(size, 0)
+    val [wideCompressed, afterCompressed] = take(compressed, afterSize)
+    val [wideLocal, _] = take(local, afterCompressed)
+    [wideSize, wideCompressed, wideLocal]
+}
+
+// The entry whose directory record starts `record`, which holds all of it.
+val entryOf = fn(record:bytes, shift:num, directoryStart:num):Entry {
+    val flags = u16(record, 8)
+    val nameEnd = CENTRAL_LENGTH + u16(record, 28)
+    val raw = record[CENTRAL_LENGTH:nameEnd]
+    val [size, compressed, local] = widened(
+        record[nameEnd:nameEnd + u16(record, 30)],
+        u32(record, 24),
+        u32(record, 20),
+        u32(record, 42),
+    )
+    val disk = u16(record, 34)
+    if (disk != 0 && disk != IN_ZIP64_16) { unsupported("the archive spans more than one disk") }
+    val offset = shift + local
+    if (offset + LOCAL_LENGTH > directoryStart) { invalid("an entry's data lies outside the archive") }
+    val name = nameOf(raw, flags)
+    val dosTime = u16(record, 12)
+    val dosDate = u16(record, 14)
+    {
+        name: name,
+        size: size,
+        compressedSize: compressed,
+        method: u16(record, 10),
+        crc: u32(record, 16),
+        modifiedMs: msOf(dosTime, dosDate),
+        directory: endsWith(name, "/"),
+        encrypted: flags & ENCRYPTED != 0,
+        offset: offset,
+        rawName: raw,
+        flags: flags,
+        dosTime: dosTime,
+        dosDate: dosDate,
+        madeBy: u16(record, 4),
+        attributes: u32(record, 38),
+    }
+}
+
+// Reads the directory's records, holding about a chunk of it at once.
+val readEntries = fn(source:Source, start:num, stop:num, count:num, shift:num):list<Entry> {
+    // At least `needed` bytes of the directory from `at` in `held`, which
+    // holds what precedes `next`.
+    val fill = fn(held:bytes, at:num, next:num, needed:num):[bytes, num, num] {
+        if (len(held) - at >= needed) { return [held, at, next] }
+        if (next == stop) { invalid("the directory is truncated") }
+        val length = least(DIRECTORY_CHUNK, stop - next)
+        recur(held[at:] + source.read(next, length), 0, next + length, needed)
+    }
+    val step = fn(held:bytes, at:num, next:num, entries:list<Entry>):list<Entry> {
+        if (len(entries) == count) {
+            if (next != stop || at != len(held)) { invalid("the directory holds more than its entries") }
+            return entries
+        }
+        val [fixed, from, after] = fill(held, at, next, CENTRAL_LENGTH)
+        if (u32(fixed, from) != CENTRAL_HEADER) { invalid("the directory is malformed") }
+        val length = CENTRAL_LENGTH + u16(fixed, from + 28) + u16(fixed, from + 30) + u16(fixed, from + 32)
+        val [whole, begin, rest] = fill(fixed, from, after, length)
+        val entry = entryOf(whole[begin:begin + length], shift, start)
+        recur(whole, begin + length, rest, entries :+ entry)
+    }
+    step(0x"", 0, start, [])
+}
+
+// Where each name is in `entries`, or -1 for a name more than one has.
+val indexOf = fn(entries:list<Entry>, at:num, byName:map<str, num>):map<str, num> {
+    if (at == len(entries)) { return byName }
+    val name = entries[at].name
+    val position = if (byName[name] == nil) { at } else { -1 }
+    recur(entries, at + 1, byName + {[name]: position})
+}
+
+val openSource = fn(source:Source, options:OpenOptions):Archive {
+    if (source.size < END_LENGTH) { invalid("this is not a zip archive") }
+    val tailLength = least(source.size, END_LENGTH + IN_ZIP64_16)
+    val tail = source.read(source.size - tailLength, tailLength)
+    val at = findEnd(tail, tailLength - END_LENGTH)
+    val found = locate(source, source.size - tailLength + at, tail[at:at + END_LENGTH])
+    val maximum = options.maxDirectoryBytes ?? DEFAULT_MAX_DIRECTORY
+    if (found.length > maximum) {
+        limited("the directory is ${found.length} bytes, more than the ${maximum}-byte limit")
+    }
+    // Bytes before the archive, as a `#!` line or a program, move everything
+    // by the same amount.
+    val shift = found.stop - found.length - found.offset
+    if (shift < 0) { invalid("the directory lies outside the file") }
+    if (found.count > div(found.length, CENTRAL_LENGTH)) { invalid("the directory is too small for its entries") }
+    val start = shift + found.offset
+    val entries = readEntries(source, start, found.stop, found.count, shift)
+    val comment = tail[at + END_LENGTH:]
+    {
+        entries: entries,
+        comment: utf8(comment) ?? fromCp437(comment),
+        byName: indexOf(entries, 0, {}),
+        source: source,
+        directoryStart: start,
+        close: source.release,
+    }
+}
+
+/**
+ * Opens the archive at `path`, reading its directory and none of its data.
+ * The directory is held in memory: `maxDirectoryBytes`, 64 MiB unless given,
+ * bounds it.
+ */
+export val open = fn(path:str, options:OpenOptions = {}):Archive {
+    val file = fs.openRead(path)
+    defer onerror(err) {
+        fs.close(file)
+        throw err
+    }
+    openSource(fileSource(file), options)
+}
+
+/** As `open`, for an archive already in memory. */
+export val openBytes = fn(data:bytes, options:OpenOptions = {}):Archive {
+    openSource(bytesSource(data), options)
+}
+
+/**
+ * The entry called `name`, or nil when there is none. Throws `zip.invalid`
+ * when more than one has the name.
+ */
+export val find = fn(archive:Archive, name:str):Entry|nil {
+    match archive.byName[name] {
+        nil => nil
+        position => {
+            if (position < 0) { invalid("more than one entry is named `${name}`") }
+            archive.entries[position]
+        }
+    }
+}
+
+// Where `entry`'s compressed data starts, its local header checked.
+val dataStart = fn(archive:Archive, entry:Entry):num {
+    val header = archive.source.read(entry.offset, LOCAL_LENGTH)
+    val nameLength = u16(header, 26)
+    if (u32(header, 0) != LOCAL_HEADER
+        || u16(header, 8) != entry.method
+        || archive.source.read(entry.offset + LOCAL_LENGTH, nameLength) != entry.rawName) {
+        invalid("`${entry.name}`'s local header disagrees with the directory")
+    }
+    val start = entry.offset + LOCAL_LENGTH + nameLength + u16(header, 28)
+    if (start + entry.compressedSize > archive.directoryStart) {
+        invalid("`${entry.name}`'s data lies outside the archive")
+    }
+    start
+}
+
+/**
+ * The data of `entry`, to take a chunk at a time with `next`. Its size and
+ * checksum are checked at the end, so treat what comes before `next` returns
+ * nil as unverified. Throws `zip.unsupported` for an encrypted entry, or a
+ * method other than stored or deflate.
+ */
+export val stream = fn(archive:Archive, entry:Entry):Reader {
+    if (entry.encrypted) { unsupported("`${entry.name}` is encrypted") }
+    if (entry.method != STORED && entry.method != DEFLATED) {
+        unsupported("`${entry.name}` uses compression method ${entry.method}")
+    }
+    if (entry.method == STORED && entry.compressedSize != entry.size) {
+        invalid("stored entry `${entry.name}` has two sizes")
+    }
+    val codec = inflaterRaw() ?? outOfMemory("read `${entry.name}`")
+    var at = dataStart(archive, entry)
+    var left = entry.compressedSize
+    var written = 0
+    var crc = 0
+    var ended = false
+    var done = false
+    var closed = false
+
+    val input = fn():bytes {
+        val length = least(CHUNK, left)
+        val data = archive.source.read(at, length)
+        at = at + length
+        left = left - length
+        data
+    }
+    val emit = fn(data:bytes):bytes {
+        written = written + len(data)
+        if (written > entry.size) { invalid("`${entry.name}` holds more than its stated size") }
+        crc = crc32Raw(crc, data)
+        data
+    }
+    val finished = fn():nil {
+        if (written != entry.size) { invalid("`${entry.name}` holds less than its stated size") }
+        if (crc != entry.crc) { invalid("`${entry.name}` does not match its checksum") }
+        done = true
+        nil
+    }
+    val inflated = fn(data:bytes):bytes|nil {
+        val [status, output] = inflateRaw(codec, data, CHUNK)
+        if (status < 0 || (status == 1 && left != 0)) { invalid("`${entry.name}` is not a deflate stream") }
+        if (status == 1) { ended = true }
+        val out = output ?? 0x""
+        if (len(out) > 0) { return emit(out) }
+        if (ended) { return finished() }
+        if (left == 0) { invalid("`${entry.name}`'s data ends too soon") }
+        recur(input())
+    }
+    {
+        next: fn():bytes|nil {
+            if (closed) { misused("this reader is closed") }
+            if (done) { return nil }
+            if (entry.method == DEFLATED) {
+                if (ended) { return finished() }
+                return inflated(0x"")
+            }
+            if (left == 0) { return finished() }
+            emit(input())
+        },
+        close: fn():nil {
+            closed = true
+            nil
+        },
+    }
+}
+
+/** The next chunk of a `stream`, or nil at its end, once it has been checked. */
+export val next = fn(reader:Reader):bytes|nil { reader.next() }
+
+/**
+ * All of an entry's data, checked, for one small enough to hold: `maxSize`,
+ * 64 MiB unless given, bounds it. A name that is not there throws
+ * `zip.missing`.
+ */
+export val read = fn(archive:Archive, entry:str|Entry, options:ReadOptions = {}):bytes {
+    val wanted = match entry {
+        name:str => match find(archive, name) {
+            nil => throw Error(type = "zip.missing", msg = "no entry is named `${name}`")
+            found => found
+        }
+        other => other
+    }
+    val maximum = options.maxSize ?? DEFAULT_MAX_SIZE
+    if (wanted.size > maximum) {
+        limited("`${wanted.name}` is ${wanted.size} bytes, more than the ${maximum}-byte limit")
+    }
+    val reader = stream(archive, wanted)
+    defer reader.close()
+    val gather = fn(parts:list<bytes>):bytes {
+        match reader.next() {
+            nil => join(parts)
+            part => recur(parts :+ part)
+        }
+    }
+    gather([])
+}
+
+// ---- Writing --------------------------------------------------------------
+
+// What a header says of an entry's data.
+type Sizes = {| crc: num, compressed: num, size: num |}
+
+// An entry's header fields that do not depend on its data.
+type Header = {| name: bytes, flags: num, method: num, dosTime: num, dosDate: num |}
+
+// With `wide`, the sizes are in a zip64 extra field, so a header written
+// before they are known can be written over with them.
+val localHeader = fn(header:Header, sizes:Sizes, wide:bool):bytes {
+    val extra = if (wide) { le16(1) + le16(16) + le64(sizes.size) + le64(sizes.compressed) } else { 0x"" }
+    join([
+        le32(LOCAL_HEADER),
+        le16(if (wide) { 45 } else { 20 }),
+        le16(header.flags),
+        le16(header.method),
+        le16(header.dosTime),
+        le16(header.dosDate),
+        le32(sizes.crc),
+        le32(if (wide) { IN_ZIP64_32 } else { sizes.compressed }),
+        le32(if (wide) { IN_ZIP64_32 } else { sizes.size }),
+        le16(len(header.name)),
+        le16(len(extra)),
+        header.name,
+        extra,
+    ])
+}
+
+// A directory record. Values of `limit` or more go in its zip64 extra field.
+val centralRecord = fn(
+    header:Header, sizes:Sizes, madeBy:num, attributes:num, offset:num, limit:num
+):bytes {
+    val field = fn(value:num):bytes { le32(if (value >= limit) { IN_ZIP64_32 } else { value }) }
+    val wide = fn(value:num):bytes { if (value >= limit) { le64(value) } else { 0x"" } }
+    val values = wide(sizes.size) + wide(sizes.compressed) + wide(offset)
+    val extra = if (len(values) == 0) { 0x"" } else { le16(1) + le16(len(values)) + values }
+    join([
+        le32(CENTRAL_HEADER),
+        le16(madeBy),
+        le16(if (len(extra) == 0) { 20 } else { 45 }),
+        le16(header.flags),
+        le16(header.method),
+        le16(header.dosTime),
+        le16(header.dosDate),
+        le32(sizes.crc),
+        field(sizes.compressed),
+        field(sizes.size),
+        le16(len(header.name)),
+        le16(len(extra)),
+        // No comment, disk 0, no internal attributes.
+        0x"000000000000",
+        le32(attributes),
+        field(offset),
+        header.name,
+        extra,
+    ])
+}
+
+// The records that end an archive whose directory of `count` entries is
+// `length` bytes at `offset`.
+val endRecords = fn(count:num, length:num, offset:num, limit:num):bytes {
+    val countLimit = least(limit, IN_ZIP64_16)
+    val wide = count >= countLimit || length >= limit || offset >= limit
+    val zip64 = if (wide) {
+        join([
+            le32(END_RECORD_64),
+            le64(END_64_LENGTH - 12),
+            le16(MADE_BY),
+            le16(45),
+            le32(0),
+            le32(0),
+            le64(count),
+            le64(count),
+            le64(length),
+            le64(offset),
+            le32(LOCATOR_64),
+            le32(0),
+            le64(offset + length),
+            le32(1),
+        ])
+    } else {
+        0x""
+    }
+    val entries = le16(if (count >= countLimit) { IN_ZIP64_16 } else { count })
+    join([
+        zip64,
+        le32(END_RECORD),
+        le16(0),
+        le16(0),
+        entries,
+        entries,
+        le32(if (length >= limit) { IN_ZIP64_32 } else { length }),
+        le32(if (offset >= limit) { IN_ZIP64_32 } else { offset }),
+        le16(0),
+    ])
+}
+
+// The first of `stem` numbered from `from` that nothing is at.
+val unused = fn(stem:str, from:num):str {
+    val path = "${stem}${from}"
+    if (fs.stat(path) == nil) { path } else { recur(stem, from + 1) }
+}
+
+// A writer putting every field of `limit` or more in zip64 data.
+val writerAt = fn(path:str, limit:num):Writer {
+    val partial = unused("${path}.part-${time.nowMs()}-", 0)
+    val file = fs.openWrite(partial)
+    var offset = 0
+    var records:list<bytes> = []
+    var names:map<str, bool> = {}
+    // "open", "busy" inside a call, "broken" by a failure, or "done".
+    var state = "open"
+
+    val emit = fn(data:bytes):nil {
+        if (len(data) > 0) {
+            fs.write(file, data)
+            offset = offset + len(data)
+        }
+        nil
+    }
+    // Runs `work` as the only call writing; its failure leaves the archive
+    // half written, so no more can be.
+    val alone = fn(work:fn():nil):nil {
+        if (state != "open") {
+            misused(match state {
+                "busy" => "the writer is already writing an entry"
+                "broken" => "an earlier failure left this archive unfinished"
+                _ => "this writer is closed"
+            })
+        }
+        state = "busy"
+        defer onerror(err) {
+            state = "broken"
+            throw err
+        }
+        work()
+        state = "open"
+        nil
+    }
+    val claim = fn(name:str):bytes {
+        val raw = checkName(name)
+        if (names[name] != nil) { misused("an entry is already named `${name}`") }
+        names = names + {[name]: true}
+        raw
+    }
+
+    val add = fn(name:str, content:str|bytes|fn():bytes|nil, options:AddOptions):nil {
+        val known:bytes|nil = match content {
+            text:str => toBytes(text)
+            data:bytes => data
+            _ => nil
+        }
+        val directory = endsWith(name, "/")
+        if (directory && known != 0x"") { misused("directory `${name}` holds no data") }
+        val level = options.level ?? DEFAULT_LEVEL
+        if (level != int(level) || level < 0 || level > 9) { misused("a level is from 0 to 9, not ${level}") }
+        val [dosTime, dosDate] = dosTimeAndDate(options.modifiedMs ?? EPOCH_MS)
+        alone(fn():nil {
+            val header = {
+                name: claim(name),
+                flags: UTF8_NAME,
+                method: if (directory || (options.store ?? false)) { STORED } else { DEFLATED },
+                dosTime: dosTime,
+                dosDate: dosDate,
+            }
+            // Deflate can grow what does not compress, by less than this.
+            val wide = match known {
+                nil => true
+                data => len(data) + div(len(data), 1000) + 64 >= limit
+            }
+            val start = offset
+            emit(localHeader(header, {crc: 0, compressed: 0, size: 0}, wide))
+            val begin = offset
+            val codec:Deflater|nil = if (header.method == DEFLATED) {
+                deflaterRaw(level) ?? outOfMemory("write `${name}`")
+            } else {
+                nil
+            }
+            val compress = fn(data:bytes, finish:bool):nil {
+                match codec {
+                    nil => emit(data)
+                    deflater => {
+                        val [going, output] = deflateRaw(deflater, data, finish)
+                        if (!going) { invalid("could not compress `${name}`") }
+                        emit(output ?? 0x"")
+                    }
+                }
+            }
+            var size = 0
+            var crc = 0
+            val feed = fn(data:bytes, at:num):nil {
+                if (at >= len(data)) { return nil }
+                val part = data[at:least(at + CHUNK, len(data))]
+                size = size + len(part)
+                crc = crc32Raw(crc, part)
+                compress(part, false)
+                recur(data, at + CHUNK)
+            }
+            match content {
+                _:str|bytes => feed(known ?? 0x"", 0)
+                pull => {
+                    val drain = fn():nil {
+                        match pull() {
+                            nil => nil
+                            data => {
+                                feed(data, 0)
+                                recur()
+                            }
+                        }
+                    }
+                    drain()
+                }
+            }
+            compress(0x"", true)
+            val sizes = {crc: crc, compressed: offset - begin, size: size}
+            fs.writeAt(file, start, localHeader(header, sizes, wide))
+            val attributes = if (directory) { DIRECTORY_ATTRIBUTES } else { FILE_ATTRIBUTES }
+            records = records :+ centralRecord(header, sizes, MADE_BY, attributes, start, limit)
+            nil
+        })
+    }
+
+    val addFrom = fn(archive:Archive, entry:Entry):nil {
+        // Its password check depends on flags this does not keep.
+        if (entry.encrypted) { unsupported("`${entry.name}` is encrypted, so cannot be copied") }
+        alone(fn():nil {
+            val header = {
+                name: claim(entry.name),
+                // The deflate options, and the name's encoding.
+                flags: (entry.flags & 6) | UTF8_NAME,
+                method: entry.method,
+                dosTime: entry.dosTime,
+                dosDate: entry.dosDate,
+            }
+            val sizes = {crc: entry.crc, compressed: entry.compressedSize, size: entry.size}
+            val from = dataStart(archive, entry)
+            val start = offset
+            emit(localHeader(header, sizes, sizes.size >= limit || sizes.compressed >= limit))
+            val move = fn(done:num):nil {
+                if (done == sizes.compressed) { return nil }
+                val length = least(CHUNK, sizes.compressed - done)
+                emit(archive.source.read(from + done, length))
+                recur(done + length)
+            }
+            move(0)
+            records = records :+ centralRecord(header, sizes, entry.madeBy, entry.attributes, start, limit)
+            nil
+        })
+    }
+
+    val finish = fn():nil {
+        alone(fn():nil {
+            val start = offset
+            val flush = fn(at:num):nil {
+                if (at >= len(records)) { return nil }
+                emit(join(records[at:least(at + 1000, len(records))]))
+                recur(at + 1000)
+            }
+            flush(0)
+            emit(endRecords(len(records), offset - start, start, limit))
+            fs.sync(file)
+            fs.close(file)
+            fs.rename(partial, path)
+            nil
+        })
+        state = "done"
+        nil
+    }
+
+    val close = fn():nil {
+        if (state != "done") {
+            state = "done"
+            fs.close(file)
+            fs.remove(partial)
+        }
+        nil
+    }
+
+    {add: add, addFrom: addFrom, finish: finish, close: close}
+}
+
+/**
+ * Starts an archive that `finish` puts at `path`, replacing what is there.
+ * Until then it is written beside it, so `path` may be an archive being
+ * copied from. `close` without `finish` discards it.
+ *
+ * Zip64 data is written where an archive needs it. `zip64From` lowers the
+ * size, offset, or count from which it is, to try what reads the archive.
+ */
+export val create = fn(path:str, options:CreateOptions = {}):Writer {
+    val limit = options.zip64From ?? IN_ZIP64_32
+    if (limit != int(limit) || limit < 0 || limit > IN_ZIP64_32) {
+        misused("zip64From is from 0 to ${IN_ZIP64_32}, not ${limit}")
+    }
+    writerAt(path, limit)
+}
+
+/**
+ * Adds an entry: `content` is its data, or a function that gives it a chunk
+ * at a time and nil at the end. `name` is a relative `/`-separated path,
+ * ending in `/` for a directory. Options: `store` to not compress, `level`
+ * from 0 to 9 (6), and `modifiedMs` (1980-01-01, so that the same input makes
+ * the same archive).
+ */
+export val add = fn(
+    writer:Writer, name:str, content:str|bytes|fn():bytes|nil, options:AddOptions = {}
+):nil {
+    writer.add(name, content, options)
+}
+
+/**
+ * Adds `entry` of `archive` as it is there, without decompressing it, so also
+ * without checking its data.
+ */
+export val addFrom = fn(writer:Writer, archive:Archive, entry:Entry):nil {
+    writer.addFrom(archive, entry)
+}
+
+/** Writes the directory and puts the archive at its path. */
+export val finish = fn(writer:Writer):nil { writer.finish() }
+
+/** Closes an archive, reader, or writer. Closing again does nothing. */
+export val close = fn(opened:{close: fn():nil}):nil { opened.close() }

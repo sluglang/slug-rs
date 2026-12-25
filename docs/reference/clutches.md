@@ -16,7 +16,8 @@ state. Archive loading, package installation, and cross-platform binary
 distribution remain unimplemented. The `slug.io.fs`, `slug.db.sqlite`,
 `slug-random-secure`, `slug-crypto`, and `slug-core` clutches bind plain C
 functions through typed native bindings; `slug-crypto` compiles a vendored
-libsecp256k1 into its library for `slug.crypto.schnorr`. The
+libsecp256k1 into its library for `slug.crypto.schnorr`, and
+`slug-archive-zip` links a Rust static library of its codecs. The
 SQLite clutch's Slug code over raw SQLite calls provides variadic SQL bindings,
 row maps, prepared statements, and transactions. The `slug-core` clutch
 provides standard collections, standard input, and stateless math. Its
