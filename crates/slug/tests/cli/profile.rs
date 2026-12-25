@@ -426,11 +426,21 @@ fn the_summary_names_a_hot_function_the_native_tier_left_interpreted() {
 
 #[test]
 fn the_summary_counts_the_exits_made_to_take_a_sample() {
-    let summary = profile_summary("compiled", &busy(3_000_000), "all");
     // Windows' timer gives a short run a sample or two, and a sample taken
     // before compiled code has run takes none out of it.
     if cfg!(windows) {
         return;
+    }
+    // A loaded machine can do the same anywhere, so a run that was sampled too
+    // little to show it is tried again, four times as long.
+    let mut iterations = 3_000_000;
+    let mut summary = profile_summary("compiled", &busy(iterations), "all");
+    for _ in 0..2 {
+        if summary.contains(" of them to take a sample)") && summary.contains("[native tier]") {
+            break;
+        }
+        iterations *= 4;
+        summary = profile_summary("compiled", &busy(iterations), "all");
     }
     let line = summary
         .lines()
