@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compiling a program that imports a large typed module is faster: importing
+  the Crawl clutch takes about 6% less time.
 - A run-time check of a `list`, `map` or record type is faster: it stops at the
   first part that fails, and looks record fields up without making a string for
   each. A `match` on a large list of records was about twice as fast.
