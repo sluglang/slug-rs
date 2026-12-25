@@ -44,6 +44,9 @@ pub(super) struct Compiler {
     path: String,
     expressions: Vec<Expr>,
     chunks: Vec<Chunk>,
+    /// The program being built. Instructions refer to names and other
+    /// metadata by the ids it hands out.
+    program: ProgramBuilder,
     /// The name a `val` gives the function literal about to be compiled,
     /// taken by it so a nested function does not share it.
     function_name: Option<String>,
@@ -154,6 +157,7 @@ impl Compiler {
             path: path.into(),
             expressions,
             chunks: Vec::new(),
+            program: ProgramBuilder::new(),
             function_name: None,
             chunk_names: HashSet::new(),
             globals,
@@ -504,7 +508,7 @@ impl Compiler {
         for identity in foreign_callable_identities {
             self.intern_callable_identity(identity);
         }
-        let mut program = ProgramBuilder::new();
+        let mut program = self.program;
         for chunk in self.chunks {
             program.add_chunk(chunk);
         }
@@ -605,6 +609,7 @@ impl Compiler {
                             }
                         }
                     }
+                    let text = self.program.push_interpolation(text);
                     state.emit(Op::Interpolate(text), &expression.span);
                 }
                 ExprKind::Documentation(content) => {
@@ -645,7 +650,10 @@ impl Compiler {
                         return Err(self.unknown_name(name, expression, state));
                     }
                     Some(Binding::Global { .. }) | None => {
-                        state.emit(Op::GetGlobal(name.clone()), &expression.span);
+                        state.emit(
+                            Op::GetGlobal(self.program.intern_global_name(name.clone())),
+                            &expression.span,
+                        );
                     }
                     Some(Binding::Local { slot, .. }) => {
                         state.emit(Op::GetLocal(slot), &expression.span);
@@ -763,6 +771,7 @@ impl Compiler {
                         self.expression(state, value)?;
                     }
                     if spreads.iter().any(|spread| *spread) {
+                        let spreads = self.program.push_list_spread(spreads);
                         state.emit(Op::ListSpread(spreads), &expression.span);
                     } else {
                         state.emit(Op::List(values.len()), &expression.span);
@@ -797,10 +806,10 @@ impl Compiler {
                             |place| matches!(place, CheckPlace::Field(field) if field == name),
                         )?;
                     }
-                    state.emit(
-                        Op::Struct(fields.iter().map(|(name, _)| name.clone()).collect()),
-                        &expression.span,
-                    );
+                    let fields = self
+                        .program
+                        .push_struct_fields(fields.iter().map(|(name, _)| name.clone()).collect());
+                    state.emit(Op::Struct(fields), &expression.span);
                 }
                 ExprKind::StructCopy { value, fields } => {
                     self.expression(state, value)?;
@@ -812,10 +821,10 @@ impl Compiler {
                             |place| matches!(place, CheckPlace::Field(field) if field == name),
                         )?;
                     }
-                    state.emit(
-                        Op::StructCopy(fields.iter().map(|(name, _)| name.clone()).collect()),
-                        &expression.span,
-                    );
+                    let fields = self
+                        .program
+                        .push_struct_fields(fields.iter().map(|(name, _)| name.clone()).collect());
+                    state.emit(Op::StructCopy(fields), &expression.span);
                 }
                 ExprKind::Index { .. } => self.compile_index(state, expression)?,
                 ExprKind::Slice { .. } => self.compile_slice(state, expression)?,

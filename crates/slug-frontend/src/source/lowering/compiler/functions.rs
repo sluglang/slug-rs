@@ -7,9 +7,7 @@ use std::collections::HashSet;
 use slug_vm::ParameterSignature;
 use slug_vm::{CallArgumentKind, Capture, Chunk, Op, SourceSpan};
 
-use super::super::ast::{
-    CallArgument, Expr, ExprKind, ListElement, MapPatternKey, Parameter, Pattern, SelectCaseKind,
-};
+use super::super::ast::{CallArgument, Expr, ExprKind, MapPatternKey, Parameter, Pattern};
 use super::super::environment::CheckPlace;
 use super::super::state::State;
 use super::super::{SourceError, SourceErrorCode};
@@ -69,27 +67,8 @@ pub(super) fn plain_parameters(
 #[allow(clippy::too_many_lines, reason = "one arm per expression kind")]
 pub(super) fn contains_scoped_defer(expression: &Expr) -> bool {
     super::super::stack::grow(|| {
-        let arguments = |arguments: &[CallArgument]| {
-            arguments.iter().any(|argument| match argument {
-                CallArgument::Positional(value)
-                | CallArgument::Named { value, .. }
-                | CallArgument::Spread(value) => contains_scoped_defer(value),
-            })
-        };
         match &expression.kind {
             ExprKind::Defer { .. } => true,
-            // A nested block decides for itself; a function runs in its own frame.
-            ExprKind::Block(_)
-            | ExprKind::Function { .. }
-            | ExprKind::Value(_)
-            | ExprKind::Interpolate(_)
-            | ExprKind::Documentation(_)
-            | ExprKind::NotImplemented
-            | ExprKind::Name(_)
-            | ExprKind::Foreign { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::TypeAlias { .. } => false,
             ExprKind::Declare {
                 pattern,
                 tags,
@@ -102,27 +81,6 @@ pub(super) fn contains_scoped_defer(expression: &Expr) -> bool {
                         .any(|tag| tag.arguments.iter().any(contains_scoped_defer))
                     || contains_scoped_defer(value)
             }
-            ExprKind::Assign { value, .. }
-            | ExprKind::Return { value }
-            | ExprKind::Throw { value }
-            | ExprKind::Spawn { body: value, .. }
-            | ExprKind::Prefix { value, .. } => contains_scoped_defer(value),
-            ExprKind::Recur(values) => arguments(values),
-            ExprKind::Nursery { limit, body } => {
-                limit.as_deref().is_some_and(contains_scoped_defer) || contains_scoped_defer(body)
-            }
-            ExprKind::Select(cases) => cases.iter().any(|case| {
-                let operand = match &case.kind {
-                    SelectCaseKind::Receive(value)
-                    | SelectCaseKind::After(value)
-                    | SelectCaseKind::Await(value) => contains_scoped_defer(value),
-                    SelectCaseKind::Send { channel, value } => {
-                        contains_scoped_defer(channel) || contains_scoped_defer(value)
-                    }
-                    SelectCaseKind::Default => false,
-                };
-                operand || case.handler.as_ref().is_some_and(contains_scoped_defer)
-            }),
             ExprKind::Match { subject, cases } => {
                 subject.as_deref().is_some_and(contains_scoped_defer)
                     || cases.iter().any(|case| {
@@ -133,55 +91,20 @@ pub(super) fn contains_scoped_defer(expression: &Expr) -> bool {
                             || contains_scoped_defer(&case.value)
                     })
             }
-            ExprKind::Binary { left, right, .. } => {
-                contains_scoped_defer(left) || contains_scoped_defer(right)
-            }
-            ExprKind::Call {
-                callee,
-                arguments: values,
-            } => contains_scoped_defer(callee) || arguments(values),
-            ExprKind::TypeApply { callee, .. } => contains_scoped_defer(callee),
-            ExprKind::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                contains_scoped_defer(condition)
-                    || contains_scoped_defer(then_branch)
-                    || else_branch.as_deref().is_some_and(contains_scoped_defer)
-            }
-            ExprKind::List(values) => values.iter().any(|value| match value {
-                ListElement::Value(value) | ListElement::Spread(value) => {
-                    contains_scoped_defer(value)
-                }
-            }),
-            ExprKind::Map(entries) => entries
-                .iter()
-                .any(|(key, value)| contains_scoped_defer(key) || contains_scoped_defer(value)),
-            ExprKind::StructInit { schema, fields } => {
-                contains_scoped_defer(schema)
-                    || fields.iter().any(|(_, value)| contains_scoped_defer(value))
-            }
-            ExprKind::StructCopy { value, fields } => {
-                contains_scoped_defer(value)
-                    || fields
-                        .iter()
-                        .any(|(_, replacement)| contains_scoped_defer(replacement))
-            }
-            ExprKind::Index { collection, index } => {
-                contains_scoped_defer(collection) || contains_scoped_defer(index)
-            }
-            ExprKind::Slice {
-                collection,
-                start,
-                end,
-                step,
-            } => {
-                contains_scoped_defer(collection)
-                    || [start, end, step]
-                        .into_iter()
-                        .any(|bound| bound.as_deref().is_some_and(contains_scoped_defer))
-            }
+            // A nested block decides for itself; a function runs in its own frame.
+            ExprKind::Block(_)
+            | ExprKind::Function { .. }
+            | ExprKind::Foreign { .. }
+            | ExprKind::Enum { .. } => false,
+            _ => expression
+                .try_for_each_child(|child| {
+                    if contains_scoped_defer(child) {
+                        Err(())
+                    } else {
+                        Ok(())
+                    }
+                })
+                .is_err(),
         }
     })
 }
@@ -342,7 +265,9 @@ impl Compiler {
                         if positional {
                             Op::RecurPositional(arguments.len())
                         } else {
-                            Op::Recur(kinds.expect("non-positional recur collected metadata"))
+                            Op::Recur(self.program.push_call_arguments(
+                                kinds.expect("non-positional recur collected metadata"),
+                            ))
                         },
                         &expression.span,
                     );
@@ -449,6 +374,7 @@ impl Compiler {
             None => format!("<fn #{index}>"),
         };
         self.chunks.push(chunk);
+        let captures = self.program.push_capture_list(captures);
         state.emit(
             Op::MakeClosure {
                 chunk: index,

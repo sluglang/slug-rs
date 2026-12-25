@@ -21,8 +21,7 @@ use slug_vm::{SourcePosition, SourceSpan};
 use super::{
     SourceError, SourceErrorCode,
     ast::{
-        CallArgument, Expr, ExprKind, ListElement, MapPatternKey, Parameter, Pattern, RestPattern,
-        SelectCaseKind, StringPart,
+        CallArgument, Expr, ExprKind, MapPatternKey, Parameter, Pattern, RestPattern, StringPart,
     },
 };
 
@@ -345,96 +344,9 @@ impl<'a> Analysis<'a> {
                 let names = error_name.iter().map(String::as_str).collect::<Vec<_>>();
                 self.walk_scoped(&names, &[value]);
             }
-            ExprKind::Select(cases) => {
-                for case in cases {
-                    match &case.kind {
-                        SelectCaseKind::Receive(value)
-                        | SelectCaseKind::After(value)
-                        | SelectCaseKind::Await(value) => self.walk(value),
-                        SelectCaseKind::Send { channel, value } => {
-                            self.walk(channel);
-                            self.walk(value);
-                        }
-                        SelectCaseKind::Default => {}
-                    }
-                    if let Some(handler) = &case.handler {
-                        self.walk(handler);
-                    }
-                }
-            }
-            ExprKind::Return { value }
-            | ExprKind::Throw { value }
-            | ExprKind::Spawn { body: value, .. }
-            | ExprKind::Prefix { value, .. }
-            | ExprKind::TypeApply { callee: value, .. } => self.walk(value),
-            ExprKind::Nursery { limit, body } => {
-                if let Some(limit) = limit {
-                    self.walk(limit);
-                }
-                self.walk(body);
-            }
-            ExprKind::Binary { left, right, .. } => {
-                self.walk(left);
-                self.walk(right);
-            }
-            ExprKind::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                self.walk(condition);
-                self.walk(then_branch);
-                if let Some(else_branch) = else_branch {
-                    self.walk(else_branch);
-                }
-            }
-            ExprKind::List(values) => {
-                for value in values {
-                    match value {
-                        ListElement::Value(value) | ListElement::Spread(value) => self.walk(value),
-                    }
-                }
-            }
-            ExprKind::Map(entries) => {
-                for (key, value) in entries {
-                    self.walk(key);
-                    self.walk(value);
-                }
-            }
-            ExprKind::StructInit { schema, fields } => {
-                self.walk(schema);
-                for (_, value) in fields {
-                    self.walk(value);
-                }
-            }
-            ExprKind::StructCopy { value, fields } => {
-                self.walk(value);
-                for (_, replacement) in fields {
-                    self.walk(replacement);
-                }
-            }
-            ExprKind::Index { collection, index } => {
-                self.walk(collection);
-                self.walk(index);
-            }
-            ExprKind::Slice {
-                collection,
-                start,
-                end,
-                step,
-            } => {
-                self.walk(collection);
-                for bound in [start, end, step].into_iter().flatten() {
-                    self.walk(bound);
-                }
-            }
-            ExprKind::Value(_)
-            | ExprKind::Documentation(_)
-            | ExprKind::NotImplemented
-            | ExprKind::Foreign { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::TypeAlias { .. } => {}
+            // Their defaults are not walked.
+            ExprKind::Foreign { .. } | ExprKind::Enum { .. } => {}
+            _ => expression.for_each_child(|child| self.walk(child)),
         });
     }
 

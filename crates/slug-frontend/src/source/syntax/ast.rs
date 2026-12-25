@@ -106,40 +106,55 @@ impl Expr {
         start
     }
 
-    /// Calls `visit` with each expression directly nested in this one.
-    #[allow(clippy::too_many_lines)]
+    /// Calls `visit` with each expression directly nested in this one, in
+    /// source order. It does not reach the expressions inside patterns.
     pub(super) fn for_each_child<'a>(&'a self, mut visit: impl FnMut(&'a Expr)) {
+        let Ok(()) = self.try_for_each_child(|child| {
+            visit(child);
+            Ok::<(), std::convert::Infallible>(())
+        });
+    }
+
+    /// [`Expr::for_each_child`], ending at the first error `visit` returns.
+    ///
+    /// A walk that treats only some kinds specially sends the rest here, so
+    /// that this is what has to know where a new kind's children are.
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn try_for_each_child<'a, E>(
+        &'a self,
+        mut visit: impl FnMut(&'a Expr) -> Result<(), E>,
+    ) -> Result<(), E> {
         match &self.kind {
             ExprKind::Call { callee, arguments } => {
-                visit(callee);
+                visit(callee)?;
                 for argument in arguments {
                     let value = match argument {
                         CallArgument::Positional(value)
                         | CallArgument::Named { value, .. }
                         | CallArgument::Spread(value) => value,
                     };
-                    visit(value);
+                    visit(value)?;
                 }
             }
             ExprKind::Declare { value, tags, .. } => {
                 for tag in tags {
                     for argument in &tag.arguments {
-                        visit(argument);
+                        visit(argument)?;
                     }
                 }
-                visit(value);
+                visit(value)?;
             }
             ExprKind::Foreign {
                 signature, tags, ..
             } => {
                 for tag in tags {
                     for argument in &tag.arguments {
-                        visit(argument);
+                        visit(argument)?;
                     }
                 }
                 for parameter in &signature.parameters {
                     if let Some(default) = &parameter.default {
-                        visit(default);
+                        visit(default)?;
                     }
                 }
             }
@@ -148,10 +163,10 @@ impl Expr {
             } => {
                 for parameter in parameters {
                     if let Some(default) = &parameter.default {
-                        visit(default);
+                        visit(default)?;
                     }
                 }
-                visit(body);
+                visit(body)?;
             }
             ExprKind::Assign { value, .. }
             | ExprKind::Return { value }
@@ -159,7 +174,7 @@ impl Expr {
             | ExprKind::Defer { value, .. }
             | ExprKind::Spawn { body: value, .. }
             | ExprKind::Prefix { value, .. }
-            | ExprKind::TypeApply { callee: value, .. } => visit(value),
+            | ExprKind::TypeApply { callee: value, .. } => visit(value)?,
             ExprKind::Recur(arguments) => {
                 for argument in arguments {
                     let value = match argument {
@@ -167,50 +182,50 @@ impl Expr {
                         | CallArgument::Named { value, .. }
                         | CallArgument::Spread(value) => value,
                     };
-                    visit(value);
+                    visit(value)?;
                 }
             }
             ExprKind::Nursery { limit, body } => {
                 if let Some(limit) = limit {
-                    visit(limit);
+                    visit(limit)?;
                 }
-                visit(body);
+                visit(body)?;
             }
             ExprKind::Select(cases) => {
                 for case in cases {
                     match &case.kind {
                         SelectCaseKind::Receive(value)
                         | SelectCaseKind::After(value)
-                        | SelectCaseKind::Await(value) => visit(value),
+                        | SelectCaseKind::Await(value) => visit(value)?,
                         SelectCaseKind::Send { channel, value } => {
-                            visit(channel);
-                            visit(value);
+                            visit(channel)?;
+                            visit(value)?;
                         }
                         SelectCaseKind::Default => {}
                     }
                     if let Some(handler) = &case.handler {
-                        visit(handler);
+                        visit(handler)?;
                     }
                 }
             }
             ExprKind::Match { subject, cases } => {
                 if let Some(subject) = subject {
-                    visit(subject);
+                    visit(subject)?;
                 }
                 for case in cases {
                     if let Some(guard) = &case.guard {
-                        visit(guard);
+                        visit(guard)?;
                     }
-                    visit(&case.value);
+                    visit(&case.value)?;
                 }
             }
             ExprKind::Binary { left, right, .. } => {
-                visit(left);
-                visit(right);
+                visit(left)?;
+                visit(right)?;
             }
             ExprKind::Block(values) => {
                 for value in values {
-                    visit(value);
+                    visit(value)?;
                 }
             }
             ExprKind::If {
@@ -218,10 +233,10 @@ impl Expr {
                 then_branch,
                 else_branch,
             } => {
-                visit(condition);
-                visit(then_branch);
+                visit(condition)?;
+                visit(then_branch)?;
                 if let Some(else_branch) = else_branch {
-                    visit(else_branch);
+                    visit(else_branch)?;
                 }
             }
             ExprKind::List(values) => {
@@ -229,30 +244,30 @@ impl Expr {
                     let value = match value {
                         ListElement::Value(value) | ListElement::Spread(value) => value,
                     };
-                    visit(value);
+                    visit(value)?;
                 }
             }
             ExprKind::Map(entries) => {
                 for (key, value) in entries {
-                    visit(key);
-                    visit(value);
+                    visit(key)?;
+                    visit(value)?;
                 }
             }
             ExprKind::StructInit { schema, fields } => {
-                visit(schema);
+                visit(schema)?;
                 for (_, value) in fields {
-                    visit(value);
+                    visit(value)?;
                 }
             }
             ExprKind::StructCopy { value, fields } => {
-                visit(value);
+                visit(value)?;
                 for (_, replacement) in fields {
-                    visit(replacement);
+                    visit(replacement)?;
                 }
             }
             ExprKind::Index { collection, index } => {
-                visit(collection);
-                visit(index);
+                visit(collection)?;
+                visit(index)?;
             }
             ExprKind::Slice {
                 collection,
@@ -260,16 +275,16 @@ impl Expr {
                 end,
                 step,
             } => {
-                visit(collection);
+                visit(collection)?;
                 for bound in [start, end, step].into_iter().flatten() {
-                    visit(bound);
+                    visit(bound)?;
                 }
             }
             ExprKind::Enum { payloads, .. } => {
                 for (_, fields) in payloads {
                     for field in fields {
                         if let Some(default) = &field.default {
-                            visit(default);
+                            visit(default)?;
                         }
                     }
                 }
@@ -282,6 +297,7 @@ impl Expr {
             | ExprKind::NotImplemented
             | ExprKind::Name(_) => {}
         }
+        Ok(())
     }
 }
 #[derive(Clone, Debug)]

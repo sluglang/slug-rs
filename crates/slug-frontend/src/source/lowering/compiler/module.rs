@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use slug_vm::{Entrypoint, EntrypointArguments, Op, SchemaField, SourceSpan};
+use slug_vm::{Entrypoint, EntrypointArguments, Op, SchemaField, SchemaFields, SourceSpan};
 
 use super::super::ast::{Expr, ExprKind, Pattern, Tag, TypeAnnotation};
 use super::super::state::State;
@@ -149,20 +149,18 @@ impl Compiler {
                 self.expression(state, default)?;
             }
         }
-        state.emit(
-            Op::StructSchema {
-                case: case.map(str::to_owned),
-                fields: fields
-                    .iter()
-                    .map(|field| SchemaField {
-                        name: field.name.clone(),
-                        has_default: field.default.is_some(),
-                        check: self.schema_field_check(&expression.span, &field.name),
-                    })
-                    .collect(),
-            },
-            &expression.span,
-        );
+        let schema = self.program.push_schema_fields(SchemaFields {
+            case: case.map(str::to_owned),
+            fields: fields
+                .iter()
+                .map(|field| SchemaField {
+                    name: field.name.clone(),
+                    has_default: field.default.is_some(),
+                    check: self.schema_field_check(&expression.span, &field.name),
+                })
+                .collect(),
+        });
+        state.emit(Op::StructSchema(schema), &expression.span);
         Ok(())
     }
 

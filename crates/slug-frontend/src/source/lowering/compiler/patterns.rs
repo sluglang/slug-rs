@@ -446,8 +446,10 @@ impl Compiler {
                     let pattern = local_list_pattern(&pattern, usize::MAX)
                         .expect("pattern was checked")
                         .clone();
+                    let pattern = self.program.push_match_pattern(pattern);
                     state.match_locals(pattern, operands.len(), &case.span)
                 } else {
+                    let pattern = self.program.push_match_pattern(pattern);
                     state.match_case(pattern, operands.len(), &case.span)
                 };
                 state.enter_scope();
@@ -534,7 +536,10 @@ impl Compiler {
                 )
             })?;
         match binding {
-            Binding::Global { .. } => state.emit(Op::GetGlobal(name.into()), span),
+            Binding::Global { .. } => state.emit(
+                Op::GetGlobal(self.program.intern_global_name(name.into())),
+                span,
+            ),
             Binding::Local { slot, .. } => state.emit(Op::GetLocal(slot), span),
             Binding::Capture { slot, .. } => state.emit(Op::GetCapture(slot), span),
             Binding::Inherited { .. } => unreachable!("inherited bindings are captured lazily"),
@@ -579,6 +584,7 @@ impl Compiler {
             for operand in &operands {
                 self.emit_pattern_operand(state, operand, span)?;
             }
+            let pattern = self.program.push_match_pattern(pattern);
             state.emit(
                 Op::TryMatch {
                     pattern,
@@ -604,7 +610,10 @@ impl Compiler {
                 .collect::<Vec<_>>();
             for (name, binding) in bindings.iter().rev() {
                 match binding {
-                    Binding::Global { .. } => state.emit(Op::DefineGlobal(name.clone()), span),
+                    Binding::Global { .. } => state.emit(
+                        Op::DefineGlobal(self.program.intern_global_name(name.clone())),
+                        span,
+                    ),
                     Binding::Local { slot, .. } => state.emit(Op::SetLocal(*slot), span),
                     Binding::Capture { .. } => unreachable!("new bindings cannot be captures"),
                     Binding::Inherited { .. } => unreachable!("new bindings cannot be inherited"),

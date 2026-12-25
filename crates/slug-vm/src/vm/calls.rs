@@ -186,9 +186,7 @@ impl Vm {
                     provided: self.frame_provided(provided),
                     scope_depth: 1,
                     scopes: Vec::new(),
-                    cleanup_action: false,
-                    cleanup_recovers: false,
-                    cleanup_owner_depth: None,
+                    cleanup: None,
                     #[cfg(feature = "native-hooks")]
                     recur_checked: false,
                 });
@@ -725,9 +723,7 @@ impl Vm {
             provided: ProvidedArguments::All,
             scope_depth: 1,
             scopes: Vec::new(),
-            cleanup_action: false,
-            cleanup_recovers: false,
-            cleanup_owner_depth: None,
+            cleanup: None,
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });

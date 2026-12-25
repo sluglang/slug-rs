@@ -30,13 +30,16 @@ fn records_execution_metrics_for_the_current_dispatch_representation() {
 #[cfg(feature = "metrics")]
 fn dispatches_rare_instructions_through_the_packed_match() {
     let mut main = Chunk::new("main", 0);
+    let mut program = Program::new();
     main.emit(Op::Nil)
-        .emit(Op::DefineGlobal("answer".into()))
+        .emit(Op::DefineGlobal(
+            program.intern_global_name("answer".into()),
+        ))
         .emit(Op::Nil)
         .emit(Op::Return);
 
     let mut vm = Vm::new();
-    assert_eq!(vm.run(&program_with_main(main), 0).unwrap(), Value::Nil);
+    assert_eq!(vm.run(&program_with(program, main), 0).unwrap(), Value::Nil);
 
     let metrics = vm.metrics();
     assert_eq!(metrics.instructions_executed, 4);
@@ -59,12 +62,13 @@ fn dispatches_empty_scope_entry_and_exit() {
 
 #[test]
 #[cfg(feature = "metrics")]
-fn dispatches_pooled_match() {
+fn dispatches_match_on_pattern_metadata() {
     let mut main = Chunk::new("main", 0);
     let one = main.constant(Value::Int(1));
+    let mut program = Program::new();
     main.emit(Op::Constant(one))
         .emit(Op::TryMatch {
-            pattern: MatchPattern::Literal(Value::Int(1)),
+            pattern: program.push_match_pattern(MatchPattern::Literal(Value::Int(1))),
             bindings: 0,
             operands: 0,
         })
@@ -72,7 +76,7 @@ fn dispatches_pooled_match() {
         .emit(Op::Nil)
         .emit(Op::Return);
     let mut vm = Vm::new();
-    assert_eq!(vm.run(&program_with_main(main), 0).unwrap(), Value::Nil);
+    assert_eq!(vm.run(&program_with(program, main), 0).unwrap(), Value::Nil);
 
     let metrics = vm.metrics();
     assert_eq!(metrics.instructions_executed, 5);
@@ -177,10 +181,11 @@ fn installed_program_is_shared_by_root_tasks_and_nested_nurseries() {
     child.emit(Op::Constant(result)).emit(Op::Return);
 
     let mut nursery_body = Chunk::new("nursery_body", 0);
+    let mut program = Program::new();
     nursery_body
         .emit(Op::MakeClosure {
             chunk: 0,
-            captures: vec![],
+            captures: program.push_capture_list(vec![]),
         })
         .emit(Op::Spawn)
         .emit(Op::Pop)
@@ -190,12 +195,11 @@ fn installed_program_is_shared_by_root_tasks_and_nested_nurseries() {
     let mut main = Chunk::new("main", 0);
     main.emit(Op::MakeClosure {
         chunk: 1,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit(Op::Nursery { has_limit: false })
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(child);
     program.add_chunk(nursery_body);
     program.add_chunk(main);
@@ -220,6 +224,7 @@ fn promotes_only_locals_that_a_closure_captures() {
     factory.locals = 2;
     let one = factory.constant(Value::Int(1));
     let two = factory.constant(Value::Int(2));
+    let mut program = Program::new();
     factory
         .emit(Op::Constant(one))
         .emit(Op::SetLocal(0))
@@ -227,20 +232,19 @@ fn promotes_only_locals_that_a_closure_captures() {
         .emit(Op::SetLocal(1))
         .emit(Op::MakeClosure {
             chunk: 0,
-            captures: vec![Capture::Local(0)],
+            captures: program.push_capture_list(vec![Capture::Local(0)]),
         })
         .emit(Op::Return);
 
     let mut main = Chunk::new("main", 0);
     main.emit(Op::MakeClosure {
         chunk: 1,
-        captures: vec![],
+        captures: program.push_capture_list(vec![]),
     })
     .emit(Op::Call(0))
     .emit(Op::Call(0))
     .emit(Op::Return);
 
-    let mut program = Program::new();
     program.add_chunk(captured);
     program.add_chunk(factory);
     program.add_chunk(main);
@@ -312,10 +316,11 @@ fn records_owned_spans_for_diagnostic_task_and_native_metric_paths() {
     let mut child = Chunk::new("child", 0);
     child.emit(Op::Nil).emit(Op::Return);
     let mut main = Chunk::new("main", 0);
+    let mut program = Program::new();
     main.emit_at(
         Op::MakeClosure {
             chunk: 0,
-            captures: vec![],
+            captures: program.push_capture_list(vec![]),
         },
         span.clone(),
     )
@@ -323,7 +328,6 @@ fn records_owned_spans_for_diagnostic_task_and_native_metric_paths() {
     .emit_at(Op::Pop, span.clone())
     .emit_at(Op::Nil, span.clone())
     .emit_at(Op::Return, span.clone());
-    let mut program = Program::new();
     program.add_chunk(child);
     program.add_chunk(main);
     let mut vm = Vm::new();
@@ -339,13 +343,17 @@ fn records_owned_spans_for_diagnostic_task_and_native_metric_paths() {
             .expect("native function is valid"),
     )
     .expect("native function is unique");
+    let mut program = Program::new();
     let mut native = Chunk::new("native", 0);
     native
-        .emit_at(Op::GetGlobal("fail".into()), span.clone())
+        .emit_at(
+            Op::GetGlobal(program.intern_global_name("fail".into())),
+            span.clone(),
+        )
         .emit_at(Op::Call(0), span.clone())
         .emit_at(Op::Return, span);
     let error = vm
-        .run(&program_with_main(native), 0)
+        .run(&program_with(program, native), 0)
         .expect_err("native failure must remain checked");
     assert_eq!(error.kind, RuntimeErrorKind::Native);
     assert_eq!(vm.metrics().source_span_clones, 1);
@@ -419,26 +427,26 @@ fn rejects_missing_instruction_span_metadata_before_execution() {
 fn rejects_missing_opcode_pool_metadata_before_execution() {
     let cases = [
         (
-            Op::GetGlobalPooled(GlobalNameId::new(0)),
+            Op::GetGlobal(GlobalNameId::new(0)),
             "missing global name metadata",
         ),
         (
-            Op::MakeClosurePooled {
+            Op::MakeClosure {
                 chunk: 0,
                 captures: CaptureListId::new(0),
             },
             "missing capture metadata",
         ),
         (
-            Op::StructSchemaPooled(SchemaFieldsId::new(0)),
+            Op::StructSchema(SchemaFieldsId::new(0)),
             "missing schema field metadata",
         ),
         (
-            Op::StructPooled(StructFieldsId::new(0)),
+            Op::Struct(StructFieldsId::new(0)),
             "missing struct field metadata",
         ),
         (
-            Op::TryMatchPooled {
+            Op::TryMatch {
                 pattern: MatchPatternId::new(0),
                 bindings: 0,
                 operands: 0,

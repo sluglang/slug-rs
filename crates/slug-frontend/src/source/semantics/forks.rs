@@ -17,10 +17,7 @@ use slug_vm::SourceSpan;
 
 use super::{
     SourceError, SourceErrorCode,
-    ast::{
-        CallArgument, Expr, ExprKind, ListElement, MapPatternKey, Pattern, RestPattern,
-        SelectCaseKind,
-    },
+    ast::{Expr, ExprKind, MapPatternKey, Pattern, RestPattern, Tag},
 };
 
 /// Returns an error for the first write inside a fork to a binding declared
@@ -118,12 +115,10 @@ impl Analysis {
         })
     }
 
-    fn walk_arguments(&mut self, arguments: &[CallArgument]) -> Result<(), SourceError> {
-        arguments.iter().try_for_each(|argument| match argument {
-            CallArgument::Positional(value)
-            | CallArgument::Named { value, .. }
-            | CallArgument::Spread(value) => self.walk(value),
-        })
+    fn walk_tags(&mut self, tags: &[Tag]) -> Result<(), SourceError> {
+        tags.iter()
+            .flat_map(|tag| &tag.arguments)
+            .try_for_each(|argument| self.walk(argument))
     }
 
     fn walk_pattern(&mut self, pattern: &Pattern) -> Result<(), SourceError> {
@@ -179,7 +174,13 @@ impl Analysis {
     #[allow(clippy::too_many_lines)]
     fn walk(&mut self, expression: &Expr) -> Result<(), SourceError> {
         super::stack::grow(|| match &expression.kind {
-            ExprKind::Declare { pattern, value, .. } => {
+            ExprKind::Declare {
+                tags,
+                pattern,
+                value,
+                ..
+            } => {
+                self.walk_tags(tags)?;
                 self.walk_pattern(pattern)?;
                 self.walk(value)
             }
@@ -221,11 +222,6 @@ impl Analysis {
                 self.forks.pop();
                 result
             }
-            ExprKind::Call { callee, arguments } => {
-                self.walk(callee)?;
-                self.walk_arguments(arguments)
-            }
-            ExprKind::Recur(arguments) => self.walk_arguments(arguments),
             ExprKind::Block(values) => {
                 self.scopes.push(HashMap::new());
                 self.predeclare(values);
@@ -255,88 +251,17 @@ impl Analysis {
                 let names = error_name.iter().map(String::as_str).collect::<Vec<_>>();
                 self.walk_scoped(&names, &[value])
             }
-            ExprKind::Select(cases) => cases.iter().try_for_each(|case| {
-                match &case.kind {
-                    SelectCaseKind::Receive(value)
-                    | SelectCaseKind::After(value)
-                    | SelectCaseKind::Await(value) => self.walk(value)?,
-                    SelectCaseKind::Send { channel, value } => {
-                        self.walk(channel)?;
-                        self.walk(value)?;
-                    }
-                    SelectCaseKind::Default => {}
-                }
-                case.handler
-                    .as_ref()
-                    .map_or(Ok(()), |handler| self.walk(handler))
-            }),
-            ExprKind::Return { value }
-            | ExprKind::Throw { value }
-            | ExprKind::Prefix { value, .. }
-            | ExprKind::TypeApply { callee: value, .. } => self.walk(value),
-            ExprKind::Nursery { limit, body } => {
-                if let Some(limit) = limit {
-                    self.walk(limit)?;
-                }
-                self.walk(body)
+            // A declaration's tag arguments run with it. A foreign
+            // parameter's default never runs, so it is not walked.
+            ExprKind::Foreign { tags, .. } | ExprKind::Resource { tags, .. } => {
+                self.walk_tags(tags)
             }
-            ExprKind::Binary { left, right, .. } => {
-                self.walk(left)?;
-                self.walk(right)
+            ExprKind::Enum { tags, .. } => {
+                self.walk_tags(tags)?;
+                // Its children are its payload cases' defaults.
+                expression.try_for_each_child(|child| self.walk(child))
             }
-            ExprKind::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                self.walk(condition)?;
-                self.walk(then_branch)?;
-                else_branch
-                    .as_ref()
-                    .map_or(Ok(()), |branch| self.walk(branch))
-            }
-            ExprKind::List(values) => values.iter().try_for_each(|value| match value {
-                ListElement::Value(value) | ListElement::Spread(value) => self.walk(value),
-            }),
-            ExprKind::Map(entries) => entries.iter().try_for_each(|(key, value)| {
-                self.walk(key)?;
-                self.walk(value)
-            }),
-            ExprKind::StructInit { schema, fields } => {
-                self.walk(schema)?;
-                fields.iter().try_for_each(|(_, value)| self.walk(value))
-            }
-            ExprKind::StructCopy { value, fields } => {
-                self.walk(value)?;
-                fields
-                    .iter()
-                    .try_for_each(|(_, replacement)| self.walk(replacement))
-            }
-            ExprKind::Index { collection, index } => {
-                self.walk(collection)?;
-                self.walk(index)
-            }
-            ExprKind::Slice {
-                collection,
-                start,
-                end,
-                step,
-            } => {
-                self.walk(collection)?;
-                [start, end, step]
-                    .into_iter()
-                    .flatten()
-                    .try_for_each(|bound| self.walk(bound))
-            }
-            ExprKind::Name(_)
-            | ExprKind::Interpolate(_)
-            | ExprKind::Value(_)
-            | ExprKind::Documentation(_)
-            | ExprKind::NotImplemented
-            | ExprKind::Foreign { .. }
-            | ExprKind::Resource { .. }
-            | ExprKind::Enum { .. }
-            | ExprKind::TypeAlias { .. } => Ok(()),
+            _ => expression.try_for_each_child(|child| self.walk(child)),
         })
     }
 }

@@ -42,7 +42,7 @@ fn positional_pipelines(program: &Program, chunk: &VerifiedChunk) -> BTreeMap<us
         .iter()
         .enumerate()
         .filter_map(|(ip, instruction)| {
-            let Op::PipelineCallPooled(id) = &instruction.op else {
+            let Op::PipelineCall(id) = &instruction.op else {
                 return None;
             };
             let kinds = program.native_call_arguments(*id)?;
@@ -63,8 +63,7 @@ fn closures(program: &Program, chunk: &VerifiedChunk) -> Result<(Closures, Vec<b
     let mut cells = vec![false; chunk.locals];
     for (ip, instruction) in chunk.instructions.iter().enumerate() {
         let (function, captures) = match &instruction.op {
-            Op::MakeClosure { chunk, captures } => (*chunk, captures.as_slice()),
-            Op::MakeClosurePooled { chunk, captures } => (
+            Op::MakeClosure { chunk, captures } => (
                 *chunk,
                 program
                     .captures(*captures)
@@ -448,7 +447,7 @@ impl<'a> Lifter<'a> {
                 };
                 self.emit(ip, instruction, local, state, snapshot)?;
             }
-            Op::MatchLocals { .. } | Op::MatchLocalsPooled { .. } => {
+            Op::MatchLocals { .. } => {
                 // The pattern's subjects are the leading parameters.
                 let parameters = state.locals[..self.chunk.arity]
                     .iter()
@@ -466,7 +465,7 @@ impl<'a> Lifter<'a> {
                 let top = *state.stack.last().ok_or("a check with an empty stack")?;
                 self.emit(ip, instruction, vec![top], state, snapshot)?;
             }
-            Op::MatchCase { .. } | Op::MatchCasePooled { .. } | Op::JumpIfProvided { .. } => {
+            Op::MatchCase { .. } | Op::JumpIfProvided { .. } => {
                 self.emit(ip, instruction, Vec::new(), state, snapshot)?;
                 self.end_choice(ip, instruction, &before, state)?;
                 return Ok(true);
@@ -494,7 +493,7 @@ impl<'a> Lifter<'a> {
                     .filter(|scope| *scope >= 1)
                     .ok_or_else(|| format!("instruction {ip} leaves the function's own scope"))?;
             }
-            Op::Recur(_) | Op::RecurPooled(_) | Op::RecurPositional(_) => {
+            Op::Recur(_) | Op::RecurPositional(_) => {
                 self.emit(ip, instruction, Vec::new(), state, snapshot)?;
                 let arguments = self.last_inst().args.clone();
                 self.end_block(Terminator::Recur(arguments));
@@ -544,7 +543,7 @@ impl<'a> Lifter<'a> {
                 }
                 return Ok(true);
             }
-            Op::PipelineCallPooled(_) if self.pipelines.contains_key(&ip) => {
+            Op::PipelineCall(_) if self.pipelines.contains_key(&ip) => {
                 // The stack holds the value, the callee, then the other
                 // arguments; a positional call takes the callee first. An
                 // exit before it leaves the stack as it was, for the

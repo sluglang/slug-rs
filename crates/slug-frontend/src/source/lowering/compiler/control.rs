@@ -138,31 +138,29 @@ impl Compiler {
                 self.expression(state, handler)?;
             }
         }
-        state.emit(
-            Op::Select(
-                cases
-                    .iter()
-                    .map(|case| match &case.kind {
-                        SelectCaseKind::Receive(_) => SelectCase::Receive {
-                            has_handler: case.handler.is_some(),
-                        },
-                        SelectCaseKind::Send { .. } => SelectCase::Send {
-                            has_handler: case.handler.is_some(),
-                        },
-                        SelectCaseKind::After(_) => SelectCase::After {
-                            has_handler: case.handler.is_some(),
-                        },
-                        SelectCaseKind::Await(_) => SelectCase::Await {
-                            has_handler: case.handler.is_some(),
-                        },
-                        SelectCaseKind::Default => SelectCase::Default {
-                            has_handler: case.handler.is_some(),
-                        },
-                    })
-                    .collect(),
-            ),
-            &expression.span,
+        let select = self.program.push_select_cases(
+            cases
+                .iter()
+                .map(|case| match &case.kind {
+                    SelectCaseKind::Receive(_) => SelectCase::Receive {
+                        has_handler: case.handler.is_some(),
+                    },
+                    SelectCaseKind::Send { .. } => SelectCase::Send {
+                        has_handler: case.handler.is_some(),
+                    },
+                    SelectCaseKind::After(_) => SelectCase::After {
+                        has_handler: case.handler.is_some(),
+                    },
+                    SelectCaseKind::Await(_) => SelectCase::Await {
+                        has_handler: case.handler.is_some(),
+                    },
+                    SelectCaseKind::Default => SelectCase::Default {
+                        has_handler: case.handler.is_some(),
+                    },
+                })
+                .collect(),
         );
+        state.emit(Op::Select(select), &expression.span);
         state.emit(Op::SelectApply, &expression.span);
         Ok(())
     }

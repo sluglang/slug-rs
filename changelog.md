@@ -5,6 +5,15 @@
 - A run-time check of a `list`, `map` or record type is faster: it stops at the
   first part that fails, and looks record fields up without making a string for
   each. A `match` on a large list of records was about twice as fast.
+- A loaded module takes less memory, about a third less live heap for a program
+  importing `slug.text.markdown`, and `import()` of a module already
+  initialized is about 3 times as fast from source.
+- A native clutch library is never closed, now including one rejected as it
+  loads. A process that opened a library may not see a rebuilt one until it is
+  restarted, as was already so for most libraries in use.
+- A `fork` in a declaration's tag argument or an enum payload case's default,
+  at module top level, is now a compile error, `fork_during_initialization`, as
+  elsewhere in module initialization. It was accepted and failed when run.
 - `slug.fmt.xml.stringify` is about 8 times as fast on a large document, and
   `parse` about twice: `stringify` built one list of every piece of the output
   that each `:+` copied, which made it quadratic in the size of the document, and

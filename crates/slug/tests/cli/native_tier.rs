@@ -867,6 +867,72 @@ fn compiled_module_variable_updates_match_the_interpreter() {
 }
 
 #[test]
+fn compiled_updates_that_fail_match_the_interpreter() {
+    // A module and a captured update that fail: uncaught several calls
+    // down, inside a deferred action, in a task and a fork; and recovered,
+    // the variable unchanged and a deferred read of the operand intact.
+    let shared = "var data = 0x\"00\"\n\
+         val push = fn(n:num) { data = data :+ n }\n\
+         val counter = fn() {\n\
+             var held = 0x\"01\"\n\
+             val add = fn(n:num) { held = held :+ n }\n\
+             val read = fn() { held }\n\
+             {add: add, read: read}\n\
+         }\n\
+         val c = counter()\n\
+         val cpush = fn(n:num) { val add = c.add; add(n) }\n";
+    for (name, main) in [
+        (
+            "module",
+            "val mid = fn(n:num) { push(n) }\nval main = fn() { mid(7); mid(300) }\n",
+        ),
+        (
+            "captured",
+            "val mid = fn(n:num) { cpush(n) }\nval main = fn() { mid(7); mid(300) }\n",
+        ),
+        (
+            "recovered",
+            "val guarded = fn(n:num) {\n\
+                 defer onerror(e) { println(\"recovered\", e, data, c.read()) }\n\
+                 val k = n + 1\n\
+                 defer { println(\"left\", k) }\n\
+                 push(k)\n\
+                 cpush(k)\n\
+             }\n\
+             val own = fn(n:num) {\n\
+                 var mine = 0x\"02\"\n\
+                 val add = fn(v:num) {\n\
+                     defer onerror(e) { println(\"inside\", e, mine) }\n\
+                     val w = v + 1\n\
+                     defer { println(\"operand\", w) }\n\
+                     mine = mine :+ w\n\
+                 }\n\
+                 add(n)\n\
+                 println(mine)\n\
+             }\n\
+             val main = fn() { guarded(1); guarded(400); own(3); own(500) }\n",
+        ),
+        (
+            "deferred",
+            "val run = fn(n:num) { defer { push(n) }; println(\"body\") }\n\
+             val main = fn() { run(9); run(300) }\n",
+        ),
+        (
+            "task",
+            "val run = fn(n:num) { push(n) }\n\
+             val main = fn() { val t = spawn { run(300) }; println(select { await t }) }\n",
+        ),
+        (
+            "fork",
+            "val run = fn(n:num) { var own = 0x\"\"; val add = fn() { own = own :+ n }; add() }\n\
+             val main = fn() { val t = fork { run(300) }; println(select { await t }) }\n",
+        ),
+    ] {
+        same_with_and_without_native_code(&format!("failing-{name}"), &format!("{shared}{main}"));
+    }
+}
+
+#[test]
 fn compiled_deferred_actions_match_the_interpreter() {
     // Functions with deferred actions of each kind: an `onerror` that
     // recovers, one dropped on success,

@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use slug_vm::{
-    BinaryOperator, Capture, Chunk, Constant, GlobalUpdate, Instruction, MatchPattern, Op,
-    ReadSource, SourceSpan, Value,
+    BinaryOperator, Capture, Chunk, Constant, GlobalNameId, GlobalUpdate, Instruction,
+    MatchPatternId, Op, ProgramBuilder, ReadSource, SourceSpan, Value,
 };
 
 /// Where a name lives, as seen by one function. In `State::outer`, a
@@ -169,7 +169,11 @@ impl State {
     /// `player = player + {memory: player.memory + entry}`. No jump may
     /// land after the instructions replaced, where the assignment's own
     /// instructions would have been.
-    pub(super) fn fuse_global_update(&mut self, name: &str) -> bool {
+    pub(super) fn fuse_global_update(
+        &mut self,
+        program: &ProgramBuilder,
+        name: GlobalNameId,
+    ) -> bool {
         let Some(index) = self.chunk.code.len().checked_sub(1) else {
             return false;
         };
@@ -177,10 +181,16 @@ impl State {
             return false;
         }
         let nested = match &self.chunk.code[index].op {
-            Op::StructCopy(fields) if !fields.is_empty() => index
-                .checked_sub(1)
-                .filter(|operator| self.last_jump_target <= *operator)
-                .and_then(|operator| GlobalUpdate::of(&self.chunk.code[operator].op)),
+            Op::StructCopy(fields)
+                if program
+                    .struct_fields(*fields)
+                    .is_some_and(|fields| !fields.is_empty()) =>
+            {
+                index
+                    .checked_sub(1)
+                    .filter(|operator| self.last_jump_target <= *operator)
+                    .and_then(|operator| GlobalUpdate::of(&self.chunk.code[operator].op))
+            }
             _ => None,
         };
         if let Some(operator) = nested {
@@ -193,7 +203,7 @@ impl State {
             };
             // The fused instruction keeps the operator's span for its errors.
             self.chunk.code[index - 1].op = Op::CopyGlobalUpdate {
-                name: name.into(),
+                name,
                 fields,
                 operator,
             };
@@ -202,14 +212,11 @@ impl State {
         let op = &mut self.chunk.code[index].op;
         let fused = match op {
             Op::StructCopy(fields) => Op::CopyGlobal {
-                name: name.into(),
-                fields: std::mem::take(fields),
+                name,
+                fields: *fields,
             },
             _ => match GlobalUpdate::of(op) {
-                Some(operator) => Op::UpdateGlobal {
-                    name: name.into(),
-                    operator,
-                },
+                Some(operator) => Op::UpdateGlobal { name, operator },
                 None => return false,
             },
         };
@@ -241,18 +248,18 @@ impl State {
     /// A jump to the `GetGlobal` lands on the arguments instead.
     /// The module-level name the instruction just emitted reads, if it is
     /// such a read.
-    pub(super) fn trailing_global(&self) -> Option<&str> {
+    pub(super) fn trailing_global(&self) -> Option<GlobalNameId> {
         match &self.chunk.code.last()?.op {
-            Op::GetGlobal(name) => Some(name),
+            Op::GetGlobal(name) => Some(*name),
             _ => None,
         }
     }
-    pub(super) fn take_trailing_global(&mut self) -> Option<String> {
+    pub(super) fn take_trailing_global(&mut self) -> Option<GlobalNameId> {
         let Some(Op::GetGlobal(name)) = self.chunk.code.last().map(|instruction| &instruction.op)
         else {
             return None;
         };
-        let name = name.clone();
+        let name = *name;
         self.chunk.code.pop();
         Some(name)
     }
@@ -269,7 +276,7 @@ impl State {
         let source = match &self.chunk.code[index].op {
             Op::GetLocal(slot) => ReadSource::Local(*slot),
             Op::GetCapture(slot) => ReadSource::Capture(*slot),
-            Op::GetGlobal(name) => ReadSource::Global(name.clone()),
+            Op::GetGlobal(name) => ReadSource::Global(*name),
             _ => return None,
         };
         self.chunk.code.pop();
@@ -358,7 +365,7 @@ impl State {
     /// the stack, pushes its bindings on success, and jumps on failure.
     pub(super) fn match_case(
         &mut self,
-        pattern: MatchPattern,
+        pattern: MatchPatternId,
         operands: usize,
         span: &SourceSpan,
     ) -> usize {
@@ -375,7 +382,7 @@ impl State {
     }
     pub(super) fn match_locals(
         &mut self,
-        pattern: MatchPattern,
+        pattern: MatchPatternId,
         operands: usize,
         span: &SourceSpan,
     ) -> usize {

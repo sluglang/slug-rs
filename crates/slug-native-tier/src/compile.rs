@@ -42,16 +42,16 @@ use cranelift_codegen::{
     },
 };
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use slug_vm::{BinaryOperator, Constant, NativeOperation, Op, ReadSource, Value};
+use slug_vm::{BinaryOperator, Constant, Op, ReadSource, Value, Vm};
 
 use crate::{
     ir::Snapshot,
     ir::{Block, Edge, Function, Inst, Terminator, ValueDef, ValueId},
     jit::Jit,
     runtime::{
-        self, BINARY_OPERATORS, CALL_DECLINED, CALL_RETURNED, Compiled, EXITED, ExitTable,
-        NO_CONSTANT, NO_SITE, RETURNED, SOURCE_CAPTURE, SOURCE_CELL, SOURCE_GLOBAL, SOURCE_VALUE,
-        STACK_BUDGET, layout, offsets,
+        self, CALL_DECLINED, CALL_RETURNED, Compiled, EXITED, ExitTable, NO_CONSTANT, NO_SITE,
+        RETURNED, SOURCE_CAPTURE, SOURCE_CELL, SOURCE_GLOBAL, SOURCE_VALUE, STACK_BUDGET, layout,
+        offsets,
     },
 };
 
@@ -71,7 +71,7 @@ const MAX_VALUES: usize = runtime::STACK_BUDGET / 4 / layout::SIZE as usize;
 fn is_call(op: &Op) -> bool {
     matches!(
         op,
-        Op::CallGlobalPooled { .. } | Op::CallPositional(_) | Op::CallPositionalProven(_)
+        Op::CallGlobal { .. } | Op::CallPositional(_) | Op::CallPositionalProven(_)
     )
 }
 
@@ -81,33 +81,19 @@ fn supported(op: &Op) -> bool {
         Op::Nil
             | Op::True
             | Op::False
-            | Op::CallGlobalPooled { .. }
+            | Op::CallGlobal { .. }
             | Op::CallPositional(_)
             | Op::CallPositionalProven(_)
-            | Op::GetGlobalPooled(_)
-            | Op::SetGlobalPooled(_)
+            | Op::GetGlobal(_)
+            | Op::SetGlobal(_)
             | Op::GetCapture(_)
             | Op::SetCapture(_)
             | Op::GetLocal(_)
             | Op::SetLocal(_)
             | Op::MakeClosure { .. }
-            | Op::MakeClosurePooled { .. }
-            | Op::ListAppend
-            | Op::ListPrepend
-            | Op::GetSlice { .. }
-            | Op::Struct(_)
-            | Op::StructPooled(_)
-            | Op::StructCopy(_)
-            | Op::StructCopyPooled(_)
-            | Op::CopyGlobalPooled { .. }
-            | Op::UpdateCapture { .. }
-            | Op::UpdateGlobalPooled { .. }
-            | Op::CopyGlobalUpdatePooled { .. }
-            | Op::Map(_)
-            | Op::InterpolatePooled(_)
-            | Op::MatchCasePooled { .. }
-            | Op::MatchLocalsPooled { .. }
-            | Op::TryMatchPooled { .. }
+            | Op::MatchCase { .. }
+            | Op::MatchLocals { .. }
+            | Op::TryMatch { .. }
             | Op::JumpIfProvided { .. }
             | Op::Defer { .. }
             | Op::LeaveScope
@@ -124,13 +110,13 @@ fn supported(op: &Op) -> bool {
             | Op::GetIndex
             | Op::GetIndexConstant(_)
             | Op::ReadIndex {
-                source: ReadSource::Local(_) | ReadSource::Capture(_) | ReadSource::GlobalPooled(_),
+                source: ReadSource::Local(_) | ReadSource::Capture(_) | ReadSource::Global(_),
             }
             | Op::ReadIndexConstant {
-                source: ReadSource::Local(_) | ReadSource::Capture(_) | ReadSource::GlobalPooled(_),
+                source: ReadSource::Local(_) | ReadSource::Capture(_) | ReadSource::Global(_),
                 ..
             }
-    )
+    ) || Vm::has_native_operation(op)
 }
 
 /// Why a function does not compile, or `Ok` if it can.
@@ -153,9 +139,7 @@ pub fn qualify(function: &Function) -> Result<(), String> {
                 Op::GetLocal(slot) | Op::SetLocal(slot) if !cell(slot) => {
                     return Err(format!("local {slot} is read as a cell but is not one"));
                 }
-                Op::MakeClosure { .. } | Op::MakeClosurePooled { .. }
-                    if !function.closures.contains_key(&inst.ip) =>
-                {
+                Op::MakeClosure { .. } if !function.closures.contains_key(&inst.ip) => {
                     return Err(format!("the closure at instruction {} is missing", inst.ip));
                 }
                 Op::Constant(index) => {
@@ -267,7 +251,7 @@ pub(crate) fn compile(jit: &Jit, function: &Function, dump: bool) -> Result<Comp
             .blocks
             .iter()
             .flat_map(|block| &block.insts)
-            .filter(|inst| matches!(inst.op, Op::CallGlobalPooled { .. }))
+            .filter(|inst| matches!(inst.op, Op::CallGlobal { .. }))
             .count()
             // A numeric kernel's versions make the same calls.
             * (1 + numeric::MAX_VERSIONS),
@@ -479,7 +463,7 @@ impl<'a> Lowering<'a> {
             .iter()
             .flat_map(|block| &block.insts)
             .filter_map(|inst| match inst.op {
-                Op::CallGlobalPooled { count, .. }
+                Op::CallGlobal { count, .. }
                 | Op::CallPositional(count)
                 | Op::CallPositionalProven(count)
                 | Op::List(count) => Some(count),
@@ -687,7 +671,7 @@ impl<'a> Lowering<'a> {
                     );
                 }
             }
-            Op::GetGlobalPooled(name) => {
+            Op::GetGlobal(name) => {
                 self.lower_operand_op(
                     inst,
                     runtime::native_global as *const () as usize,
@@ -700,7 +684,7 @@ impl<'a> Lowering<'a> {
             Op::GetLocal(slot) => {
                 self.lower_operand_op(inst, runtime::native_get_cell as *const () as usize, *slot);
             }
-            Op::MakeClosure { .. } | Op::MakeClosurePooled { .. } => {
+            Op::MakeClosure { .. } => {
                 let site = self
                     .function
                     .closures
@@ -709,7 +693,7 @@ impl<'a> Lowering<'a> {
                     .ok_or("a closure is missing")?;
                 self.lower_operand_op(inst, runtime::native_closure as *const () as usize, site);
             }
-            Op::SetGlobalPooled(name) => {
+            Op::SetGlobal(name) => {
                 self.lower_write(
                     inst,
                     runtime::native_set_global as *const () as usize,
@@ -726,19 +710,7 @@ impl<'a> Lowering<'a> {
                     *index,
                 );
             }
-            Op::ListAppend
-            | Op::ListPrepend
-            | Op::GetSlice { .. }
-            | Op::Struct(_)
-            | Op::StructPooled(_)
-            | Op::StructCopy(_)
-            | Op::StructCopyPooled(_)
-            | Op::CopyGlobalPooled { .. }
-            | Op::UpdateCapture { .. }
-            | Op::UpdateGlobalPooled { .. }
-            | Op::CopyGlobalUpdatePooled { .. }
-            | Op::Map(_)
-            | Op::InterpolatePooled(_) => self.lower_operation(inst, position)?,
+            op if Vm::has_native_operation(op) => self.lower_operation(inst, position),
             // Native code is entered only with every parameter passed.
             Op::JumpIfProvided { .. } => self.choice = Some(Choice::Target),
             Op::Not => self.lower_not(inst),
@@ -1172,14 +1144,10 @@ impl<'a> Lowering<'a> {
                 scratch
             }
         };
-        let index = BINARY_OPERATORS
-            .iter()
-            .position(|known| *known == operator)
-            .expect("every operator has an index");
         let operator_code = self
             .builder
             .ins()
-            .iconst(types::I32, i64::try_from(index).expect("index fits"));
+            .iconst(types::I32, i64::from(operator.code()));
         let left_slot = self.address(left_slot);
         let right_address = self.address(right_address);
         let result_address = self.address(result);
@@ -1295,11 +1263,7 @@ impl<'a> Lowering<'a> {
     /// An instruction the VM's `native_operation` runs on its operands,
     /// moving each it reads for the last time: instruction `index` of
     /// block `block`.
-    fn lower_operation(
-        &mut self,
-        inst: &Inst,
-        (block, index): (usize, usize),
-    ) -> Result<(), String> {
+    fn lower_operation(&mut self, inst: &Inst, (block, index): (usize, usize)) {
         let operands = inst
             .args
             .iter()
@@ -1312,7 +1276,7 @@ impl<'a> Lowering<'a> {
             .collect();
         let site = self.operations.len();
         self.operations.push(runtime::Operation {
-            op: NativeOperation::of(&inst.op).ok_or("not an operation")?,
+            op: inst.op.clone(),
             operands,
             moves,
         });
@@ -1330,13 +1294,12 @@ impl<'a> Lowering<'a> {
             &[self.context, site, base, out],
         )[0];
         self.exit_unless_ok(inst, status);
-        Ok(())
     }
 
-    /// A `MatchCasePooled`, `TryMatchPooled`, or `MatchLocalsPooled`: the
+    /// A `MatchCase`, `TryMatch`, or `MatchLocals`: the
     /// VM's `native_match` writes what it pushes to the results, which
     /// follow one another, and the block's end takes the fall-through when
-    /// it matched. A `TryMatchPooled` always continues.
+    /// it matched. A `TryMatch` always continues.
     fn lower_match(
         &mut self,
         inst: &Inst,
@@ -1457,10 +1420,7 @@ impl<'a> Lowering<'a> {
                 )
             }
             ReadSource::Capture(index) => (SOURCE_CAPTURE, operand(*index)?, None),
-            ReadSource::GlobalPooled(name) => (SOURCE_GLOBAL, name.get(), None),
-            ReadSource::Global(_) => {
-                return Err(format!("instruction {} reads a global by name", inst.ip));
-            }
+            ReadSource::Global(name) => (SOURCE_GLOBAL, name.get(), None),
         })
     }
 
@@ -1678,7 +1638,7 @@ impl<'a> Lowering<'a> {
     /// Lowers a call instruction: of a module-level name, or of a value.
     fn lower_call_op(&mut self, inst: &Inst, position: (usize, usize)) -> Result<(), String> {
         match &inst.op {
-            Op::CallGlobalPooled {
+            Op::CallGlobal {
                 name,
                 count,
                 proven,
@@ -2608,11 +2568,11 @@ const INLINE_TESTS: usize = 32;
 /// Which match instruction [`Lowering::lower_match`] lowers.
 #[derive(Clone, Copy)]
 enum Match {
-    /// `MatchCasePooled`: the value on the stack.
+    /// `MatchCase`: the value on the stack.
     Case,
-    /// `TryMatchPooled`: destructuring, which always continues.
+    /// `TryMatch`: destructuring, which always continues.
     Try,
-    /// `MatchLocalsPooled`: the function's parameters, as one list.
+    /// `MatchLocals`: the function's parameters, as one list.
     Parameters,
 }
 
@@ -2620,13 +2580,13 @@ impl Match {
     /// A match instruction's pattern, operand count, and kind.
     fn of(op: &Op) -> Option<(slug_vm::MatchPatternId, usize, Self)> {
         match op {
-            Op::MatchCasePooled {
+            Op::MatchCase {
                 pattern, operands, ..
             } => Some((*pattern, *operands, Self::Case)),
-            Op::TryMatchPooled {
+            Op::TryMatch {
                 pattern, operands, ..
             } => Some((*pattern, *operands, Self::Try)),
-            Op::MatchLocalsPooled {
+            Op::MatchLocals {
                 pattern, operands, ..
             } => Some((*pattern, *operands, Self::Parameters)),
             _ => None,
@@ -2758,17 +2718,16 @@ fn owning_values(function: &Function) -> Vec<bool> {
                 Some(operator) => !compares(operator),
                 None => match &inst.op {
                     Op::Constant(index) => number_constant(function, *index).is_err(),
-                    Op::CallGlobalPooled { .. }
+                    Op::CallGlobal { .. }
                     | Op::CallPositional(_)
                     | Op::CallPositionalProven(_)
-                    | Op::GetGlobalPooled(_)
+                    | Op::GetGlobal(_)
                     | Op::GetCapture(_)
                     | Op::GetLocal(_)
                     | Op::MakeClosure { .. }
-                    | Op::MakeClosurePooled { .. }
-                    | Op::MatchCasePooled { .. }
-                    | Op::MatchLocalsPooled { .. }
-                    | Op::TryMatchPooled { .. }
+                    | Op::MatchCase { .. }
+                    | Op::MatchLocals { .. }
+                    | Op::TryMatch { .. }
                     // `~` on bytes makes bytes.
                     | Op::BitNot
                     | Op::List(_)
@@ -2779,7 +2738,7 @@ fn owning_values(function: &Function) -> Vec<bool> {
                     // Every operation the VM runs for native code makes a
                     // value: an update's is the value it assigned, which the
                     // variable holds too.
-                    op => NativeOperation::of(op).is_some(),
+                    op => Vm::has_native_operation(op),
                 },
             };
             if owns {
@@ -2796,7 +2755,7 @@ fn owning_values(function: &Function) -> Vec<bool> {
 mod tests {
     use super::owning_values;
     use crate::lift::lift;
-    use slug_vm::{NativeOperation, Op};
+    use slug_vm::{Op, Vm};
 
     #[test]
     fn every_operation_the_vm_runs_owns_its_result() {
@@ -2823,7 +2782,7 @@ mod tests {
             };
             let owning = owning_values(&function);
             for inst in function.blocks.iter().flat_map(|block| &block.insts) {
-                if NativeOperation::of(&inst.op).is_some() {
+                if Vm::has_native_operation(&inst.op) {
                     operations += 1;
                     for result in &inst.results {
                         assert!(
@@ -2834,7 +2793,7 @@ mod tests {
                         );
                     }
                 }
-                if matches!(inst.op, Op::UpdateGlobalPooled { .. }) {
+                if matches!(inst.op, Op::UpdateGlobal { .. }) {
                     assert!(owning[inst.results[0].index()]);
                 }
             }

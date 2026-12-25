@@ -14,14 +14,19 @@ use slug_vm::{
     CallArgumentKind, CallableIdentity, Capture, CaptureListId, Chunk, EmptyVmConfiguration,
     GlobalNameId, MatchMapKey, MatchPatternId, MatchRest, NativeArity, NativeCall, NativeError,
     NativeModule, NativeOwnedValue, NativeResourceType, NativeStatus, Op, Program, ProgramBuilder,
-    RuntimeErrorKind, SchemaField, SchemaFieldsId, SourceSpan, SpanId, StructFieldsId, Value, Vm,
+    RuntimeErrorKind, SchemaField, SchemaFields, SchemaFieldsId, SourceSpan, SpanId,
+    StructFieldsId, Value, Vm,
 };
 
 #[cfg(feature = "metrics")]
 use slug_vm::MatchPattern;
 
 fn program_with_main(main: Chunk) -> Program {
-    let mut program = Program::new();
+    program_with(Program::new(), main)
+}
+
+/// `program`, whose metadata `main`'s instructions refer to, with `main`.
+fn program_with(mut program: Program, main: Chunk) -> Program {
     program.add_chunk(main);
     program
 }

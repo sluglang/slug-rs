@@ -115,7 +115,7 @@ fn eligible(function: &Function, kinds: &Kinds) -> bool {
                             Value::Int(_) | Value::Float(_) | Value::Bool(_)
                         ))
                     ),
-                    Op::CallGlobalPooled { count, .. } => {
+                    Op::CallGlobal { count, .. } => {
                         *count >= 1 && computed_with(function, inst.results[0])
                     }
                     op => binary_operator(op).is_some_and(supported),
@@ -134,7 +134,7 @@ fn computed_with(function: &Function, value: ValueId) -> bool {
                 continue;
             }
             uses += 1;
-            let numeric = matches!(inst.op, Op::Negate | Op::CallGlobalPooled { .. })
+            let numeric = matches!(inst.op, Op::Negate | Op::CallGlobal { .. })
                 || binary_operator(&inst.op).is_some_and(supported);
             if !numeric {
                 return false;
@@ -265,7 +265,7 @@ fn result_rep(
         },
         // A call's result is taken to be held as its first argument is,
         // as a recursive call's is; a result held otherwise leaves.
-        Op::CallGlobalPooled { .. } => {
+        Op::CallGlobal { .. } => {
             let reps = (0..args.len()).map(arg).collect::<Option<Vec<_>>>();
             match reps {
                 None => None,
@@ -550,7 +550,7 @@ impl Lowering<'_> {
                 self.leave_if(minimum, inst, version, values);
                 self.builder.ins().ineg(value)
             }
-            Op::CallGlobalPooled { name, count, .. } => {
+            Op::CallGlobal { name, count, .. } => {
                 self.version_call(inst, (name.get(), *count), position, version, values)
             }
             op => {

@@ -239,15 +239,12 @@ impl Compiler {
     /// Emits a check that the function on the stack, which stays there, may
     /// be entered by the call at `site`, whose values the checker did not
     /// prove: every one of its parameters' entry checks establishes its type.
-    pub(super) fn emit_unchecked_call_guard(state: &mut State, site: &SourceSpan) {
-        let failed = state.match_case(
-            MatchPattern::Constrained {
-                pattern: Box::new(MatchPattern::Wildcard),
-                constraint: MatchType::EntersUnchecked,
-            },
-            0,
-            site,
-        );
+    pub(super) fn emit_unchecked_call_guard(&mut self, state: &mut State, site: &SourceSpan) {
+        let pattern = self.program.push_match_pattern(MatchPattern::Constrained {
+            pattern: Box::new(MatchPattern::Wildcard),
+            constraint: MatchType::EntersUnchecked,
+        });
+        let failed = state.match_case(pattern, 0, site);
         let end = state.jump(site);
         state.patch(failed);
         let message = state.constant(Value::string(
@@ -404,14 +401,11 @@ impl Compiler {
         for operand in &operands {
             self.emit_pattern_operand(state, operand, site)?;
         }
-        let failed = state.match_case(
-            MatchPattern::Constrained {
-                pattern: Box::new(MatchPattern::Wildcard),
-                constraint,
-            },
-            operands.len(),
-            site,
-        );
+        let pattern = self.program.push_match_pattern(MatchPattern::Constrained {
+            pattern: Box::new(MatchPattern::Wildcard),
+            constraint,
+        });
+        let failed = state.match_case(pattern, operands.len(), site);
         let end = state.jump(site);
         state.patch(failed);
         let message = state.constant(Value::string(message));

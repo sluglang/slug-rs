@@ -14,8 +14,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use slug_vm::{
     BinaryOperator, Capture, DeferMode, GlobalNameId, MatchPatternId, NativeCode, NativeDeferred,
-    NativeFailure, NativeFrame, NativeLocal, NativeOperation, NativeOutcome, NativeReadSource,
-    NativeScopes, Value, Vm,
+    NativeFailure, NativeFrame, NativeLocal, NativeOutcome, NativeReadSource, NativeScopes, Op,
+    Value, Vm,
 };
 
 /// Where generated code finds a [`Value`]'s parts. `Value` is `repr(u64)`
@@ -344,17 +344,17 @@ pub(crate) struct Compiled {
     defers: bool,
 }
 
-/// A `MatchCasePooled` [`native_match`] runs: its pattern, the slots of
+/// A `MatchCase` [`native_match`] runs: its pattern, the slots of
 /// the value and the pattern's operands, and how many values it pushes
 /// when it matches, the value first.
 pub(crate) struct MatchSite {
     pub(crate) pattern: MatchPatternId,
     pub(crate) operands: Vec<u32>,
     pub(crate) results: usize,
-    /// A `TryMatchPooled`, which always continues: it pushes the bindings,
+    /// A `TryMatch`, which always continues: it pushes the bindings,
     /// or `nil` for each when the pattern fails, then whether it matched.
     pub(crate) tries: bool,
-    /// For a `MatchLocalsPooled`, the slots of the parameters its items
+    /// For a `MatchLocals`, the slots of the parameters its items
     /// match, item `i` against parameter `i`; `operands` then holds only
     /// the pattern's operands, and it pushes only the bindings.
     pub(crate) subjects: Option<Vec<u32>>,
@@ -363,7 +363,7 @@ pub(crate) struct MatchSite {
 /// An instruction [`native_operation`] runs: its operands' slots, and
 /// which of them it reads for the last time and so may move.
 pub(crate) struct Operation {
-    pub(crate) op: NativeOperation,
+    pub(crate) op: Op,
     pub(crate) operands: Vec<u32>,
     pub(crate) moves: Vec<bool>,
 }
@@ -776,7 +776,7 @@ pub(crate) extern "C" fn native_binary(
     right: *const Value,
     out: *mut Value,
 ) -> u32 {
-    let Some(operator) = BINARY_OPERATORS.get(operator as usize) else {
+    let Some(operator) = BinaryOperator::from_code(operator) else {
         return 1;
     };
     // SAFETY: generated code passes its own context, and pointers to
@@ -784,7 +784,7 @@ pub(crate) extern "C" fn native_binary(
     // that needs dropping.
     unsafe {
         let vm = &*(*context).vm;
-        match vm.native_binary(*operator, &*left, &*right) {
+        match vm.native_binary(operator, &*left, &*right) {
             Some(value) => {
                 out.write(value);
                 0
@@ -804,14 +804,14 @@ pub(crate) extern "C" fn native_binary_moving(
     right: *const Value,
     out: *mut Value,
 ) -> u32 {
-    let Some(operator) = BINARY_OPERATORS.get(operator as usize) else {
+    let Some(operator) = BinaryOperator::from_code(operator) else {
         return 1;
     };
     // SAFETY: generated code passes its own context, its own initialized
     // slot for `left`, an initialized `right`, and a free slot.
     unsafe {
         let vm = &*(*context).vm;
-        produce(out, vm.native_binary_moving(*operator, &mut *left, &*right))
+        produce(out, vm.native_binary_moving(operator, &mut *left, &*right))
     }
 }
 
@@ -1369,30 +1369,6 @@ pub(crate) extern "C" fn native_exit(context: *mut Context, exit: u32, base: *co
         }));
     }
 }
-
-/// The operators generated code names by index.
-pub(crate) const BINARY_OPERATORS: [BinaryOperator; 20] = [
-    BinaryOperator::Add,
-    BinaryOperator::AddNum,
-    BinaryOperator::Subtract,
-    BinaryOperator::SubtractNum,
-    BinaryOperator::Multiply,
-    BinaryOperator::MultiplyNum,
-    BinaryOperator::Divide,
-    BinaryOperator::DivideNum,
-    BinaryOperator::Modulo,
-    BinaryOperator::ModuloNum,
-    BinaryOperator::Equal,
-    BinaryOperator::Greater,
-    BinaryOperator::GreaterNum,
-    BinaryOperator::Less,
-    BinaryOperator::LessNum,
-    BinaryOperator::BitAnd,
-    BinaryOperator::BitOr,
-    BinaryOperator::BitXor,
-    BinaryOperator::ShiftLeft,
-    BinaryOperator::ShiftRight,
-];
 
 /// The address of a function generated code calls.
 pub(crate) fn address(function: usize) -> i64 {

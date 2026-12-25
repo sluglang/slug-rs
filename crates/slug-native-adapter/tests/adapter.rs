@@ -4,7 +4,6 @@
 #![allow(unsafe_code)]
 
 use std::{
-    any::Any,
     cell::{Cell as CounterCell, RefCell},
     collections::HashMap,
     ffi::{CStr, CString, c_char, c_void},
@@ -626,19 +625,17 @@ fn expected(specs: &[Spec]) -> Vec<ExpectedBinding<'static>> {
 fn install_table(
     table: &Table,
     expected: &[ExpectedBinding<'_>],
-    owner: &Rc<dyn Any>,
 ) -> Result<Vec<NativeFunction>, String> {
-    install_with_switches(table, expected, owner).map(|installed| installed.functions)
+    install_with_switches(table, expected).map(|installed| installed.functions)
 }
 
 fn install_with_switches(
     table: &Table,
     expected: &[ExpectedBinding<'_>],
-    owner: &Rc<dyn Any>,
 ) -> Result<Installed, String> {
     // SAFETY: `table` and its strings outlive the returned functions in each
     // test, and every entry follows the contract for its listed signature.
-    unsafe { install(&raw const table.raw, expected, owner) }.map_err(|error| error.to_string())
+    unsafe { install(&raw const table.raw, expected) }.map_err(|error| error.to_string())
 }
 
 // ---- A minimal host with one static Slug module ----
@@ -849,8 +846,7 @@ impl VmHost for Host {
 fn fixture_host() -> (Host, Table) {
     let specs = fixture_specs();
     let table = table(&specs);
-    let owner: Rc<dyn Any> = Rc::new(());
-    let functions = install_table(&table, &expected(&specs), &owner).expect("install fixture");
+    let functions = install_table(&table, &expected(&specs)).expect("install fixture");
     (Host::new(functions), table)
 }
 
@@ -977,9 +973,7 @@ fn releases_open_handles_exactly_once() {
 fn deactivated_functions_fail_without_calling_the_library_and_still_release() {
     let specs = fixture_specs();
     let table = table(&specs);
-    let owner: Rc<dyn Any> = Rc::new(());
-    let installed =
-        install_with_switches(&table, &expected(&specs), &owner).expect("install fixture");
+    let installed = install_with_switches(&table, &expected(&specs)).expect("install fixture");
     let activity = installed.activity.clone();
     let host = Host::new(installed.functions);
     let releases = count(&RELEASES);
@@ -1002,26 +996,9 @@ fn deactivated_functions_fail_without_calling_the_library_and_still_release() {
 }
 
 #[test]
-fn keeps_the_owner_alive_while_functions_exist() {
-    let specs = fixture_specs();
-    let table = table(&specs);
-    let owner: Rc<dyn Any> = Rc::new(());
-    let weak = Rc::downgrade(&owner);
-    let functions = install_table(&table, &expected(&specs), &owner).expect("install fixture");
-    drop(owner);
-    assert!(weak.upgrade().is_some(), "functions keep the owner alive");
-    drop(functions);
-    assert!(
-        weak.upgrade().is_none(),
-        "the owner is dropped with the functions"
-    );
-}
-
-#[test]
 fn rejects_tables_that_do_not_match_the_expected_bindings() {
-    let owner: Rc<dyn Any> = Rc::new(());
     let rejection = |specs: Vec<Spec>, expected: Vec<ExpectedBinding<'static>>| {
-        install_table(&table(&specs), &expected, &owner).expect_err("table must be rejected")
+        install_table(&table(&specs), &expected).expect_err("table must be rejected")
     };
     let add = || spec("add", "slug-shim/1;fx;add;fx_add;(i64,i64)->i64", add, 2, 1);
 
@@ -1091,12 +1068,11 @@ fn rejects_tables_that_do_not_match_the_expected_bindings() {
 
     let mut version = table(&[add()]);
     version.raw.abi_version = 2;
-    let message =
-        install_table(&version, &expected(&[add()]), &owner).expect_err("version mismatch");
+    let message = install_table(&version, &expected(&[add()])).expect_err("version mismatch");
     assert_eq!(message, "shim ABI version 2 is not the supported version 1");
 
     // SAFETY: a NULL table is explicitly allowed.
-    let message = unsafe { install(std::ptr::null(), &[], &owner) }
+    let message = unsafe { install(std::ptr::null(), &[]) }
         .err()
         .expect("NULL table")
         .to_string();
@@ -1139,9 +1115,7 @@ fn installs_every_canonical_form_the_manifest_crate_emits() {
             results: u32::try_from(binding.signature.result_cells()).unwrap(),
         })
         .collect::<Vec<_>>();
-    let owner: Rc<dyn Any> = Rc::new(());
-    let functions =
-        install_table(&table(&specs), &expected(&specs), &owner).expect("install every form");
+    let functions = install_table(&table(&specs), &expected(&specs)).expect("install every form");
     let mut names = functions
         .iter()
         .map(|function| function.name().to_owned())
@@ -1152,7 +1126,6 @@ fn installs_every_canonical_form_the_manifest_crate_emits() {
 
 #[test]
 fn rejects_signatures_it_cannot_encode() {
-    let owner: Rc<dyn Any> = Rc::new(());
     for (signature, message) in [
         (
             "slug-shim/2;fx;f;f;()->void",
@@ -1172,7 +1145,7 @@ fn rejects_signatures_it_cannot_encode() {
         ("slug-shim/1;fx;f;f;i64->void", "no `(...)->` shape"),
     ] {
         let specs = [spec("f", signature, broken, 1, 0)];
-        let error = install_table(&table(&specs), &expected(&specs), &owner).expect_err(signature);
+        let error = install_table(&table(&specs), &expected(&specs)).expect_err(signature);
         assert!(error.contains(message), "{signature}: {error}");
     }
 }
@@ -1181,8 +1154,7 @@ fn rejects_signatures_it_cannot_encode() {
 fn null_text_results_fail_when_the_declaration_excludes_nil() {
     let specs = fixture_specs();
     let table = table(&specs);
-    let owner: Rc<dyn Any> = Rc::new(());
-    let installed = install_with_switches(&table, &expected(&specs), &owner).expect("install");
+    let installed = install_with_switches(&table, &expected(&specs)).expect("install");
     let switches = installed.text_results.clone();
     let host = Host::new(installed.functions);
     assert_eq!(

@@ -224,8 +224,23 @@ fn typed_clutch_rejects_a_stale_shim() {
 }
 
 #[test]
-fn typed_clutch_checks_foreign_declarations_against_bindings() {
+fn typed_clutch_loads_after_a_rejected_library_in_the_same_process() {
+    let rejected = TemporaryDirectory::new();
+    let edited = MANIFEST.replace(
+        "(i64 left, i64 right) -> i64",
+        "(i64 left, i32 right) -> i64",
+    );
+    let repository = typed_clutch(&rejected, &MODULE, &MANIFEST, &edited);
+    run(&rejected, repository, "files.add(1, 2)").expect_err("stale shim");
+
     let directory = TemporaryDirectory::new();
+    let repository = typed_clutch(&directory, &MODULE, &MANIFEST, &MANIFEST);
+    let value = run(&directory, repository, "files.add(40, 2)").expect("load a current shim");
+    assert_eq!(value.to_string(), "42");
+}
+
+#[test]
+fn typed_clutch_checks_foreign_declarations_against_bindings() {
     for (module, expected) in [
         (
             MODULE.replace("fn(left:num, right:num):num", "fn(left:str, right:num):num"),
@@ -255,6 +270,8 @@ fn typed_clutch_checks_foreign_declarations_against_bindings() {
             "foreign `fixture.files.extra` has no native binding in the clutch manifest",
         ),
     ] {
+        // A directory each: a loaded library cannot be rewritten on Windows.
+        let directory = TemporaryDirectory::new();
         let repository = typed_clutch(&directory, &module, &MANIFEST, &MANIFEST);
         let error = run(&directory, repository, "nil").expect_err(expected);
         assert!(error.contains(expected), "{error}");
@@ -392,8 +409,7 @@ fn typed_resources_are_released_by_unwinding_and_vm_teardown() {
     drop(vm);
     drop(loader);
 
-    // The escaped handle keeps the library loaded, so a new loader shares
-    // its release count.
+    // The library stays loaded, so a new loader shares its release count.
     let loader = ModuleLoader::with_clutch_repository(directory.path(), None, repository);
     let mut replacement = Vm::with_host(slug_vm::Shared::new(loader.clone()));
     let count = compile_files_program(&directory, &loader, "files.closedCount()");

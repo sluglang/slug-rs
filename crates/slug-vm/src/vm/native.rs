@@ -11,7 +11,7 @@
 //! trace.
 
 #[cfg(feature = "native-hooks")]
-use super::NativeCleanup;
+use super::CleanupAction;
 #[cfg(feature = "native-hooks")]
 use super::NativeEntry;
 use super::VmResult;
@@ -27,7 +27,7 @@ use core::mem;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::bytecode::{GlobalNameId, GlobalUpdate, StructFieldsId};
+use crate::bytecode::{GlobalNameId, GlobalUpdate};
 use crate::collections::{List, Map, is_map_key};
 use crate::native::NativeInvocation;
 use crate::tiering::{NativeCell, NativeFailure, NativeLocal};
@@ -109,92 +109,29 @@ pub(super) fn native_slot(closure: &crate::value::Closure, name: GlobalNameId) -
     Some(slot)
 }
 
-/// An instruction [`Vm::native_operation`] runs: the part of its [`Op`]
-/// that says what it does, which native code keeps.
-#[doc(hidden)]
-#[derive(Clone, Debug)]
-pub enum NativeOperation {
-    ListAppend,
-    ListPrepend,
-    GetSlice {
-        has_start: bool,
-        has_end: bool,
-        has_step: bool,
-    },
-    Map(usize),
-    InterpolatePooled(crate::bytecode::InterpolationId),
-    Struct(Vec<String>),
-    StructPooled(StructFieldsId),
-    StructCopy(Vec<String>),
-    StructCopyPooled(StructFieldsId),
-    CopyGlobalPooled {
-        name: GlobalNameId,
-        fields: StructFieldsId,
-    },
-    UpdateCapture {
-        slot: usize,
-        operator: GlobalUpdate,
-    },
-    UpdateGlobalPooled {
-        name: GlobalNameId,
-        operator: GlobalUpdate,
-    },
-    CopyGlobalUpdatePooled {
-        name: GlobalNameId,
-        fields: StructFieldsId,
-        operator: GlobalUpdate,
-    },
-}
-
-impl NativeOperation {
-    /// The operation `op` is, if it is one.
-    #[must_use]
-    pub fn of(op: &Op) -> Option<Self> {
-        Some(match op {
-            Op::ListAppend => Self::ListAppend,
-            Op::ListPrepend => Self::ListPrepend,
-            Op::GetSlice {
-                has_start,
-                has_end,
-                has_step,
-            } => Self::GetSlice {
-                has_start: *has_start,
-                has_end: *has_end,
-                has_step: *has_step,
-            },
-            Op::Map(count) => Self::Map(*count),
-            Op::InterpolatePooled(id) => Self::InterpolatePooled(*id),
-            Op::Struct(names) => Self::Struct(names.clone()),
-            Op::StructPooled(id) => Self::StructPooled(*id),
-            Op::StructCopy(names) => Self::StructCopy(names.clone()),
-            Op::StructCopyPooled(id) => Self::StructCopyPooled(*id),
-            Op::CopyGlobalPooled { name, fields } => Self::CopyGlobalPooled {
-                name: *name,
-                fields: *fields,
-            },
-            Op::UpdateCapture { slot, operator } => Self::UpdateCapture {
-                slot: *slot,
-                operator: *operator,
-            },
-            Op::UpdateGlobalPooled { name, operator } => Self::UpdateGlobalPooled {
-                name: *name,
-                operator: *operator,
-            },
-            Op::CopyGlobalUpdatePooled {
-                name,
-                fields,
-                operator,
-            } => Self::CopyGlobalUpdatePooled {
-                name: *name,
-                fields: *fields,
-                operator: *operator,
-            },
-            _ => return None,
-        })
-    }
-}
-
 impl Vm {
+    /// Whether [`Vm::native_operation`] runs `op`: what native code hands
+    /// back to the VM, with its operands, rather than doing itself. The
+    /// match there has an arm for each, which a test checks.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn has_native_operation(op: &Op) -> bool {
+        matches!(
+            op,
+            Op::ListAppend
+                | Op::ListPrepend
+                | Op::GetSlice { .. }
+                | Op::Map(_)
+                | Op::Interpolate(_)
+                | Op::Struct(_)
+                | Op::StructCopy(_)
+                | Op::CopyGlobal { .. }
+                | Op::UpdateCapture { .. }
+                | Op::UpdateGlobal { .. }
+                | Op::CopyGlobalUpdate { .. }
+        )
+    }
+
     /// Module-level name `name` as code in `caller` reads it: `None` when
     /// `caller` has not resolved the name yet or it is uninitialized, which
     /// the interpreter resolves or reports.
@@ -402,24 +339,19 @@ impl Vm {
                 Capture::Capture(slot) => closure.captures.get(*slot).cloned(),
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Value::Closure(crate::sync::Code::new(
-            crate::value::Closure {
+        Some(
+            self.made_closure(
                 chunk,
-                captures: cells,
-                program: closure.program.clone(),
-                globals: closure.globals.clone(),
-                global_slots: Some(
-                    closure
-                        .global_slots
-                        .clone()
-                        .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
-                ),
-                #[cfg(feature = "concurrency")]
-                capture_sources: captures.to_vec(),
-                #[cfg(feature = "concurrency")]
-                domain: self.domain(),
-            },
-        )))
+                cells,
+                captures,
+                closure.program.clone(),
+                closure.globals.clone(),
+                closure
+                    .global_slots
+                    .clone()
+                    .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
+            ),
+        )
     }
 
     /// Constant `index` of `caller`'s chunk, as `Constant` pushes it: a
@@ -435,24 +367,19 @@ impl Vm {
             Constant::Value(value) => return Some(value.clone()),
             Constant::Function(chunk) => *chunk,
         };
-        Some(Value::Closure(crate::sync::Code::new(
-            crate::value::Closure {
+        Some(
+            self.made_closure(
                 chunk,
-                captures: Vec::new(),
-                program: closure.program.clone(),
-                globals: closure.globals.clone(),
-                global_slots: Some(
-                    closure
-                        .global_slots
-                        .clone()
-                        .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
-                ),
-                #[cfg(feature = "concurrency")]
-                capture_sources: Vec::new(),
-                #[cfg(feature = "concurrency")]
-                domain: self.domain(),
-            },
-        )))
+                Vec::new(),
+                &[],
+                closure.program.clone(),
+                closure.globals.clone(),
+                closure
+                    .global_slots
+                    .clone()
+                    .unwrap_or_else(|| crate::value::global_slots(&closure.program)),
+            ),
+        )
     }
 
     /// A list of `values`, as `List` makes it.
@@ -479,10 +406,9 @@ impl Vm {
     pub fn native_operation(
         &self,
         caller: &Value,
-        op: &NativeOperation,
+        op: &Op,
         operands: Vec<Value>,
     ) -> Result<Value, Vec<Value>> {
-        use NativeOperation as Op;
         let Value::Closure(closure) = caller else {
             return Err(operands);
         };
@@ -505,13 +431,9 @@ impl Vm {
                 has_step,
             } => self.native_slice([*has_start, *has_end, *has_step], operands),
             Op::Map(count) => self.native_map(*count, operands),
-            Op::InterpolatePooled(id) => native_interpolate(program.interpolation(*id), operands),
-            Op::Struct(_) | Op::StructPooled(_) => {
-                let names = match op {
-                    Op::Struct(names) => Some(names.as_slice()),
-                    Op::StructPooled(id) => fields(*id),
-                    _ => None,
-                };
+            Op::Interpolate(id) => native_interpolate(program.interpolation(*id), operands),
+            Op::Struct(id) => {
+                let names = fields(*id);
                 let Some(names) = names else {
                     return Err(operands);
                 };
@@ -522,12 +444,8 @@ impl Vm {
                 }
                 built.map_err(|_| operands)
             }
-            Op::StructCopy(_) | Op::StructCopyPooled(_) => {
-                let names = match op {
-                    Op::StructCopy(names) => Some(names.as_slice()),
-                    Op::StructCopyPooled(id) => fields(*id),
-                    _ => None,
-                };
+            Op::StructCopy(id) => {
+                let names = fields(*id);
                 let Some(names) = names else {
                     return Err(operands);
                 };
@@ -538,7 +456,7 @@ impl Vm {
                 self.record_copy(&operands[0]);
                 Self::native_copy(names, operands)
             }
-            Op::CopyGlobalPooled { name, fields: id } => {
+            Op::CopyGlobal { name, fields: id } => {
                 let (Some(cell), Some(names)) = (self.native_variable(caller, *name), fields(*id))
                 else {
                     return Err(operands);
@@ -564,23 +482,19 @@ impl Vm {
                 let Some(cell) = closure.captures.get(*slot).cloned() else {
                     return Err(operands);
                 };
-                let [left, right] = <[Value; 2]>::try_from(operands)?;
-                let value = if update_cannot_fail(*operator, &left, &right) {
-                    drop(cell.replace(Value::Nil));
-                    // It cannot fail, as checked.
-                    self.apply_update(*operator, left, right)
-                        .map_err(|_| Vec::new())?
-                } else {
-                    match self.apply_update(*operator, left.clone(), right.clone()) {
-                        Ok(value) => value,
-                        Err(_) => return Err(Vec::from([left, right])),
-                    }
-                };
-                drop(cell.replace(value.clone()));
-                Ok(value)
+                self.native_update(&cell, *operator, operands)
             }
-            Op::UpdateGlobalPooled { .. } | Op::CopyGlobalUpdatePooled { .. } => {
+            Op::UpdateGlobal { .. } | Op::CopyGlobalUpdate { .. } => {
                 self.native_global_update(caller, op, operands)
+            }
+            // The interpreter runs it, which is right but never meant:
+            // `has_native_operation` and these arms must list the same ops.
+            _ => {
+                debug_assert!(
+                    !Self::has_native_operation(op),
+                    "{op:?} has no native operation"
+                );
+                Err(operands)
             }
         }
     }
@@ -591,20 +505,20 @@ impl Vm {
     fn native_global_update(
         &self,
         caller: &Value,
-        op: &NativeOperation,
+        op: &Op,
         operands: Vec<Value>,
     ) -> Result<Value, Vec<Value>> {
         let Value::Closure(closure) = caller else {
             return Err(operands);
         };
         match op {
-            NativeOperation::UpdateGlobalPooled { name, operator } => {
+            Op::UpdateGlobal { name, operator } => {
                 let Some(cell) = self.native_variable(caller, *name) else {
                     return Err(operands);
                 };
                 self.native_update(&cell, *operator, operands)
             }
-            NativeOperation::CopyGlobalUpdatePooled {
+            Op::CopyGlobalUpdate {
                 name,
                 fields,
                 operator,
@@ -1078,7 +992,7 @@ impl Vm {
         closure: crate::sync::Code<Closure>,
         stack_base: usize,
         arguments: usize,
-        cleanup: Option<NativeCleanup>,
+        cleanup: Option<CleanupAction>,
         past_checks: bool,
     ) -> VmResult<Option<crate::sync::Code<Closure>>> {
         let compiled = closure
@@ -1161,9 +1075,7 @@ impl Vm {
                     provided: ProvidedArguments::All,
                     scope_depth,
                     scopes,
-                    cleanup_action: cleanup.is_some(),
-                    cleanup_recovers: cleanup.is_some_and(|cleanup| cleanup.recovers),
-                    cleanup_owner_depth: cleanup.map(|cleanup| cleanup.owner_depth),
+                    cleanup,
                     #[cfg(feature = "native-hooks")]
                     recur_checked: false,
                 });
@@ -1261,9 +1173,11 @@ impl Vm {
             provided: ProvidedArguments::All,
             scope_depth,
             scopes,
-            cleanup_action: owner.is_some(),
-            cleanup_recovers: false,
-            cleanup_owner_depth: owner,
+            // Native code runs deferred actions only on success.
+            cleanup: owner.map(|owner_depth| CleanupAction {
+                recovers: false,
+                owner_depth,
+            }),
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });
@@ -1460,5 +1374,47 @@ impl Vm {
             return self.binary_values(operator, left, right.clone()).ok();
         }
         self.native_binary(operator, left, right)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::bytecode::{PackedInstruction, PackedOpcode};
+    use crate::{Chunk, Op, Program, Value, Vm};
+
+    /// `native_operation`'s match cannot be checked for exhaustiveness, so
+    /// every op there is goes through it here: one that
+    /// `has_native_operation` accepts and no arm runs fails its debug
+    /// assertion.
+    #[test]
+    fn every_native_operation_has_an_arm() {
+        let mut program = Program::new();
+        let mut body = Chunk::new("body", 0);
+        body.emit(Op::Nil).emit(Op::Return);
+        let body = program.add_chunk(body);
+        let mut main = Chunk::new("main", 0);
+        main.emit(Op::MakeClosure {
+            chunk: body,
+            captures: program.push_capture_list(Vec::new()),
+        })
+        .emit(Op::Return);
+        let main = program.add_chunk(main);
+        let mut vm = Vm::new();
+        let caller = vm.run(&program, main).expect("main returns a closure");
+        assert!(matches!(caller, Value::Closure(_)));
+
+        let mut run = 0;
+        for opcode in (0..=u8::MAX).filter_map(PackedOpcode::from_cslug_tag) {
+            let packed = PackedInstruction::from_cslug(opcode, 0, 0, 0, None);
+            let op = Program::unpack_instruction(&packed)
+                .expect("zero operands unpack")
+                .op;
+            if Vm::has_native_operation(&op) {
+                // Whether it succeeds on these operands does not matter.
+                let _ = vm.native_operation(&caller, &op, vec![Value::Nil; 4]);
+                run += 1;
+            }
+        }
+        assert!(run > 0, "no op has a native operation");
     }
 }

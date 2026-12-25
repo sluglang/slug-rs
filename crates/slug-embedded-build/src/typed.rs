@@ -64,7 +64,7 @@ pub struct TypedProvider {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TypedBuild {
     /// Rust source to `include!` in the board package. It defines
-    /// `typed_provider_functions(owner)`, which installs every typed
+    /// `typed_provider_functions()`, which installs every typed
     /// provider; the including crate must have `alloc` in scope.
     pub registration: String,
     /// Directory holding the static libraries.
@@ -385,10 +385,7 @@ fn registration(providers: &[TypedProvider]) -> String {
     source.push_str(
         "\n/// Installs every typed provider the target descriptor selects.\n\
          #[allow(unsafe_code, unused_mut, clippy::let_unit_value)]\n\
-         fn typed_provider_functions(\n    \
-         owner: &alloc::rc::Rc<dyn core::any::Any>,\n\
-         ) -> Result<alloc::vec::Vec<slug_vm::NativeFunction>, slug_native_adapter::InstallError> {\n    \
-         let _ = owner;\n    \
+         fn typed_provider_functions() -> Result<alloc::vec::Vec<slug_vm::NativeFunction>, slug_native_adapter::InstallError> {\n    \
          let mut functions = alloc::vec::Vec::new();\n",
     );
     for provider in providers {
@@ -402,7 +399,7 @@ fn registration(providers: &[TypedProvider]) -> String {
              // SAFETY: the table is a static object linked into this image by the\n        \
              // typed provider build, generated from the same manifest.\n        \
              let installed = unsafe {{\n            \
-             slug_native_adapter::install({}(), &expected, owner)?\n        \
+             slug_native_adapter::install({}(), &expected)?\n        \
              }};\n",
             table_function(&provider.name)
         );

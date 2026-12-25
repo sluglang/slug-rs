@@ -84,7 +84,10 @@ impl Compiler {
         } else if let Some(binding) = existing_callable {
             match binding {
                 Binding::Global { .. } => state.emit(
-                    Op::GetGlobal(callable_name.expect("callable name").clone()),
+                    Op::GetGlobal(
+                        self.program
+                            .intern_global_name(callable_name.expect("callable name").clone()),
+                    ),
                     &expression.span,
                 ),
                 Binding::Local { slot, .. } => {
@@ -100,7 +103,10 @@ impl Compiler {
             state.emit(Op::CombineOverloads, &expression.span);
             match binding {
                 Binding::Global { .. } => state.emit(
-                    Op::SetGlobal(callable_name.expect("callable name").clone()),
+                    Op::SetGlobal(
+                        self.program
+                            .intern_global_name(callable_name.expect("callable name").clone()),
+                    ),
                     &expression.span,
                 ),
                 Binding::Local { slot, .. } => {
@@ -181,7 +187,10 @@ impl Compiler {
         // `+`, `-`, `:+`, or `copy` assigns in the operator, so
         // the collection can change in place.
         let fused = match binding {
-            Binding::Global { .. } => state.fuse_global_update(name),
+            Binding::Global { .. } => {
+                let id = self.program.intern_global_name(name.clone());
+                state.fuse_global_update(&self.program, id)
+            }
             Binding::Capture { slot, .. } => state.fuse_capture_update(slot),
             _ => false,
         };
@@ -190,7 +199,10 @@ impl Compiler {
             state.emit(Op::Duplicate, &expression.span);
             match binding {
                 Binding::Global { .. } => {
-                    state.emit(Op::SetGlobal(name.clone()), &expression.span);
+                    state.emit(
+                        Op::SetGlobal(self.program.intern_global_name(name.clone())),
+                        &expression.span,
+                    );
                 }
                 Binding::Local { slot, .. } => {
                     state.emit(Op::SetLocal(slot), &expression.span);
@@ -246,8 +258,14 @@ impl Compiler {
             state.emit(Op::Constant(value), &expression.span);
         }
         state.emit(Op::Map(cases.len()), &expression.span);
-        state.emit(Op::DefineGlobal(name.clone()), &expression.span);
-        state.emit(Op::GetGlobal(name.clone()), &expression.span);
+        state.emit(
+            Op::DefineGlobal(self.program.intern_global_name(name.clone())),
+            &expression.span,
+        );
+        state.emit(
+            Op::GetGlobal(self.program.intern_global_name(name.clone())),
+            &expression.span,
+        );
         Ok(())
     }
 }

@@ -59,6 +59,8 @@ pub use bytecode::{
     SchemaFieldsId, SelectCase, SourceId, SourceSpan, SpanId, StructFieldsId,
 };
 #[doc(hidden)]
+pub use bytecode::{CallArgumentsId, InterpolationId, ListSpreadId, SelectCasesId, SelectedCallId};
+#[doc(hidden)]
 pub use native::native_resource_registry;
 pub use native::{
     NativeArity, NativeCall, NativeChannelProducer, NativeDescriptorError, NativeEnumCase,
@@ -98,6 +100,9 @@ pub use vm::InteractiveExecution;
 #[cfg(feature = "concurrency")]
 #[doc(hidden)]
 pub use vm::InteractiveTask;
+#[cfg(feature = "native-hooks")]
+#[doc(hidden)]
+pub use vm::NativeReadSource;
 #[cfg(feature = "metrics")]
 pub use vm::VmMetrics;
 #[cfg(all(feature = "threads", not(target_os = "none")))]
@@ -111,9 +116,6 @@ pub use vm::{
     CallFrame, ImportFailure, InitializationFailure, InstalledProgram, InteractiveEnvironment,
     NativeErrorDetails, RuntimeError, RuntimeErrorKind, Vm, VmLayoutMetrics, VmProgress, VmResult,
 };
-#[cfg(feature = "native-hooks")]
-#[doc(hidden)]
-pub use vm::{NativeOperation, NativeReadSource};
 // The value-side types a fork may share that are already thread-safe; the
 // rest wait on phase 4 (see `docs/planning/fork-tasks.md`).
 #[cfg(feature = "threads")]

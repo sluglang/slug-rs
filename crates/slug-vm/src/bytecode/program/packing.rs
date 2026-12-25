@@ -1,7 +1,7 @@
 //! Packing instructions to the compact form chunks store, and unpacking
-//! them back to `Instruction`s and `Chunk`s.
+//! them back to `Instruction`s.
 
-use super::super::chunk::{Chunk, CompiledChunk, PackedInstruction, PackedOpcode};
+use super::super::chunk::{CompiledChunk, PackedInstruction, PackedOpcode};
 use super::super::liveness::MOVE_LOCAL_OPERAND;
 use super::super::metadata::{
     CallArgumentsId, CaptureListId, GlobalNameId, InterpolationId, ListSpreadId, MatchPatternId,
@@ -9,19 +9,18 @@ use super::super::metadata::{
 };
 use super::super::op::{BinaryOperator, DeferMode, GlobalUpdate, Instruction, Op, ReadSource};
 use super::Program;
-use crate::platform::HashMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 impl Program {
     #[allow(clippy::too_many_lines)]
     pub(super) fn pack_instruction(instruction: &Instruction) -> PackedInstruction {
-        // Builder programs are intentionally malformed-testable; validation
-        // still observes the builder form during this transition.
+        // A count or index too large for an operand saturates, so that
+        // verification still rejects it.
         let operand = |value: usize| u32::try_from(value).unwrap_or(u32::MAX);
         let (opcode, a, b, c) = match &instruction.op {
             Op::Constant(v) => (PackedOpcode::Constant, operand(*v), 0, 0),
-            Op::InterpolatePooled(v) => (PackedOpcode::Interpolate, v.0, 0, 0),
+            Op::Interpolate(v) => (PackedOpcode::Interpolate, v.0, 0, 0),
             Op::Nil => (PackedOpcode::Nil, 0, 0, 0),
             Op::True => (PackedOpcode::True, 0, 0, 0),
             Op::False => (PackedOpcode::False, 0, 0, 0),
@@ -37,9 +36,9 @@ impl Program {
                 operator.code(),
                 0,
             ),
-            Op::GetGlobalPooled(v) => (PackedOpcode::GetGlobal, v.0, 0, 0),
+            Op::GetGlobal(v) => (PackedOpcode::GetGlobal, v.0, 0, 0),
             Op::NotImplemented => (PackedOpcode::NotImplemented, 0, 0, 0),
-            Op::DefineGlobalPooled(v) => (PackedOpcode::DefineGlobal, v.0, 0, 0),
+            Op::DefineGlobal(v) => (PackedOpcode::DefineGlobal, v.0, 0, 0),
             Op::CombineOverloads => (PackedOpcode::CombineOverloads, 0, 0, 0),
             Op::DefineMapGlobals => (PackedOpcode::DefineMapGlobals, 0, 0, 0),
             Op::RecordModuleTag {
@@ -52,23 +51,21 @@ impl Program {
                 operand(*tag),
                 operand(*arguments),
             ),
-            Op::SetGlobalPooled(v) => (PackedOpcode::SetGlobal, v.0, 0, 0),
-            Op::MakeClosurePooled { chunk, captures } => {
+            Op::SetGlobal(v) => (PackedOpcode::SetGlobal, v.0, 0, 0),
+            Op::MakeClosure { chunk, captures } => {
                 (PackedOpcode::MakeClosure, operand(*chunk), captures.0, 0)
             }
             Op::List(v) => (PackedOpcode::List, operand(*v), 0, 0),
-            Op::ListSpreadPooled(v) => (PackedOpcode::ListSpread, v.0, 0, 0),
+            Op::ListSpread(v) => (PackedOpcode::ListSpread, v.0, 0, 0),
             Op::Map(v) => (PackedOpcode::Map, operand(*v), 0, 0),
-            Op::StructSchemaPooled(v) => (PackedOpcode::StructSchema, v.0, 0, 0),
-            Op::StructPooled(v) => (PackedOpcode::Struct, v.0, 0, 0),
-            Op::StructCopyPooled(v) => (PackedOpcode::StructCopy, v.0, 0, 0),
-            Op::UpdateGlobalPooled { name, operator } => {
+            Op::StructSchema(v) => (PackedOpcode::StructSchema, v.0, 0, 0),
+            Op::Struct(v) => (PackedOpcode::Struct, v.0, 0, 0),
+            Op::StructCopy(v) => (PackedOpcode::StructCopy, v.0, 0, 0),
+            Op::UpdateGlobal { name, operator } => {
                 (PackedOpcode::UpdateGlobal, name.0, operator.code(), 0)
             }
-            Op::CopyGlobalPooled { name, fields } => {
-                (PackedOpcode::CopyGlobal, name.0, fields.0, 0)
-            }
-            Op::CopyGlobalUpdatePooled {
+            Op::CopyGlobal { name, fields } => (PackedOpcode::CopyGlobal, name.0, fields.0, 0),
+            Op::CopyGlobalUpdate {
                 name,
                 fields,
                 operator,
@@ -81,11 +78,11 @@ impl Program {
             Op::GetIndex => (PackedOpcode::GetIndex, 0, 0, 0),
             Op::GetIndexConstant(v) => (PackedOpcode::GetIndexConstant, operand(*v), 0, 0),
             Op::ReadIndex { source } => {
-                let (kind, a) = source.packed().expect("installed read sources are pooled");
+                let (kind, a) = source.packed().expect("read source operand fits");
                 (PackedOpcode::ReadIndex, a, kind, 0)
             }
             Op::ReadIndexConstant { source, constant } => {
-                let (kind, a) = source.packed().expect("installed read sources are pooled");
+                let (kind, a) = source.packed().expect("read source operand fits");
                 (PackedOpcode::ReadIndexConstant, a, kind, operand(*constant))
             }
             Op::GetSlice {
@@ -154,7 +151,7 @@ impl Program {
             Op::CallPositional(v) => (PackedOpcode::CallPositional, operand(*v), 0, 0),
             // `b` marks a proven call, which older artifacts never have.
             Op::CallPositionalProven(v) => (PackedOpcode::CallPositional, operand(*v), 1, 0),
-            Op::CallGlobalPooled {
+            Op::CallGlobal {
                 name,
                 count,
                 proven,
@@ -164,17 +161,17 @@ impl Program {
                 operand(*count),
                 u32::from(*proven),
             ),
-            Op::CallSpreadPooled(v) => (PackedOpcode::CallSpread, v.0, 0, 0),
-            Op::CallSelectedPooled(v) => (PackedOpcode::CallSelected, v.0, 0, 0),
-            Op::PipelineCallPooled(v) => (PackedOpcode::PipelineCall, v.0, 0, 0),
-            Op::PipelineCallSelectedPooled(v) => (PackedOpcode::PipelineCallSelected, v.0, 0, 0),
-            Op::ImportPooled(v) => (PackedOpcode::Import, v.0, 0, 0),
+            Op::CallSpread(v) => (PackedOpcode::CallSpread, v.0, 0, 0),
+            Op::CallSelected(v) => (PackedOpcode::CallSelected, v.0, 0, 0),
+            Op::PipelineCall(v) => (PackedOpcode::PipelineCall, v.0, 0, 0),
+            Op::PipelineCallSelected(v) => (PackedOpcode::PipelineCallSelected, v.0, 0, 0),
+            Op::Import(v) => (PackedOpcode::Import, v.0, 0, 0),
             Op::Spawn => (PackedOpcode::Spawn, 0, 0, 0),
             Op::Fork => (PackedOpcode::Fork, 0, 0, 0),
             Op::Nursery { has_limit } => (PackedOpcode::Nursery, u32::from(*has_limit), 0, 0),
-            Op::SelectPooled(v) => (PackedOpcode::Select, v.0, 0, 0),
+            Op::Select(v) => (PackedOpcode::Select, v.0, 0, 0),
             Op::SelectApply => (PackedOpcode::SelectApply, 0, 0, 0),
-            Op::TryMatchPooled {
+            Op::TryMatch {
                 pattern,
                 bindings,
                 operands,
@@ -184,7 +181,7 @@ impl Program {
                 operand(*bindings),
                 operand(*operands),
             ),
-            Op::MatchCasePooled {
+            Op::MatchCase {
                 pattern,
                 operands,
                 target,
@@ -194,7 +191,7 @@ impl Program {
                 operand(*target),
                 operand(*operands),
             ),
-            Op::MatchLocalsPooled {
+            Op::MatchLocals {
                 pattern,
                 operands,
                 target,
@@ -224,10 +221,9 @@ impl Program {
                 0,
                 0,
             ),
-            Op::RecurPooled(v) => (PackedOpcode::Recur, v.0, 0, 0),
+            Op::Recur(v) => (PackedOpcode::Recur, v.0, 0, 0),
             Op::RecurPositional(v) => (PackedOpcode::RecurPositional, operand(*v), 0, 0),
             Op::Return => (PackedOpcode::Return, 0, 0, 0),
-            _ => unreachable!("all installed metadata must be pooled"),
         };
         PackedInstruction {
             opcode,
@@ -239,14 +235,14 @@ impl Program {
     }
 
     #[allow(clippy::too_many_lines)]
-    pub(super) fn unpack_instruction(
+    pub(crate) fn unpack_instruction(
         instruction: &PackedInstruction,
     ) -> Result<Instruction, String> {
         let n = |value: u32| value as usize;
         let missing = |name: &str| Err(format!("packed instruction references missing {name}"));
         let op = match instruction.opcode {
             PackedOpcode::Constant => Op::Constant(n(instruction.a)),
-            PackedOpcode::Interpolate => Op::InterpolatePooled(InterpolationId(instruction.a)),
+            PackedOpcode::Interpolate => Op::Interpolate(InterpolationId(instruction.a)),
             PackedOpcode::Nil => Op::Nil,
             PackedOpcode::True => Op::True,
             PackedOpcode::False => Op::False,
@@ -262,9 +258,9 @@ impl Program {
                     String::from("packed instruction references missing update operator")
                 })?,
             },
-            PackedOpcode::GetGlobal => Op::GetGlobalPooled(GlobalNameId(instruction.a)),
+            PackedOpcode::GetGlobal => Op::GetGlobal(GlobalNameId(instruction.a)),
             PackedOpcode::NotImplemented => Op::NotImplemented,
-            PackedOpcode::DefineGlobal => Op::DefineGlobalPooled(GlobalNameId(instruction.a)),
+            PackedOpcode::DefineGlobal => Op::DefineGlobal(GlobalNameId(instruction.a)),
             PackedOpcode::CombineOverloads => Op::CombineOverloads,
             PackedOpcode::DefineMapGlobals => Op::DefineMapGlobals,
             PackedOpcode::RecordModuleTag => Op::RecordModuleTag {
@@ -272,28 +268,28 @@ impl Program {
                 tag: n(instruction.b),
                 arguments: n(instruction.c),
             },
-            PackedOpcode::SetGlobal => Op::SetGlobalPooled(GlobalNameId(instruction.a)),
-            PackedOpcode::MakeClosure => Op::MakeClosurePooled {
+            PackedOpcode::SetGlobal => Op::SetGlobal(GlobalNameId(instruction.a)),
+            PackedOpcode::MakeClosure => Op::MakeClosure {
                 chunk: n(instruction.a),
                 captures: CaptureListId(instruction.b),
             },
             PackedOpcode::List => Op::List(n(instruction.a)),
-            PackedOpcode::ListSpread => Op::ListSpreadPooled(ListSpreadId(instruction.a)),
+            PackedOpcode::ListSpread => Op::ListSpread(ListSpreadId(instruction.a)),
             PackedOpcode::Map => Op::Map(n(instruction.a)),
-            PackedOpcode::StructSchema => Op::StructSchemaPooled(SchemaFieldsId(instruction.a)),
-            PackedOpcode::Struct => Op::StructPooled(StructFieldsId(instruction.a)),
-            PackedOpcode::StructCopy => Op::StructCopyPooled(StructFieldsId(instruction.a)),
-            PackedOpcode::UpdateGlobal => Op::UpdateGlobalPooled {
+            PackedOpcode::StructSchema => Op::StructSchema(SchemaFieldsId(instruction.a)),
+            PackedOpcode::Struct => Op::Struct(StructFieldsId(instruction.a)),
+            PackedOpcode::StructCopy => Op::StructCopy(StructFieldsId(instruction.a)),
+            PackedOpcode::UpdateGlobal => Op::UpdateGlobal {
                 name: GlobalNameId(instruction.a),
                 operator: GlobalUpdate::from_code(instruction.b).ok_or_else(|| {
                     String::from("packed instruction references missing update operator")
                 })?,
             },
-            PackedOpcode::CopyGlobal => Op::CopyGlobalPooled {
+            PackedOpcode::CopyGlobal => Op::CopyGlobal {
                 name: GlobalNameId(instruction.a),
                 fields: StructFieldsId(instruction.b),
             },
-            PackedOpcode::CopyGlobalUpdate => Op::CopyGlobalUpdatePooled {
+            PackedOpcode::CopyGlobalUpdate => Op::CopyGlobalUpdate {
                 name: GlobalNameId(instruction.a),
                 fields: StructFieldsId(instruction.b),
                 operator: GlobalUpdate::from_code(instruction.c).ok_or_else(|| {
@@ -373,36 +369,36 @@ impl Program {
                 Op::CallPositionalProven(n(instruction.a))
             }
             PackedOpcode::CallPositional => Op::CallPositional(n(instruction.a)),
-            PackedOpcode::CallGlobal => Op::CallGlobalPooled {
+            PackedOpcode::CallGlobal => Op::CallGlobal {
                 name: GlobalNameId(instruction.a),
                 count: n(instruction.b),
                 proven: instruction.c != 0,
             },
-            PackedOpcode::CallSpread => Op::CallSpreadPooled(CallArgumentsId(instruction.a)),
-            PackedOpcode::CallSelected => Op::CallSelectedPooled(SelectedCallId(instruction.a)),
-            PackedOpcode::PipelineCall => Op::PipelineCallPooled(CallArgumentsId(instruction.a)),
+            PackedOpcode::CallSpread => Op::CallSpread(CallArgumentsId(instruction.a)),
+            PackedOpcode::CallSelected => Op::CallSelected(SelectedCallId(instruction.a)),
+            PackedOpcode::PipelineCall => Op::PipelineCall(CallArgumentsId(instruction.a)),
             PackedOpcode::PipelineCallSelected => {
-                Op::PipelineCallSelectedPooled(SelectedCallId(instruction.a))
+                Op::PipelineCallSelected(SelectedCallId(instruction.a))
             }
-            PackedOpcode::Import => Op::ImportPooled(CallArgumentsId(instruction.a)),
+            PackedOpcode::Import => Op::Import(CallArgumentsId(instruction.a)),
             PackedOpcode::Spawn => Op::Spawn,
             PackedOpcode::Fork => Op::Fork,
             PackedOpcode::Nursery => Op::Nursery {
                 has_limit: instruction.a != 0,
             },
-            PackedOpcode::Select => Op::SelectPooled(SelectCasesId(instruction.a)),
+            PackedOpcode::Select => Op::Select(SelectCasesId(instruction.a)),
             PackedOpcode::SelectApply => Op::SelectApply,
-            PackedOpcode::TryMatch => Op::TryMatchPooled {
+            PackedOpcode::TryMatch => Op::TryMatch {
                 pattern: MatchPatternId(instruction.a),
                 bindings: n(instruction.b),
                 operands: n(instruction.c),
             },
-            PackedOpcode::MatchCase => Op::MatchCasePooled {
+            PackedOpcode::MatchCase => Op::MatchCase {
                 pattern: MatchPatternId(instruction.a),
                 target: n(instruction.b),
                 operands: n(instruction.c),
             },
-            PackedOpcode::MatchLocals => Op::MatchLocalsPooled {
+            PackedOpcode::MatchLocals => Op::MatchLocals {
                 pattern: MatchPatternId(instruction.a),
                 target: n(instruction.b),
                 operands: n(instruction.c),
@@ -426,7 +422,7 @@ impl Program {
                     _ => return missing("defer mode"),
                 },
             },
-            PackedOpcode::Recur => Op::RecurPooled(CallArgumentsId(instruction.a)),
+            PackedOpcode::Recur => Op::Recur(CallArgumentsId(instruction.a)),
             PackedOpcode::RecurPositional => Op::RecurPositional(n(instruction.a)),
             PackedOpcode::Return => Op::Return,
         };
@@ -436,23 +432,78 @@ impl Program {
         })
     }
 
-    pub(super) fn unpack_chunk(chunk: &CompiledChunk) -> Result<Chunk, String> {
-        Ok(Chunk {
-            name: chunk.name.clone(),
-            arity: chunk.arity,
-            parameters: chunk.parameters.clone(),
-            callable_identity: chunk.callable_identity,
-            locals: chunk.locals,
-            constants: chunk.constants.clone(),
-            code: chunk
-                .code
-                .iter()
-                .map(Self::unpack_instruction)
-                .collect::<Result<_, _>>()?,
-            captures: chunk.captures.clone(),
-            recur_entry: (chunk.recur_entry != 0).then_some(chunk.recur_entry),
-            spans: Vec::new(),
-            span_ids: HashMap::new(),
-        })
+    /// A chunk's instructions as the source builder wrote them.
+    pub(super) fn unpack_code(chunk: &CompiledChunk) -> Result<Vec<Instruction>, String> {
+        chunk.code.iter().map(Self::unpack_instruction).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::{format, vec::Vec};
+
+    use super::{PackedInstruction, PackedOpcode, Program};
+
+    fn opcodes() -> impl Iterator<Item = PackedOpcode> {
+        (0..=u8::MAX).map_while(PackedOpcode::from_cslug_tag)
+    }
+
+    /// A `.cslug` artifact stores an opcode as its position, so the list may
+    /// only be appended to. Append the new name here too.
+    #[test]
+    fn opcode_tags_are_stable() {
+        let names = opcodes()
+            .map(|opcode| format!("{opcode:?}"))
+            .collect::<Vec<_>>();
+        let tagged = "\
+    Constant Interpolate Nil True False Pop Duplicate GetLocal SetLocal \
+    GetCapture SetCapture GetGlobal NotImplemented DefineGlobal \
+    CombineOverloads DefineMapGlobals RecordModuleTag SetGlobal MakeClosure \
+    List ListSpread Map StructSchema Struct StructCopy GetIndex GetSlice \
+    Add AddNum Subtract SubtractNum Multiply MultiplyNum Divide DivideNum \
+    Modulo ModuloNum BitAnd BitOr BitXor ShiftLeft ShiftRight ListAppend \
+    ListPrepend Negate Not BitNot Equal Greater GreaterNum Less LessNum \
+    GuardGreater GuardLess Jump JumpIfFalse JumpIfProvided Call \
+    CallPositional CallSpread CallSelected PipelineCall \
+    PipelineCallSelected Import Spawn Nursery Select SelectApply TryMatch \
+    MatchFailure Throw EnterScope LeaveScope Defer Recur RecurPositional \
+    Return GetIndexConstant JumpIfFalsePop LocalConstantBinary MatchCase \
+    CallGlobal ConstantBinary MatchLocals UpdateGlobal CopyGlobal \
+    CopyGlobalUpdate Fork UpdateCapture ReadIndex ReadIndexConstant \
+    CheckFailed CheckKinds";
+        assert_eq!(names, tagged.split_whitespace().collect::<Vec<_>>());
+    }
+
+    /// Packing and unpacking agree on which operand holds what.
+    #[test]
+    fn operands_survive_a_round_trip() {
+        // Each of 0, 1, and 2 is a valid operator, defer mode, and source.
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        for opcode in opcodes() {
+            for [a, b, c] in orders {
+                let packed = PackedInstruction {
+                    opcode,
+                    a,
+                    b,
+                    c,
+                    span: None,
+                };
+                let first = Program::unpack_instruction(&packed).expect("valid operands");
+                let again = Program::pack_instruction(&first);
+                let second = Program::unpack_instruction(&again).expect("packed by us");
+                assert_eq!(
+                    format!("{:?}", first.op),
+                    format!("{:?}", second.op),
+                    "{opcode:?} {a} {b} {c}"
+                );
+            }
+        }
     }
 }

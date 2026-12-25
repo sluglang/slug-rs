@@ -2,7 +2,7 @@
 //! results, and run cleanup.
 
 use alloc::{format, rc::Rc, string::String, vec::Vec};
-use core::{any::Any, cell::OnceCell, ffi::c_void};
+use core::{cell::OnceCell, ffi::c_void};
 
 use slug_vm::{
     NativeCall, NativeError, NativeOwnedValue, NativeResourceType, NativeStatus, NativeValueKind,
@@ -89,8 +89,6 @@ pub(crate) struct ResourceSlot {
 /// counted or changed, but for the atomic `activity` and each binding's
 /// `reject_null_text`: what makes it safe to declare thread-safe.
 pub(crate) struct ModuleState {
-    /// Keeps the shim's library loaded while any function or resource lives.
-    pub _owner: Rc<dyn Any>,
     pub bindings: Vec<Rc<RuntimeBinding>>,
     pub resources: Rc<OnceCell<Rc<[ResourceSlot]>>>,
     pub activity: crate::Activity,

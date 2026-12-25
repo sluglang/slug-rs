@@ -45,8 +45,6 @@ mod installation;
 #[cfg(feature = "native-hooks")]
 mod native;
 #[cfg(feature = "native-hooks")]
-pub use native::NativeOperation;
-#[cfg(feature = "native-hooks")]
 pub use native::NativeReadSource;
 mod foreign;
 mod interactive;
@@ -243,11 +241,10 @@ enum NativeEntry {
     Returned(Value),
 }
 
-/// A deferred action native code runs: whether it recovers an error, and
-/// the depth of the frame whose cleanup it is.
-#[cfg(feature = "native-hooks")]
+/// What makes a frame a deferred action's: whether it recovers an error,
+/// and the depth of the frame whose cleanup it is.
 #[derive(Clone, Copy)]
-struct NativeCleanup {
+struct CleanupAction {
     recovers: bool,
     owner_depth: usize,
 }
@@ -885,9 +882,7 @@ impl Vm {
             provided: self.frame_provided(Some(vec![false; chunk.arity])),
             scope_depth: 1,
             scopes: Vec::new(),
-            cleanup_action: false,
-            cleanup_recovers: false,
-            cleanup_owner_depth: None,
+            cleanup: None,
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });
@@ -1528,19 +1523,14 @@ impl Vm {
             PackedOpcode::Constant => {
                 let value = match chunk.constants.get(operand) {
                     Some(crate::Constant::Value(value)) => value.clone(),
-                    Some(crate::Constant::Function(function)) => {
-                        Value::Closure(crate::sync::Code::new(Closure {
-                            chunk: *function,
-                            captures: Vec::new(),
-                            program: self.active_program()?,
-                            globals: self.globals.clone(),
-                            global_slots: Some(self.shared_global_slots(program)),
-                            #[cfg(feature = "concurrency")]
-                            capture_sources: Vec::new(),
-                            #[cfg(feature = "concurrency")]
-                            domain: self.domain(),
-                        }))
-                    }
+                    Some(crate::Constant::Function(function)) => self.made_closure(
+                        *function,
+                        Vec::new(),
+                        &[],
+                        self.active_program()?,
+                        self.globals.clone(),
+                        self.shared_global_slots(program),
+                    ),
                     None => {
                         return Err(self.error_at(
                             RuntimeErrorKind::InvalidBytecode,
@@ -2138,6 +2128,34 @@ impl Vm {
             .map_err(|message| self.error_at(RuntimeErrorKind::Name, message))
     }
 
+    /// A closure that running code makes: a function constant, with no
+    /// captures, or `MakeClosure`, with `captures` taken from
+    /// `capture_sources`. It belongs to the running task's fork domain.
+    #[cfg_attr(not(feature = "concurrency"), allow(clippy::unused_self))]
+    fn made_closure(
+        &self,
+        chunk: usize,
+        captures: Vec<crate::value::BindingCell>,
+        capture_sources: &[Capture],
+        program: crate::sync::Code<Program>,
+        globals: GlobalEnvironment,
+        global_slots: GlobalSlots,
+    ) -> Value {
+        #[cfg(not(feature = "concurrency"))]
+        let _ = capture_sources;
+        Value::Closure(crate::sync::Code::new(Closure {
+            chunk,
+            captures,
+            program,
+            globals,
+            global_slots: Some(global_slots),
+            #[cfg(feature = "concurrency")]
+            capture_sources: capture_sources.to_vec(),
+            #[cfg(feature = "concurrency")]
+            domain: self.domain(),
+        }))
+    }
+
     /// The slot cache for a closure created by the active frame, which shares
     /// that frame's program and global environment.
     fn shared_global_slots(&self, program: &Program) -> GlobalSlots {
@@ -2418,18 +2436,15 @@ impl Vm {
                     }),
             })
             .collect::<VmResult<Vec<_>>>()?;
-        self.stack
-            .push(Value::Closure(crate::sync::Code::new(Closure {
-                chunk,
-                captures,
-                program: self.active_program()?,
-                globals: self.globals.clone(),
-                global_slots: Some(self.shared_global_slots(program)),
-                #[cfg(feature = "concurrency")]
-                capture_sources: capture_sources.to_vec(),
-                #[cfg(feature = "concurrency")]
-                domain: self.domain(),
-            })));
+        let closure = self.made_closure(
+            chunk,
+            captures,
+            capture_sources,
+            self.active_program()?,
+            self.globals.clone(),
+            self.shared_global_slots(program),
+        );
+        self.stack.push(closure);
         Ok(())
     }
 
@@ -2697,7 +2712,7 @@ impl Vm {
         if frame.scope_depth <= 1 {
             return Err(self.error_at(RuntimeErrorKind::InvalidBytecode, "no active scope".into()));
         }
-        if frame.cleanup_action || !frame.scopes.is_empty() {
+        if frame.cleanup.is_some() || !frame.scopes.is_empty() {
             return Ok(false);
         }
         frame.scope_depth -= 1;
@@ -3163,9 +3178,7 @@ impl Vm {
             provided,
             scope_depth: 1,
             scopes: Vec::new(),
-            cleanup_action: false,
-            cleanup_recovers: false,
-            cleanup_owner_depth: None,
+            cleanup: None,
             #[cfg(feature = "native-hooks")]
             recur_checked: false,
         });

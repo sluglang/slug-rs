@@ -6,10 +6,7 @@ use slug_vm::SourceSpan;
 use super::patterns::kind_test;
 use crate::source::{
     SourceError, SourceErrorCode,
-    ast::{
-        CallArgument, CasePattern, Expr, ExprKind, ListElement, MapPatternKey, Parameter, Pattern,
-        SelectCaseKind, Tag,
-    },
+    ast::{CasePattern, Expr, ExprKind, MapPatternKey, Parameter, Pattern, Tag},
     semantic::{Type, resolve_annotation},
 };
 
@@ -79,39 +76,6 @@ pub(super) fn validate_expression_inner(
             }
             Ok(())
         }
-        ExprKind::Assign { value, .. }
-        | ExprKind::Return { value }
-        | ExprKind::Throw { value }
-        | ExprKind::Defer { value, .. }
-        | ExprKind::Spawn { body: value, .. }
-        | ExprKind::Prefix { value, .. } => validate_expression(value, type_parameters),
-        ExprKind::Recur(arguments) => validate_arguments(arguments, type_parameters),
-        ExprKind::Nursery { limit, body } => {
-            if let Some(limit) = limit {
-                validate_expression(limit, type_parameters)?;
-            }
-            validate_expression(body, type_parameters)
-        }
-        ExprKind::Select(cases) => {
-            for case in cases {
-                match &case.kind {
-                    SelectCaseKind::Receive(value)
-                    | SelectCaseKind::After(value)
-                    | SelectCaseKind::Await(value) => {
-                        validate_expression(value, type_parameters)?;
-                    }
-                    SelectCaseKind::Send { channel, value } => {
-                        validate_expression(channel, type_parameters)?;
-                        validate_expression(value, type_parameters)?;
-                    }
-                    SelectCaseKind::Default => {}
-                }
-                if let Some(handler) = &case.handler {
-                    validate_expression(handler, type_parameters)?;
-                }
-            }
-            Ok(())
-        }
         ExprKind::Match { subject, cases } => {
             if let Some(subject) = subject {
                 validate_expression(subject, type_parameters)?;
@@ -127,86 +91,9 @@ pub(super) fn validate_expression_inner(
             }
             Ok(())
         }
-        ExprKind::Binary { left, right, .. } => {
-            validate_expression(left, type_parameters)?;
-            validate_expression(right, type_parameters)
-        }
-        ExprKind::Call { callee, arguments } => {
-            validate_expression(callee, type_parameters)?;
-            validate_arguments(arguments, type_parameters)
-        }
-        ExprKind::Block(values) => {
-            for value in values {
-                validate_expression(value, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            validate_expression(condition, type_parameters)?;
-            validate_expression(then_branch, type_parameters)?;
-            if let Some(else_branch) = else_branch {
-                validate_expression(else_branch, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::List(values) => {
-            for value in values {
-                let value = match value {
-                    ListElement::Value(value) | ListElement::Spread(value) => value,
-                };
-                validate_expression(value, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::Map(entries) => {
-            for (key, value) in entries {
-                validate_expression(key, type_parameters)?;
-                validate_expression(value, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::StructInit { schema, fields } => {
-            validate_expression(schema, type_parameters)?;
-            for (_, value) in fields {
-                validate_expression(value, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::StructCopy { value, fields } => {
-            validate_expression(value, type_parameters)?;
-            for (_, replacement) in fields {
-                validate_expression(replacement, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::Index { collection, index } => {
-            validate_expression(collection, type_parameters)?;
-            validate_expression(index, type_parameters)
-        }
-        ExprKind::Slice {
-            collection,
-            start,
-            end,
-            step,
-        } => {
-            validate_expression(collection, type_parameters)?;
-            for bound in [start, end, step].into_iter().flatten() {
-                validate_expression(bound, type_parameters)?;
-            }
-            Ok(())
-        }
-        ExprKind::Resource { .. }
-        | ExprKind::Enum { .. }
-        | ExprKind::TypeAlias { .. }
-        | ExprKind::Value(_)
-        | ExprKind::Interpolate(_)
-        | ExprKind::Documentation(_)
-        | ExprKind::NotImplemented
-        | ExprKind::Name(_) => Ok(()),
+        // Their defaults are not walked.
+        ExprKind::Enum { .. } => Ok(()),
+        _ => expression.try_for_each_child(|child| validate_expression(child, type_parameters)),
     })
 }
 
@@ -233,23 +120,6 @@ pub(super) fn validate_tags(tags: &[Tag], type_parameters: &[String]) -> Result<
             for argument in &tag.arguments {
                 validate_expression(argument, type_parameters)?;
             }
-        }
-        Ok(())
-    })
-}
-
-pub(super) fn validate_arguments(
-    arguments: &[CallArgument],
-    type_parameters: &[String],
-) -> Result<(), SourceError> {
-    crate::source::stack::grow(|| {
-        for argument in arguments {
-            let value = match argument {
-                CallArgument::Positional(value)
-                | CallArgument::Named { value, .. }
-                | CallArgument::Spread(value) => value,
-            };
-            validate_expression(value, type_parameters)?;
         }
         Ok(())
     })

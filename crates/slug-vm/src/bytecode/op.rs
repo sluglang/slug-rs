@@ -1,9 +1,9 @@
-use alloc::{string::String, vec::Vec};
+use super::listed::listed_enum;
+use alloc::string::String;
 
 use super::metadata::{
-    CallArgumentsId, Capture, CaptureListId, GlobalNameId, InterpolationId, ListSpreadId,
-    MatchPattern, MatchPatternId, SchemaField, SchemaFieldsId, SelectCase, SelectCasesId,
-    SelectedCallId, SpanId, StructFieldsId,
+    CallArgumentsId, CaptureListId, GlobalNameId, InterpolationId, ListSpreadId, MatchPatternId,
+    SchemaFieldsId, SelectCasesId, SelectedCallId, SpanId, StructFieldsId,
 };
 
 /// One VM instruction. Opcode numbers are intentionally not stable.
@@ -26,12 +26,11 @@ impl Instruction {
     }
 }
 
-/// Stack-machine operations emitted by a future Slug compiler.
+/// Stack-machine operations emitted by the source frontend.
 #[derive(Clone, Debug)]
 pub enum Op {
     Constant(usize),
-    Interpolate(Vec<String>),
-    InterpolatePooled(InterpolationId),
+    Interpolate(InterpolationId),
     Nil,
     True,
     False,
@@ -41,11 +40,9 @@ pub enum Op {
     SetLocal(usize),
     GetCapture(usize),
     SetCapture(usize),
-    GetGlobal(String),
-    GetGlobalPooled(GlobalNameId),
+    GetGlobal(GlobalNameId),
     NotImplemented,
-    DefineGlobal(String),
-    DefineGlobalPooled(GlobalNameId),
+    DefineGlobal(GlobalNameId),
     /// Combines the existing callable value above the new callable below it.
     CombineOverloads,
     /// Defines globals from the string keys of the map on top of the stack.
@@ -55,29 +52,17 @@ pub enum Op {
         tag: usize,
         arguments: usize,
     },
-    SetGlobal(String),
-    SetGlobalPooled(GlobalNameId),
+    SetGlobal(GlobalNameId),
     MakeClosure {
-        chunk: usize,
-        captures: Vec<Capture>,
-    },
-    MakeClosurePooled {
         chunk: usize,
         captures: CaptureListId,
     },
     List(usize),
-    ListSpread(Vec<bool>),
-    ListSpreadPooled(ListSpreadId),
+    ListSpread(ListSpreadId),
     Map(usize),
-    StructSchema {
-        case: Option<String>,
-        fields: Vec<SchemaField>,
-    },
-    StructSchemaPooled(SchemaFieldsId),
-    Struct(Vec<String>),
-    StructPooled(StructFieldsId),
-    StructCopy(Vec<String>),
-    StructCopyPooled(StructFieldsId),
+    StructSchema(SchemaFieldsId),
+    Struct(StructFieldsId),
+    StructCopy(StructFieldsId),
     GetIndex,
     /// `GetIndex` whose key is a value constant of the current chunk.
     GetIndexConstant(usize),
@@ -146,32 +131,15 @@ pub enum Op {
     /// A positional call of a module-level name, whose `count` arguments are
     /// on the stack without the callee: it reads the name itself.
     CallGlobal {
-        name: String,
-        count: usize,
-        /// Whether the arguments are proven, as for `CallPositionalProven`.
-        proven: bool,
-    },
-    CallGlobalPooled {
         name: GlobalNameId,
         count: usize,
         proven: bool,
     },
-    CallSpread(Vec<CallArgumentKind>),
-    CallSpreadPooled(CallArgumentsId),
-    CallSelected {
-        kinds: Vec<CallArgumentKind>,
-        identity: usize,
-    },
-    CallSelectedPooled(SelectedCallId),
-    PipelineCall(Vec<CallArgumentKind>),
-    PipelineCallPooled(CallArgumentsId),
-    PipelineCallSelected {
-        kinds: Vec<CallArgumentKind>,
-        identity: usize,
-    },
-    PipelineCallSelectedPooled(SelectedCallId),
-    Import(Vec<CallArgumentKind>),
-    ImportPooled(CallArgumentsId),
+    CallSpread(CallArgumentsId),
+    CallSelected(SelectedCallId),
+    PipelineCall(CallArgumentsId),
+    PipelineCallSelected(SelectedCallId),
+    Import(CallArgumentsId),
     Spawn,
     /// Starts a task that sees a snapshot of its captures and the module
     /// variables, from the closure on the stack.
@@ -179,16 +147,10 @@ pub enum Op {
     Nursery {
         has_limit: bool,
     },
-    Select(Vec<SelectCase>),
-    SelectPooled(SelectCasesId),
+    Select(SelectCasesId),
     /// Applies the selected case's optional handler to its result.
     SelectApply,
     TryMatch {
-        pattern: MatchPattern,
-        bindings: usize,
-        operands: usize,
-    },
-    TryMatchPooled {
         pattern: MatchPatternId,
         bindings: usize,
         operands: usize,
@@ -197,11 +159,6 @@ pub enum Op {
     /// pushes the pattern's bindings; a failure pushes nothing and jumps to
     /// `target`.
     MatchCase {
-        pattern: MatchPattern,
-        operands: usize,
-        target: usize,
-    },
-    MatchCasePooled {
         pattern: MatchPatternId,
         operands: usize,
         target: usize,
@@ -212,11 +169,6 @@ pub enum Op {
     /// which would otherwise build that list on every call. A match pushes
     /// the bindings; a failure pushes nothing and jumps to `target`.
     MatchLocals {
-        pattern: MatchPattern,
-        operands: usize,
-        target: usize,
-    },
-    MatchLocalsPooled {
         pattern: MatchPatternId,
         operands: usize,
         target: usize,
@@ -243,8 +195,7 @@ pub enum Op {
     Defer {
         mode: DeferMode,
     },
-    Recur(Vec<CallArgumentKind>),
-    RecurPooled(CallArgumentsId),
+    Recur(CallArgumentsId),
     RecurPositional(usize),
     Return,
     /// Applies `operator` to the two values on top of the stack, assigns the
@@ -254,20 +205,12 @@ pub enum Op {
     /// holds that value, the collection is updated in place instead of being
     /// copied, as `players = players + {[id]: player}` wants.
     UpdateGlobal {
-        name: String,
-        operator: GlobalUpdate,
-    },
-    UpdateGlobalPooled {
         name: GlobalNameId,
         operator: GlobalUpdate,
     },
     /// `StructCopy(fields)` whose result is assigned to the module-level
     /// `name` and pushed, updating in place as `UpdateGlobal` does.
     CopyGlobal {
-        name: String,
-        fields: Vec<String>,
-    },
-    CopyGlobalPooled {
         name: GlobalNameId,
         fields: StructFieldsId,
     },
@@ -278,11 +221,6 @@ pub enum Op {
     /// value, the last field's value is taken out of it first, so that the
     /// operator updates that collection in place too.
     CopyGlobalUpdate {
-        name: String,
-        fields: Vec<String>,
-        operator: GlobalUpdate,
-    },
-    CopyGlobalUpdatePooled {
         name: GlobalNameId,
         fields: StructFieldsId,
         operator: GlobalUpdate,
@@ -322,8 +260,7 @@ pub enum Op {
 pub enum ReadSource {
     Local(usize),
     Capture(usize),
-    Global(String),
-    GlobalPooled(GlobalNameId),
+    Global(GlobalNameId),
 }
 
 impl ReadSource {
@@ -333,8 +270,7 @@ impl ReadSource {
         match self {
             ReadSource::Local(slot) => Some((0, operand(*slot)?)),
             ReadSource::Capture(slot) => Some((1, operand(*slot)?)),
-            ReadSource::GlobalPooled(id) => Some((2, id.0)),
-            ReadSource::Global(_) => None,
+            ReadSource::Global(id) => Some((2, id.0)),
         }
     }
 
@@ -342,26 +278,26 @@ impl ReadSource {
         match kind {
             0 => Some(ReadSource::Local(a as usize)),
             1 => Some(ReadSource::Capture(a as usize)),
-            2 => Some(ReadSource::GlobalPooled(GlobalNameId(a))),
+            2 => Some(ReadSource::Global(GlobalNameId(a))),
             _ => None,
         }
     }
 }
 
-/// The operator of an `UpdateGlobal` instruction, which behaves exactly like
-/// its standalone instruction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GlobalUpdate {
-    Add,
-    Subtract,
-    Append,
+listed_enum! {
+    /// The operator of an `UpdateGlobal` instruction, which behaves exactly like
+    /// its standalone instruction.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    // Append new operators: a `.cslug` artifact stores the position as
+    // the operator's code.
+    pub enum GlobalUpdate {
+        Add,
+        Subtract,
+        Append,
+    }
 }
 
 impl GlobalUpdate {
-    // Append new operators: a `.cslug` artifact stores the position as the
-    // operator's code.
-    const ALL: [Self; 3] = [Self::Add, Self::Subtract, Self::Append];
-
     /// The update operator a standalone instruction performs, if any.
     #[must_use]
     pub fn of(op: &Op) -> Option<Self> {
@@ -402,59 +338,38 @@ pub enum DeferMode {
     Error,
 }
 
-/// An operator a fused `LocalConstantBinary` or `ConstantBinary` instruction
-/// can apply. Each one
-/// behaves exactly like its standalone instruction.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BinaryOperator {
-    Add,
-    AddNum,
-    Subtract,
-    SubtractNum,
-    Multiply,
-    MultiplyNum,
-    Divide,
-    DivideNum,
-    Modulo,
-    ModuloNum,
-    Equal,
-    Greater,
-    GreaterNum,
-    Less,
-    LessNum,
-    BitAnd,
-    BitOr,
-    BitXor,
-    ShiftLeft,
-    ShiftRight,
+listed_enum! {
+    /// An operator a fused `LocalConstantBinary` or `ConstantBinary` instruction
+    /// can apply. Each one
+    /// behaves exactly like its standalone instruction.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    // Append new operators: a `.cslug` artifact stores the position as
+    // the operator's code.
+    pub enum BinaryOperator {
+        Add,
+        AddNum,
+        Subtract,
+        SubtractNum,
+        Multiply,
+        MultiplyNum,
+        Divide,
+        DivideNum,
+        Modulo,
+        ModuloNum,
+        Equal,
+        Greater,
+        GreaterNum,
+        Less,
+        LessNum,
+        BitAnd,
+        BitOr,
+        BitXor,
+        ShiftLeft,
+        ShiftRight,
+    }
 }
 
 impl BinaryOperator {
-    // Append new operators: a `.cslug` artifact stores the position as the
-    // operator's code.
-    const ALL: [Self; 20] = [
-        Self::Add,
-        Self::AddNum,
-        Self::Subtract,
-        Self::SubtractNum,
-        Self::Multiply,
-        Self::MultiplyNum,
-        Self::Divide,
-        Self::DivideNum,
-        Self::Modulo,
-        Self::ModuloNum,
-        Self::Equal,
-        Self::Greater,
-        Self::GreaterNum,
-        Self::Less,
-        Self::LessNum,
-        Self::BitAnd,
-        Self::BitOr,
-        Self::BitXor,
-        Self::ShiftLeft,
-        Self::ShiftRight,
-    ];
-
     /// The fusable operator a standalone instruction performs, if any.
     #[must_use]
     pub fn of(op: &Op) -> Option<Self> {
@@ -483,7 +398,11 @@ impl BinaryOperator {
         })
     }
 
-    pub(crate) fn code(self) -> u32 {
+    /// Its position in the list, which packed instructions and generated
+    /// code name it by.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn code(self) -> u32 {
         Self::ALL
             .iter()
             .position(|operator| *operator == self)
@@ -491,7 +410,9 @@ impl BinaryOperator {
             .expect("operator is listed")
     }
 
-    pub(crate) fn from_code(code: u32) -> Option<Self> {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn from_code(code: u32) -> Option<Self> {
         Self::ALL.get(usize::try_from(code).ok()?).copied()
     }
 }

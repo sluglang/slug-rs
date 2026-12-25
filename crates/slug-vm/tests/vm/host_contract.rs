@@ -91,17 +91,17 @@ impl VmHost for RecordingHost {
 
 #[test]
 fn host_callback_drives_live_imports_warnings_and_shutdown() {
+    let mut builder = ProgramBuilder::new();
     let mut main = Chunk::new("main", 0);
     let first = main.constant(Value::string("first"));
     let second = main.constant(Value::string("second"));
     main.emit(Op::Constant(first))
         .emit(Op::Constant(second))
-        .emit(Op::Import(vec![
+        .emit(Op::Import(builder.push_call_arguments(vec![
             CallArgumentKind::Positional,
             CallArgumentKind::Positional,
-        ]))
+        ])))
         .emit(Op::Return);
-    let mut builder = ProgramBuilder::new();
     builder.add_chunk(main);
     let program = builder.finish();
     let host = slug_vm::Shared::new(RecordingHost::new());

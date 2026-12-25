@@ -3,10 +3,9 @@
 
 #![allow(unsafe_code)]
 
-use alloc::{boxed::Box, format, rc::Rc, string::String, vec::Vec};
+use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 use core::{
-    any::Any,
     ffi::{CStr, c_char},
     ptr,
 };
@@ -22,14 +21,15 @@ use crate::{
 /// with the switches for their text results.
 ///
 /// The table must contain exactly the expected bindings, each with the same
-/// canonical signature and cell counts. `owner` is kept alive as long as any
-/// returned function or resource, so a dynamic library can be held there.
+/// canonical signature and cell counts.
 ///
 /// # Safety
 ///
 /// `table` must be NULL or point to a shim table with the layout of
-/// [`RawTable`], valid for reads for as long as `owner` lives, whose entries
-/// follow the uniform entry contract for the signatures the table lists.
+/// [`RawTable`], valid for reads, whose entries follow the uniform entry
+/// contract for the signatures the table lists. Its entries are called for as
+/// long as the returned functions and their resources live, so their code must
+/// never be unloaded.
 ///
 /// # Errors
 ///
@@ -39,11 +39,10 @@ use crate::{
 pub unsafe fn install(
     table: *const RawTable,
     expected: &[ExpectedBinding<'_>],
-    owner: &Rc<dyn Any>,
 ) -> Result<Installed, InstallError> {
     // SAFETY: forwarded from this function's contract.
     let (abi_version, bindings) = unsafe { read_table(table)? };
-    crate::install_bindings(abi_version, bindings, expected, owner)
+    crate::install_bindings(abi_version, bindings, expected)
 }
 
 /// One binding copied out of a shim table.
