@@ -6,7 +6,6 @@ use core::fmt;
 use core::fmt::Write as _;
 
 use super::Value;
-use super::structs::StructField;
 use crate::collections::BytesView;
 
 /// A container [`Value`]'s `Debug` is part way through: what is left of its
@@ -20,10 +19,6 @@ pub(super) enum Formatting<'a> {
         entries: core::slice::Iter<'a, (Value, Value)>,
         /// The value of the entry whose key was just written.
         value: Option<&'a Value>,
-        first: bool,
-    },
-    Struct {
-        fields: core::iter::Zip<core::slice::Iter<'a, StructField>, core::slice::Iter<'a, Value>>,
         first: bool,
     },
 }
@@ -75,13 +70,11 @@ impl Value {
             }
             Self::Struct(value) => {
                 f.write_str("struct {")?;
-                for (index, (field, value)) in
-                    value.schema.fields.iter().zip(&value.values).enumerate()
-                {
+                for (index, (field, value)) in value.fields.iter().enumerate() {
                     if index > 0 {
                         f.write_str(", ")?;
                     }
-                    write!(f, "{:?}: ", field.name)?;
+                    write!(f, "{field:?}: ")?;
                     value.fmt_within(f, depth)?;
                 }
                 f.write_str("}")
@@ -114,8 +107,9 @@ impl Value {
                     }
                     Self::Struct(value) => {
                         f.write_str("struct {")?;
-                        open.push(Formatting::Struct {
-                            fields: value.schema.fields.iter().zip(value.values.iter()),
+                        open.push(Formatting::Map {
+                            entries: value.fields.entries().iter(),
+                            value: None,
                             first: true,
                         });
                     }
@@ -151,18 +145,6 @@ impl Value {
                         }
                         *value = Some(entry);
                         next = Some(key);
-                    } else {
-                        f.write_str("}")?;
-                        open.pop();
-                    }
-                }
-                Formatting::Struct { fields, first } => {
-                    if let Some((field, value)) = fields.next() {
-                        if !core::mem::replace(first, false) {
-                            f.write_str(", ")?;
-                        }
-                        write!(f, "{:?}: ", field.name)?;
-                        next = Some(value);
                     } else {
                         f.write_str("}")?;
                         open.pop();

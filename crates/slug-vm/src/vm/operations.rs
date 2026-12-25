@@ -499,8 +499,13 @@ pub(super) fn matches_pattern(
         } => {
             check_map_pattern_keys(patterns, operands)?;
             let binding_start = bindings.len();
-            match value {
-                Value::Map(entries) => {
+            let entries = match value {
+                Value::Map(entries) => Some(entries),
+                Value::Struct(value) => Some(&value.fields),
+                _ => None,
+            };
+            match entries {
+                Some(entries) => {
                     let entries = entries.clone();
                     if *exact && entries.len() != patterns.len() {
                         return Ok(false);
@@ -532,54 +537,6 @@ pub(super) fn matches_pattern(
                                 })
                             })
                             .cloned()
-                            .collect();
-                        bindings.push(Value::Map(Map::from_unique(rest_entries)));
-                    }
-                    Ok(true)
-                }
-                Value::Struct(value) => {
-                    if *exact && value.schema.fields.len() != patterns.len() {
-                        return Ok(false);
-                    }
-                    for (key, pattern) in patterns {
-                        let key = map_pattern_key(key, operands)?;
-                        let Value::Str(key) = &key else {
-                            bindings.truncate(binding_start);
-                            return Ok(false);
-                        };
-                        let Some(index) = value
-                            .schema
-                            .fields
-                            .iter()
-                            .position(|field| field.name.as_ref() == key.as_ref())
-                        else {
-                            bindings.truncate(binding_start);
-                            return Ok(false);
-                        };
-                        if !matches_pattern(
-                            pattern,
-                            &value.values[index],
-                            operands,
-                            bindings,
-                            list_views_created,
-                            read,
-                        )? {
-                            bindings.truncate(binding_start);
-                            return Ok(false);
-                        }
-                    }
-                    if *rest == MatchRest::Binding {
-                        let rest_entries = value
-                            .schema
-                            .fields
-                            .iter()
-                            .zip(&value.values)
-                            .filter(|(field, _)| {
-                                !patterns.iter().any(|(key, _)| {
-                                    matches!(map_pattern_key(key, operands), Ok(Value::Str(key)) if key.as_ref() == field.name.as_ref())
-                                })
-                            })
-                            .map(|(field, value)| (Value::string(field.name.clone()), value.clone()))
                             .collect();
                         bindings.push(Value::Map(Map::from_unique(rest_entries)));
                     }
@@ -778,15 +735,10 @@ fn matches_type_in(
                 if !matches {
                     return Ok(false);
                 }
-                let Some(position) = actual
-                    .schema
-                    .fields
-                    .iter()
-                    .position(|candidate| candidate.name.as_ref() == name)
-                else {
+                let Some(value) = actual.fields.get_str(name) else {
                     return Ok(false);
                 };
-                matches_type(field, &actual.values[position], operands)
+                matches_type(field, value, operands)
             })
         }
     }
@@ -915,12 +867,7 @@ fn mismatch_in(
         }
         (MatchType::Record(fields) | MatchType::Fields(_, fields), Value::Struct(actual)) => {
             first(&mut fields.iter().filter_map(|(name, field_type)| {
-                let position = actual
-                    .schema
-                    .fields
-                    .iter()
-                    .position(|candidate| candidate.name.as_ref() == name)?;
-                Some((field(name), field_type, &actual.values[position]))
+                Some((field(name), field_type, actual.fields.get_str(name)?))
             }))
         }
         // A union says where only through a member whose struct the value
@@ -1072,18 +1019,11 @@ fn matches_record(
                 )?)
         }),
         Value::Struct(actual) => fields.iter().try_fold(true, |matches, (name, field)| {
-            if !matches {
-                return Ok(false);
-            }
-            let Some(position) = actual
-                .schema
-                .fields
-                .iter()
-                .position(|candidate| candidate.name.as_ref() == name)
-            else {
-                return Ok(false);
-            };
-            matches_type(field, &actual.values[position], operands)
+            Ok(matches
+                && match actual.fields.get_str(name) {
+                    Some(value) => matches_type(field, value, operands)?,
+                    None => false,
+                })
         }),
         _ => Ok(false),
     }
@@ -1220,11 +1160,8 @@ pub(super) fn index_value(
                 ));
             };
             value
-                .schema
                 .fields
-                .iter()
-                .position(|field| field.name.as_ref() == name.as_ref())
-                .and_then(|index| value.values.get(index))
+                .get_str(&name)
                 .cloned()
                 .ok_or_else(|| {
                     (
@@ -1371,7 +1308,7 @@ pub(super) fn construct_struct(
             return Err(type_error(format!("struct schema has no field '{name}'")));
         }
     }
-    let values = schema
+    let entries = schema
         .fields
         .iter()
         .map(|field| {
@@ -1385,12 +1322,18 @@ pub(super) fn construct_struct(
             {
                 return Err((RuntimeErrorKind::AnnotationMismatch, rejected));
             }
-            given.or_else(|| field.default.clone()).ok_or_else(|| {
-                type_error(format!("missing required struct field '{}'", field.name))
-            })
+            given
+                .or_else(|| field.default.clone())
+                .map(|value| (Value::Str(field.name.clone()), value))
+                .ok_or_else(|| {
+                    type_error(format!("missing required struct field '{}'", field.name))
+                })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Value::Struct(Rc::new(StructValue { schema, values })))
+    Ok(Value::Struct(Rc::new(StructValue {
+        schema,
+        fields: Map::from_unique(entries),
+    })))
 }
 
 pub(super) fn copy_value(

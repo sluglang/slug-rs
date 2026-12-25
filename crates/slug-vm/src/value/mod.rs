@@ -254,7 +254,7 @@ impl Value {
                                 pending.push(value);
                             }
                         }
-                        Self::Struct(value) => pending.extend(value.values.iter()),
+                        Self::Struct(value) => pending.extend(value.fields.iter().map(|entry| &entry.1)),
                         _ => {}
                     }
                 }

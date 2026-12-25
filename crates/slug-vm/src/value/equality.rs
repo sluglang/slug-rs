@@ -149,11 +149,11 @@ impl Value {
                 true
             }
             (Self::Struct(a), Self::Struct(b)) => {
-                if !StructSchema::same(&a.schema, &b.schema) || a.values.len() != b.values.len() {
+                if !StructSchema::same(&a.schema, &b.schema) || a.fields.len() != b.fields.len() {
                     return Some(false);
                 }
                 step()?;
-                for (a, b) in a.values.iter().zip(&b.values) {
+                for ((_, a), (_, b)) in a.fields.iter().zip(b.fields.iter()) {
                     if !a.equals_shallow(b, read, nesting, steps)? {
                         return Some(false);
                     }
@@ -211,7 +211,7 @@ impl Value {
                     }
                 }
                 (Self::Struct(a), Self::Struct(b)) => {
-                    if !StructSchema::same(&a.schema, &b.schema) || a.values.len() != b.values.len()
+                    if !StructSchema::same(&a.schema, &b.schema) || a.fields.len() != b.fields.len()
                     {
                         return false;
                     }
@@ -223,7 +223,7 @@ impl Value {
                     if Rc::ptr_eq(a, b) || !compared.insert(pair) {
                         continue;
                     }
-                    pending.extend(a.values.iter().cloned().zip(b.values.iter().cloned()));
+                    pending.extend(a.fields.iter().map(|entry| entry.1.clone()).zip(b.fields.iter().map(|entry| entry.1.clone())));
                 }
                 _ => {
                     if !left.equals_leaf(&right) {
