@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A run-time check of a `list`, `map` or record type is faster: it stops at the
+  first part that fails, and looks record fields up without making a string for
+  each. A `match` on a large list of records was about twice as fast.
 - `slug.fmt.xml.stringify` is about 8 times as fast on a large document, and
   `parse` about twice: `stringify` built one list of every piece of the output
   that each `:+` copied, which made it quadratic in the size of the document, and
