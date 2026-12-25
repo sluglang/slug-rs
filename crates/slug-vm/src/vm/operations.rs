@@ -631,31 +631,6 @@ fn matches_type_in(
     operands: &[Value],
     recursion: Option<&Recursion<'_>>,
 ) -> Result<bool, (RuntimeErrorKind, String)> {
-    use core::sync::atomic::Ordering::Relaxed;
-    let slot = match (constraint, value) {
-        (MatchType::List(Some(_)) | MatchType::Tuple(_), Value::List(l)) => Some(l.memo()),
-        (MatchType::Map(Some(_)) | MatchType::Record(_) | MatchType::ExactRecord(_), Value::Map(m)) => Some((m.memo(), true)),
-        _ => None,
-    };
-    let Some((slot, whole)) = slot else { return walk(constraint, value, operands, recursion) };
-    // Prototype only: the constraint's address stands for its identity.
-    let id = core::ptr::from_ref(constraint) as usize;
-    if slot.load(Relaxed) == id {
-        return Ok(true);
-    }
-    let result = walk(constraint, value, operands, recursion);
-    if whole && matches!(result, Ok(true)) {
-        slot.store(id, Relaxed);
-    }
-    result
-}
-
-fn walk(
-    constraint: &MatchType,
-    value: &Value,
-    operands: &[Value],
-    recursion: Option<&Recursion<'_>>,
-) -> Result<bool, (RuntimeErrorKind, String)> {
     let matches_type =
         |constraint, value, operands| matches_type_in(constraint, value, operands, recursion);
     match constraint {
