@@ -43,6 +43,21 @@ xattr -dr com.apple.quarantine slug-0.11.1-macos-aarch64
 export PATH="$PWD/slug-0.11.1-macos-aarch64/bin:$PATH"
 ```
 
+## Tab completion
+
+To have Tab complete `slug`'s commands, program names, and dependencies, add
+the line for your shell to its startup file, then open a new terminal:
+
+```sh
+eval "$(slug completions zsh)"       # in ~/.zshrc
+eval "$(slug completions bash)"      # in ~/.bashrc
+slug completions fish | source       # in ~/.config/fish/config.fish
+```
+
+Put it after the line that adds `slug` to your `PATH`. See
+[shell completion](../docs/reference/cli.md#shell-completion) for what it
+completes.
+
 ## Create a project
 
 ```sh
