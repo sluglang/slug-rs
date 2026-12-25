@@ -23,6 +23,11 @@
   given a link to a directory, it removed everything in the directory. It now
   removes only the link, as documented. It also removes a plain file there,
   which failed with `not_directory`.
+- `slug stage app.clutch` builds a clutch directory's native library, so a
+  native clutch can be kept in its own repository. It needs a C compiler.
+- `[native.rust]` with `crate = "native/rs"` has a clutch's Rust crate built
+  and linked with no script. `slug-crypto` and `slug-archive-zip` use it. An
+  earlier `slug` refuses a manifest or archive that has the table.
 
 ## 0.11.1 (2026-12-25)
 

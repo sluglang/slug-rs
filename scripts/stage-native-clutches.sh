@@ -3,9 +3,10 @@
 # repository, for the current platform:
 #   stage-native-clutches.sh [--repository DIR] [name.clutch...]
 # The repository defaults to this checkout's `clutch/`. With clutch names,
-# only those are staged. A clutch that needs something built first, such as
-# a vendored static library, provides `native/stage-prerequisites.sh`, which
-# runs from the clutch root with the platform as its argument.
+# only those are staged. A clutch's Rust crate is named by `[native.rust]`;
+# anything else it needs built first, such as a vendored static library, comes
+# from `native/stage-prerequisites.sh`, which runs from the clutch root with
+# the platform as its argument.
 set -eu
 
 case "$(uname -s)-$(uname -m)" in
@@ -52,14 +53,10 @@ for root in "$repository"/*.clutch; do
   name=$(basename "$root")
   selected "$name" "$@" || continue
   grep -q '^\[native\]' "$root/clutch.toml" || continue
-  if [ -f "$root/native/stage-prerequisites.sh" ]; then
-    (cd "$root" && sh native/stage-prerequisites.sh "$platform")
-  fi
-  # The provider prefixes the shim's symbols: `slug-io-fs` is `slug_io_fs`.
-  provider=$(basename "$name" .clutch | tr .- __)
+  # What `slug stage` does, without building `slug`.
   cargo run --quiet --manifest-path "$checkout/Cargo.toml" \
     -p slug-native-manifest --bin slug-native-shim -- \
-    stage "$root/clutch.toml" "$provider" "$platform"
+    stage "$root" "$platform"
   staged=$((staged + 1))
 done
 if [ "$#" -gt 0 ] && [ "$staged" -eq 0 ]; then

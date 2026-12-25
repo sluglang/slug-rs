@@ -14,7 +14,7 @@ use std::{
     fmt,
 };
 
-pub use build::{build_dynamic, c_compiler};
+pub use build::{build_dynamic, c_compiler, stage};
 pub use compat::check_foreign_declarations;
 pub use shim::{
     DYNAMIC_DEFINE, PRODUCER_HEADER, PRODUCER_HEADER_NAME, SHIM_C_FLAGS, check, generate,
@@ -94,6 +94,9 @@ pub struct NativeManifest {
     pub headers: Vec<String>,
     pub sources: Vec<String>,
     pub link: Vec<String>,
+    /// `[native.rust]`: the directory of a Rust crate, relative to the clutch,
+    /// whose static library the clutch's library links.
+    pub rust: Option<String>,
     /// Platform name to extra linker arguments. An argument starting with `-`
     /// is passed as written; any other is a path relative to the clutch.
     pub link_args: BTreeMap<String, Vec<String>>,
@@ -221,6 +224,7 @@ impl NativeManifest {
                 "sources",
                 "link",
                 "link_args",
+                "rust",
                 "libraries",
                 "resources",
                 "functions",
@@ -263,6 +267,15 @@ impl NativeManifest {
             None => BTreeMap::new(),
         };
         let (libraries, linked) = parse_libraries(native)?;
+        let rust = match optional_table(native, "rust", "native")? {
+            Some(table) => {
+                require_keys(table, &["crate"], "native.rust")?;
+                let directory = required_string(table, "crate", "native.rust")?;
+                build::contained(directory, "native.rust.crate")?;
+                Some(directory.to_owned())
+            }
+            None => None,
+        };
 
         let mut resources = Vec::new();
         for (module, entries) in modules(native, "resources")? {
@@ -295,6 +308,7 @@ impl NativeManifest {
             headers,
             sources,
             link,
+            rust,
             link_args,
             libraries,
             linked,

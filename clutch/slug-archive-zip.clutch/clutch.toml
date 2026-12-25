@@ -15,12 +15,8 @@ profile = "events"
 headers = ["native/source/slug_zip.h"]
 sources = ["native/source/zip.c"]
 
-[native.link_args]
-"macos-aarch64" = ["native/macos-aarch64/libslug_zip_codec.a"]
-"macos-x86_64" = ["native/macos-x86_64/libslug_zip_codec.a"]
-"linux-aarch64" = ["native/linux-aarch64/libslug_zip_codec.a", "-lpthread", "-ldl"]
-"linux-x86_64" = ["native/linux-x86_64/libslug_zip_codec.a", "-lpthread", "-ldl"]
-"windows-x86_64" = ["native/windows-x86_64/slug_zip_codec.lib", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lkernel32", "-ldbghelp"]
+[native.rust]
+crate = "native/codec-rs"
 
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_archive_zip.dylib"

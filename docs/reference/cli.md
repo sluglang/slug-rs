@@ -176,6 +176,17 @@ slug repo purge --all|hash...  remove archives and their cached libraries
 The store is shared by every project. Purged archives are fetched again when
 needed.
 
+## Staging native code
+
+```sh
+slug stage directory.clutch...
+```
+
+Builds each clutch directory's native library for this platform, running the
+clutch's own build script and Rust crate if it has them, so name only clutches
+you trust. It needs a C compiler, and `cargo` for Rust. See
+[Staging a clutch](clutches.md#staging-a-clutch).
+
 ## Packing
 
 ```sh
