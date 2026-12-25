@@ -1,8 +1,9 @@
 # Cryptographic primitives: an incremental SHA-256, for naming data by what it
-# holds, and HMAC-SHA256 over it, for authenticating data with a secret key; BIP-340 Schnorr signature verification over secp256k1, by
-# bitcoin-core's libsecp256k1, vendored in native/vendor (see VENDOR.md); and
-# Argon2id password hashing, by RustCrypto's argon2 crate in native/argon2-rs,
-# whose own lockfile `cargo deny` reads.
+# holds, and HMAC-SHA256 over it, for authenticating data with a secret key;
+# BIP-340 Schnorr signature verification over secp256k1; and Argon2id password
+# hashing. All are in the Rust crate native/crypto-rs, by RustCrypto's sha2,
+# hmac and argon2 and bitcoin-core's libsecp256k1 through the secp256k1 crate;
+# `cargo deny` reads the crate's lockfile.
 name = "slug-crypto"
 version = "0.11.1"
 
@@ -18,7 +19,7 @@ files = ["tests/hash.slug", "tests/hmac.slug", "tests/schnorr.slug", "tests/argo
 [native]
 profile = "events"
 headers = ["native/source/slug_crypto_hash.h", "native/source/slug_crypto_schnorr.h", "native/source/slug_crypto_argon2.h"]
-sources = ["native/source/hash.c", "native/source/schnorr.c", "native/source/argon2.c"]
+sources = ["native/source/argon2.c"]
 
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libslug_crypto.dylib"
@@ -28,7 +29,7 @@ sources = ["native/source/hash.c", "native/source/schnorr.c", "native/source/arg
 "windows-x86_64" = "native/windows-x86_64/slug_crypto.dll"
 
 [native.rust]
-crate = "native/argon2-rs"
+crate = "native/crypto-rs"
 
 [native.resources."slug.crypto.hash".Sha256]
 type = "slug_hash_sha256"

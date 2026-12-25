@@ -26,8 +26,10 @@ Per library, size is traded for speed only where measured to cost little:
 - A Rust static library is built with `lto` and one codegen unit, and
   `panic = "abort"` unless it catches panics. `opt-level` stays 3: `s` and `z`
   saved nothing on the zip codec and made it up to 70% slower.
-- libsecp256k1's verification window is 12, not 15: its library is 0.9 MB
-  smaller and a verification under 1% slower.
+- libsecp256k1, through the `secp256k1` crate, is built with `lowmemory`
+  (verification window 4). On macOS the crate's other choice, window 15, made
+  `slug-crypto` 1,624,312 bytes rather than 484,984, for verifications of 22
+  rather than 26 microseconds.
 
 ## Consequences
 

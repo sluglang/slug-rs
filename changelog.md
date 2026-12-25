@@ -26,6 +26,11 @@
   given a link to a directory, it removed everything in the directory. It now
   removes only the link, as documented. It also removes a plain file there,
   which failed with `not_directory`.
+- `slug-crypto`'s SHA-256, HMAC and Schnorr verification are now Rust crates
+  (`sha2`, `hmac`, `secp256k1`) in place of our own C and a vendored
+  libsecp256k1, so `cargo deny` checks them for advisories. SHA-256 uses the
+  processor's instructions and is up to 8 times faster; its library is smaller;
+  a Schnorr verification takes about a quarter longer.
 - `slug stage app.clutch` builds a clutch directory's native library, so a
   native clutch can be kept in its own repository. It needs a C compiler.
 - `[native.rust]` with `crate = "native/rs"` has a clutch's Rust crate built

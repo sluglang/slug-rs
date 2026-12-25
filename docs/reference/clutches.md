@@ -15,9 +15,8 @@ loader are implemented. `Vm::shutdown` and final loader drop clean plugin
 state. Archive loading, package installation, and cross-platform binary
 distribution remain unimplemented. The `slug.io.fs`, `slug.db.sqlite`,
 `slug-random-secure`, `slug-crypto`, and `slug-core` clutches bind plain C
-functions through typed native bindings; `slug-crypto` compiles a vendored
-libsecp256k1 into its library for `slug.crypto.schnorr`, and
-`slug-archive-zip` links a Rust static library of its codecs. The
+functions through typed native bindings; `slug-crypto` and `slug-archive-zip`
+link Rust static libraries of their cryptography and codecs. The
 SQLite clutch's Slug code over raw SQLite calls provides variadic SQL bindings,
 row maps, prepared statements, and transactions. The `slug-core` clutch
 provides standard collections, standard input, and stateless math. Its
@@ -174,7 +173,7 @@ gather them before packing.
 
 A clutch writes its native code in Rust as a static library with a C
 interface, which its shim links. `slug-archive-zip` (`native/codec-rs`) and
-`slug-crypto` (`native/argon2-rs`) are the examples to copy.
+`slug-crypto` (`native/crypto-rs`) are the examples to copy.
 
 The crate is its own workspace, so that its dependencies and its committed
 `Cargo.lock` belong to the clutch alone:

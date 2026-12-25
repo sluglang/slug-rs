@@ -126,8 +126,9 @@ if (argon2.verify(given, stored) && argon2.needsRehash(stored)) {
   dropped. Do not call `hash` where a task cannot wait, such as a `defer`
   during cancellation.
 
-The Argon2 is RustCrypto's `argon2` crate, built into this clutch's library:
-`native/argon2-rs` has its own `Cargo.lock`, which the repository's `cargo deny`
+The cryptography of every module here is in Rust crates built into this
+clutch's library: RustCrypto's `sha2`, `hmac` and `argon2`, and `secp256k1`.
+`native/crypto-rs` has its own `Cargo.lock`, which the repository's `cargo deny`
 check reads for advisories, so a fix is taken by updating the crate and
 releasing the clutch.
 
@@ -141,7 +142,8 @@ verify = fn(publicKey:bytes, message:bytes, signature:bytes):bool
 
 Checks that a message was signed by the holder of a secp256k1 key, as
 Bitcoin's Taproot and Nostr sign, without the private key. Verification
-is bitcoin-core's libsecp256k1, built into this clutch; it needs no files,
+is bitcoin-core's libsecp256k1, through the `secp256k1` crate, built into this
+clutch; it needs no files,
 network, or other capability.
 
 ```slug

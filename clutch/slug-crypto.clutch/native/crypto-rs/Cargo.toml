@@ -1,0 +1,30 @@
+# The hashes, Schnorr verification and Argon2id of `slug-crypto`, built into a
+# static library by `slug stage`, as `[native.rust]` asks, and linked into the
+# clutch's C shim. It is not a member of the repository's workspace: its
+# dependencies, and so its lockfile, belong to this clutch alone, and
+# `cargo deny` reads the lockfile beside this file.
+# Its own workspace, so the repository's does not claim it.
+[workspace]
+
+[package]
+name = "slug-crypto-rs"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
+hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
+secp256k1 = { version = "0.33.1", default-features = false, features = ["alloc", "lowmemory"] }
+sha2 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# A panic cannot unwind through the C shim; a worker catches it, and the rest
+# of the program is not changed by the unwinding model of this one library.
+panic = "unwind"
