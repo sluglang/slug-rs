@@ -47,6 +47,8 @@ sizeRaw = { symbol = "slug_fs_size", signature = "(handle<File> file, producer r
 syncRaw = { symbol = "slug_fs_sync", signature = "(handle<File> file, producer reply) -> i32" }
 closeRaw = { symbol = "slug_fs_release", signature = "(close handle<File> file) -> void" }
 statRaw = { symbol = "slug_fs_stat", signature = "(cstr path, producer reply) -> i32" }
+setPermissionsRaw = { symbol = "slug_fs_set_permissions", signature = "(cstr path, i64 permissions, producer reply) -> i32" }
+setModifiedRaw = { symbol = "slug_fs_set_modified", signature = "(cstr path, i64 modified_ms, producer reply) -> i32" }
 listRaw = { symbol = "slug_fs_list", signature = "(cstr path, producer reply) -> i32" }
 makeDirectoryRaw = { symbol = "slug_fs_make_directory", signature = "(cstr path, i64 parents, producer reply) -> i32" }
 renameRaw = { symbol = "slug_fs_rename", signature = "(cstr from, cstr to, producer reply) -> i32" }

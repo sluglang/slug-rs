@@ -477,3 +477,68 @@ val watchRetainsRootReplacementErrorsAfterClose = fn() {
     })
 }
 
+
+// The portable code of what `work` throws, or nil.
+val codeOf = fn(work:fn():any|nil):any|nil {
+    defer onerror(err) {
+        match err {
+            {type: "native.io", data: {code: code}} => code
+            _ => throw err
+        }
+    }
+    work()
+    nil
+}
+
+// 1.5 seconds into 2001, and as far before 1970.
+val TIMES = [978307201500, -1500, 0]
+
+@test
+val setModifiedSetsFilesAndDirectories = fn() {
+    inDirectory(fn(root) {
+        val file = root + "/file"
+        fs.close(fs.openWrite(file))
+        val set = fn(path:str, at:num) {
+            if (at < len(TIMES)) {
+                fs.setModified(path, TIMES[at])
+                assertEqual((fs.stat(path) ?? {}).modifiedMs, TIMES[at])
+                recur(path, at + 1)
+            }
+        }
+        set(file, 0)
+        set(root, 0)
+    })
+}
+
+@test
+val permissionsAreSetWhereTheSystemHasThem = fn() {
+    inDirectory(fn(root) {
+        val file = root + "/file"
+        fs.close(fs.openWrite(file))
+        if (fs.separator == "\\") {
+            assertEqual((fs.stat(file) ?? {}).permissions, nil)
+            assertEqual(codeOf(fn() { fs.setPermissions(file, 0x1a4) }), "unsupported")
+        } else {
+            val set = fn(path:str, mode:num) {
+                fs.setPermissions(path, mode)
+                assertEqual((fs.stat(path) ?? {}).permissions, mode)
+            }
+            // rwxr-xr-x, then r--------, then rwx------ to remove them.
+            set(file, 0x1ed)
+            set(file, 0x100)
+            set(root, 0x1c0)
+            assertEqual(codeOf(fn() { fs.setPermissions(file, 0x1000) }), "invalid")
+            assertEqual(codeOf(fn() { fs.setPermissions(file, -1) }), "invalid")
+        }
+    })
+}
+
+@test
+val settingWhatIsNotThereFails = fn() {
+    inDirectory(fn(root) {
+        assertEqual(codeOf(fn() { fs.setModified(root + "/missing", 0) }), "not_found")
+        if (fs.separator != "\\") {
+            assertEqual(codeOf(fn() { fs.setPermissions(root + "/missing", 0x1a4) }), "not_found")
+        }
+    })
+}

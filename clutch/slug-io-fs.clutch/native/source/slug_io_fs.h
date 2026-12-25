@@ -96,6 +96,14 @@ void slug_fs_release(slug_fs_file *file);
  * epoch. [SLUG_FS_END] when nothing is there. */
 int32_t slug_fs_stat(const char *path, slug_producer *reply);
 
+/* Sets the permission bits, from 0 to 07777, following links. [SLUG_FS_OK].
+ * Windows has none, and fails with "unsupported". */
+int32_t slug_fs_set_permissions(const char *path, int64_t permissions, slug_producer *reply);
+
+/* Sets the modification time, in milliseconds since 1970, following links and
+ * leaving the access time. [SLUG_FS_OK]. */
+int32_t slug_fs_set_modified(const char *path, int64_t modified_ms, slug_producer *reply);
+
 /* [SLUG_FS_OK, names...]: the directory's entries, sorted by byte value,
  * without "." and "..". */
 int32_t slug_fs_list(const char *path, slug_producer *reply);

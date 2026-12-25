@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
+  times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
+  permissions)` and `setModified(path, ms)` set them.
 - A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
   and writes zip archives, zip64 ones included. Entries are read and written
   a chunk at a time, so an archive need not fit in memory.

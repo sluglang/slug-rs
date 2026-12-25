@@ -69,6 +69,8 @@ typedef enum {
   JOB_SYNC,
   JOB_CLOSE,
   JOB_STAT,
+  JOB_SET_PERMISSIONS,
+  JOB_SET_MODIFIED,
   JOB_LIST,
   JOB_MAKE_DIRECTORY,
   JOB_RENAME,
@@ -157,6 +159,7 @@ static failure describe(int error) {
     case ERROR_BUSY: return (failure){"busy", "it is in use"};
     case ERROR_IO_DEVICE:
     case ERROR_CRC: return (failure){"io", "input/output error"};
+    case ERROR_NOT_SUPPORTED: return (failure){"unsupported", "the system does not support that"};
     default: return (failure){"io", "the system reported an error"};
   }
 }
@@ -187,6 +190,7 @@ static failure describe(int error) {
     case EINVAL: return (failure){"invalid", "invalid argument"};
     case EBUSY: return (failure){"busy", "it is in use"};
     case EIO: return (failure){"io", "input/output error"};
+    case ENOTSUP: return (failure){"unsupported", "the system does not support that"};
     default: return (failure){"io", "the system reported an error"};
   }
 }
@@ -241,13 +245,16 @@ static void reply_text(job *work, const char *text, size_t length) {
   }
 }
 
-static void reply_kind(job *work, const char *kind, int64_t size, int64_t modified) {
-  slug_producer_item items[4];
+/* `permissions` is -1 where the system has none. */
+static void reply_kind(job *work, const char *kind, int64_t size, int64_t modified,
+                       int64_t permissions) {
+  slug_producer_item items[5];
   items[0] = slug_producer_item_i64(SLUG_FS_OK);
   items[1] = slug_producer_item_text(kind, strlen(kind));
   items[2] = slug_producer_item_i64(size);
   items[3] = slug_producer_item_i64(modified);
-  reply_items(work, items, 4);
+  items[4] = slug_producer_item_i64(permissions);
+  reply_items(work, items, 5);
 }
 
 /* ---- Directory listings --------------------------------------------- */
@@ -682,7 +689,43 @@ static void run_stat(job *work) {
   free(path);
   reply_kind(work, kind,
              (int64_t)(((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow),
-             milliseconds(info.ftLastWriteTime));
+             milliseconds(info.ftLastWriteTime), -1);
+}
+
+static void run_set_permissions(job *work) { reply_system(work, (int)ERROR_NOT_SUPPORTED); }
+
+/* 1970 in the milliseconds since 1601 that a FILETIME counts from. */
+#define EPOCH_1970_MS INT64_C(11644473600000)
+
+static void run_set_modified(job *work) {
+  wchar_t *path;
+  HANDLE handle;
+  FILETIME time;
+  uint64_t ticks;
+  int error = 0;
+  /* A FILETIME of 0 means "leave it", so 1601 itself cannot be said. */
+  if (work->number <= -EPOCH_1970_MS || work->number > INT64_MAX / 10000 - EPOCH_1970_MS) {
+    reply_system(work, INVALID_ARGUMENT);
+    return;
+  }
+  ticks = (uint64_t)(work->number + EPOCH_1970_MS) * 10000u;
+  time.dwLowDateTime = (DWORD)(ticks & 0xffffffffu);
+  time.dwHighDateTime = (DWORD)(ticks >> 32);
+  path = wide_path(work->path);
+  if (path == NULL) { reply_system(work, conversion_error()); return; }
+  /* Backup semantics, which opening a directory needs. */
+  handle = CreateFileW(path, FILE_WRITE_ATTRIBUTES,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                       OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+  if (handle == INVALID_HANDLE_VALUE) {
+    error = last_error();
+  } else {
+    if (!SetFileTime(handle, NULL, NULL, &time)) error = last_error();
+    CloseHandle(handle);
+  }
+  free(path);
+  if (error != 0) { reply_system(work, error); return; }
+  reply_status(work, SLUG_FS_OK);
 }
 
 static void run_list(job *work) {
@@ -1210,7 +1253,28 @@ static void run_stat(job *work) {
   } else {
     kind = "other";
   }
-  reply_kind(work, kind, (int64_t)info.st_size, milliseconds(&info));
+  reply_kind(work, kind, (int64_t)info.st_size, milliseconds(&info),
+             (int64_t)(info.st_mode & 07777));
+}
+
+static void run_set_permissions(job *work) {
+  if (work->number < 0 || work->number > 07777) { reply_system(work, EINVAL); return; }
+  if (chmod(work->path, (mode_t)work->number) != 0) { reply_system(work, errno); return; }
+  reply_status(work, SLUG_FS_OK);
+}
+
+static void run_set_modified(job *work) {
+  struct timespec times[2];
+  int64_t seconds = work->number / 1000;
+  int64_t rest = work->number % 1000;
+  /* Down to the second before, so that the rest is never negative. */
+  if (rest < 0) { seconds -= 1; rest += 1000; }
+  times[0].tv_sec = 0;
+  times[0].tv_nsec = UTIME_OMIT;
+  times[1].tv_sec = (time_t)seconds;
+  times[1].tv_nsec = (long)(rest * 1000000);
+  if (utimensat(AT_FDCWD, work->path, times, 0) != 0) { reply_system(work, errno); return; }
+  reply_status(work, SLUG_FS_OK);
 }
 
 static void run_list(job *work) {
@@ -1480,6 +1544,8 @@ static void run(job *work) {
     case JOB_SYNC: run_sync(work); break;
     case JOB_CLOSE: run_close(work); break;
     case JOB_STAT: run_stat(work); break;
+    case JOB_SET_PERMISSIONS: run_set_permissions(work); break;
+    case JOB_SET_MODIFIED: run_set_modified(work); break;
     case JOB_LIST: run_list(work); break;
     case JOB_MAKE_DIRECTORY: run_make_directory(work); break;
     case JOB_RENAME: run_rename(work); break;
@@ -1743,6 +1809,14 @@ void slug_fs_release(slug_fs_file *file) {
 
 int32_t slug_fs_stat(const char *path, slug_producer *reply) {
   return submit_path(JOB_STAT, path, 0, reply);
+}
+
+int32_t slug_fs_set_permissions(const char *path, int64_t permissions, slug_producer *reply) {
+  return submit_path(JOB_SET_PERMISSIONS, path, permissions, reply);
+}
+
+int32_t slug_fs_set_modified(const char *path, int64_t modified_ms, slug_producer *reply) {
+  return submit_path(JOB_SET_MODIFIED, path, modified_ms, reply);
 }
 
 int32_t slug_fs_list(const char *path, slug_producer *reply) {

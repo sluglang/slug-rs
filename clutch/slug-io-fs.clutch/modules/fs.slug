@@ -31,6 +31,8 @@ foreign sizeRaw = fn(file:File, reply:sink<list<any|nil>>):num
 foreign syncRaw = fn(file:File, reply:sink<list<any|nil>>):num
 foreign closeRaw = fn(file:File):nil
 foreign statRaw = fn(path:str, reply:sink<list<any|nil>>):num
+foreign setPermissionsRaw = fn(path:str, permissions:num, reply:sink<list<any|nil>>):num
+foreign setModifiedRaw = fn(path:str, modifiedMs:num, reply:sink<list<any|nil>>):num
 foreign listRaw = fn(path:str, reply:sink<list<any|nil>>):num
 foreign makeDirectoryRaw = fn(path:str, parents:num, reply:sink<list<any|nil>>):num
 foreign renameRaw = fn(from:str, to:str, reply:sink<list<any|nil>>):num
@@ -244,18 +246,22 @@ export val close = fn(file:File|Watcher):nil {
 /**
  * What `stat` finds at a path.
  */
-export type Stat = {kind: str, size: num, modifiedMs: num}
+export type Stat = {kind: str, size: num, modifiedMs: num, permissions: num|nil}
 
 /**
  * What is at `path`, without following a final symbolic link, or nil when
  * nothing is there: `kind` is "file", "directory", "link", or "other", `size`
  * is in bytes, and `modifiedMs` is milliseconds since the Unix epoch, as
- * `slug.time.nowMs` gives.
+ * `slug.time.nowMs` gives. `permissions` are the Unix mode's low twelve bits,
+ * as `0x1ed` for `rwxr-xr-x`, or nil on Windows.
  */
 export val stat = fn(path:str):Stat|nil {
     val [reply, replied] = replies()
-    match (wait(statRaw(path, reply), replied) as [0, str, num, num]|[1]|Failure) {
-        [0, kind, size, modified] => {kind: kind, size: size, modifiedMs: modified}
+    match (wait(statRaw(path, reply), replied) as [0, str, num, num, num]|[1]|Failure) {
+        [0, kind, size, modified, mode] => {
+            val permissions:num|nil = if (mode < 0) { nil } else { mode }
+            {kind: kind, size: size, modifiedMs: modified, permissions: permissions}
+        }
         [1] => nil
         failure => fail("stat " + path, failure)
     }
@@ -281,6 +287,27 @@ export val makeDirectory = fn(path:str, parents:bool = false):nil {
     val [reply, replied] = replies()
     val flag = if (parents) { 1 } else { 0 }
     check("make directory " + path, (wait(makeDirectoryRaw(path, flag, reply), replied) as [0]|Failure))
+    nil
+}
+
+/**
+ * Sets the permission bits of what is at `path`, following a symbolic link:
+ * the Unix mode's low twelve, from 0 to `0xfff`, as `0x1a4` for `rw-r--r--`.
+ * Windows has none, and throws with code "unsupported".
+ */
+export val setPermissions = fn(path:str, permissions:num):nil {
+    val [reply, replied] = replies()
+    check("set the permissions of " + path, (wait(setPermissionsRaw(path, permissions, reply), replied) as [0]|Failure))
+    nil
+}
+
+/**
+ * Sets when what is at `path` was last modified, following a symbolic link,
+ * in milliseconds since the Unix epoch.
+ */
+export val setModified = fn(path:str, modifiedMs:num):nil {
+    val [reply, replied] = replies()
+    check("set the modification time of " + path, (wait(setModifiedRaw(path, modifiedMs, reply), replied) as [0]|Failure))
     nil
 }
 
