@@ -153,10 +153,12 @@ select { after 120 }\n";
     let imports = micros(&profile, |line| line.contains(";[import] slug.string "));
     let idle = micros(&profile, |line| line.starts_with("(idle) "));
     // The wait is idle time with no function above it, and the imports are
-    // named, whatever the line that ran next.
+    // named, whatever the line that ran next. A tenth, not most: the calling
+    // line has its own share, about as large, and a busy machine adds time the
+    // thread was not running. Imports charged to that line would be none.
     assert!(idle >= 100_000, "{idle} us idle: {profile}");
     assert!(
-        imports * 10 >= (total - idle) * 5,
+        imports * 10 >= total - idle,
         "{imports} us importing of {total}: {profile}"
     );
 }

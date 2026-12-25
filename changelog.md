@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A warning from a fork inside a cancelled fork, or from a fork cancelled while
+  running, that a deferred block failed, is no longer lost.
+
 ## 0.11.2 (2026-12-25)
 
 - **`slug.io.fs.removeAll` deleted what a symbolic link pointed at** on macOS:
