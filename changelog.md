@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The native clutch libraries are smaller: `slug-archive-zip`'s is about a
+  quarter of its size and `slug-crypto`'s under a quarter on macOS. A dynamic
+  library now drops what nothing reaches and, on macOS and Linux, its local
+  symbol names, so a native crash report names fewer functions.
 - A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
   and writes zip archives, zip64 ones included. Entries are read and written
   a chunk at a time, so an archive need not fit in memory.
