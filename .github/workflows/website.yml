@@ -42,13 +42,13 @@ jobs:
       - name: Install Slug and SSG
         run: |
           cd "$RUNNER_TEMP"
-          slug=slug-0.11.0-linux-x86_64
+          slug=slug-0.11.1-linux-x86_64
           curl --fail --location --retry 3 --remote-name \
-            "https://github.com/sluglang/slug-rs/releases/download/v0.11.0/$slug.tar.gz"
+            "https://github.com/sluglang/slug-rs/releases/download/v0.11.1/$slug.tar.gz"
           curl --fail --location --retry 3 --remote-name \
             https://github.com/sluglang/ssg/releases/download/v0.4.0/ssg-0.4.0.clutch
           sha256sum --check --strict <<SUMS
-          b7c8b7bf5170d2d28b195831de8cea72a7a91de5c04dc180fd886b6e0d6f1cfc  $slug.tar.gz
+          8939c65c7ca91ba93e5053f87608a337f95f7c29bd2fbd03531766d06317b82c  $slug.tar.gz
           0f5c51274039ef7a1e2f194f0257396351638bdc3456b029ce867a6d5c6ff9b0  ssg-0.4.0.clutch
           SUMS
           tar -xzf "$slug.tar.gz"
