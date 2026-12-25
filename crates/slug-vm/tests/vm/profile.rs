@@ -87,20 +87,26 @@ fn a_profile_stays_within_its_limits() {
          val main = fn() { fib(27) }\n",
     )
     .expect("compile");
-    let mut vm = Vm::new();
-    vm.enable_profile(ProfileConfig {
-        period: Duration::from_micros(50),
-        max_stacks: 3,
-        max_depth: 8,
-        ..ProfileConfig::default()
-    });
-    vm.run_program(&program).expect("run");
-    let report = vm.take_profile().expect("profile");
-    assert!(report.stacks.len() <= 3, "{} stacks", report.stacks.len());
+    let profile = |max_stacks, max_depth| {
+        let mut vm = Vm::new();
+        vm.enable_profile(ProfileConfig {
+            period: Duration::from_micros(50),
+            max_stacks,
+            max_depth,
+            ..ProfileConfig::default()
+        });
+        vm.run_program(&program).expect("run");
+        vm.take_profile().expect("profile")
+    };
+    // The two limits are tried apart: a full stack table keeps whichever
+    // stacks it saw first, which may all be shallow ones.
+    let report = profile(ProfileConfig::default().max_stacks, 8);
     assert!(report.stacks.iter().all(|stack| stack.frames.len() <= 8));
-    // `fib` recurses past 8, so some samples were cut short, and more stacks
-    // were seen than kept.
+    // `fib` recurses past 8, so some samples were cut short.
     assert!(report.stacks.iter().any(|stack| stack.truncated));
+    // More stacks are seen than one.
+    let report = profile(1, 8);
+    assert!(report.stacks.len() <= 1, "{} stacks", report.stacks.len());
     assert!(report.overflow_samples > 0);
 }
 
