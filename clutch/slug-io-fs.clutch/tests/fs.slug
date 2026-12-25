@@ -209,6 +209,28 @@ val renameReplacesAtomically = fn() {
 }
 
 @test
+val renameReplacesAnOpenFile = fn() {
+    inDirectory(fn(root) {
+        val write = fn(path:str, text:str) {
+            val out = fs.openWrite(path)
+            defer fs.close(out)
+            fs.write(out, text)
+        }
+        write(root + "/final.txt", "old")
+        write(root + "/next.txt", "new")
+        val held = fs.openRead(root + "/final.txt")
+        defer fs.close(held)
+        fs.rename(root + "/next.txt", root + "/final.txt")
+        // What was open is still the old file.
+        assertEqual(fs.readLine(held), "old")
+        assertEqual(fs.list(root), ["final.txt"])
+        val input = fs.openRead(root + "/final.txt")
+        defer fs.close(input)
+        assertEqual(fs.readLine(input), "new")
+    })
+}
+
+@test
 val failuresNameTheOperationAndCode = fn() {
     inDirectory(fn(root) {
         val missing = attempt(fn() { fs.openRead(root + "/missing.txt") })

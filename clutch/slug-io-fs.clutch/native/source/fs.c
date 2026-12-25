@@ -836,6 +836,56 @@ static void run_make_directory(job *work) {
   reply_status(work, SLUG_FS_OK);
 }
 
+/* What SetFileInformationByHandle takes for FileRenameInfoEx, which not every
+ * SDK's headers have. */
+typedef struct {
+  DWORD flags;
+  HANDLE root;
+  DWORD length;
+  WCHAR name[1];
+} rename_information;
+#define RENAME_INFORMATION_CLASS ((FILE_INFO_BY_HANDLE_CLASS)22)
+#define RENAME_REPLACE_IF_EXISTS 0x1u
+#define RENAME_POSIX_SEMANTICS 0x2u
+
+/* Replaces the file at `to`, open or not, with the file at `from`, as POSIX
+ * does: whoever has the old one open keeps it. MoveFileExW refuses when `to`
+ * is open. False, having done nothing, where it cannot: not between files, on
+ * a filesystem without it, or against a program that shares the file with no
+ * one. */
+static bool replace_open(const wchar_t *from, const wchar_t *to) {
+  DWORD source = GetFileAttributesW(from);
+  DWORD target = GetFileAttributesW(to);
+  size_t length = wcslen(to) * sizeof *to;
+  size_t size = sizeof(rename_information) + length;
+  rename_information *information;
+  HANDLE handle;
+  bool renamed;
+  if (source == INVALID_FILE_ATTRIBUTES || target == INVALID_FILE_ATTRIBUTES ||
+      ((source | target) & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    return false;
+  }
+  information = calloc(1, size);
+  if (information == NULL) return false;
+  information->flags = RENAME_REPLACE_IF_EXISTS | RENAME_POSIX_SEMANTICS;
+  information->length = (DWORD)length;
+  memcpy(information->name, to, length);
+  /* Write-through, so that the rename is on the disk when it is reported. */
+  handle = CreateFileW(from, DELETE | SYNCHRONIZE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                       OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,
+                       NULL);
+  if (handle == INVALID_HANDLE_VALUE) {
+    free(information);
+    return false;
+  }
+  renamed = SetFileInformationByHandle(handle, RENAME_INFORMATION_CLASS, information,
+                                       (DWORD)size) != 0;
+  CloseHandle(handle);
+  free(information);
+  return renamed;
+}
+
 static void run_rename(job *work) {
   wchar_t *from = wide_path(work->path);
   wchar_t *to = from == NULL ? NULL : wide_path(work->other);
@@ -844,6 +894,10 @@ static void run_rename(job *work) {
     error = conversion_error();
   } else if (!MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     error = last_error();
+    if ((error == (int)ERROR_ACCESS_DENIED || error == (int)ERROR_SHARING_VIOLATION) &&
+        replace_open(from, to)) {
+      error = 0;
+    }
   }
   free(from);
   free(to);
