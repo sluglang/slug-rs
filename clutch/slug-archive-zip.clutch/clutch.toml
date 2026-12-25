@@ -2,7 +2,7 @@
 # miniz_oxide and crc32fast, in native/codec-rs, whose own lockfile
 # `cargo deny` reads.
 name = "slug-archive-zip"
-version = "0.11.1"
+version = "0.11.2"
 
 [modules]
 "slug.archive.zip" = { source = "modules/zip.slug" }
