@@ -48,7 +48,15 @@ entry, a method other than stored or deflate, and, with `maxSize`, more data
 in all than that. On Windows, so does a name it would read as something else,
 such as `nul.txt`, `a:b`, or one ending in a dot. Two entries that would be
 one file throw when the second is reached. A failure leaves the files already
-written, each complete and checked. Permissions and times are not restored.
+written, each complete and checked.
+
+A file or directory that has an entry gets the entry's time, and on Unix the
+permissions a Unix or macOS writer recorded, without setuid, setgid, or the
+sticky bit. They are taken as recorded, whatever the program's umask. An entry
+with no time, as `add` writes without `modifiedMs`, leaves the time as it is.
+Directories made only to hold other entries are left as made. A filesystem
+that refuses a permission or time, as FAT can on Linux, makes `extract`
+throw.
 What a writer adds as ordinary entries comes out as files, such as the `._`
 files macOS's `ditto` writes.
 
@@ -84,8 +92,9 @@ The directory is held in memory, so it grows with the number of entries;
 `open` refuses one over `maxDirectoryBytes`, 64 MiB unless given.
 
 An `Entry` has `name`, `size`, `compressedSize`, `method`, `crc`,
-`modifiedMs`, `directory`, and `encrypted`, and further fields that `addFrom`
-keeps. **A name is what the archive says, and is not safe to use as a path**:
+`modifiedMs`, `stamped`, `directory`, and `encrypted`, and further fields that `addFrom`
+keeps. `stamped` says that the time came from a UTC field rather than the zip's
+own. **A name is what the archive says, and is not safe to use as a path**:
 it may be absolute or hold `..`. `extract` checks it; check it yourself before
 writing a file by it. `find`
 throws when more than one entry has the name.
@@ -110,8 +119,9 @@ named `<path>.part-…`.
 
 `add` takes a relative `/`-separated name that no other entry has, ending in
 `/` for a directory. Its options are `store`, to not compress; `level`, from 0
-to 9, 6 unless given; and `modifiedMs`, 1980-01-01 unless given, so that the
-same input makes the same archive.
+to 9, 6 unless given; `modifiedMs`, 1980-01-01 unless given, so that the
+same input makes the same archive; and `permissions`, the Unix mode's low nine
+bits, `0x1a4` (`rw-r--r--`) unless given, or `0x1ed` for a directory.
 
 To change an archive, write another and keep what is unchanged with
 `addFrom`, which copies an entry without decompressing it:
@@ -137,14 +147,17 @@ zip.finish(new)
   lowers the size, offset, or count from which it is written, to try what
   reads the archive.
 - Names in UTF-8 or code page 437; they are written in UTF-8.
-- A zip's times name no time zone and are taken as UTC, in steps of two
-  seconds, from 1980 to 2107.
+- Times from 1980 to 2107. A zip's own time names no zone and keeps two
+  seconds. Most tools also record a UTC time to the second, which is used when
+  there; `add` writes it, up to 2038, when given `modifiedMs`. Without it the
+  zip's time is taken as UTC, so one written as local time is off by the zone.
 - Bytes before an archive, as a `#!` line or a program, are accepted when
   reading.
 
 Not supported: encryption, archives spanning disks, symbolic links as such,
-and changing an archive in place. `extract` restores neither permissions nor
-times, and `add` takes one entry at a time, not a directory tree.
+and changing an archive in place. `add` takes one entry at a time, not a
+directory tree. Owners, access and creation times, and the times Windows tools
+record in their own field are not read.
 
 ## Errors
 
