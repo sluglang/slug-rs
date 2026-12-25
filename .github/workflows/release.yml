@@ -86,7 +86,7 @@ jobs:
             clutches: ""
           - os: windows-latest
             platform: windows-x86_64
-            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch slug-db-sqlite.clutch
+            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch slug-db-sqlite.clutch slug-archive-zip.clutch
     defaults:
       run:
         shell: bash
@@ -180,7 +180,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
             exe: ".exe"
-            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch slug-db-sqlite.clutch
+            clutches: slug-core.clutch slug-crypto.clutch slug-random-secure.clutch slug-io-fs.clutch slug-net-tcp.clutch slug-os-process.clutch slug-db-sqlite.clutch slug-archive-zip.clutch
             skip: slug.arcade
             # crawl-crowd imports slug.games.crawl.web, which has not been tried
             # with the Windows SQLite build.

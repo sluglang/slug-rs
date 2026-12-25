@@ -46,6 +46,7 @@ mounts = [
     { path = "../clutch/slug-crypto.clutch/docs", prefix = "clutches/slug-crypto", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-db-sqlite.clutch/docs", prefix = "clutches/slug-db-sqlite", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-io-fs.clutch/docs", prefix = "clutches/slug-io-fs", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
+    { path = "../clutch/slug-archive-zip.clutch/docs", prefix = "clutches/slug-archive-zip", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-net-http.clutch/docs", prefix = "clutches/slug-net-http", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-net-tcp.clutch/docs", prefix = "clutches/slug-net-tcp", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-random-secure.clutch/docs", prefix = "clutches/slug-random-secure", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },

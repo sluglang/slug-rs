@@ -84,7 +84,9 @@ for the general resource rule.
   makes missing parents too, and a directory already there is not an error.
 - `rename(from, to)` renames within one filesystem, replacing a file at `to`
   atomically: another program sees the old file or the new one, never
-  neither.
+  neither. A file at `to` that is open is replaced too, and stays as it was
+  for whoever has it open. On Windows, a program that opened it without
+  sharing it for deletion still prevents this.
 - `remove(path)` removes a file, a symbolic link, or an empty directory.
   `removeAll(path)` removes a directory and everything under it, never
   following symbolic links; nothing at `path` is not an error.

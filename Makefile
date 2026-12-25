@@ -99,7 +99,7 @@ test-native:
 
 # The clutches' own tests, written in Slug and run by `slug test` with this
 # repository as SLUG_HOME; slug.text.markdown's run compiled as well.
-CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-db-sqlite.clutch clutch/slug-os-process.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-net-fetch.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch
+CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-db-sqlite.clutch clutch/slug-os-process.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-net-fetch.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch clutch/slug-archive-zip.clutch
 
 test-clutches:
 	$(CHECKED_BUILD)
@@ -120,12 +120,15 @@ stage-native-clutches:
 	sh scripts/stage-native-clutches.sh
 
 # Stages the typed filesystem clutch and runs its CLI tests, then its own
-# tests; `slug test` imports slug-core's native modules, so it stages that too.
+# tests and those of the zip clutch built on it; `slug test` imports
+# slug-core's native modules, so it stages that too.
 test-filesystem-clutch:
-	sh scripts/stage-native-clutches.sh slug-core.clutch slug-io-fs.clutch
+	sh scripts/stage-native-clutches.sh slug-core.clutch slug-io-fs.clutch slug-archive-zip.clutch
 	cargo test -p slug --features metrics --test cli filesystem
 	cargo build -p slug
 	SLUG_HOME=$(CURDIR) target/debug/slug --allow-unexported test clutch/slug-io-fs.clutch
+	cargo test --locked --manifest-path clutch/slug-archive-zip.clutch/native/codec-rs/Cargo.toml
+	SLUG_HOME=$(CURDIR) target/debug/slug --allow-unexported test clutch/slug-archive-zip.clutch
 
 # Stages the process clutch and runs its tests and fetch's, which need it.
 test-process-clutches:
@@ -172,6 +175,7 @@ deny:
 	cargo deny check advisories sources
 	cargo deny --manifest-path firmware/slug-esp32-s3/Cargo.toml check advisories sources
 	cargo deny --manifest-path clutch/slug-crypto.clutch/native/argon2-rs/Cargo.toml check advisories sources
+	cargo deny --manifest-path clutch/slug-archive-zip.clutch/native/codec-rs/Cargo.toml check advisories sources
 
 # CI runs the two halves as parallel jobs: what Cargo builds and tests, and
 # the whole Slug programs run on the checked binary.

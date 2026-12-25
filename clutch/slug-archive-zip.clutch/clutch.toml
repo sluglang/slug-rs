@@ -1,0 +1,49 @@
+# Zip archives. The format is read and written in Slug; deflate and CRC-32 are
+# miniz_oxide and crc32fast, in native/codec-rs, whose own lockfile
+# `cargo deny` reads.
+name = "slug-archive-zip"
+version = "0.11.1"
+
+[modules]
+"slug.archive.zip" = { source = "modules/zip.slug" }
+
+[tests]
+files = ["tests/zip.slug"]
+
+[native]
+profile = "events"
+headers = ["native/source/slug_zip.h"]
+sources = ["native/source/zip.c"]
+
+[native.link_args]
+"macos-aarch64" = ["native/macos-aarch64/libslug_zip_codec.a"]
+"macos-x86_64" = ["native/macos-x86_64/libslug_zip_codec.a"]
+"linux-aarch64" = ["native/linux-aarch64/libslug_zip_codec.a", "-lpthread", "-ldl"]
+"linux-x86_64" = ["native/linux-x86_64/libslug_zip_codec.a", "-lpthread", "-ldl"]
+"windows-x86_64" = ["native/windows-x86_64/slug_zip_codec.lib", "-lws2_32", "-luserenv", "-lntdll", "-lbcrypt", "-lkernel32", "-ldbghelp"]
+
+[native.libraries]
+"macos-aarch64" = "native/macos-aarch64/libslug_archive_zip.dylib"
+"macos-x86_64" = "native/macos-x86_64/libslug_archive_zip.dylib"
+"linux-aarch64" = "native/linux-aarch64/libslug_archive_zip.so"
+"linux-x86_64" = "native/linux-x86_64/libslug_archive_zip.so"
+"windows-x86_64" = "native/windows-x86_64/slug_archive_zip.dll"
+
+[native.resources."slug.archive.zip".Inflater]
+type = "slug_zip_inflater"
+release = { symbol = "slug_zip_inflater_release", signature = "(handle<Inflater> codec) -> void" }
+
+[native.resources."slug.archive.zip".Deflater]
+type = "slug_zip_deflater"
+release = { symbol = "slug_zip_deflater_release", signature = "(handle<Deflater> codec) -> void" }
+
+[native.functions."slug.archive.zip"]
+inflaterRaw = { symbol = "slug_zip_inflater_new", signature = "() -> handle<Inflater>" }
+inflateRaw = { symbol = "slug_zip_inflate", signature = "(handle<Inflater> codec, bytes data, i64 max, out bytes output) -> i64" }
+deflaterRaw = { symbol = "slug_zip_deflater_new", signature = "(i64 level) -> handle<Deflater>" }
+deflateRaw = { symbol = "slug_zip_deflate", signature = "(handle<Deflater> codec, bytes data, bool finish, out bytes output) -> bool" }
+crc32Raw = { symbol = "slug_zip_crc32", signature = "(i64 previous, bytes data) -> i64", thread_safe = true }
+
+[dependencies.slug-core]
+
+[dependencies.slug-io-fs]

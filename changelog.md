@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
+  and writes zip archives, zip64 ones included. Entries are read and written
+  a chunk at a time, so an archive need not fit in memory.
+- `slug.io.fs.rename` replaces a file that is open, on Windows as elsewhere.
+  It failed there with `permission`.
 - `slug.io.fs` in `slug-io-fs` reads and writes anywhere in a file:
   `readAt(file, offset, maxBytes)`, `writeAt(file, offset, content)`, and
   `size(file)`. They leave the position of `read`, `readLine`, and `write`

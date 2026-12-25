@@ -46,6 +46,7 @@ CLUTCHES = {
     "slug-arcade": [],
     "slug-db-sqlite": [],
     "slug-io-fs": [],
+    "slug-archive-zip": ["slug-core", "slug-io-fs"],
     "slug-net-tcp": [],
     "slug-os-process": ["slug-core"],
     "slug-net-fetch": ["slug-core", "slug-os-process"],
