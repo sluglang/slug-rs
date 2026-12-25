@@ -4,7 +4,7 @@
 # scripts/rust-clutch-crates.py lists.
 #
 # Licences and duplicate crates are not checked yet. Neither is the C code
-# the clutches vendor (raylib, miniaudio, secp256k1) nor the system SQLite:
+# the clutches vendor (raylib, miniaudio) nor the system SQLite:
 # no lockfile names them.
 
 [graph]

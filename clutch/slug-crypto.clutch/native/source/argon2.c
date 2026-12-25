@@ -1,5 +1,5 @@
 /* The C side of slug.crypto.argon2: the Argon2id work and its thread pool are
- * in native/argon2-rs, a static library that
+ * in native/crypto-rs, a static library that
  * `[native.rust]` builds.
  * This file hands each reply to the VM through a producer. */
 

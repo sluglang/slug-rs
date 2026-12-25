@@ -103,6 +103,7 @@ CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-db-
 
 test-clutches:
 	$(CHECKED_BUILD)
+	cargo test --locked --manifest-path clutch/slug-crypto.clutch/native/crypto-rs/Cargo.toml
 	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) --allow-unexported test $(CLUTCH_SUITES)
 	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) compile clutch/slug-text-markdown.clutch/tests/compiled.slug target/slug-text-markdown-tests.cslug
 	SLUG_HOME=$(CURDIR) $(CHECKED_SLUG) run target/slug-text-markdown-tests.cslug
