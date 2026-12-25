@@ -1049,9 +1049,7 @@ fn matches_exact_record(
 
 /// Whether `key` is one of the string keys `fields` names.
 fn lists_key(fields: &[(String, MatchType)], key: &Value) -> bool {
-    fields
-        .iter()
-        .any(|(name, _)| *key == Value::string(name.as_str()))
+    matches!(key, Value::Str(key) if fields.iter().any(|(name, _)| key.as_ref() == name.as_str()))
 }
 
 fn matches_record(

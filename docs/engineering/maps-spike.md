@@ -23,9 +23,26 @@ had already passed the same constraint (by structure), unchanged since.
 
 ### 1. How often does the runtime rediscover conformance?
 
-Benchmarks: 29 workloads. Only `polymorphic-record` does any deep check
-(400,000, none a repeat). `tiny-interpreter`, once half its run in checks,
-now does none. The corpus does not exercise checking at all.
+Benchmarks: 28 workloads, 10 with any deep check.
+
+| Workload | Walks | Deep checks | Repeats |
+|---|---|---|---|
+| crawl-history | 2.7 M | 748,000 | 0 |
+| crawl-crowd | 2.1 M | 431,000 | 6 |
+| polymorphic-record | 0.8 M | 400,000 | 0 |
+| crawl-pages | 0.7 M | 162,000 | 0 |
+| http-server | 0.9 M | 237,000 | 3% |
+| regex-scan | 140,000 | 10,200 | 63% |
+| crawl-game | 22,700 | 8,500 | 99% |
+| crawl-ticks | 12,200 | 2,700 | 0 |
+| tiny-interpreter | 267,000 | 226 | 0 |
+
+`binary-trees` does tag checks only. So two workloads mostly re-check, both
+small: remembering cut `crawl-game` from 22,700 walks to 1,500 and
+`regex-scan` from 140,000 to 75,000, and their times did not improve
+(experiment 3). An earlier version of this experiment reported almost no
+checks: it ran before the native libraries were staged, and did not test exit
+status.
 
 Real programs, their test suites:
 
@@ -48,25 +65,35 @@ What the walks are:
 - Deep walks of data just built: JSON trees (37% of engineering-adventure's
   walks) and row lists.
 
-A single remembered type per storage is not being thrashed: a deep check
-found a different type remembered in 3% of cases at most.
+A single remembered type per storage is not being thrashed much: in the apps,
+a deep check found a different type remembered in at most 4.6% of cases.
 
-**Finding:** conformance is almost never rediscovered. The checker already
-proves most of it, and what is checked at run time is mostly new.
+**Finding:** conformance is rarely rediscovered, and where it is, the volume
+is small. The checker already proves most of it, and what is checked at run
+time is mostly new.
+
+Other code that walks immutable values, in the same three profiles: the fork
+capture walk is at most 0.3% of busy time; the non-finite number walk (run for
+`cfg` values and at load) and the check of values a native producer sends have
+no measurable samples.
 
 ### 2. Control: fix the walker that exists
 
 `list` and `map` checks did not stop at the first failure, and a record check
 allocated a string for every field it looked up. Fixing both, with no new
 mechanism: a loop matching a 1,000-record list 2,000 times went 170 ms to
-78 ms (0.46x). `polymorphic-record` 0.97x. Kept.
+78 ms (0.46x), from the allocations: no check in it fails.
+`polymorphic-record` 0.97x. Kept. Closed records, which looked every key up the
+same way, were fixed afterwards and not timed.
 
 ### 3. Remembering that a value passed
 
 Prototype (`5d06a78e`, reverted): one word in list and map storage holds the
 type a deep check last passed, is tested before walking, and is cleared when
 the storage changes in place. The type's identity is its address, which is
-not sound once a program is dropped; a real one needs interned ids.
+not sound once a program is dropped; a real one needs interned ids. It also
+accepts a hit on a list view, so a shorter view of a list that passed a tuple
+check would pass too.
 
 It works where checks repeat, compared with the fixed walker:
 
@@ -81,7 +108,7 @@ profile guidance):
 | Measure | Change |
 |---|---|
 | Benchmarks, 7 rounds, tuned / hold-out | 1.01x / 1.01x |
-| App test suites, CPU time, 5 runs | +0.4% to +2% |
+| App test suites, CPU time, 5 runs | +1% to +2% |
 | SSG peak memory | +20 MB (2%) |
 
 **Verdict: dropped.**
@@ -102,7 +129,8 @@ Winning the memory back needs shared key lists. `perf/vm-2x` built them
 (`aba08f1e`, `31db0779`): several hundred net lines, 0.99x/0.96x there.
 
 **Verdict: dropped.** A common representation is possible, but a schema with a
-slot array is already the cheaper descriptor for payloads.
+slot array is already the cheaper descriptor for payloads. Payloads on shaped
+maps were not tried, so that combination is priced by its parts, not measured.
 
 Unifying the `Value` variants themselves was not prototyped. Every operation
 that takes a map would have to ask whether it is nominal, and the guards
@@ -115,6 +143,7 @@ would be easy to miss.
 | Stamp descriptors at construction from static types | It can save at most the first walk, and all checking is 0.6-2% of busy time |
 | Persistent guarantees for lists, tuples, generics | The same ceiling. Experiment 3 covered lists and tuples; type arguments are erased |
 | Result types of collection operations by transition lookup | Only helps a value checked, updated and checked again, which the repeat counts show is rare |
+| Interned ids for the canonical signature strings | The strings are the lowered `MatchType` written out and compared. Ids are the most concrete thing the compiler and VM could share, but would need a table to replace a string compare |
 | Descriptors for field access | Priced before: constant-key reads are 0.5-4% of a run; shapes 0.99x/0.96x |
 | One type representation for checker and VM | Read only, not tried. The VM's `MatchType` is a small projection of the checker's `Type`; sharing would put identities, polymorphism and bounds into the embedded VM |
 
