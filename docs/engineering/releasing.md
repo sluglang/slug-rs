@@ -94,9 +94,6 @@ clears it).
    gh workflow run image.yml -f version=<version>
    ```
 
-   The smoke test runs a pinned Crawl release. A breaking release can stop it
-   running, so check it before tagging, and pin a newer Crawl if need be.
-
 ## Removing deprecated code
 
 A breaking release removes what earlier releases deprecated. When a release
