@@ -1,6 +1,6 @@
 # slug-archive-zip
 
-Zip archives of any size: reading, inspecting, and writing them.
+Zip archives of any size: reading, extracting, and writing them.
 
 [Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-archive-zip.clutch/modules/zip.slug).
 
@@ -11,6 +11,7 @@ find = fn(archive:Archive, name:str):Entry|nil
 read = fn(archive:Archive, entry:str|Entry, options = {}):bytes
 stream = fn(archive:Archive, entry:Entry):Reader
 next = fn(reader:Reader):bytes|nil
+extract = fn(archive:Archive, directory:str, options = {}):nil
 create = fn(path:str, options = {}):Writer
 add = fn(writer:Writer, name:str, content:str|bytes|fn():bytes|nil, options = {}):nil
 addFrom = fn(writer:Writer, archive:Archive, entry:Entry):nil
@@ -33,14 +34,32 @@ map(archive.entries, fn(entry) { println("${entry.name} ${entry.size}") })
 println(zip.read(archive, "manifest.json"))
 ```
 
-`open` reads the directory and none of the data. `read` returns all of one
+`open` reads the directory and none of the data. `extract` writes every entry
+below a directory:
+
+```slug
+zip.extract(archive, "restored", {maxSize: 1073741824})
+```
+
+The directory must be empty or not there. Every entry is checked before
+anything is written, and these throw: a name that is not a relative path
+staying below the directory, a symbolic link or special file, an encrypted
+entry, a method other than stored or deflate, and, with `maxSize`, more data
+in all than that. On Windows, so does a name it would read as something else,
+such as `nul.txt`, `a:b`, or one ending in a dot. Two entries that would be
+one file throw when the second is reached. A failure leaves the files already
+written, each complete and checked. Permissions and times are not restored.
+What a writer adds as ordinary entries comes out as files, such as the `._`
+files macOS's `ditto` writes.
+
+`read` returns all of one
 entry, up to `maxSize`, 64 MiB unless given. For more, take it a chunk at a
 time, which holds little in memory whatever its size:
 
 ```slug
 val fs = import("slug.io.fs")
 
-val extract = fn(archive:zip.Archive, entry:zip.Entry, path:str) {
+val save = fn(archive:zip.Archive, entry:zip.Entry, path:str) {
     val reader = zip.stream(archive, entry)
     defer zip.close(reader)
     val out = fs.openWrite(path)
@@ -67,7 +86,8 @@ The directory is held in memory, so it grows with the number of entries;
 An `Entry` has `name`, `size`, `compressedSize`, `method`, `crc`,
 `modifiedMs`, `directory`, and `encrypted`, and further fields that `addFrom`
 keeps. **A name is what the archive says, and is not safe to use as a path**:
-it may be absolute or hold `..`. Check it before writing a file by it. `find`
+it may be absolute or hold `..`. `extract` checks it; check it yourself before
+writing a file by it. `find`
 throws when more than one entry has the name.
 
 ## Writing
@@ -123,7 +143,8 @@ zip.finish(new)
   reading.
 
 Not supported: encryption, archives spanning disks, symbolic links as such,
-and changing an archive in place.
+and changing an archive in place. `extract` restores neither permissions nor
+times, and `add` takes one entry at a time, not a directory tree.
 
 ## Errors
 
