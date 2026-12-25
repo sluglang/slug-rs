@@ -148,6 +148,61 @@ vendored static library. `slug.arcade` uses it for its vendored raylib:
 "macos-aarch64" = ["native/macos-aarch64/libraylib.a", "-Wl,-framework,Cocoa"]
 ```
 
+### Rust code in a clutch
+
+A clutch writes its native code in Rust as a static library with a C
+interface, which its shim links. `slug-archive-zip` (`native/codec-rs`) and
+`slug-crypto` (`native/argon2-rs`) are the examples to copy.
+
+The crate is its own workspace, so that its dependencies and its committed
+`Cargo.lock` belong to the clutch alone:
+
+```toml
+[workspace]
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+```
+
+The library ships in the clutch's archive, so keep it as small as is
+practical:
+
+- Keep `lto` and `codegen-units = 1`.
+- Use `panic = "abort"`, unless the code catches panics, as Argon2's worker
+  does with `catch_unwind`; then use `"unwind"`. A panic must not reach the C
+  caller either way.
+- Keep `opt-level = 3` unless measurement says otherwise: on the zip codec `s`
+  and `z` saved nothing and made it up to 70% slower.
+- Take only the dependency features used (`default-features = false`).
+- Do not add link flags to drop unused code or symbols: the shim build passes
+  them for every clutch. Cargo's `strip` does nothing for a static library.
+- Measure the staged dynamic library, not the `.a`, which is far larger and is
+  not shipped. An unexpectedly large one is usually a table or an export:
+  `size -m` and `nm -gU` show which on macOS.
+
+`native/stage-prerequisites.sh` runs `cargo build --release --locked` and
+copies the library to `native/<platform>/`, named `lib<name>.a`, or
+`<name>.lib` on Windows. `native.link_args` names it for each platform, with
+`-lpthread -ldl` on Linux and the system libraries Rust's standard library
+needs on Windows.
+
+A new crate is also added to:
+
+- `.gitignore`, for its `target/`.
+- `make deny`, `.github/workflows/deny.yml`, the comment in `deny.toml`, and
+  `.github/dependabot.yml`.
+- The Windows clutch lists in `.github/workflows/release.yml`.
+- A `make` target that CI runs, for its `cargo test` if it has tests.
+
+[Native clutch libraries are linked to be small](../decisions/2026-12-25-small-native-libraries.md)
+says why.
+
 Optionally, a clutch declares its test files, which a test runner finds
 through the manifest rather than by listing directories:
 

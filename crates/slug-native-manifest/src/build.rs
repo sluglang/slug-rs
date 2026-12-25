@@ -12,6 +12,9 @@ use crate::{
     SHIM_C_FLAGS, generate,
 };
 
+/// The one symbol of a dynamic clutch library that the loader looks up.
+const ENTRY_SYMBOL: &str = "slug_shim_get_table";
+
 /// The C compiler used for shims: `$CC` when set, otherwise `clang` on
 /// Windows and `cc` elsewhere.
 #[must_use]
@@ -72,13 +75,7 @@ pub fn build_dynamic(
         .arg(clutch_root)
         .arg("-I")
         .arg(directory);
-    if platform.starts_with("macos-") {
-        command.arg("-dynamiclib");
-    } else if platform.starts_with("windows-") {
-        command.arg("-shared");
-    } else {
-        command.args(["-shared", "-fPIC"]);
-    }
+    command.args(link_flags(platform));
     for source in &manifest.sources {
         command.arg(clutch_root.join(contained(source, "native.sources")?));
     }
@@ -112,6 +109,35 @@ pub fn build_dynamic(
         ));
     }
     Ok(output)
+}
+
+/// The flags that make a dynamic library and keep it small: what nothing
+/// reaches is dropped, as are local symbol names, and only what the loader
+/// looks up, [`ENTRY_SYMBOL`], need stay exported, so that a static library a
+/// clutch links, such as a Rust one with its standard library, costs only
+/// what is used of it. A Windows DLL exports only what is marked for it, and
+/// its linker drops the rest by default.
+fn link_flags(platform: &str) -> Vec<String> {
+    let flags: &[&str] = if platform.starts_with("macos-") {
+        &["-dynamiclib", "-Wl,-dead_strip", "-Wl,-x", "-Wl,-S"]
+    } else if platform.starts_with("windows-") {
+        &["-shared"]
+    } else {
+        &[
+            "-shared",
+            "-fPIC",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-Wl,--gc-sections",
+            "-Wl,--exclude-libs,ALL",
+            "-Wl,-s",
+        ]
+    };
+    let mut flags: Vec<String> = flags.iter().map(ToString::to_string).collect();
+    if platform.starts_with("macos-") {
+        flags.push(format!("-Wl,-exported_symbol,_{ENTRY_SYMBOL}"));
+    }
+    flags
 }
 
 fn contained<'a>(path: &'a str, location: &str) -> Result<&'a Path, ManifestError> {

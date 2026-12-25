@@ -38,6 +38,11 @@ For a source-language change, follow
 `.agents/workflows/language-change.md` before editing. It identifies the
 language records and implementation tests that must remain synchronized.
 
+## Native code in clutches
+
+[Rust code in a clutch](../reference/clutches.md#rust-code-in-a-clutch) gives
+the build settings, and what a new crate is added to.
+
 ## Documenting decisions
 
 A Slug-visible rule, diagnostic class, runtime guarantee, or compatibility
