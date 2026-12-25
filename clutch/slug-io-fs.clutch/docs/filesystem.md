@@ -44,6 +44,20 @@ NUL byte, or one that is not UTF-8 throws a `native.io` error.
 `maxBytes`, from 1 to 16 MiB, or `nil` at end of file. It may return fewer
 bytes than remain. `read` and `readLine` share the file's position.
 
+`readAt(file, offset, maxBytes = 65536):bytes|nil` reads from `offset`, in
+bytes from the start, of a file opened with `openRead`. It returns `maxBytes`,
+from 1 to 16 MiB, fewer only where the file ends, or `nil` at or past the end.
+Unlike `read`, it refuses a `maxBytes` out of range rather than lowering it.
+`writeAt(file, offset, content):num` writes over what is at `offset` in a file
+opened with `openWrite`; a gap left past the end reads as zeros, and on some
+filesystems, such as NTFS, a large one takes real space and time. A file opened
+with `openAppend` is refused, since some systems would write at its end
+whatever the offset. Neither moves the position that `read`, `readLine`, and
+`write` use, so there is no `seek`, and tasks sharing a file do not move each
+other's place. `size(file):num` is an open file's size in bytes. A pipe has no
+positions, so all three fail with `not_seekable`; `size` also needs a regular
+file.
+
 `write(file, content):num` writes all of `content`, text as UTF-8 or bytes,
 and returns its length in bytes. `sync(file):nil` waits until what has been
 written is on the file's device.
@@ -98,8 +112,8 @@ Error(
 `code` is one of `not_found`, `exists`, `permission`, `not_directory`,
 `is_directory`, `not_empty`, `cross_device`, `no_space`, `read_only`,
 `too_many_open`, `name_too_long`, `link_loop`, `wrong_mode` (reading a file
-opened for writing, or writing one opened for reading), `invalid`, `busy`, or
-`io`. It is the same on every platform; `errno` is the system's own number.
+opened for writing, or writing one opened for reading), `not_seekable`,
+`invalid` (such as a negative offset), `busy`, or `io`. It is the same on every platform; `errno` is the system's own number.
 Running out of native memory throws `native.alloc`. Using a closed handle or
 passing a value that is not an open `File` remains a checked boundary error
 rather than a thrown value.

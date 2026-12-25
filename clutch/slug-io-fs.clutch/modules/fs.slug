@@ -24,6 +24,10 @@ foreign readRaw = fn(file:File, maxBytes:num, reply:sink<list<any|nil>>):num
 foreign readLineRaw = fn(file:File, reply:sink<list<any|nil>>):num
 foreign writeRaw = fn(file:File, data:bytes, reply:sink<list<any|nil>>):num
 foreign writeTextRaw = fn(file:File, text:str, reply:sink<list<any|nil>>):num
+foreign readAtRaw = fn(file:File, offset:num, maxBytes:num, reply:sink<list<any|nil>>):num
+foreign writeAtRaw = fn(file:File, offset:num, data:bytes, reply:sink<list<any|nil>>):num
+foreign writeTextAtRaw = fn(file:File, offset:num, text:str, reply:sink<list<any|nil>>):num
+foreign sizeRaw = fn(file:File, reply:sink<list<any|nil>>):num
 foreign syncRaw = fn(file:File, reply:sink<list<any|nil>>):num
 foreign closeRaw = fn(file:File):nil
 foreign statRaw = fn(path:str, reply:sink<list<any|nil>>):num
@@ -168,6 +172,50 @@ export val write = fn(file:File, content:str|bytes):num {
     match (wait(queued, replied) as [0, num]|Failure) {
         [0, length] => length
         failure => fail("write file", failure)
+    }
+}
+
+/**
+ * Reads `maxBytes`, from 1 to 16 MiB, starting `offset` bytes into a file
+ * opened with `openRead`, fewer only where the file ends, or returns nil at
+ * or past the end. A `maxBytes` out of range throws, since a shorter result
+ * would look like the end. It does not move the position of `read` and
+ * `readLine`.
+ */
+export val readAt = fn(file:File, offset:num, maxBytes:num = 65536):bytes|nil {
+    val [reply, replied] = replies()
+    match (wait(readAtRaw(file, offset, maxBytes, reply), replied) as [0, bytes]|[1]|Failure) {
+        [0, data] => data
+        [1] => nil
+        failure => fail("read file", failure)
+    }
+}
+
+/**
+ * Writes all of `content` starting `offset` bytes into a file opened with
+ * `openWrite`, over what is there, and returns its length in bytes. A gap
+ * left past the end reads as zeros. It does not move the position of `write`.
+ */
+export val writeAt = fn(file:File, offset:num, content:str|bytes):num {
+    val [reply, replied] = replies()
+    val queued = match content {
+        text:str => writeTextAtRaw(file, offset, text, reply)
+        data:bytes => writeAtRaw(file, offset, data, reply)
+    }
+    match (wait(queued, replied) as [0, num]|Failure) {
+        [0, length] => length
+        failure => fail("write file", failure)
+    }
+}
+
+/**
+ * The size of an open file in bytes, including what has been written to it.
+ */
+export val size = fn(file:File):num {
+    val [reply, replied] = replies()
+    match (wait(sizeRaw(file, reply), replied) as [0, num]|Failure) {
+        [0, bytes] => bytes
+        failure => fail("size file", failure)
     }
 }
 

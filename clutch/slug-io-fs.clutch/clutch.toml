@@ -40,6 +40,10 @@ readRaw = { symbol = "slug_fs_read", signature = "(handle<File> file, i64 max_by
 readLineRaw = { symbol = "slug_fs_read_line", signature = "(handle<File> file, producer reply) -> i32" }
 writeRaw = { symbol = "slug_fs_write", signature = "(handle<File> file, bytes data, producer reply) -> i32" }
 writeTextRaw = { symbol = "slug_fs_write_text", signature = "(handle<File> file, str text, producer reply) -> i32" }
+readAtRaw = { symbol = "slug_fs_read_at", signature = "(handle<File> file, i64 offset, i64 max_bytes, producer reply) -> i32" }
+writeAtRaw = { symbol = "slug_fs_write_at", signature = "(handle<File> file, i64 offset, bytes data, producer reply) -> i32" }
+writeTextAtRaw = { symbol = "slug_fs_write_text_at", signature = "(handle<File> file, i64 offset, str text, producer reply) -> i32" }
+sizeRaw = { symbol = "slug_fs_size", signature = "(handle<File> file, producer reply) -> i32" }
 syncRaw = { symbol = "slug_fs_sync", signature = "(handle<File> file, producer reply) -> i32" }
 closeRaw = { symbol = "slug_fs_release", signature = "(close handle<File> file) -> void" }
 statRaw = { symbol = "slug_fs_stat", signature = "(cstr path, producer reply) -> i32" }

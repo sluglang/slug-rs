@@ -63,6 +63,9 @@ typedef enum {
   JOB_READ,
   JOB_READ_LINE,
   JOB_WRITE,
+  JOB_READ_AT,
+  JOB_WRITE_AT,
+  JOB_SIZE,
   JOB_SYNC,
   JOB_CLOSE,
   JOB_STAT,
@@ -80,6 +83,8 @@ typedef struct job {
   char *path;
   char *other;
   int64_t number;
+  /* Where JOB_READ_AT and JOB_WRITE_AT start. */
+  int64_t offset;
   uint8_t *data;
   size_t length;
   slug_producer *reply;
@@ -143,6 +148,7 @@ static failure describe(int error) {
     case ERROR_CANT_RESOLVE_FILENAME:
       return (failure){"link_loop", "too many symbolic links"};
     case ERROR_INVALID_HANDLE: return (failure){"wrong_mode", "the file is not open for that"};
+    case ERROR_SEEK_ON_DEVICE: return (failure){"not_seekable", "it has no positions"};
     case ERROR_INVALID_NAME:
     case ERROR_INVALID_PARAMETER:
     case ERROR_NO_UNICODE_TRANSLATION: return (failure){"invalid", "invalid argument"};
@@ -177,6 +183,7 @@ static failure describe(int error) {
     case ENAMETOOLONG: return (failure){"name_too_long", "the name is too long"};
     case ELOOP: return (failure){"link_loop", "too many symbolic links"};
     case EBADF: return (failure){"wrong_mode", "the file is not open for that"};
+    case ESPIPE: return (failure){"not_seekable", "it has no positions"};
     case EINVAL: return (failure){"invalid", "invalid argument"};
     case EBUSY: return (failure){"busy", "it is in use"};
     case EIO: return (failure){"io", "input/output error"};
@@ -527,6 +534,93 @@ static void run_write(job *work) {
     written += count;
   }
   reply_number(work, (int64_t)written);
+}
+
+/* Whether `file` is a disk file, which has positions; `error` says why not.
+ * A pipe or a device would ignore an offset. */
+static bool seekable(slug_fs_file *file, int *error) {
+  if (GetFileType(file->handle) == FILE_TYPE_DISK) return true;
+  *error = (int)ERROR_SEEK_ON_DEVICE;
+  return false;
+}
+
+/* The OVERLAPPED that names `offset`. */
+static OVERLAPPED at_offset(uint64_t offset) {
+  OVERLAPPED at = {0};
+  at.Offset = (DWORD)offset;
+  at.OffsetHigh = (DWORD)(offset >> 32);
+  return at;
+}
+
+/* A transfer at an offset still moves a synchronous handle's position, which
+ * `read` and `read_line` share, so both of these put it back. Only the I/O
+ * thread uses the handle, so nothing sees it moved. */
+
+/* Reads at `offset` until `wanted` bytes or the end: the count, or -1 with
+ * `error` set. */
+static int64_t read_from(slug_fs_file *file, uint8_t *buffer, size_t wanted, uint64_t offset,
+                         int *error) {
+  LARGE_INTEGER zero = {0};
+  LARGE_INTEGER position;
+  size_t done = 0;
+  if (!seekable(file, error)) return -1;
+  if (!SetFilePointerEx(file->handle, zero, &position, FILE_CURRENT)) {
+    *error = last_error();
+    return -1;
+  }
+  *error = 0;
+  while (done < wanted) {
+    OVERLAPPED at = at_offset(offset + done);
+    DWORD count = 0;
+    if (!ReadFile(file->handle, buffer + done, (DWORD)(wanted - done), &count, &at)) {
+      int failed = last_error();
+      if (failed != (int)ERROR_HANDLE_EOF) *error = failed;
+      break;
+    }
+    if (count == 0) break;
+    done += count;
+  }
+  if (!SetFilePointerEx(file->handle, position, NULL, FILE_BEGIN) && *error == 0) {
+    *error = last_error();
+  }
+  return *error == 0 ? (int64_t)done : -1;
+}
+
+/* Writes all `length` bytes at `offset`; false with `error` set. */
+static bool write_to(slug_fs_file *file, const uint8_t *data, size_t length, uint64_t offset,
+                     int *error) {
+  LARGE_INTEGER zero = {0};
+  LARGE_INTEGER position;
+  size_t done = 0;
+  if (!seekable(file, error)) return false;
+  if (!SetFilePointerEx(file->handle, zero, &position, FILE_CURRENT)) {
+    *error = last_error();
+    return false;
+  }
+  *error = 0;
+  while (done < length) {
+    OVERLAPPED at = at_offset(offset + done);
+    size_t left = length - done;
+    DWORD count = 0;
+    DWORD chunk = left > (size_t)0x40000000u ? (DWORD)0x40000000u : (DWORD)left;
+    if (!WriteFile(file->handle, data + done, chunk, &count, &at)) {
+      *error = last_error();
+      break;
+    }
+    done += count;
+  }
+  if (!SetFilePointerEx(file->handle, position, NULL, FILE_BEGIN) && *error == 0) {
+    *error = last_error();
+  }
+  return *error == 0;
+}
+
+static void run_size(job *work) {
+  LARGE_INTEGER size;
+  int error = 0;
+  if (!seekable(work->file, &error)) { reply_system(work, error); return; }
+  if (!GetFileSizeEx(work->file->handle, &size)) { reply_system(work, last_error()); return; }
+  reply_number(work, (int64_t)size.QuadPart);
 }
 
 static void run_sync(job *work) {
@@ -985,6 +1079,47 @@ static void run_write(job *work) {
   reply_number(work, (int64_t)written);
 }
 
+/* Reads at `offset` until `wanted` bytes or the end: the count, or -1 with
+ * `error` set. */
+static int64_t read_from(slug_fs_file *file, uint8_t *buffer, size_t wanted, uint64_t offset,
+                         int *error) {
+  size_t done = 0;
+  while (done < wanted) {
+    ssize_t count = pread(file->handle, buffer + done, wanted - done, (off_t)(offset + done));
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      *error = errno;
+      return -1;
+    }
+    if (count == 0) break;
+    done += (size_t)count;
+  }
+  return (int64_t)done;
+}
+
+/* Writes all `length` bytes at `offset`; false with `error` set. */
+static bool write_to(slug_fs_file *file, const uint8_t *data, size_t length, uint64_t offset,
+                     int *error) {
+  size_t done = 0;
+  while (done < length) {
+    ssize_t count = pwrite(file->handle, data + done, length - done, (off_t)(offset + done));
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      *error = errno;
+      return false;
+    }
+    done += (size_t)count;
+  }
+  return true;
+}
+
+static void run_size(job *work) {
+  struct stat info;
+  if (fstat(work->file->handle, &info) != 0) { reply_system(work, errno); return; }
+  if (!S_ISREG(info.st_mode)) { reply_system(work, ESPIPE); return; }
+  reply_number(work, (int64_t)info.st_size);
+}
+
 static void run_sync(job *work) {
   if (fsync(work->file->handle) != 0) { reply_system(work, errno); return; }
   reply_status(work, SLUG_FS_OK);
@@ -1227,6 +1362,49 @@ static void run_read_line(job *work) {
   }
 }
 
+/* ---- At an offset, on either system --------------------------------- */
+
+static void run_read_at(job *work) {
+  slug_producer_item items[2];
+  uint8_t *buffer;
+  int64_t count;
+  int error = 0;
+  if (work->file->mode != SLUG_FS_READ) { reply_system(work, WRONG_MODE); return; }
+  /* Not clamped as `read` is: a short result here means the file ended. */
+  if (work->offset < 0 || work->number < 1 || (uint64_t)work->number > MAX_READ_BYTES) {
+    reply_system(work, INVALID_ARGUMENT);
+    return;
+  }
+  buffer = malloc((size_t)work->number);
+  if (buffer == NULL) { reply_status(work, SLUG_FS_ALLOC); return; }
+  count = read_from(work->file, buffer, (size_t)work->number, (uint64_t)work->offset, &error);
+  if (count < 0) {
+    reply_system(work, error);
+  } else if (count == 0) {
+    reply_status(work, SLUG_FS_END);
+  } else {
+    items[0] = slug_producer_item_i64(SLUG_FS_OK);
+    items[1] = slug_producer_item_bytes(buffer, (size_t)count);
+    reply_items(work, items, 2);
+  }
+  free(buffer);
+}
+
+static void run_write_at(job *work) {
+  int error = 0;
+  if (work->file->mode != SLUG_FS_WRITE) { reply_system(work, WRONG_MODE); return; }
+  /* The end must be an offset too. */
+  if (work->offset < 0 || (uint64_t)work->length > (uint64_t)(INT64_MAX - work->offset)) {
+    reply_system(work, INVALID_ARGUMENT);
+    return;
+  }
+  if (!write_to(work->file, work->data, work->length, (uint64_t)work->offset, &error)) {
+    reply_system(work, error);
+    return;
+  }
+  reply_number(work, (int64_t)work->length);
+}
+
 /* ---- The I/O thread ------------------------------------------------- */
 
 static void run(job *work) {
@@ -1235,6 +1413,9 @@ static void run(job *work) {
     case JOB_READ: run_read(work); break;
     case JOB_READ_LINE: run_read_line(work); break;
     case JOB_WRITE: run_write(work); break;
+    case JOB_READ_AT: run_read_at(work); break;
+    case JOB_WRITE_AT: run_write_at(work); break;
+    case JOB_SIZE: run_size(work); break;
     case JOB_SYNC: run_sync(work); break;
     case JOB_CLOSE: run_close(work); break;
     case JOB_STAT: run_stat(work); break;
@@ -1425,15 +1606,25 @@ int32_t slug_fs_read(slug_fs_file *file, int64_t max_bytes, slug_producer *reply
   return submit(work);
 }
 
+int32_t slug_fs_read_at(slug_fs_file *file, int64_t offset, int64_t max_bytes,
+                        slug_producer *reply) {
+  job *work = new_job(JOB_READ_AT, file, reply);
+  if (work == NULL) return SLUG_FS_NOT_QUEUED;
+  work->offset = offset;
+  work->number = max_bytes;
+  return submit(work);
+}
+
 int32_t slug_fs_read_line(slug_fs_file *file, slug_producer *reply) {
   job *work = new_job(JOB_READ_LINE, file, reply);
   if (work == NULL) return SLUG_FS_NOT_QUEUED;
   return submit(work);
 }
 
-int32_t slug_fs_write(slug_fs_file *file, const uint8_t *data, size_t length,
-                      slug_producer *reply) {
-  job *work = new_job(JOB_WRITE, file, reply);
+/* Queues a write job of `kind` with its own copy of the data. */
+static int32_t submit_write(job_kind kind, slug_fs_file *file, int64_t offset,
+                            const uint8_t *data, size_t length, slug_producer *reply) {
+  job *work = new_job(kind, file, reply);
   if (work == NULL) return SLUG_FS_NOT_QUEUED;
   if (length > 0) {
     work->data = malloc(length);
@@ -1443,13 +1634,35 @@ int32_t slug_fs_write(slug_fs_file *file, const uint8_t *data, size_t length,
     }
     memcpy(work->data, data, length);
   }
+  work->offset = offset;
   work->length = length;
   return submit(work);
+}
+
+int32_t slug_fs_write(slug_fs_file *file, const uint8_t *data, size_t length,
+                      slug_producer *reply) {
+  return submit_write(JOB_WRITE, file, 0, data, length, reply);
 }
 
 int32_t slug_fs_write_text(slug_fs_file *file, const char *text, size_t length,
                            slug_producer *reply) {
   return slug_fs_write(file, (const uint8_t *)text, length, reply);
+}
+
+int32_t slug_fs_write_at(slug_fs_file *file, int64_t offset, const uint8_t *data, size_t length,
+                         slug_producer *reply) {
+  return submit_write(JOB_WRITE_AT, file, offset, data, length, reply);
+}
+
+int32_t slug_fs_write_text_at(slug_fs_file *file, int64_t offset, const char *text, size_t length,
+                              slug_producer *reply) {
+  return slug_fs_write_at(file, offset, (const uint8_t *)text, length, reply);
+}
+
+int32_t slug_fs_size(slug_fs_file *file, slug_producer *reply) {
+  job *work = new_job(JOB_SIZE, file, reply);
+  if (work == NULL) return SLUG_FS_NOT_QUEUED;
+  return submit(work);
 }
 
 int32_t slug_fs_sync(slug_fs_file *file, slug_producer *reply) {

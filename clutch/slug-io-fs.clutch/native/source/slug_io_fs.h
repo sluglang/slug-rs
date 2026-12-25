@@ -62,6 +62,27 @@ int32_t slug_fs_write(slug_fs_file *file, const uint8_t *data, size_t length,
 int32_t slug_fs_write_text(slug_fs_file *file, const char *text, size_t length,
                            slug_producer *reply);
 
+/* Reads `max_bytes`, from 1 to 16 MiB, from `offset` in a file opened for
+ * reading, fewer only where the file ends: [SLUG_FS_OK, bytes], or
+ * [SLUG_FS_END] at or past the end. A `max_bytes` out of range is refused. The position slug_fs_read and
+ * slug_fs_read_line share does not move. */
+int32_t slug_fs_read_at(slug_fs_file *file, int64_t offset, int64_t max_bytes,
+                        slug_producer *reply);
+
+/* Writes all `length` bytes at `offset` in a file opened with SLUG_FS_WRITE,
+ * without moving its position: [SLUG_FS_OK, length]. A gap left past the end
+ * reads as zeros. An append mode file is refused, since Linux would write at
+ * its end whatever the offset. */
+int32_t slug_fs_write_at(slug_fs_file *file, int64_t offset, const uint8_t *data, size_t length,
+                         slug_producer *reply);
+
+/* As slug_fs_write_at, for text. */
+int32_t slug_fs_write_text_at(slug_fs_file *file, int64_t offset, const char *text, size_t length,
+                              slug_producer *reply);
+
+/* [SLUG_FS_OK, size]: the open file's size in bytes. */
+int32_t slug_fs_size(slug_fs_file *file, slug_producer *reply);
+
 /* Flushes the file to its device (fsync): [SLUG_FS_OK]. */
 int32_t slug_fs_sync(slug_fs_file *file, slug_producer *reply);
 

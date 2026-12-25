@@ -18,6 +18,9 @@ openAppend = fn(path:str):File
 readLine = fn(file:File):str|nil
 read = fn(file:File, maxBytes:num = 65536):bytes|nil
 write = fn(file:File, content:str|bytes):num
+readAt = fn(file:File, offset:num, maxBytes:num = 65536):bytes|nil
+writeAt = fn(file:File, offset:num, content:str|bytes):num
+size = fn(file:File):num
 sync = fn(file:File):nil
 close = fn(file:File|Watcher):nil
 stat = fn(path:str):Stat|nil
