@@ -398,7 +398,7 @@ impl Vm {
                 self.record_collection_update(value.len(), value.is_uniquely_owned());
             }
             Value::Struct(value) => {
-                self.record_collection_update(value.fields.len(), Rc::strong_count(value) == 1);
+                self.record_collection_update(value.values.len(), Rc::strong_count(value) == 1);
             }
             _ => {}
         }

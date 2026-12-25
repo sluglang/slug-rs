@@ -570,7 +570,7 @@ impl Cursor {
                     value.clone()
                 }
             }),
-            Self::Struct(value, at) => value.fields.entries().get(*at).map(|entry| entry.1.clone()),
+            Self::Struct(value, at) => value.values.get(*at).cloned(),
             Self::Overloads(values, at) => values.get(*at).cloned(),
             Self::Captures(closure, at) => {
                 closure.captures.get(*at).map(|cell| cell.borrow().clone())

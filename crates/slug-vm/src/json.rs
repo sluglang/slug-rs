@@ -80,7 +80,7 @@ fn encode(value: &Value, depth: usize, output: &mut String) {
                 return;
             }
             output.push_str("{\"$struct\":{");
-            for (index, (field, value)) in value.schema.fields.iter().zip(value.fields.iter().map(|entry| &entry.1)).enumerate()
+            for (index, (field, value)) in value.schema.fields.iter().zip(&value.values).enumerate()
             {
                 if index > 0 {
                     output.push(',');

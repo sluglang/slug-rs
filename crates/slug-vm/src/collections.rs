@@ -20,36 +20,11 @@ use crate::Value;
 const KEY_RECURSION: u32 = 64;
 
 /// The parts of a list or struct key, or `None` for any other value.
-fn key_parts(value: &Value) -> Option<Parts<'_>> {
+fn key_parts(value: &Value) -> Option<&[Value]> {
     match value {
-        Value::List(values) => Some(Parts::List(values[..].iter())),
-        Value::Struct(value) => Some(Parts::Struct(value.fields.entries().iter())),
+        Value::List(values) => Some(values),
+        Value::Struct(value) => Some(&value.values),
         _ => None,
-    }
-}
-
-enum Parts<'a> {
-    List(core::slice::Iter<'a, Value>),
-    Struct(core::slice::Iter<'a, (Value, Value)>),
-}
-
-impl<'a> Iterator for Parts<'a> {
-    type Item = &'a Value;
-
-    fn next(&mut self) -> Option<&'a Value> {
-        match self {
-            Self::List(items) => items.next(),
-            Self::Struct(entries) => entries.next().map(|(_, value)| value),
-        }
-    }
-}
-
-impl DoubleEndedIterator for Parts<'_> {
-    fn next_back(&mut self) -> Option<Self::Item> {
-        match self {
-            Self::List(items) => items.next_back(),
-            Self::Struct(entries) => entries.next_back().map(|(_, value)| value),
-        }
     }
 }
 
@@ -63,7 +38,7 @@ pub(crate) fn is_map_key(value: &Value) -> bool {
 fn is_key_within(value: &Value, depth: u32) -> bool {
     match key_parts(value) {
         Some(_) if depth >= KEY_RECURSION => first_non_key(value).is_none(),
-        Some(mut parts) => parts.all(|part| is_key_within(part, depth + 1)),
+        Some(parts) => parts.iter().all(|part| is_key_within(part, depth + 1)),
         None => is_scalar_key(value),
     }
 }
@@ -91,7 +66,7 @@ pub(crate) fn first_non_key(value: &Value) -> Option<&Value> {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         match key_parts(value) {
-            Some(parts) => pending.extend(parts.rev()),
+            Some(parts) => pending.extend(parts.iter().rev()),
             None if is_scalar_key(value) => {}
             None => return Some(value),
         }
@@ -115,9 +90,10 @@ fn hash_map_key<H: Hasher>(value: &Value, state: &mut H) -> bool {
 fn hash_key_within<H: Hasher>(value: &Value, state: &mut H, depth: u32) -> bool {
     match key_parts(value) {
         Some(_) if depth >= KEY_RECURSION => hash_key_deep(value, state),
-        Some(mut parts) => {
+        Some(parts) => {
             hash_key_header(value, state);
             parts
+                .iter()
                 .all(|part| hash_key_within(part, state, depth + 1))
         }
         None => hash_scalar_key(value, state),
@@ -131,7 +107,7 @@ fn hash_key_deep<H: Hasher>(value: &Value, state: &mut H) -> bool {
         match key_parts(value) {
             Some(parts) => {
                 hash_key_header(value, state);
-                pending.extend(parts.rev());
+                pending.extend(parts.iter().rev());
             }
             None if hash_scalar_key(value, state) => {}
             None => return false,
@@ -145,7 +121,7 @@ fn hash_key_header<H: Hasher>(value: &Value, state: &mut H) {
     match value {
         Value::List(values) => (7u8, values.len()).hash(state),
         Value::Struct(value) => {
-            (8u8, Rc::as_ptr(&value.schema) as usize, value.fields.len()).hash(state);
+            (8u8, Rc::as_ptr(&value.schema) as usize, value.values.len()).hash(state);
         }
         _ => {}
     }

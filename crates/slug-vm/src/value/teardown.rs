@@ -83,8 +83,7 @@ pub(crate) fn dismantle(mut pending: Vec<Value>) {
             Value::Map(map) => map.release_into(&mut pending),
             Value::Struct(mut value) => {
                 if let Some(value) = Rc::get_mut(&mut value) {
-                    let fields = core::mem::replace(&mut value.fields, crate::collections::Map::from_unique(Vec::new()));
-                    fields.release_into(&mut pending);
+                    pending.append(&mut value.values);
                 }
             }
             Value::Closure(mut closure) => {

@@ -7,11 +7,12 @@ use alloc::vec::Vec;
 use core::fmt::Write as _;
 
 use super::Value;
+use super::teardown::drop_values;
 use crate::{CallableIdentity, ForeignResourceSignature};
 
 #[derive(Clone, Debug)]
 pub struct StructField {
-    pub(crate) name: crate::collections::Str,
+    pub(crate) name: Rc<str>,
     pub(crate) default: Option<Value>,
     /// The kinds the field's annotation accepts, as `check_kinds` bits, and
     /// the annotated type, which a failed check names.
@@ -65,11 +66,18 @@ impl StructSchema {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct StructValue {
     pub(crate) schema: Rc<StructSchema>,
-    /// The fields in schema order, keyed by name, as a map keeps them.
-    pub(crate) fields: crate::collections::Map,
+    pub(crate) values: Vec<Value>,
+}
+
+impl Drop for StructValue {
+    /// As a list's storage does: nested values it alone holds are taken
+    /// apart with a loop.
+    fn drop(&mut self) {
+        drop_values(&mut self.values);
+    }
 }
 
 impl StructValue {
@@ -77,7 +85,12 @@ impl StructValue {
     /// leaving `nil`; `None` when it is shared or has no such field.
     pub(crate) fn take_field(value: &mut Rc<Self>, name: &str) -> Option<Value> {
         let value = Rc::get_mut(value)?;
-        value.fields.take_string_field(name)
+        let index = value
+            .schema
+            .fields
+            .iter()
+            .position(|field| field.name.as_ref() == name)?;
+        Some(core::mem::replace(&mut value.values[index], Value::Nil))
     }
 
     pub(crate) fn copy_fields(
@@ -100,7 +113,6 @@ impl StructValue {
             }
         }
         let mut copy = Rc::try_unwrap(self).unwrap_or_else(|value| (*value).clone());
-        let mut updates = Vec::with_capacity(names.len());
         for (name, replacement) in names.iter().zip(replacements) {
             let index = copy
                 .schema
@@ -113,13 +125,8 @@ impl StructValue {
             {
                 return Err((crate::RuntimeErrorKind::AnnotationMismatch, rejected));
             }
-            updates.push((
-                Value::Str(copy.schema.fields[index].name.clone()),
-                replacement.clone(),
-            ));
+            copy.values[index] = replacement.clone();
         }
-        let fields = core::mem::replace(&mut copy.fields, crate::collections::Map::from_unique(Vec::new()));
-        copy.fields = fields.merge(&crate::collections::Map::from_unique(updates));
         Ok(Rc::new(copy))
     }
 }
@@ -190,11 +197,5 @@ pub mod check_kinds {
             .enumerate()
             .filter(|(_, kind)| *kind & kinds != 0)
             .fold(0, |mask, (tag, _)| mask | 1 << tag)
-    }
-}
-
-impl core::fmt::Debug for StructValue {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("StructValue").field("schema", &self.schema).finish_non_exhaustive()
     }
 }
