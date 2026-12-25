@@ -40,7 +40,10 @@ over vendored C because they parse input a program did not make.
 
 - Staging the clutch needs `cargo`, as `slug-crypto` does.
 - Listing very many entries costs Slug time for each.
-- `extract` restores no permissions or times, which `slug.io.fs` cannot set.
+- `extract` restores times, and on Unix the low nine permission bits, so an
+  archive cannot set setuid but can make a file anyone may write.
+- A time comes from a UTC timestamp field where there is one, since a zip's
+  own time is usually local and Slug cannot tell the zone.
 - An archive of 9 GiB, with stored and deflate entries each over 4 GiB and one
   starting past 9 GB, was written, copied with `addFrom`, and read on macOS;
   `unzip` and Python's `zipfile` accept it. No test does this.

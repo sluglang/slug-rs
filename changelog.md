@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Native clutch libraries built from C are now optimised: they were compiled
+  with no `-O` flag. BIP-340 verification in `slug-crypto` is about 25 times
+  faster, and SHA-256 and HMAC about 4 times.
 - `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
   times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
   permissions)` and `setModified(path, ms)` set them.
@@ -11,7 +14,8 @@
   symbol names, so a native crash report names fewer functions.
 - A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
   extracts, and writes zip archives, zip64 ones included. Entries are read and
-  written a chunk at a time, so an archive need not fit in memory.
+  written a chunk at a time, so an archive need not fit in memory. Extracting
+  restores times and Unix permissions.
 - `slug.io.fs.rename` replaces a file that is open, on Windows as elsewhere.
   It failed there with `permission`.
 - `slug.io.fs` in `slug-io-fs` reads and writes anywhere in a file:
