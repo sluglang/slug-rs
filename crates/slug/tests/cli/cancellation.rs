@@ -324,18 +324,21 @@ fn a_busy_fork_is_unwound_and_no_handler_resumes_it() {
 fn forks_and_tasks_inside_a_cancelled_fork_end_before_it() {
     let output = printed(
         "cancel-nested-fork",
-        "val main = fn() {\n\
+        // The failure waits for the inner fork: a fork cancelled before it
+        // starts runs nothing, and a fixed delay is not always enough to start.
+        "val [started, ready] = chan<num>(1)\n\
+         val main = fn() {\n\
            val attempt = fn() {\n\
              defer onerror(e) { println(e) }\n\
              nursery fn() {\n\
                fork {\n\
                  defer { println(\"outer\") }\n\
                  nursery fn() {\n\
-                   fork { defer { println(\"inner\") }; recv(waiting) }\n\
+                   fork { defer { println(\"inner\") }; send(started, 1); recv(waiting) }\n\
                    recv(waiting)\n\
                  }\n\
                }\n\
-               spawn { select { after 30 }; throw \"boom\" }\n\
+               spawn { recv(ready); throw \"boom\" }\n\
              }\n\
            }\n\
            attempt()\n\
@@ -366,17 +369,18 @@ fn a_blocked_program_runs_the_defers_of_its_forks() {
 fn a_failed_cleanup_in_a_fork_inside_a_fork_is_reported() {
     let (success, stdout, stderr) = run(
         "cancel-fork-relay",
-        "val main = fn() {\n\
+        "val [started, ready] = chan<num>(1)\n\
+         val main = fn() {\n\
            val attempt = fn() {\n\
              defer onerror(e) { println(e) }\n\
              nursery fn() {\n\
                fork {\n\
                  nursery fn() {\n\
-                   fork { defer { throw \"inner broke\" }; recv(waiting) }\n\
+                   fork { defer { throw \"inner broke\" }; send(started, 1); recv(waiting) }\n\
                    recv(waiting)\n\
                  }\n\
                }\n\
-               spawn { select { after 100 }; throw \"boom\" }\n\
+               spawn { recv(ready); throw \"boom\" }\n\
              }\n\
            }\n\
            attempt()\n\
