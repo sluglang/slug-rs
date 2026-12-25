@@ -440,7 +440,7 @@ impl List {
     pub(crate) fn from_values(values: Vec<Value>) -> Self {
         let end = u32::try_from(values.len()).expect("list length fits in u32");
         Self {
-            values: Rc::new(Elements(values)),
+            values: Rc::new(Elements(values, Default::default())),
             start: 0,
             end,
         }
@@ -550,7 +550,7 @@ impl Deref for List {
 /// it alone holds with a loop rather than recursion, so a value nested
 /// deeper than the native stack can hold is still dropped.
 #[derive(Clone)]
-struct Elements(Vec<Value>);
+struct Elements(Vec<Value>, Memo);
 
 impl Elements {
     fn into_vec(mut self) -> Vec<Value> {
@@ -739,7 +739,12 @@ struct MapStorage {
     entries: Vec<(Value, Value)>,
     /// Present once the map is larger than `INDEX_THRESHOLD`.
     index: Option<MapIndex>,
+    pub(crate) memo: Memo,
 }
+
+#[derive(Default)]
+pub(crate) struct Memo(core::sync::atomic::AtomicUsize);
+impl Clone for Memo { fn clone(&self) -> Self { Self::default() } }
 
 impl Drop for MapStorage {
     /// As a list's storage does: nested values it alone holds are taken
@@ -759,6 +764,7 @@ impl MapStorage {
         Self {
             entries: Vec::with_capacity(capacity),
             index: None,
+            memo: Default::default(),
         }
     }
 
@@ -774,6 +780,7 @@ impl MapStorage {
 
     /// Sets `key` to `value`, replacing an existing entry for an equal key.
     fn insert(&mut self, key: Value, value: Value) {
+        *self.memo.0.get_mut() = 0;
         if let Some(position) = self.position(&key) {
             self.entries[position].1 = value;
         } else {
@@ -783,6 +790,7 @@ impl MapStorage {
 
     /// Adds an entry for a key that is not in the map.
     fn push_new(&mut self, key: Value, value: Value) {
+        *self.memo.0.get_mut() = 0;
         self.entries.push((key, value));
         match &mut self.index {
             Some(index) => index.insert(&self.entries, self.entries.len() - 1),
@@ -794,6 +802,7 @@ impl MapStorage {
     }
 
     fn remove(&mut self, key: &Value) {
+        *self.memo.0.get_mut() = 0;
         let Some(position) = self.position(key) else {
             return;
         };
@@ -983,6 +992,7 @@ impl Map {
     pub(crate) fn take_string_field(&mut self, name: &str) -> Option<Value> {
         let storage = crate::sync::Code::get_mut(&mut self.0)?;
         let position = storage.position(&Value::string(name))?;
+        *storage.memo.0.get_mut() = 0;
         Some(core::mem::replace(
             &mut storage.entries[position].1,
             Value::Nil,
@@ -1016,7 +1026,7 @@ impl Map {
     /// subset of another map's entries.
     pub(crate) fn from_unique(entries: Vec<(Value, Value)>) -> Self {
         let index = (entries.len() > INDEX_THRESHOLD).then(|| MapIndex::build(&entries));
-        Self(crate::sync::Code::new(MapStorage { entries, index }))
+        Self(crate::sync::Code::new(MapStorage { entries, index, memo: Default::default() }))
     }
 
     #[must_use]
@@ -1129,6 +1139,7 @@ impl Map {
     /// them, for [`crate::value::dismantle`].
     pub(crate) fn release_into(mut self, pending: &mut Vec<Value>) {
         if let Some(storage) = crate::sync::Code::get_mut(&mut self.0) {
+            *storage.memo.0.get_mut() = 0;
             storage.index = None;
             for (key, value) in storage.entries.drain(..) {
                 pending.push(key);
@@ -1375,4 +1386,11 @@ mod str_tests {
         assert_eq!((text.char_len(), extended.char_len()), (4, 5));
         assert_eq!(extended.char_at(4), Some('ü'));
     }
+}
+
+impl List {
+    pub(crate) fn memo(&self) -> (&core::sync::atomic::AtomicUsize, bool) { (&self.values.1 .0, self.spans_storage()) }
+}
+impl Map {
+    pub(crate) fn memo(&self) -> &core::sync::atomic::AtomicUsize { &self.0.memo.0 }
 }
