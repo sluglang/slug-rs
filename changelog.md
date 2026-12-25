@@ -2,45 +2,43 @@
 
 ## Unreleased
 
-- A warning from a fork inside a cancelled fork, such as that a deferred block
-  failed, is no longer lost.
+- A warning from a fork inside a cancelled fork, or from a fork cancelled while
+  running, that a deferred block failed, is no longer lost.
 
-- Native clutch libraries built from C are now optimised: they were compiled
-  with no `-O` flag. BIP-340 verification in `slug-crypto` is about 25 times
-  faster, and SHA-256 and HMAC about 4 times.
-- `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
-  times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
-  permissions)` and `setModified(path, ms)` set them.
-- The native clutch libraries are smaller: `slug-archive-zip`'s is about a
-  quarter of its size and `slug-crypto`'s under a quarter on macOS. A dynamic
-  library now drops what nothing reaches and, on macOS and Linux, its local
-  symbol names, so a native crash report names fewer functions.
-- A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
-  extracts, and writes zip archives, zip64 ones included. Entries are read and
-  written a chunk at a time, so an archive need not fit in memory. Extracting
-  restores times and Unix permissions.
-- `slug.io.fs.rename` replaces a file that is open, on Windows as elsewhere.
-  It failed there with `permission`.
-- `slug.io.fs` in `slug-io-fs` reads and writes anywhere in a file:
-  `readAt(file, offset, maxBytes)`, `writeAt(file, offset, content)`, and
-  `size(file)`. They leave the position of `read`, `readLine`, and `write`
-  alone.
+## 0.11.2 (2026-12-25)
+
 - **`slug.io.fs.removeAll` deleted what a symbolic link pointed at** on macOS:
   given a link to a directory, it removed everything in the directory. It now
   removes only the link, as documented. It also removes a plain file there,
   which failed with `not_directory`.
-- `slug-crypto`'s SHA-256, HMAC and Schnorr verification are now Rust crates
-  (`sha2`, `hmac`, `secp256k1`) in place of our own C and a vendored
-  libsecp256k1, so `cargo deny` checks them for advisories. SHA-256 uses the
-  processor's instructions and is up to 8 times faster; its library is smaller;
-  a Schnorr verification takes about a quarter longer.
+- A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
+  extracts, and writes zip archives, zip64 ones included. Entries are read and
+  written a chunk at a time, so an archive need not fit in memory. Extracting
+  restores times and Unix permissions.
+- `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
+  times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
+  permissions)` and `setModified(path, ms)` set them.
+- `slug.io.fs` in `slug-io-fs` reads and writes anywhere in a file:
+  `readAt(file, offset, maxBytes)`, `writeAt(file, offset, content)`, and
+  `size(file)`. They leave the position of `read`, `readLine`, and `write`
+  alone.
+- `slug.io.fs.rename` replaces a file that is open, on Windows as elsewhere.
+  It failed there with `permission`.
+- `slug completions zsh|bash|fish` prints a script that completes commands,
+  program names, catalogue names and dependency labels on Tab.
 - `slug stage app.clutch` builds a clutch directory's native library, so a
   native clutch can be kept in its own repository. It needs a C compiler.
 - `[native.rust]` with `crate = "native/rs"` has a clutch's Rust crate built
   and linked with no script. `slug-crypto` and `slug-archive-zip` use it. An
   earlier `slug` refuses a manifest or archive that has the table.
-- `slug completions zsh|bash|fish` prints a script that completes commands,
-  program names, catalogue names and dependency labels on Tab.
+- The native clutch libraries are faster and smaller. Their C was compiled
+  with no optimisation. `slug-crypto`'s SHA-256, HMAC and Schnorr
+  verification are now the Rust crates `sha2`, `hmac` and `secp256k1`, in place
+  of our own C and a vendored libsecp256k1, so `cargo deny` checks them for
+  advisories. On macOS, compared with 0.11.1, a verification is about 20 times
+  faster and hashing 10 to 35 times, and `slug-crypto`'s library is under a
+  fifth of its size and `slug-arcade`'s about a third. A native crash report
+  names fewer functions.
 
 ## 0.11.1 (2026-12-25)
 
