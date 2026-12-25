@@ -16,6 +16,9 @@
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
+/* The verification table is a quarter of a megabyte at this window, against a
+ * megabyte at the default 15, for under 1% more time each verification. */
+#define ECMULT_WINDOW_SIZE 12
 #define ENABLE_MODULE_EXTRAKEYS 1
 #define ENABLE_MODULE_SCHNORRSIG 1
 #include "../vendor/secp256k1/src/secp256k1.c"

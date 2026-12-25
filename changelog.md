@@ -5,9 +5,13 @@
 - `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
   times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
   permissions)` and `setModified(path, ms)` set them.
+- The native clutch libraries are smaller: `slug-archive-zip`'s is about a
+  quarter of its size and `slug-crypto`'s under a quarter on macOS. A dynamic
+  library now drops what nothing reaches and, on macOS and Linux, its local
+  symbol names, so a native crash report names fewer functions.
 - A new clutch, `slug-archive-zip`, adds `slug.archive.zip`: it lists, reads,
-  and writes zip archives, zip64 ones included. Entries are read and written
-  a chunk at a time, so an archive need not fit in memory.
+  extracts, and writes zip archives, zip64 ones included. Entries are read and
+  written a chunk at a time, so an archive need not fit in memory.
 - `slug.io.fs.rename` replaces a file that is open, on Windows as elsewhere.
   It failed there with `permission`.
 - `slug.io.fs` in `slug-io-fs` reads and writes anywhere in a file:

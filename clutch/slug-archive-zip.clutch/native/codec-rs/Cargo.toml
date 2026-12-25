@@ -23,3 +23,6 @@ miniz_oxide = "0.9"
 opt-level = 3
 lto = true
 codegen-units = 1
+# A panic cannot unwind through the C shim and aborts there whatever this
+# says, so the tables for unwinding are dead weight.
+panic = "abort"

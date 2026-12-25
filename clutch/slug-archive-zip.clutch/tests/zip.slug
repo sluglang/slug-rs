@@ -2,7 +2,7 @@ val zip = import("slug.archive.zip")
 val fs = import("slug.io.fs")
 val {assertEqual, assertTrue, attempt} = import("slug.test")
 val {map} = import("slug.std")
-val {toBytes} = import("slug.string")
+val {toBytes, fromBytes} = import("slug.string")
 
 // Runs `work` with a fresh temporary directory, removed afterwards.
 val inDirectory = fn(work:fn(str):any|nil) {
@@ -306,5 +306,151 @@ val listsButDoesNotReadWhatItCannotDecode = fn() {
         val copied = zip.open(path)
         defer zip.close(copied)
         assertEqual([entry(copied, "a").method, entry(copied, "a").size], [12, 5])
+    })
+}
+
+// A file's contents as text.
+val text = fn(path:str):str { fromBytes(contents(path)) }
+
+// An archive of stored entries with these names.
+val named = fn(root:str, names:list<str>):bytes {
+    val path = root + "/named.zip"
+    val writer = zip.create(path)
+    val each = fn(at:num) {
+        if (at < len(names)) {
+            zip.add(writer, names[at], "data", {store: true})
+            recur(at + 1)
+        }
+    }
+    each(0)
+    zip.finish(writer)
+    contents(path)
+}
+
+// `data` with every `from` replaced by `to`, of the same length.
+val renamed = fn(data:bytes, from:bytes, to:bytes, at:num):bytes {
+    if (at + len(from) > len(data)) { return data }
+    if (data[at:at + len(from)] == from) { return recur(patched(data, at, to), from, to, at + len(from)) }
+    recur(data, from, to, at + 1)
+}
+
+@test
+val extractsEntriesBelowADirectory = fn() {
+    inDirectory(fn(root) {
+        val path = root + "/in.zip"
+        val writer = zip.create(path)
+        zip.add(writer, "a/b/c.txt", "deep")
+        zip.add(writer, "empty/", "")
+        zip.add(writer, "nothing", "")
+        zip.add(writer, "a/d.txt", "shallow")
+        zip.finish(writer)
+        val archive = zip.open(path)
+        defer zip.close(archive)
+        val out = root + "/out/nested"
+        zip.extract(archive, out)
+        assertEqual(fs.list(out), ["a", "empty", "nothing"])
+        assertEqual(text(out + "/a/b/c.txt"), "deep")
+        assertEqual(text(out + "/a/d.txt"), "shallow")
+        assertEqual(contents(out + "/nothing"), 0x"")
+        assertEqual(fs.list(out + "/empty"), [])
+        assertEqual(errorType(fn() { zip.extract(archive, out) }), "zip.argument")
+        assertEqual(errorType(fn() { zip.extract(archive, path) }), "zip.argument")
+    })
+}
+
+@test
+val extractWritesNothingForAnArchiveItRefuses = fn() {
+    inDirectory(fn(root) {
+        val out = root + "/out"
+        val refused = fn(data:bytes, options:{maxSize: num|nil}):any|nil {
+            val kind = errorType(fn() { zip.extract(zip.openBytes(data), out, options) })
+            assertEqual(fs.stat(out), nil)
+            kind
+        }
+        val pair = named(root, ["ok", "aa/x"])
+        assertEqual(refused(renamed(pair, toBytes("aa/x"), toBytes("../x"), 0), {}), "zip.invalid")
+        assertEqual(refused(renamed(pair, toBytes("aa/x"), toBytes("/a/x"), 0), {}), "zip.invalid")
+        assertEqual(refused(renamed(pair, toBytes("aa/x"), toBytes("..\\x"), 0), {}), "zip.invalid")
+        assertEqual(refused(pair, {maxSize: 7}), "zip.limit")
+        // The top of the attributes, at 38 in the directory record at 36:
+        // Unix's mode, here a symbolic link's.
+        val link = patched(oneStored(root, {}), 76, 0x"ffa1")
+        assertEqual(refused(link, {}), "zip.unsupported")
+        val good = oneStored(root, {})
+        assertEqual(refused(patched(patched(good, 6, 0x"01"), 44, 0x"01"), {}), "zip.unsupported")
+        assertEqual(refused(patched(patched(good, 8, 0x"0c"), 46, 0x"0c"), {}), "zip.unsupported")
+    })
+}
+
+@test
+val extractLeavesNoFileItCouldNotCheck = fn() {
+    inDirectory(fn(root) {
+        val out = root + "/out"
+        val damaged = patched(oneStored(root, {}), 31, 0x"00")
+        assertEqual(errorType(fn() { zip.extract(zip.openBytes(damaged), out) }), "zip.invalid")
+        assertEqual(fs.list(out), [])
+    })
+}
+
+@test
+val extractDoesNotWriteOneFileTwice = fn() {
+    inDirectory(fn(root) {
+        val twice = renamed(named(root, ["a", "b"]), toBytes("b"), toBytes("a"), 30)
+        val out = root + "/twice"
+        assertEqual(errorType(fn() { zip.extract(zip.openBytes(twice), out) }), "zip.invalid")
+        assertEqual(text(out + "/a"), "data")
+        val both = renamed(named(root, ["d", "e/f"]), toBytes("e/f"), toBytes("d/f"), 0)
+        assertEqual(errorType(fn() { zip.extract(zip.openBytes(both), root + "/both") }), "zip.invalid")
+    })
+}
+
+@test
+val extractRefusesWhatWindowsWouldReadAsSomethingElse = fn() {
+    inDirectory(fn(root) {
+        val check = fn(name:str, out:str, elsewhere:bool) {
+            val archive = zip.openBytes(named(root, [name]))
+            if (elsewhere && fs.separator == "\\") {
+                assertEqual(errorType(fn() { zip.extract(archive, out) }), "zip.invalid")
+            } else {
+                zip.extract(archive, out)
+                assertEqual(fs.list(out), [name])
+            }
+        }
+        // Names Windows takes as a stream, a device, or another name, then
+        // ones near them that it takes as they are.
+        val checkAll = fn(names:list<str>, elsewhere:bool, at:num) {
+            if (at < len(names)) {
+                check(names[at], "${root}/${elsewhere}-${at}", elsewhere)
+                recur(names, elsewhere, at + 1)
+            }
+        }
+        checkAll(["file:stream", "nul", "NUL .txt", "com1.log", "COM¹", "conin$", "why?", "x.", "x "], true, 0)
+        checkAll(["null", "com10", ".hidden", "a b", "console.log"], false, 0)
+    })
+}
+
+@test
+val finishOntoADirectoryLeavesNoPartialFile = fn() {
+    inDirectory(fn(root) {
+        fs.makeDirectory(root + "/taken")
+        val writer = zip.create(root + "/taken")
+        assertEqual(errorType(fn() { zip.finish(writer) }), "native.io")
+        zip.close(writer)
+        assertEqual(fs.list(root), ["taken"])
+    })
+}
+
+@test
+val extractAddsUpHostileSizesWithoutOverflowing = fn() {
+    inDirectory(fn(root) {
+        val archive = zip.openBytes(oneStored(root, {}))
+        // As many of the largest size zip64 is read to give as pass 2^63.
+        val huge = archive.entries[0] + {size: 4503599627370495}
+        val many = fn(at:num, entries:list<zip.Entry>):list<zip.Entry> {
+            if (at == 3000) { entries } else { recur(at + 1, entries :+ huge) }
+        }
+        val hostile = archive + {entries: many(0, [])}
+        assertEqual(errorType(fn() { zip.extract(hostile, root + "/a", {maxSize: 1000}) }), "zip.limit")
+        assertEqual(errorType(fn() { zip.extract(hostile, root + "/b") }), "zip.invalid")
     })
 }

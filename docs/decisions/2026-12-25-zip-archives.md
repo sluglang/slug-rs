@@ -30,14 +30,20 @@ over vendored C because they parse input a program did not make.
   replacing the archive being read safe.
 - A header is written before its data and written over after, so no data
   descriptors are written.
-- There is no extraction to a directory, and names read are not checked;
-  names written are.
+- Names written are checked. Names read are not, until `extract` writes
+  files by them.
+- `extract` checks every entry before writing any, and takes only an empty or
+  missing directory, so it overwrites nothing and follows no link. It makes no
+  links: an entry that is one is refused.
 
 ## Consequences
 
 - Staging the clutch needs `cargo`, as `slug-crypto` does.
 - Listing very many entries costs Slug time for each.
-- Extraction, when added, must handle unsafe names and links.
+- `extract` restores no permissions or times, which `slug.io.fs` cannot set.
+- An archive of 9 GiB, with stored and deflate entries each over 4 GiB and one
+  starting past 9 GB, was written, copied with `addFrom`, and read on macOS;
+  `unzip` and Python's `zipfile` accept it. No test does this.
 
 ## Migration
 

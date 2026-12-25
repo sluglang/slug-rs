@@ -8,7 +8,7 @@
 val fs = import("slug.io.fs")
 val time = import("slug.time")
 val {toParts, fromParts, daysInMonth} = import("slug.time.calendar")
-val {toBytes, fromBytes, split, startsWith, endsWith, chr, isLetter} = import("slug.string")
+val {toBytes, fromBytes, split, startsWith, endsWith, chr, isLetter, upper} = import("slug.string")
 val {findAny} = import("slug.bytes")
 val {div} = import("slug.math")
 
@@ -180,10 +180,9 @@ val nameOf = fn(raw:bytes, flags:num):str {
 // Every byte below a space, and DEL.
 val CONTROLS = 0x"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f7f"
 
-// Throws unless `name` is a relative `/`-separated path, which is what `add`
-// and `addFrom` write.
-val checkName = fn(name:str):bytes {
-    val raw = toBytes(name)
+// Whether `name`, whose bytes are `raw`, is a relative `/`-separated path that
+// stays below where it starts.
+val isRelativePath = fn(name:str, raw:bytes):bool {
     val path = if (endsWith(name, "/")) { name[0:len(name) - 1] } else { name }
     val segments = split(path + "/", "/")
     val bad = fn(at:num):bool {
@@ -193,7 +192,13 @@ val checkName = fn(name:str):bytes {
         recur(at + 1)
     }
     val drive = len(name) >= 2 && name[1] == ":" && isLetter(name[0])
-    if (path == "" || bad(0) || drive || split(name, "\\") != [name] || findAny(raw, CONTROLS) != nil) {
+    path != "" && !bad(0) && !drive && split(name, "\\") == [name] && findAny(raw, CONTROLS) == nil
+}
+
+// Throws unless `name` is such a path, which is what `add` and `addFrom` write.
+val checkName = fn(name:str):bytes {
+    val raw = toBytes(name)
+    if (!isRelativePath(name, raw)) {
         misused("an entry's name is a relative `/`-separated path, not `${name}`")
     }
     if (len(raw) > 65535) { misused("an entry's name is at most 65535 bytes") }
@@ -562,6 +567,165 @@ export val read = fn(archive:Archive, entry:str|Entry, options:ReadOptions = {})
         }
     }
     gather([])
+}
+
+// ---- Extracting -----------------------------------------------------------
+
+// What a Unix or macOS writer records of an entry's kind, in the top of its
+// attributes.
+val MADE_ON_UNIX = 3
+val MADE_ON_MACOS = 19
+val KIND_BITS = 0xf000
+val KIND_FILE = 0x8000
+val KIND_DIRECTORY = 0x4000
+
+// Names Windows opens as devices, in any directory and with any extension.
+val DEVICES = ["CON", "PRN", "AUX", "NUL",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³", "CONIN$", "CONOUT$"]
+
+val isDevice = fn(stem:str, at:num):bool {
+    at < len(DEVICES) && (DEVICES[at] == stem || isDevice(stem, at + 1))
+}
+
+// Whether Windows would take `segment` as something else than a file or
+// directory of that name.
+val meansElsewhereOnWindows = fn(segment:str):bool {
+    // Any of : < > " | ? *
+    val forbidden = findAny(toBytes(segment), 0x"3a3c3e227c3f2a") != nil
+    val stem = split(segment + ".", ".")[0]
+    val trimmed = fn(text:str):str {
+        if (endsWith(text, " ")) { recur(text[0:len(text) - 1]) } else { text }
+    }
+    forbidden || endsWith(segment, ".") || endsWith(segment, " ") || isDevice(upper(trimmed(stem)), 0)
+}
+
+// The directories and file name `entry` is extracted to, or a thrown error for
+// one that must not be.
+val targetOf = fn(entry:Entry):list<str> {
+    if (!isRelativePath(entry.name, entry.rawName)) {
+        invalid("`${entry.name}` is not a path to extract to")
+    }
+    if (entry.encrypted) { unsupported("`${entry.name}` is encrypted") }
+    if (entry.method != STORED && entry.method != DEFLATED) {
+        unsupported("`${entry.name}` uses compression method ${entry.method}")
+    }
+    val system = entry.madeBy >> 8
+    val kind = (entry.attributes >> 16) & KIND_BITS
+    if ((system == MADE_ON_UNIX || system == MADE_ON_MACOS)
+        && kind != 0 && kind != KIND_FILE && kind != KIND_DIRECTORY) {
+        unsupported("`${entry.name}` is a link or a special file")
+    }
+    if (entry.directory && entry.size != 0) { invalid("directory `${entry.name}` holds data") }
+    val path = if (entry.directory) { entry.name[0:len(entry.name) - 1] } else { entry.name }
+    val segments = split(path, "/")
+    val elsewhere = fn(at:num):bool {
+        if (at == len(segments)) { return false }
+        if (meansElsewhereOnWindows(segments[at])) { return true }
+        recur(at + 1)
+    }
+    if (fs.separator == "\\" && elsewhere(0)) {
+        invalid("`${entry.name}` is not a path to extract to on Windows")
+    }
+    segments
+}
+
+// Makes the first `count` of `segments` below `root` as directories, skipping
+// those in `made`, and returns the last's path with what is now made. What is
+// there and is not a directory throws.
+val makeBelow = fn(
+    root:str, segments:list<str>, count:num, made:map<str, bool>
+):[str, map<str, bool>] {
+    val step = fn(at:num, path:str, known:map<str, bool>):[str, map<str, bool>] {
+        if (at == count) { return [path, known] }
+        val below = fs.join([path, segments[at]])
+        if (known[below] != nil) { return recur(at + 1, below, known) }
+        match fs.stat(below) {
+            nil => fs.makeDirectory(below)
+            {kind: "directory"} => nil
+            _ => invalid("more than one entry would be written to `${below}`")
+        }
+        recur(at + 1, below, known + {[below]: true})
+    }
+    step(0, root, made)
+}
+
+// Writes `entry`'s data to a new file at `path`, which is removed again if the
+// data cannot be read and checked to its end.
+val writeFile = fn(archive:Archive, entry:Entry, path:str):nil {
+    val reader = stream(archive, entry)
+    defer reader.close()
+    // Also what differs only in case, where the filesystem takes it as one.
+    if (fs.stat(path) != nil) { invalid("more than one entry would be written to `${path}`") }
+    val out = fs.openWrite(path)
+    defer fs.close(out)
+    defer onerror(err) {
+        fs.close(out)
+        fs.remove(path)
+        throw err
+    }
+    val pump = fn():nil {
+        match reader.next() {
+            nil => nil
+            chunk => {
+                fs.write(out, chunk)
+                recur()
+            }
+        }
+    }
+    pump()
+}
+
+/**
+ * Writes the archive's entries below `directory`, which must be empty or not
+ * there. Every entry is checked before anything is written: a name that is
+ * not a relative path, a link or special file, an encrypted entry, or another
+ * method throws. `maxSize` bounds the entries' sizes added up.
+ *
+ * A failure leaves the files already written, each complete and checked.
+ */
+export val extract = fn(archive:Archive, directory:str, options:ReadOptions = {}):nil {
+    val count = len(archive.entries)
+    // `room` is what `maxSize` leaves; sizes are not added up, since an
+    // archive can state enough of them to overflow.
+    val check = fn(at:num, targets:list<list<str>>, room:num|nil):list<list<str>> {
+        if (at == count) { return targets }
+        val entry = archive.entries[at]
+        val target = targetOf(entry)
+        val left:num|nil = match room {
+            nil => nil
+            bytes => {
+                if (entry.size > bytes) {
+                    limited("the entries hold more than the ${options.maxSize}-byte limit")
+                }
+                bytes - entry.size
+            }
+        }
+        recur(at + 1, targets :+ target, left)
+    }
+    val targets = check(0, [], options.maxSize)
+    match fs.stat(directory) {
+        nil => fs.makeDirectory(directory, true)
+        {kind: "directory"} => {
+            if (len(fs.list(directory)) != 0) { misused("`${directory}` is not empty") }
+        }
+        _ => misused("`${directory}` is not a directory")
+    }
+    val write = fn(at:num, made:map<str, bool>):nil {
+        if (at == count) { return nil }
+        val entry = archive.entries[at]
+        val segments = targets[at]
+        val last = len(segments) - 1
+        val [parent, known] = makeBelow(directory, segments, last, made)
+        if (entry.directory) {
+            val [_, all] = makeBelow(directory, segments, len(segments), known)
+            return recur(at + 1, all)
+        }
+        writeFile(archive, entry, fs.join([parent, segments[last]]))
+        recur(at + 1, known)
+    }
+    write(0, {})
 }
 
 // ---- Writing --------------------------------------------------------------
