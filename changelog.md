@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
+  times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
+  permissions)` and `setModified(path, ms)` set them.
 - The native clutch libraries are smaller: `slug-archive-zip`'s is about a
   quarter of its size and `slug-crypto`'s under a quarter on macOS. A dynamic
   library now drops what nothing reaches and, on macOS and Linux, its local

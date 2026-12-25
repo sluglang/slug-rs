@@ -78,6 +78,16 @@ for the general resource rule.
   symbolic link, or is `nil` when nothing is there: `kind` is `"file"`,
   `"directory"`, `"link"`, or `"other"`, `size` is in bytes, and `modifiedMs`
   is milliseconds since the Unix epoch, as `slug.time.nowMs` gives.
+  `permissions` are the Unix mode's low twelve bits, `0x1ed` being
+  `rwxr-xr-x`, or nil on Windows.
+- `setPermissions(path, permissions):nil` sets those bits. Windows has none,
+  and throws with code `unsupported`.
+- `setModified(path, modifiedMs):nil` sets the modification time, of a file or
+  a directory, and leaves the access time. How finely it is kept is the
+  filesystem's choice.
+- Both follow a symbolic link, unlike `stat`. Writing a file, or adding to or
+  removing from a directory, sets its time again. Access and creation times
+  are neither read nor set.
 - `list(directory):list<str>` gives the entries' names, sorted by byte value,
   without `.` and `..`.
 - `makeDirectory(path, parents = false)` makes a directory; with `parents` it
@@ -113,7 +123,7 @@ Error(
 
 `code` is one of `not_found`, `exists`, `permission`, `not_directory`,
 `is_directory`, `not_empty`, `cross_device`, `no_space`, `read_only`,
-`too_many_open`, `name_too_long`, `link_loop`, `wrong_mode` (reading a file
+`too_many_open`, `name_too_long`, `link_loop`, `unsupported`, `wrong_mode` (reading a file
 opened for writing, or writing one opened for reading), `not_seekable`,
 `invalid` (such as a negative offset), `busy`, or `io`. It is the same on every platform; `errno` is the system's own number.
 Running out of native memory throws `native.alloc`. Using a closed handle or
