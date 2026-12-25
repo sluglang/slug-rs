@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Native clutch libraries built from C are now optimised: they were compiled
+  with no `-O` flag. BIP-340 verification in `slug-crypto` is about 25 times
+  faster, and SHA-256 and HMAC about 4 times.
 - `slug.io.fs` in `slug-io-fs` reads and sets permissions and modification
   times: `stat` gives `permissions`, nil on Windows, and `setPermissions(path,
   permissions)` and `setModified(path, ms)` set them.

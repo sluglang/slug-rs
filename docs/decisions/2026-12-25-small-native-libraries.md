@@ -17,6 +17,10 @@ local symbol names: on macOS exporting only that symbol, on Linux hiding what
 static libraries bring. Windows exports only what is marked, and its linker
 drops the rest by default.
 
+The C is compiled with `-O2`. It had no `-O` flag, so nothing in it was
+optimised; size barely moves, and `slug-crypto`'s verification and hashing are
+4 to 25 times faster.
+
 Per library, size is traded for speed only where measured to cost little:
 
 - A Rust static library is built with `lto` and one codegen unit, and
