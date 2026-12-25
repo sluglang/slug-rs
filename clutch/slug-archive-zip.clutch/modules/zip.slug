@@ -11,6 +11,7 @@ val {toParts, fromParts, daysInMonth} = import("slug.time.calendar")
 val {toBytes, fromBytes, split, startsWith, endsWith, chr, isLetter, upper} = import("slug.string")
 val {findAny} = import("slug.bytes")
 val {div} = import("slug.math")
+val {sort} = import("slug.std")
 
 resource Inflater
 resource Deflater
@@ -57,8 +58,19 @@ val EPOCH_MS = 315532800000
 
 // Made on Unix, to zip 4.5, and the modes of what `add` writes there.
 val MADE_BY = 813
-val FILE_ATTRIBUTES = 33188 * 65536
-val DIRECTORY_ATTRIBUTES = 16877 * 65536 + 16
+val PERMISSION_BITS = 0x1ff
+val OWNER_ACCESS = 0x1c0
+val FILE_PERMISSIONS = 0x1a4
+val DIRECTORY_PERMISSIONS = 0x1ed
+
+// The Unix mode above, and for a directory the DOS flag below.
+val attributesOf = fn(directory:bool, permissions:num|nil):num {
+    if (directory) {
+        (0x4000 | (permissions ?? DIRECTORY_PERMISSIONS)) * 65536 + 16
+    } else {
+        (0x8000 | (permissions ?? FILE_PERMISSIONS)) * 65536
+    }
+}
 
 // The characters of code page 437 from 0x80, which names not marked as UTF-8
 // are written in.
@@ -70,7 +82,7 @@ val CP437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒá
  */
 export type Entry = {|
     name: str, size: num, compressedSize: num, method: num, crc: num,
-    modifiedMs: num, directory: bool, encrypted: bool,
+    modifiedMs: num, stamped: bool, directory: bool, encrypted: bool,
     offset: num, rawName: bytes, flags: num, dosTime: num, dosDate: num,
     madeBy: num, attributes: num
 |}
@@ -88,7 +100,9 @@ export type Archive = {|
 export type Reader = {| next: fn():bytes|nil, close: fn():nil |}
 
 /** How `add` writes an entry. */
-export type AddOptions = {store: bool|nil, level: num|nil, modifiedMs: num|nil}
+export type AddOptions = {
+    store: bool|nil, level: num|nil, modifiedMs: num|nil, permissions: num|nil
+}
 
 /** An archive being written. */
 export type Writer = {|
@@ -203,6 +217,49 @@ val checkName = fn(name:str):bytes {
     }
     if (len(raw) > 65535) { misused("an entry's name is at most 65535 bytes") }
     raw
+}
+
+// Extra fields holding a modification time in seconds since 1970, UTC: the
+// extended timestamp, and the older Unix field that macOS writes.
+val EXTENDED_TIME = 0x5455
+val OLD_UNIX_TIME = 0x5855
+
+// The data of the extra field `id`, or nil when there is none that is whole.
+val extraField = fn(extra:bytes, id:num, at:num = 0):bytes|nil {
+    if (at + 4 > len(extra)) { return nil }
+    val length = u16(extra, at + 2)
+    if (at + 4 + length > len(extra)) { return nil }
+    if (u16(extra, at) == id) { return extra[at + 4:at + 4 + length] }
+    recur(extra, id, at + 4 + length)
+}
+
+// A time of 32 bits, which may be before 1970.
+val signedSeconds = fn(data:bytes, at:num):num {
+    val value = u32(data, at)
+    if (value >= 0x80000000) { value - 4294967296 } else { value }
+}
+
+// The modification time an entry's extra fields give, in milliseconds.
+val stampOf = fn(extra:bytes):num|nil {
+    match extraField(extra, EXTENDED_TIME) {
+        field:bytes => {
+            // The first flag says the modification time is there.
+            if (len(field) >= 5 && field[0] & 1 != 0) { return signedSeconds(field, 1) * 1000 }
+        }
+        _ => nil
+    }
+    match extraField(extra, OLD_UNIX_TIME) {
+        // The access time, then the modification time.
+        field:bytes => if (len(field) >= 8) { signedSeconds(field, 4) * 1000 } else { nil }
+        _ => nil
+    }
+}
+
+// The extended timestamp field for `ms`, empty for a time it cannot hold.
+val stampExtra = fn(ms:num):bytes {
+    val seconds = div(ms, 1000)
+    if (seconds < -0x80000000 || seconds > 0x7fffffff) { return 0x"" }
+    le16(EXTENDED_TIME) + le16(5) + 0x"01" + le32(seconds & 0xffffffff)
 }
 
 // Zip says no time zone, so its times are read and written as UTC.
@@ -326,8 +383,9 @@ val entryOf = fn(record:bytes, shift:num, directoryStart:num):Entry {
     val flags = u16(record, 8)
     val nameEnd = CENTRAL_LENGTH + u16(record, 28)
     val raw = record[CENTRAL_LENGTH:nameEnd]
+    val extra = record[nameEnd:nameEnd + u16(record, 30)]
     val [size, compressed, local] = widened(
-        record[nameEnd:nameEnd + u16(record, 30)],
+        extra,
         u32(record, 24),
         u32(record, 20),
         u32(record, 42),
@@ -339,13 +397,15 @@ val entryOf = fn(record:bytes, shift:num, directoryStart:num):Entry {
     val name = nameOf(raw, flags)
     val dosTime = u16(record, 12)
     val dosDate = u16(record, 14)
+    val stamp = stampOf(extra)
     {
         name: name,
         size: size,
         compressedSize: compressed,
         method: u16(record, 10),
         crc: u32(record, 16),
-        modifiedMs: msOf(dosTime, dosDate),
+        modifiedMs: stamp ?? msOf(dosTime, dosDate),
+        stamped: stamp != nil,
         directory: endsWith(name, "/"),
         encrypted: flags & ENCRYPTED != 0,
         offset: offset,
@@ -631,6 +691,28 @@ val targetOf = fn(entry:Entry):list<str> {
     segments
 }
 
+// The permissions to give what `entry` is extracted to, or nil to leave them:
+// those of a Unix or macOS writer, without setuid, setgid, and sticky.
+val permissionsOf = fn(entry:Entry):num|nil {
+    val system = entry.madeBy >> 8
+    // No mode at all means none was recorded; one with no permissions does not.
+    val mode = entry.attributes >> 16
+    if (fs.separator == "\\" || (system != MADE_ON_UNIX && system != MADE_ON_MACOS) || mode == 0) {
+        return nil
+    }
+    mode & PERMISSION_BITS
+}
+
+// Gives `path` the time and permissions of `entry`. An entry with no timestamp
+// and the earliest time a zip can say was given none.
+val restore = fn(entry:Entry, path:str):nil {
+    if (entry.stamped || entry.modifiedMs != EPOCH_MS) { fs.setModified(path, entry.modifiedMs) }
+    match permissionsOf(entry) {
+        nil => nil
+        bits => fs.setPermissions(path, bits)
+    }
+}
+
 // Makes the first `count` of `segments` below `root` as directories, skipping
 // those in `made`, and returns the last's path with what is now made. What is
 // there and is not a directory throws.
@@ -651,6 +733,9 @@ val makeBelow = fn(
     step(0, root, made)
 }
 
+// A directory written for `entry`, `depth` names below where extracting is.
+type Extracted = {| entry: Entry, path: str, depth: num |}
+
 // Writes `entry`'s data to a new file at `path`, which is removed again if the
 // data cannot be read and checked to its end.
 val writeFile = fn(archive:Archive, entry:Entry, path:str):nil {
@@ -664,6 +749,11 @@ val writeFile = fn(archive:Archive, entry:Entry, path:str):nil {
         fs.close(out)
         fs.remove(path)
         throw err
+    }
+    // Before any data, so that what is private is never open to others.
+    match permissionsOf(entry) {
+        nil => nil
+        bits => fs.setPermissions(path, bits)
     }
     val pump = fn():nil {
         match reader.next() {
@@ -682,6 +772,9 @@ val writeFile = fn(archive:Archive, entry:Entry, path:str):nil {
  * there. Every entry is checked before anything is written: a name that is
  * not a relative path, a link or special file, an encrypted entry, or another
  * method throws. `maxSize` bounds the entries' sizes added up.
+ *
+ * Files and directories that have entries get their times and, from a Unix or
+ * macOS writer and not on Windows, permissions.
  *
  * A failure leaves the files already written, each complete and checked.
  */
@@ -712,20 +805,36 @@ export val extract = fn(archive:Archive, directory:str, options:ReadOptions = {}
         }
         _ => misused("`${directory}` is not a directory")
     }
-    val write = fn(at:num, made:map<str, bool>):nil {
-        if (at == count) { return nil }
+    // Directories are restored last, since writing in one sets its time and
+    // its permissions may forbid it.
+    val write = fn(at:num, made:map<str, bool>, directories:list<Extracted>):list<Extracted> {
+        if (at == count) { return directories }
         val entry = archive.entries[at]
         val segments = targets[at]
         val last = len(segments) - 1
         val [parent, known] = makeBelow(directory, segments, last, made)
         if (entry.directory) {
-            val [_, all] = makeBelow(directory, segments, len(segments), known)
-            return recur(at + 1, all)
+            val [path, all] = makeBelow(directory, segments, len(segments), known)
+            // Closed to others at once; its owner keeps access until the end.
+            match permissionsOf(entry) {
+                nil => nil
+                bits => fs.setPermissions(path, bits | OWNER_ACCESS)
+            }
+            return recur(at + 1, all, directories :+ {entry: entry, path: path, depth: len(segments)})
         }
-        writeFile(archive, entry, fs.join([parent, segments[last]]))
-        recur(at + 1, known)
+        val path = fs.join([parent, segments[last]])
+        writeFile(archive, entry, path)
+        restore(entry, path)
+        recur(at + 1, known, directories)
     }
-    write(0, {})
+    // The deepest first, while those above can still be passed through.
+    val deepest = sort(write(0, {}, []), fn(left, right) { left.depth > right.depth })
+    val finish = fn(at:num):nil {
+        if (at == len(deepest)) { return nil }
+        restore(deepest[at].entry, deepest[at].path)
+        recur(at + 1)
+    }
+    finish(0)
 }
 
 // ---- Writing --------------------------------------------------------------
@@ -734,12 +843,14 @@ export val extract = fn(archive:Archive, directory:str, options:ReadOptions = {}
 type Sizes = {| crc: num, compressed: num, size: num |}
 
 // An entry's header fields that do not depend on its data.
-type Header = {| name: bytes, flags: num, method: num, dosTime: num, dosDate: num |}
+// `stamp` is the timestamp extra field, or empty.
+type Header = {| name: bytes, flags: num, method: num, dosTime: num, dosDate: num, stamp: bytes |}
 
 // With `wide`, the sizes are in a zip64 extra field, so a header written
 // before they are known can be written over with them.
 val localHeader = fn(header:Header, sizes:Sizes, wide:bool):bytes {
-    val extra = if (wide) { le16(1) + le16(16) + le64(sizes.size) + le64(sizes.compressed) } else { 0x"" }
+    val sized = if (wide) { le16(1) + le16(16) + le64(sizes.size) + le64(sizes.compressed) } else { 0x"" }
+    val extra = sized + header.stamp
     join([
         le32(LOCAL_HEADER),
         le16(if (wide) { 45 } else { 20 }),
@@ -764,11 +875,12 @@ val centralRecord = fn(
     val field = fn(value:num):bytes { le32(if (value >= limit) { IN_ZIP64_32 } else { value }) }
     val wide = fn(value:num):bytes { if (value >= limit) { le64(value) } else { 0x"" } }
     val values = wide(sizes.size) + wide(sizes.compressed) + wide(offset)
-    val extra = if (len(values) == 0) { 0x"" } else { le16(1) + le16(len(values)) + values }
+    val sized = if (len(values) == 0) { 0x"" } else { le16(1) + le16(len(values)) + values }
+    val extra = sized + header.stamp
     join([
         le32(CENTRAL_HEADER),
         le16(madeBy),
-        le16(if (len(extra) == 0) { 20 } else { 45 }),
+        le16(if (len(sized) == 0) { 20 } else { 45 }),
         le16(header.flags),
         le16(header.method),
         le16(header.dosTime),
@@ -886,6 +998,19 @@ val writerAt = fn(path:str, limit:num):Writer {
         val level = options.level ?? DEFAULT_LEVEL
         if (level != int(level) || level < 0 || level > 9) { misused("a level is from 0 to 9, not ${level}") }
         val [dosTime, dosDate] = dosTimeAndDate(options.modifiedMs ?? EPOCH_MS)
+        val stamp = match options.modifiedMs {
+            nil => 0x""
+            ms => stampExtra(ms)
+        }
+        val permissions:num|nil = options.permissions
+        match permissions {
+            nil => nil
+            bits => {
+                if (bits != int(bits) || bits < 0 || bits > PERMISSION_BITS) {
+                    misused("permissions are from 0 to ${PERMISSION_BITS}, not ${bits}")
+                }
+            }
+        }
         alone(fn():nil {
             val header = {
                 name: claim(name),
@@ -893,6 +1018,7 @@ val writerAt = fn(path:str, limit:num):Writer {
                 method: if (directory || (options.store ?? false)) { STORED } else { DEFLATED },
                 dosTime: dosTime,
                 dosDate: dosDate,
+                stamp: stamp,
             }
             // Deflate can grow what does not compress, by less than this.
             val wide = match known {
@@ -945,7 +1071,7 @@ val writerAt = fn(path:str, limit:num):Writer {
             compress(0x"", true)
             val sizes = {crc: crc, compressed: offset - begin, size: size}
             fs.writeAt(file, start, localHeader(header, sizes, wide))
-            val attributes = if (directory) { DIRECTORY_ATTRIBUTES } else { FILE_ATTRIBUTES }
+            val attributes = attributesOf(directory, permissions)
             records = records :+ centralRecord(header, sizes, MADE_BY, attributes, start, limit)
             nil
         })
@@ -962,6 +1088,7 @@ val writerAt = fn(path:str, limit:num):Writer {
                 method: entry.method,
                 dosTime: entry.dosTime,
                 dosDate: entry.dosDate,
+                stamp: if (entry.stamped) { stampExtra(entry.modifiedMs) } else { 0x"" },
             }
             val sizes = {crc: entry.crc, compressed: entry.compressedSize, size: entry.size}
             val from = dataStart(archive, entry)
@@ -1030,8 +1157,9 @@ export val create = fn(path:str, options:CreateOptions = {}):Writer {
  * Adds an entry: `content` is its data, or a function that gives it a chunk
  * at a time and nil at the end. `name` is a relative `/`-separated path,
  * ending in `/` for a directory. Options: `store` to not compress, `level`
- * from 0 to 9 (6), and `modifiedMs` (1980-01-01, so that the same input makes
- * the same archive).
+ * from 0 to 9 (6), `modifiedMs` (1980-01-01, so that the same input makes the
+ * same archive), and `permissions`, the Unix mode's low nine bits (`0x1a4`,
+ * and `0x1ed` for a directory).
  */
 export val add = fn(
     writer:Writer, name:str, content:str|bytes|fn():bytes|nil, options:AddOptions = {}

@@ -91,8 +91,8 @@ val checkSample = fn(archive:zip.Archive) {
     assertEqual([large.size, large.method, large.directory], [len(LARGE), 8, false])
     assertTrue(large.compressedSize < 2000)
     assertEqual(entry(archive, "dir/").directory, true)
-    // Two seconds is what a zip keeps.
-    assertEqual(entry(archive, "naïve.txt").modifiedMs, 1798200122000)
+    // The timestamp field keeps the second; the zip time keeps two.
+    assertEqual(entry(archive, "naïve.txt").modifiedMs, 1798200123000)
     assertEqual(entry(archive, "hello.txt").modifiedMs, 315532800000)
     assertEqual(zip.find(archive, "absent"), nil)
 }
@@ -452,5 +452,107 @@ val extractAddsUpHostileSizesWithoutOverflowing = fn() {
         val hostile = archive + {entries: many(0, [])}
         assertEqual(errorType(fn() { zip.extract(hostile, root + "/a", {maxSize: 1000}) }), "zip.limit")
         assertEqual(errorType(fn() { zip.extract(hostile, root + "/b") }), "zip.invalid")
+    })
+}
+
+val found = fn(path:str):fs.Stat {
+    match fs.stat(path) {
+        nil => throw "nothing is at ${path}"
+        stat => stat
+    }
+}
+
+// An odd second, which the basic zip time cannot say.
+val MADE = 981173107000
+
+@test
+val keepsTimesAndPermissionsThroughExtraction = fn() {
+    inDirectory(fn(root) {
+        val path = root + "/in.zip"
+        val writer = zip.create(path)
+        zip.add(writer, "locked/", "", {modifiedMs: MADE, permissions: 0x140})
+        zip.add(writer, "locked/run", "#!", {modifiedMs: MADE, permissions: 0x1ed})
+        zip.add(writer, "secret", "s", {permissions: 0x100})
+        zip.finish(writer)
+        val original = zip.open(path)
+        defer zip.close(original)
+        // addFrom keeps both.
+        val second = zip.create(root + "/copy.zip")
+        val each = fn(at:num) {
+            if (at < len(original.entries)) {
+                zip.addFrom(second, original, original.entries[at])
+                recur(at + 1)
+            }
+        }
+        each(0)
+        zip.finish(second)
+        val archive = zip.open(root + "/copy.zip")
+        defer zip.close(archive)
+        assertEqual(entry(archive, "locked/run").modifiedMs, MADE)
+        val out = root + "/out"
+        // So that the directory can be removed again.
+        defer if (fs.separator != "\\") { fs.setPermissions(out + "/locked", 0x1c0) }
+        zip.extract(archive, out)
+        assertEqual(found(out + "/locked/run").modifiedMs, MADE)
+        assertEqual(found(out + "/locked").modifiedMs, MADE)
+        if (fs.separator != "\\") {
+            assertEqual(found(out + "/locked").permissions, 0x140)
+            assertEqual(found(out + "/locked/run").permissions, 0x1ed)
+            assertEqual(found(out + "/secret").permissions, 0x100)
+        }
+    })
+}
+
+@test
+val refusesPermissionsBeyondTheNine = fn() {
+    inDirectory(fn(root) {
+        val writer = zip.create(root + "/bad.zip")
+        defer zip.close(writer)
+        assertEqual(errorType(fn() { zip.add(writer, "a", "", {permissions: 0x800}) }), "zip.argument")
+    })
+}
+
+@test
+val extractDropsSetuid = fn() {
+    inDirectory(fn(root) {
+        // The mode is the top of the attributes, at 38 in the record at 36:
+        // here a file with setuid and rwxr-xr-x.
+        val setuid = patched(oneStored(root, {}), 76, 0x"ed89")
+        val archive = zip.openBytes(setuid)
+        zip.extract(archive, root + "/out")
+        if (fs.separator != "\\") {
+            assertEqual(found(root + "/out/a").permissions, 0x1ed)
+        }
+    })
+}
+
+@test
+val extractRestoresNoPermissionsAsRecorded = fn() {
+    inDirectory(fn(root) {
+        val writer = zip.create(root + "/none.zip")
+        zip.add(writer, "none", "kept", {permissions: 0})
+        zip.finish(writer)
+        val archive = zip.open(root + "/none.zip")
+        defer zip.close(archive)
+        zip.extract(archive, root + "/out")
+        assertEqual(found(root + "/out/none").size, 4)
+        if (fs.separator != "\\") { assertEqual(found(root + "/out/none").permissions, 0) }
+    })
+}
+
+@test
+val readsAHostileTimestampSafely = fn() {
+    inDirectory(fn(root) {
+        val path = root + "/one.zip"
+        val writer = zip.create(path)
+        zip.add(writer, "a", "hello", {modifiedMs: MADE})
+        zip.finish(writer)
+        val good = contents(path)
+        // The field ends the directory: id, length, flags, and seconds, before
+        // the 22 bytes of the end record.
+        val before1970 = zip.openBytes(patched(good, len(good) - 26, 0x"ffffffff"))
+        assertEqual(before1970.entries[0].modifiedMs, -1000)
+        val overlong = zip.openBytes(patched(good, len(good) - 29, 0x"ffff"))
+        assertEqual(overlong.entries[0].stamped, false)
     })
 }
