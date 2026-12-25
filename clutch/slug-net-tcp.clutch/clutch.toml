@@ -1,5 +1,5 @@
 name = "slug-net-tcp"
-version = "0.11.0"
+version = "0.11.2"
 
 [modules]
 "slug.net.tcp" = { source = "modules/tcp.slug" }
