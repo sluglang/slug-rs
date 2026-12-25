@@ -660,27 +660,29 @@ fn matches_type_in(
             let Value::List(values) = value else {
                 return Ok(false);
             };
-            element.as_deref().map_or(Ok(true), |element| {
-                values
-                    .iter()
-                    .map(|value| matches_type(element, value, operands))
-                    .try_fold(true, |matches, next| next.map(|next| matches && next))
-            })
+            if let Some(element) = element.as_deref() {
+                for value in values.iter() {
+                    if !matches_type(element, value, operands)? {
+                        return Ok(false);
+                    }
+                }
+            }
+            Ok(true)
         }
         MatchType::Map(entries) => {
             let Value::Map(values) = value else {
                 return Ok(false);
             };
-            entries.as_ref().map_or(Ok(true), |(key, value)| {
-                values
-                    .view()
-                    .iter()
-                    .try_fold(true, |matches, (entry_key, entry_value)| {
-                        Ok(matches
-                            && matches_type(key, entry_key, operands)?
-                            && matches_type(value, entry_value, operands)?)
-                    })
-            })
+            if let Some((key, value)) = entries {
+                for (entry_key, entry_value) in values.view().iter() {
+                    if !(matches_type(key, entry_key, operands)?
+                        && matches_type(value, entry_value, operands)?)
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+            Ok(true)
         }
         MatchType::Function => Ok(matches!(
             value,
@@ -1047,9 +1049,7 @@ fn matches_exact_record(
 
 /// Whether `key` is one of the string keys `fields` names.
 fn lists_key(fields: &[(String, MatchType)], key: &Value) -> bool {
-    fields
-        .iter()
-        .any(|(name, _)| *key == Value::string(name.as_str()))
+    matches!(key, Value::Str(key) if fields.iter().any(|(name, _)| key.as_ref() == name.as_str()))
 }
 
 fn matches_record(
@@ -1063,13 +1063,7 @@ fn matches_record(
     match value {
         Value::Map(values) => fields.iter().try_fold(true, |matches, (name, field)| {
             Ok(matches
-                && matches_type(
-                    field,
-                    values
-                        .get(&Value::string(name.as_str()))
-                        .unwrap_or(&Value::Nil),
-                    operands,
-                )?)
+                && matches_type(field, values.get_str(name).unwrap_or(&Value::Nil), operands)?)
         }),
         Value::Struct(actual) => fields.iter().try_fold(true, |matches, (name, field)| {
             if !matches {

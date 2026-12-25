@@ -1066,6 +1066,17 @@ impl Map {
             .map(|position| &self.0.entries[position].1)
     }
 
+    /// The value at the string key `name`, without building the key for a
+    /// map small enough to scan.
+    pub(crate) fn get_str(&self, name: &str) -> Option<&Value> {
+        if self.0.index.is_some() {
+            return self.get(&Value::string(name));
+        }
+        self.0.entries.iter().find_map(|(key, value)| {
+            matches!(key, Value::Str(key) if key.as_ref() == name).then_some(value)
+        })
+    }
+
     /// Looks `key` up, trying the entry at `hint` first and leaving the found
     /// entry's position there for the next lookup.
     pub(crate) fn get_hinted(&self, key: &Value, hint: &crate::sync::Hint) -> Option<&Value> {
