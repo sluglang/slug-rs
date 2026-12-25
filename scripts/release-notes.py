@@ -8,6 +8,8 @@ Cargo.toml. The notes are the changelog section headed `## <version>`
 (anything after the version on that line, such as a date, is allowed), which
 the release commit makes by renaming `## Unreleased`. A section longer than a
 GitHub release body allows is replaced by a link to the changelog at the tag.
+The notes end with how to run the release's container image, which
+`.github/workflows/image.yml` pushes when the release is published.
 """
 
 import argparse
@@ -50,7 +52,16 @@ def main():
     link = f"https://github.com/{options.repository}/blob/{options.tag}/changelog.md"
     if len(notes) > LIMIT:
         notes = f"This release's changes are too long for a release page; see [changelog.md]({link})."
+    guide = f"https://github.com/{options.repository}/blob/{options.tag}/docs/reference/docker.md"
     print(notes)
+    print(f"""
+## Container image
+
+```sh
+docker run --rm ghcr.io/sluglang/slug:{version} --version
+```
+
+For `amd64` and `arm64`: [running Slug in a container]({guide}).""")
 
 
 if __name__ == "__main__":

@@ -30,8 +30,8 @@ docker run --rm -v "$scratch:/probe:ro" "$image" run /probe/probe.slug | grep -x
 
 # Crawl, served as the documentation shows, but pinned to one release, so that
 # rebuilding an older image does not run a Crawl that needs a newer Slug.
-crawl=https://github.com/sluglang/crawl/releases/download/v0.1.0/crawl-0.1.0.clutch
-crawl_sha256=ae45d468acbbd03f40af081ceea0278428e20db1225b3f7bd8114b1f4bcb7807
+crawl=https://github.com/sluglang/crawl/releases/download/v0.2.0/crawl-0.2.0.clutch
+crawl_sha256=fea87fc4a6bdb9994e8749a783d86799d2cb7e799a02f4d9d4ab5443039e8988
 docker run -d --name "$name" -p 127.0.0.1:8080:8080 "$image" \
   run "$crawl#sha256=$crawl_sha256" --host=0.0.0.0 --size=4 --history=2
 
