@@ -1063,11 +1063,7 @@ fn matches_record(
     match value {
         Value::Map(values) => fields.iter().try_fold(true, |matches, (name, field)| {
             Ok(matches
-                && matches_type(
-                    field,
-                    values.get_str(name).unwrap_or(&Value::Nil),
-                    operands,
-                )?)
+                && matches_type(field, values.get_str(name).unwrap_or(&Value::Nil), operands)?)
         }),
         Value::Struct(actual) => fields.iter().try_fold(true, |matches, (name, field)| {
             if !matches {
