@@ -143,6 +143,7 @@ fn arguments(command: Command, current: &str, before: &[&str]) -> Vec<String> {
         (Command::Repo, ["install"]) => words(&["\tfiles .clutch"]),
         (Command::Repo, ["purge"]) => words(&["--all"]),
         (Command::Compile, []) => words(&["\tfiles .slug"]),
+        (Command::Compile, [_]) => words(&[FILES]),
         (Command::Report, []) => words(&["\tfiles .slug .cslug"]),
         (Command::Profile, before) => profile(current, before),
         (Command::Completions, []) => words(&["bash", "fish", "zsh"]),

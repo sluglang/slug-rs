@@ -19,7 +19,7 @@ _slug() {
     current=${words[${#words[@]} - 1]}
 
     local -a found=() paths=()
-    local directive='' suffixes suffix path
+    local directive='' suffixes suffix path real
     while IFS= read -r line; do
         case $line in
             $'\t'*) directive=${line#$'\t'} ;;
@@ -34,7 +34,10 @@ _slug() {
             while IFS= read -r path; do found+=("$path"); done < <(compgen -d -- "$current")
         else
             while IFS= read -r path; do
-                if [[ -z $suffixes || -d $path ]]; then
+                # `compgen` keeps a `~/` as typed, which `-d` does not read.
+                real=$path
+                [[ $path == '~/'* ]] && real=$HOME/${path#??}
+                if [[ -z $suffixes || -d $real ]]; then
                     found+=("$path")
                     continue
                 fi

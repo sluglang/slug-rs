@@ -83,6 +83,7 @@ fn completes_commands_arguments_and_programs() {
         ("", &["deps", ""], &["tree", "fetch"]),
         ("", &["repo", "p"], &["purge"]),
         ("", &["completions", "z"], &["zsh"]),
+        ("", &["compile", "a.slug", ""], &["\tfiles"]),
         ("", &["demo.clutch", "x"], &["\tfiles"]),
     ] {
         assert_eq!(complete(&root, directory, words), expected, "{words:?}");
@@ -122,6 +123,7 @@ try() {
 try slug demo.clutch : hel
 try slug x
 try slug stage de
+try slug "~/demo.cl"
 "#;
     let path = format!(
         "{}:{}",
@@ -132,11 +134,12 @@ try slug stage de
         .args(["--norc", "-c", script])
         .current_dir(&root)
         .env("PATH", path)
+        .env("HOME", &root)
         .output()
         .expect("run bash");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "[hello][help]\n[x$(touch pwned).slug]\n[demo.clutch]\n",
+        "[hello][help]\n[x$(touch pwned).slug]\n[demo.clutch]\n[~/demo.clutch]\n",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

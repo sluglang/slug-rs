@@ -11,7 +11,15 @@ _slug() {
         esac
     done < <(command slug __complete "${(@Q)words[2,CURRENT]}" 2>/dev/null)
 
-    (( ${#found} )) && compadd -- "${found[@]}"
+    if (( ${#found} )); then
+        if [[ ${words[CURRENT]} == *:* ]]; then
+            # Leave the path as typed: adding it again would quote its `~`.
+            compset -P '*:'
+            compadd -- "${found[@]##*:}"
+        else
+            compadd -- "${found[@]}"
+        fi
+    fi
     case $directive in
         dirs) _files -/ ;;
         files) _files ;;
