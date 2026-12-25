@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `slug.io.fs` in `slug-io-fs` reads and writes anywhere in a file:
+  `readAt(file, offset, maxBytes)`, `writeAt(file, offset, content)`, and
+  `size(file)`. They leave the position of `read`, `readLine`, and `write`
+  alone.
+
 ## 0.11.1 (2026-12-25)
 
 - Compiling a program that imports a large typed module is faster: importing

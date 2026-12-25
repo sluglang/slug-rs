@@ -54,6 +54,92 @@ val linesAndBytesShareThePosition = fn() {
 }
 
 @test
+val readAtReadsAnywhereWithoutMovingThePosition = fn() {
+    inDirectory(fn(root) {
+        val path = root + "/data.txt"
+        val out = fs.openWrite(path)
+        fs.write(out, "first\nsecond\nthird")
+        fs.close(out)
+        val input = fs.openRead(path)
+        defer fs.close(input)
+        assertEqual(fs.size(input), 18)
+        assertEqual(fs.readLine(input), "first")
+        assertEqual(fs.readAt(input, 13, 3), 0x"746869")
+        assertEqual(fs.readAt(input, 0, 2), 0x"6669")
+        // Only the end of the file makes it shorter than asked.
+        assertEqual(fs.readAt(input, 16), 0x"7264")
+        assertEqual(fs.readAt(input, 18), nil)
+        assertEqual(fs.readAt(input, 1000), nil)
+        // Were the high half of the offset dropped, this would read the start.
+        assertEqual(fs.readAt(input, 4294967296), nil)
+        assertEqual(fs.readLine(input), "second")
+        assertEqual(fs.readLine(input), "third")
+    })
+}
+
+@test
+val writeAtOverwritesWithoutMovingThePosition = fn() {
+    inDirectory(fn(root) {
+        val path = root + "/data.bin"
+        val out = fs.openWrite(path)
+        assertEqual(fs.write(out, "----body"), 8)
+        assertEqual(fs.writeAt(out, 0, "head"), 4)
+        assertEqual(fs.writeAt(out, 10, 0x"ff"), 1)
+        assertEqual(fs.size(out), 11)
+        assertEqual(fs.writeAt(out, 0, ""), 0)
+        fs.write(out, "!")
+        fs.close(out)
+        val input = fs.openRead(path)
+        defer fs.close(input)
+        // "head", "body", then "!" where `write` was, over the gap's zeros.
+        assertEqual(fs.read(input), 0x"68656164626f64792100ff")
+    })
+}
+
+@test
+val writesPast32BitsWork = fn() {
+    // NTFS would write out the whole gap, 4 GiB of zeros.
+    if (fs.separator == "\\") { return nil }
+    inDirectory(fn(root) {
+        val path = root + "/sparse.bin"
+        val out = fs.openWrite(path)
+        // Just past 4 GiB. The gap is a hole, which takes no space.
+        val far = 4294967296 + 5
+        fs.writeAt(out, far, "end")
+        assertEqual(fs.size(out), far + 3)
+        fs.close(out)
+        val input = fs.openRead(path)
+        defer fs.close(input)
+        assertEqual(fs.readAt(input, far), 0x"656e64")
+        assertEqual(fs.readAt(input, far - 2, 2), 0x"0000")
+    })
+}
+
+@test
+val positionedFailuresNameTheCode = fn() {
+    inDirectory(fn(root) {
+        val path = root + "/file"
+        val out = fs.openWrite(path)
+        fs.write(out, "abc")
+        val code = fn(work:fn():any|nil) { described(attempt(work).value).code }
+        assertEqual(code(fn() { fs.readAt(out, 0) }), "wrong_mode")
+        assertEqual(code(fn() { fs.writeAt(out, -1, "x") }), "invalid")
+        fs.close(out)
+        val input = fs.openRead(path)
+        defer fs.close(input)
+        assertEqual(code(fn() { fs.writeAt(input, 0, "x") }), "wrong_mode")
+        assertEqual(code(fn() { fs.readAt(input, -1) }), "invalid")
+        assertEqual(code(fn() { fs.readAt(input, 0, 0) }), "invalid")
+        assertEqual(code(fn() { fs.readAt(input, 0, 16777217) }), "invalid")
+        assertEqual(fs.readAt(input, 0, 16777216), 0x"616263")
+        val appended = fs.openAppend(path)
+        defer fs.close(appended)
+        assertEqual(code(fn() { fs.writeAt(appended, 0, "x") }), "wrong_mode")
+        assertEqual(fs.size(appended), 3)
+    })
+}
+
+@test
 val appendWritesAtTheEnd = fn() {
     inDirectory(fn(root) {
         val path = root + "/log.txt"
