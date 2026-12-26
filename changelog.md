@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A project can hold native code: `project.toml` takes `[native]`, with its
+  sources under `native/`, `slug stage` takes a project directory, and `slug
+  pack` puts the library in the project's archive. A clutch under `clutch/` is
+  no longer needed for it.
+
 ## 0.11.3 (2026-12-26)
 
 - `slug docs` serves a project's `website/`, Slug's documentation and each

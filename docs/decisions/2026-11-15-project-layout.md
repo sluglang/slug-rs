@@ -66,7 +66,8 @@ project/
   one without `tests/` has no tests. The not-found import error and the
   asset error name the directory to create. None can be renamed or
   relocated.
-- **Native code lives in a project clutch.** A project's C sources and their
+- **Native code lives in a project clutch.** *Superseded by
+  [a project can hold native code](2026-12-26-project-native-code.md).* A project's C sources and their
   `[native]` table belong to a clutch in `clutch/`, indexed by
   `clutch/manifest.toml` and staged with
   `scripts/stage-native-clutches.sh --repository clutch`

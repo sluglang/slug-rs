@@ -132,6 +132,7 @@ impl Scan {
                 self.file(root.join("slug.toml"));
                 self.walk(&root.join("src"), Matching::Clutch, 0)?;
                 self.walk(&root.join("assets"), Matching::All, 0)?;
+                self.walk(&root.join("native"), Matching::Clutch, 0)?;
                 let clutches = fs::read_dir(root.join("clutch"));
                 for entry in clutches.into_iter().flatten().filter_map(Result::ok) {
                     let path = entry.path();
@@ -442,6 +443,8 @@ mod tests {
             "clutch/lib.clutch/modules/a.slug",
             "clutch/lib.clutch/assets/b.txt",
             "clutch/lib.clutch/native/x/libx.so",
+            "native/x/libx.so",
+            "native/x/x.c",
             // Not sources: what a program writes, and what is built.
             "crawl.db",
             "dist/index.html",
@@ -473,6 +476,7 @@ mod tests {
                 "clutch/lib.clutch/clutch.toml",
                 "clutch/lib.clutch/modules/a.slug",
                 "clutch/lib.clutch/native/x/libx.so",
+                "native/x/libx.so",
                 "project.toml",
                 "slug.toml",
                 "src/main.slug",

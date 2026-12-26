@@ -1035,6 +1035,60 @@ pub fn read_project_info(root: &Path) -> Result<ProjectInfo, String> {
     })
 }
 
+/// The `[native]` table of a project run from its sources, whose library the
+/// modules under `src/` that it binds call.
+#[derive(Debug)]
+pub(crate) struct ProjectNative {
+    root: PathBuf,
+    native: NativeClutch,
+}
+
+impl ProjectNative {
+    /// Reads the table of the project at `root`, canonical, if it has one.
+    pub(crate) fn read(root: &Path) -> Result<Option<Self>, String> {
+        let table = read_project_table(root)?;
+        let Some(value) = table.get("native") else {
+            return Ok(None);
+        };
+        let native = parse_native(value).map_err(|message| project_error(root, &message))?;
+        Ok(Some(Self {
+            root: root.to_path_buf(),
+            native,
+        }))
+    }
+
+    /// The plugin for the module imported as `name` from the canonical file
+    /// `path`: one `[native]` binds, and that is its file under `src/`.
+    pub(crate) fn plugin_for(
+        &self,
+        name: &str,
+        relative: &Path,
+        path: &Path,
+    ) -> Option<(PathBuf, NativeClutchPlugin, Vec<String>)> {
+        let manifest = &self.native.manifest;
+        let mut bound = manifest
+            .functions
+            .iter()
+            .map(|binding| &binding.module)
+            .chain(manifest.resources.iter().map(|resource| &resource.module))
+            .cloned()
+            .collect::<Vec<_>>();
+        bound.sort_unstable();
+        bound.dedup();
+        if !bound.iter().any(|module| module == name)
+            || fs::canonicalize(self.root.join("src").join(relative)).ok()? != path
+        {
+            return None;
+        }
+        let clutch = ClutchRoot::Directory(self.root.clone());
+        let plugin = NativeClutchPlugin {
+            library: native_library(&clutch, &self.root, &self.native),
+            manifest: manifest.clone(),
+        };
+        Some((self.root.clone(), plugin, bound))
+    }
+}
+
 /// A project read as the clutch it packs to.
 struct Project {
     manifest: ClutchManifest,
@@ -1125,10 +1179,6 @@ fn read_project_table(root: &Path) -> Result<toml::Table, String> {
             "a project's modules are the `.slug` files under src/",
         ),
         ("tests", "a project's tests are the programs in tests/"),
-        (
-            "native",
-            "a project's native code is in its clutches under clutch/",
-        ),
     ] {
         if table.contains_key(key) {
             return Err(project_error(
@@ -1146,6 +1196,7 @@ fn read_project_table(root: &Path) -> Result<toml::Table, String> {
             "programs",
             "default-program",
             "dependencies",
+            "native",
         ],
         "project",
     )
@@ -1172,6 +1223,10 @@ fn pack_project(root: &Path) -> Result<PackedClutch, String> {
         mut sources,
     } = load_project(root)?;
     check_packable(&manifest, "project.toml")?;
+    if let Some(native) = &manifest.native {
+        let clutch = ClutchRoot::Directory(root.to_path_buf());
+        pack_native(&clutch, root, native, &mut sources)?;
+    }
     let name = manifest.name.clone().unwrap_or_default();
     let configuration = fs::read_to_string(root.join("slug.toml")).ok();
     let info = clutch_info(name, manifest, configuration);
@@ -1179,8 +1234,7 @@ fn pack_project(root: &Path) -> Result<PackedClutch, String> {
     finish_pack(root, info, false, sources)
 }
 
-/// Requires the `name` and `version` an archive is named by, and no native
-/// code.
+/// Requires the `name` and `version` an archive is named by.
 fn check_packable(manifest: &ClutchManifest, file: &str) -> Result<(), String> {
     if manifest.name.is_none() {
         return Err(format!("a packed clutch needs a `name` in {file}"));

@@ -228,11 +228,11 @@ program or fetches anything.
 ## Staging native code
 
 ```sh
-slug stage directory.clutch...
+slug stage directory...
 ```
 
-Builds each clutch directory's native library for this platform, running the
-clutch's own build script and Rust crate if it has them, so name only clutches
+Builds the native library of each clutch directory or project for this
+platform, running its own build script and Rust crate if it has them, so name only clutches
 you trust. It needs a C compiler, and `cargo` for Rust. See
 [Staging a clutch](clutches.md#staging-a-clutch).
 

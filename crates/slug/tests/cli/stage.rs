@@ -1,5 +1,5 @@
-//! `slug stage`: building a clutch directory's native library, outside any
-//! checkout.
+//! `slug stage`: building the native library of a clutch directory or a
+//! project, outside any checkout.
 
 use super::clutch_programs::scratch;
 use super::*;
@@ -107,8 +107,89 @@ fn stages_a_clutch_with_a_rust_crate_and_packs_it() {
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
+/// Writes a project named `demo` at `root` whose native code is at its root.
+fn write_project(root: &Path) {
+    let platform = slug_desktop_loader::clutch::current_platform().expect("a desktop platform");
+    let file = match std::env::consts::OS {
+        "macos" => "libdemo.dylib",
+        "windows" => "demo.dll",
+        _ => "libdemo.so",
+    };
+    let manifest = format!(
+        "name = \"demo\"\nversion = \"0.1.0\"\n\n\
+         [native]\nprofile = \"core\"\nheaders = [\"native/source/demo.h\"]\n\
+         sources = [\"native/source/demo.c\"]\n\n\
+         [native.libraries]\n\"{platform}\" = \"native/{platform}/{file}\"\n\n\
+         [native.functions.\"demo.native\"]\n\
+         answerRaw = {{ symbol = \"demo_answer\", signature = \"() -> i64\" }}\n"
+    );
+    let program = "val {answer} = import(\"demo.native\")\nval main = fn() { println(answer()) }\n";
+    for (name, contents) in [
+        ("project.toml", manifest.as_str()),
+        ("src/main.slug", program),
+        ("tests/answer.slug", program),
+        (
+            "src/demo/native.slug",
+            "foreign answerRaw = fn():num\nexport val answer = fn():num { answerRaw() }\n",
+        ),
+        ("native/source/demo.h", HEADER),
+        (
+            "native/source/demo.c",
+            "#include \"demo.h\"\nint64_t demo_answer(void) { return 43; }\n",
+        ),
+    ] {
+        let file = root.join(name);
+        fs::create_dir_all(file.parent().unwrap()).expect("create project folder");
+        fs::write(file, contents).expect("write project file");
+    }
+}
+
 #[test]
-fn stage_takes_only_clutch_directories() {
+fn a_project_with_native_code_stages_runs_and_packs() {
+    // A checkout's folder need not be named as its project is.
+    let root = scratch("stage-project");
+    let project = root.join("some-checkout");
+    write_project(&project);
+
+    let unstaged = slug()
+        .current_dir(&project)
+        .arg(".")
+        .output()
+        .expect("run slug");
+    assert!(!unstaged.status.success());
+    let stderr = String::from_utf8_lossy(&unstaged.stderr);
+    assert!(stderr.contains("cannot access native library"), "{stderr}");
+
+    assert!(succeed(&project, &["stage", "."]).starts_with("staged "));
+    assert_eq!(succeed(&project, &["."]), "43\n");
+    assert_eq!(succeed(&project, &["tests/answer.slug"]), "43\n");
+    succeed(&project, &["compile", "src/main.slug", "answer.cslug"]);
+    assert_eq!(succeed(&project, &["answer.cslug"]), "43\n");
+    let archive = succeed(&project, &["pack", ".", "../work"]);
+    assert_eq!(succeed(&project, &[archive.trim()]), "43\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_project_s_native_table_needs_a_profile() {
+    let root = scratch("stage-project-profile");
+    write_project(&root.join("demo"));
+    let file = root.join("demo/project.toml");
+    let manifest = fs::read_to_string(&file).expect("read project.toml");
+    fs::write(&file, manifest.replace("profile = \"core\"\n", "")).expect("write project.toml");
+    let output = slug()
+        .current_dir(root.join("demo"))
+        .arg(".")
+        .output()
+        .expect("run slug");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("native: missing `profile`"), "{stderr}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn stage_takes_only_clutch_directories_and_projects() {
     let root = scratch("stage-usage");
     for arguments in [&["stage"][..], &["stage", "work"], &["stage", "no.clutch"]] {
         let output = slug()
