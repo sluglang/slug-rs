@@ -50,7 +50,9 @@ default-program = "ssg"
 ssg = "main"
 ```
 
-- `[modules]`, `[tests]`, and `[native]` are refused: a project's modules
+- *`[native]` is now accepted: see
+  [a project can hold native code](2026-12-26-project-native-code.md).*
+  `[modules]`, `[tests]`, and `[native]` are refused: a project's modules
   are the `.slug` files under `src/`, its tests are programs in `tests/`,
   and its native code is in project clutches under `clutch/`. Other keys
   are refused as a clutch manifest refuses them.

@@ -50,6 +50,8 @@ pub struct DesktopResolver {
     /// The project root, whose `assets/` the project's modules embed from;
     /// `None` outside a project.
     project_root: Option<PathBuf>,
+    /// The project's own native code, from `[native]` in its `project.toml`.
+    project_native: Option<Rc<clutch::ProjectNative>>,
     clutch_repository: ClutchRepository,
     /// What the installation's catalogue offers beyond the repository.
     catalogue: Option<Rc<catalogue::CatalogueUse>>,
@@ -183,6 +185,7 @@ impl DesktopResolver {
             project_modules: true,
             library_root,
             project_root: None,
+            project_native: None,
             clutch_repository,
             catalogue: None,
             declarable: None,
@@ -252,6 +255,20 @@ impl DesktopResolver {
     pub fn with_project_root(mut self, root: PathBuf) -> Self {
         self.project_root = Some(root);
         self
+    }
+
+    /// Reads the native code of the project this resolver is in, so that the
+    /// modules under `src/` that `[native]` binds can call it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when `project.toml` cannot be read or its `[native]`
+    /// is invalid.
+    pub fn with_project_native(mut self) -> Result<Self, String> {
+        if let Some(root) = &self.project_root {
+            self.project_native = clutch::ProjectNative::read(root)?.map(Rc::new);
+        }
+        Ok(self)
     }
 
     /// Stops imports searching the source root, for a clutch's program,
@@ -579,10 +596,10 @@ impl ModuleResolver for DesktopResolver {
             match read_contained_source(root, path) {
                 Ok(Some((path, text))) => {
                     return Ok(ModuleSource {
+                        activation: self.project_activation(request.name, &relative, &path),
                         key: ModuleKey::new(path.to_string_lossy()),
                         diagnostic_name: path.to_string_lossy().into_owned(),
                         text,
-                        activation: None,
                     });
                 }
                 Err(error) => {
@@ -621,13 +638,7 @@ impl ModuleResolver for DesktopResolver {
                 (None, None) => None,
                 (Some(_), Some(_)) => unreachable!("clutch manifest validation is inconsistent"),
             };
-            let lease = activation.as_ref().map(|plugin| {
-                let lease = ModuleActivationLease::new(plugin.activation_identity());
-                self.activation_sources
-                    .borrow_mut()
-                    .insert(lease.clone(), plugin.clone());
-                lease
-            });
+            let lease = activation.map(|plugin| self.lease(plugin));
             return Ok(ModuleSource {
                 key: ModuleKey::new(&module.location),
                 diagnostic_name: module.location,
@@ -670,6 +681,35 @@ impl ModuleResolver for DesktopResolver {
 }
 
 impl DesktopResolver {
+    /// Holds `plugin` for its activation, and names it.
+    fn lease(&self, plugin: ClutchPluginSource) -> ModuleActivationLease {
+        let lease = ModuleActivationLease::new(plugin.activation_identity());
+        self.activation_sources
+            .borrow_mut()
+            .insert(lease.clone(), plugin);
+        lease
+    }
+
+    /// The activation of the project's native code, for a module of its
+    /// `src/` that calls it.
+    fn project_activation(
+        &self,
+        name: &str,
+        relative: &Path,
+        path: &Path,
+    ) -> Option<ModuleActivationLease> {
+        let (root, native, module_names) = self
+            .project_native
+            .as_ref()?
+            .plugin_for(name, relative, path)?;
+        Some(self.lease(ClutchPluginSource::Native {
+            root,
+            library: native.library,
+            manifest: native.manifest,
+            module_names,
+        }))
+    }
+
     /// A clutch's `main` is its own: the entry program, or a module of the
     /// same clutch, may import it, and nothing else.
     fn check_dependency_scope(

@@ -65,7 +65,7 @@ impl Command {
             Self::Pack => {
                 &["[--diagnostic-format=json] pack app.clutch|project [output-directory]"]
             }
-            Self::Stage => &["[--diagnostic-format=json] stage app.clutch..."],
+            Self::Stage => &["[--diagnostic-format=json] stage directory..."],
             Self::Init => &["init [directory] | --sync"],
             Self::Add => &[
                 "add name|archive [label]",

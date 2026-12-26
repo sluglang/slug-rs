@@ -680,7 +680,13 @@ pub fn build_default_host_vm(
         resolver = resolver.with_dependency_scopes(scopes);
     }
     if let Some(project) = layout.project() {
-        resolver = resolver.with_project_root(project.to_path_buf());
+        resolver = resolver
+            .with_project_root(project.to_path_buf())
+            .with_project_native()
+            .map_err(|message| ClutchRepositoryError::Manifest {
+                path: project.join(PROJECT_FILE),
+                message,
+            })?;
         // Only a hint: a broken directory there is not this run's concern.
         let folders = [Some(project), slug_home]
             .into_iter()

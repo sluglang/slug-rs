@@ -22,7 +22,7 @@ pub fn c_compiler() -> String {
     env::var("CC").unwrap_or_else(|_| if cfg!(windows) { "clang" } else { "cc" }.into())
 }
 
-/// Stages the clutch directory at `clutch_root` for `platform`, which is the
+/// Stages the clutch directory or project at `clutch_root` for `platform`, which is the
 /// host's: runs its `native/stage-prerequisites.sh`, if it has one, and builds
 /// the dynamic library its manifest names. Returns the library's path.
 ///
@@ -38,7 +38,14 @@ pub fn stage(clutch_root: &Path, platform: &str) -> Result<PathBuf, ManifestErro
     let root = std::path::absolute(clutch_root).map_err(|error| {
         ManifestError::new("clutch", format!("{}: {error}", clutch_root.display()))
     })?;
+    // A project's `[native]` table is in its `project.toml`.
+    let project = root.join("project.toml");
     let file = root.join("clutch.toml");
+    let file = if !file.is_file() && project.is_file() {
+        project
+    } else {
+        file
+    };
     let source = fs::read_to_string(&file).map_err(|error| {
         ManifestError::new(
             "manifest",

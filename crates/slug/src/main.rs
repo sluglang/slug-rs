@@ -688,8 +688,8 @@ fn compile_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> 
     compile(&source_path, &output_path, json)
 }
 
-/// `slug stage app.clutch...`: builds each named clutch directory's native
-/// library for this platform.
+/// `slug stage directory...`: builds the native library of each named clutch
+/// directory or project for this platform.
 fn stage_command(directories: &[String], json: bool) -> ExitCode {
     let fail = |kind, message: String| {
         eprint_startup_error(kind, "stage", message, json);
@@ -698,7 +698,7 @@ fn stage_command(directories: &[String], json: bool) -> ExitCode {
     if directories.is_empty() {
         return fail(
             "usage",
-            "stage requires one or more clutch directories".into(),
+            "stage requires one or more clutch directories or projects".into(),
         );
     }
     let platform = match slug_desktop_loader::clutch::current_platform() {
@@ -707,8 +707,13 @@ fn stage_command(directories: &[String], json: bool) -> ExitCode {
     };
     for directory in directories {
         let path = Path::new(directory);
-        if !directory.trim_end_matches(['/', '\\']).ends_with(".clutch") || !path.is_dir() {
-            return fail("usage", format!("{directory} is not a clutch directory"));
+        let clutch = directory.trim_end_matches(['/', '\\']).ends_with(".clutch")
+            || path.join(slug_desktop_loader::PROJECT_FILE).is_file();
+        if !clutch || !path.is_dir() {
+            return fail(
+                "usage",
+                format!("{directory} is not a clutch directory or a project"),
+            );
         }
         match slug_native_manifest::stage(path, platform) {
             Ok(library) => println!("staged {}", library.display()),

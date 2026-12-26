@@ -151,13 +151,15 @@ vendored static library. `slug.arcade` uses it for its vendored raylib:
 
 ```text
 slug stage path/to/app.clutch...
+slug stage path/to/project
 ```
 
-builds each named clutch directory's native library for this platform, at the
-path `[native.libraries]` gives it:
+builds the native library of each named clutch directory or
+[project](#native-code-in-a-project) for this platform, at the path
+`[native.libraries]` gives it:
 
 1. `native/stage-prerequisites.sh`, when there is one, runs with `sh` from the
-   clutch root, the platform as its argument. It is for what has to be built
+   clutch or project root, the platform as its argument. It is for what has to be built
    first and is not a Rust crate, such as a vendored C library.
 2. The crate `[native.rust]` names is built, which needs `cargo`.
 3. The shim and the clutch's C sources are compiled and linked with `$CC`, or
@@ -168,6 +170,30 @@ nothing that fetches, loads, or packs a clutch stages it. An archive holds the
 libraries its clutch directory had when [packed](#packing-a-clutch), one for
 each platform its manifest lists, so build the others on those platforms and
 gather them before packing.
+
+### Native code in a project
+
+A project takes `[native]` in `project.toml`, with the keys a clutch's has,
+and keeps what it names at its root, by convention under `native/`. It has one
+such table, so one library:
+
+```text
+project/
+  project.toml      [native], [native.libraries], [native.functions."demo.native"]
+  native/           sources, headers, and a folder per platform for the library
+  src/demo/native.slug
+```
+
+`[native.functions]` names modules under `src/`. Such a module calls the
+library wherever the project's programs import it from, `tests/` included. As
+with a clutch, it must be imported by its own name, not by a shorter name
+relative to the importing file, and the entry module cannot declare `foreign`
+functions. `slug stage path/to/project` builds the library, and
+[packing the project](#packing-a-project) puts it in the archive with its
+headers and sources, so a dependent sees an ordinary native clutch.
+
+A clutch under `clutch/` is still the place for native code that needs its own
+name, version, or dependencies, and for a second library.
 
 ### Rust code in a clutch
 
@@ -429,7 +455,9 @@ The archive's `clutch.toml` is the project's `project.toml` with
 `[modules]` added: every `.slug` file under `src/` is a module, named as an
 import names it (`src/ssg/cli.slug` is `ssg.cli`), and other files there
 are left out. A project's tests are programs that may import by relative
-name, so `tests/` is not packed. Neither is `clutch/`: an archive holds the
+name, so `tests/` is not packed. A [native project](#native-code-in-a-project)'s
+headers, sources, and libraries are, and every library it lists must be built.
+`clutch/` is not packed: an archive holds the
 project alone, and takes its dependencies from their pins. The project's
 `slug.toml` and `assets/` go in as a clutch's do, and its `docs/clutch/` goes
 in as the archive's `docs/`; the rest of its `docs/` stays out. When
