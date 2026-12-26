@@ -8,6 +8,8 @@
   sources under `native/`, `slug stage` takes a project directory, and `slug
   pack` puts the library in the project's archive. A clutch under `clutch/` is
   no longer needed for it.
+- `slug-lang/upgrading.md` tells a coding agent how to move a project to a
+  newer Slug, clutch pins included.
 
 ## 0.11.3 (2026-12-26)
 
