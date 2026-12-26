@@ -25,6 +25,9 @@ With `--platforms`, every one of those a clutch lists must be staged, and the
 others are left out. Without it, whatever is staged is packed, which is for
 trying this locally. Packing runs offline, so an import of a clutch not
 declared here fails it.
+
+The catalogue also lists the clutches in `EXTERNAL`, released elsewhere. Each
+is downloaded to read its modules, so this needs the network.
 """
 
 import argparse
@@ -34,9 +37,19 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
+
+# Clutches released elsewhere that the catalogue lists: address and hash. `slug
+# docs` runs `ssg`. The hash is in that release's `SHA256SUMS`.
+EXTERNAL = {
+    "ssg": (
+        "https://github.com/sluglang/ssg/releases/download/v0.5.2/ssg-0.5.2.clutch",
+        "bb4be22e320235763c5723eaef175cb85ca07dcb2e689a22f18c3a3555db6065",
+    ),
+}
 
 # The clutches published, each after those it imports. `slug-embedded` is for
 # firmware builds, and its `slug.time` would collide with `slug-core`'s;
@@ -183,6 +196,22 @@ def released_catalogue(url, work):
     return entries
 
 
+def external_entry(name, url, digest, work):
+    """The catalogue entry of a clutch released elsewhere: its address, hash and
+    the modules its archive provides."""
+    archive = os.path.join(work, f"{name}.clutch")
+    download(url, archive)
+    if sha256(archive) != digest:
+        sys.exit(f"{url} does not have the hash EXTERNAL gives")
+    with zipfile.ZipFile(archive) as packed:
+        manifest = packed.read("clutch.toml").decode("utf-8")
+    if not re.search(rf'^name = "{re.escape(name)}"$', manifest, re.MULTILINE):
+        sys.exit(f"{url} is not the clutch `{name}`")
+    modules = re.findall(r'^\[modules\."?([^\]"]+)"?\]$', manifest, re.MULTILINE)
+    # `main` is a clutch's own, not one an import can name.
+    return url, digest, sorted(module for module in modules if module != "main")
+
+
 def run(slug, env, *arguments):
     result = subprocess.run([slug, *arguments], env=env, capture_output=True, text=True)
     if result.returncode != 0:
@@ -303,6 +332,10 @@ def main():
             if module in providers:
                 sys.exit(f"`{module}` is provided by both {providers[module]} and {name}")
             providers[module] = name
+
+    for name, (url, digest) in EXTERNAL.items():
+        # Read in `work`, so that the release does not publish it again.
+        published[name] = external_entry(name, url, digest, work)
 
     catalogue = os.path.join(out, "catalogue.toml")
     with open(catalogue, "w", encoding="utf-8", newline="\n") as file:

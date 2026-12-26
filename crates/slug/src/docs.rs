@@ -9,20 +9,21 @@ use std::{
 };
 
 use slug_desktop_loader::{
-    Declared, clutch::documentation_folder, read_project_dependencies, resolve::resolve,
+    Declared, catalogue::Catalogue, clutch::documentation_folder, read_project_dependencies,
+    resolve::resolve,
 };
 use toml_edit::{Array, DocumentMut, InlineTable, value};
 
 use crate::{
     deps,
     documentation::{self, DOCUMENTATION},
-    host::ProgramLayout,
+    host::{self, ProgramLayout},
 };
 
-/// The SSG release that builds the site. Its hash is what is run.
-pub const SSG_URL: &str =
-    "https://github.com/sluglang/ssg/releases/download/v0.5.1/ssg-0.5.1.clutch";
-pub const SSG_SHA256: &str = "0ffcb45c55b4ca7b2c51391c9da82160ff0caa775ba3e75cf9a67e3e3fbfddff";
+/// The catalogue's entry for SSG, which builds and serves the site.
+const GENERATOR: &str = "ssg";
+/// Names another SSG, for trying one before the catalogue pins it.
+const GENERATOR_OVERRIDE: &str = "SLUG_SSG";
 
 /// The folder of a project's own documentation.
 const WEBSITE: &str = "website";
@@ -34,10 +35,21 @@ const PREFIX: &str = "slug-docs";
 
 /// What to run SSG with.
 pub struct Site {
+    /// Which SSG to run.
+    pub generator: Generator,
     /// SSG's arguments.
     pub arguments: Vec<String>,
     /// What to tell the user, on standard error: `mcp` owns standard output.
     pub notes: Vec<String>,
+}
+
+/// The SSG to run.
+#[derive(Debug, Eq, PartialEq)]
+pub enum Generator {
+    /// What `$SLUG_SSG` names.
+    Named(String),
+    /// The catalogue's: an address with the hash that is run.
+    Pinned(String),
 }
 
 /// What `slug docs` was asked to do.
@@ -64,6 +76,25 @@ pub fn parse(arguments: &[String]) -> Result<Mode, String> {
     }
 }
 
+fn generator(named: Option<String>, home: Option<&Path>) -> Result<Generator, String> {
+    if let Some(named) = named.filter(|named| !named.is_empty()) {
+        return Ok(Generator::Named(named));
+    }
+    let instead = format!("set {GENERATOR_OVERRIDE} to an SSG archive, or use a Slug release");
+    let catalogue = match home {
+        Some(home) => Catalogue::read(home)?,
+        None => None,
+    }
+    .ok_or_else(|| format!("there is no catalogue to name the site generator; {instead}"))?;
+    let entry = catalogue.entry(GENERATOR).ok_or_else(|| {
+        format!("this installation's catalogue has no `{GENERATOR}` entry; {instead}")
+    })?;
+    Ok(Generator::Pinned(format!(
+        "{}#sha256={}",
+        entry.dependency.url, entry.dependency.sha256
+    )))
+}
+
 /// The project the working directory is in, or else the one an agent says it
 /// is working in, as it may start a server from elsewhere.
 fn project_root() -> Result<PathBuf, String> {
@@ -82,7 +113,8 @@ fn project_root() -> Result<PathBuf, String> {
 ///
 /// # Errors
 ///
-/// Returns a message outside a project, or when a file cannot be written.
+/// Returns a message outside a project, when nothing names a site generator, or
+/// when a file cannot be written.
 pub fn prepare(mode: Mode) -> Result<Site, String> {
     if cfg!(windows) {
         return Err(
@@ -90,7 +122,13 @@ pub fn prepare(mode: Mode) -> Result<Site, String> {
                 .to_owned(),
         );
     }
-    write_site(&project_root()?, mode)
+    let root = project_root()?;
+    // Before anything is written.
+    let generator = generator(
+        env::var(GENERATOR_OVERRIDE).ok(),
+        host::slug_home().as_deref(),
+    )?;
+    write_site(&root, mode, generator)
 }
 
 struct Mount {
@@ -116,7 +154,7 @@ fn listing(mounts: &[Mount]) -> String {
     document.to_string()
 }
 
-fn write_site(root: &Path, mode: Mode) -> Result<Site, String> {
+fn write_site(root: &Path, mode: Mode, generator: Generator) -> Result<Site, String> {
     let failed = |path: &Path, error: io::Error| format!("cannot use {}: {error}", path.display());
     // SSG refuses a path through a link.
     let root = fs::canonicalize(root).map_err(|error| failed(root, error))?;
@@ -190,7 +228,11 @@ fn write_site(root: &Path, mode: Mode) -> Result<Site, String> {
             arguments.extend(["--port".to_owned(), port.to_string()]);
         }
     }
-    Ok(Site { arguments, notes })
+    Ok(Site {
+        generator,
+        arguments,
+        notes,
+    })
 }
 
 /// The documentation folder of the local dependency `label`, if it is a
@@ -252,4 +294,37 @@ fn write_if_changed(path: &Path, contents: &str) -> Result<(), String> {
     let staged = path.with_extension(format!("new.{}", std::process::id()));
     fs::write(&staged, contents).map_err(failed)?;
     fs::rename(&staged, path).map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_catalogue_names_the_generator_unless_another_is_given() {
+        let home = env::temp_dir().join(format!("slug-docs-generator-{}", std::process::id()));
+        fs::create_dir_all(&home).expect("create home");
+        let sha256 = "a".repeat(64);
+        fs::write(
+            home.join("catalogue.toml"),
+            format!(
+                "[dependencies.ssg]\nurl = \"https://example.test/ssg.clutch\"\n\
+                 sha256 = \"{sha256}\"\nmodules = []\n"
+            ),
+        )
+        .expect("write catalogue");
+
+        assert_eq!(
+            generator(None, Some(&home)),
+            Ok(Generator::Pinned(format!(
+                "https://example.test/ssg.clutch#sha256={sha256}"
+            ))),
+        );
+        let named = Some("mine.clutch".to_owned());
+        assert_eq!(
+            generator(named, None),
+            Ok(Generator::Named("mine.clutch".to_owned())),
+        );
+        fs::remove_dir_all(home).expect("remove home");
+    }
 }

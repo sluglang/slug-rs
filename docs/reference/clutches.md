@@ -508,7 +508,8 @@ files already there, and adds no sources to a project that has `src/`.
 ## The catalogue
 
 A release ships `catalogue.toml`, which pins the clutches recommended for it
-and lists the modules of each.
+and lists the modules of each. One it lists is released elsewhere: `ssg`, the
+site generator [`slug docs`](cli.md#documentation) runs.
 
 ```sh
 slug add slug-net-http     # pin it in project.toml
