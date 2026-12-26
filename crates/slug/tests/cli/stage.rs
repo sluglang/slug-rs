@@ -8,6 +8,23 @@ use std::path::Path;
 
 const HEADER: &str = "#include <stdint.h>\nint64_t demo_answer(void);\n";
 
+/// A crate whose `demo_answer` returns 42.
+const RUST_CRATE: &[(&str, &str)] = &[
+    (
+        "native/rs/Cargo.toml",
+        "[workspace]\n\n[package]\nname = \"demo-rs\"\nversion = \"0.1.0\"\n\
+         edition = \"2024\"\n\n[lib]\ncrate-type = [\"staticlib\"]\n",
+    ),
+    (
+        "native/rs/Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"demo-rs\"\nversion = \"0.1.0\"\n",
+    ),
+    (
+        "native/rs/src/lib.rs",
+        "#[unsafe(no_mangle)]\npub extern \"C\" fn demo_answer() -> i64 {\n    42\n}\n",
+    ),
+];
+
 /// Writes a clutch at `root` whose program prints what `demo_answer` returns,
 /// with `native` as the rest of its `[native]` table.
 fn write_clutch(root: &Path, native: &str, files: &[(&str, &str)]) {
@@ -84,21 +101,7 @@ fn stages_a_clutch_with_a_rust_crate_and_packs_it() {
     write_clutch(
         &root.join("demo.clutch"),
         "\n[native.rust]\ncrate = \"native/rs\"\n",
-        &[
-            (
-                "native/rs/Cargo.toml",
-                "[workspace]\n\n[package]\nname = \"demo-rs\"\nversion = \"0.1.0\"\n\
-                 edition = \"2024\"\n\n[lib]\ncrate-type = [\"staticlib\"]\n",
-            ),
-            (
-                "native/rs/Cargo.lock",
-                "version = 4\n\n[[package]]\nname = \"demo-rs\"\nversion = \"0.1.0\"\n",
-            ),
-            (
-                "native/rs/src/lib.rs",
-                "#[unsafe(no_mangle)]\npub extern \"C\" fn demo_answer() -> i64 {\n    42\n}\n",
-            ),
-        ],
+        RUST_CRATE,
     );
     succeed(&root, &["stage", "demo.clutch"]);
     assert_eq!(succeed(&root, &["demo.clutch"]), "42\n");
@@ -167,6 +170,28 @@ fn a_project_with_native_code_stages_runs_and_packs() {
     assert_eq!(succeed(&project, &["answer.cslug"]), "43\n");
     let archive = succeed(&project, &["pack", ".", "../work"]);
     assert_eq!(succeed(&project, &[archive.trim()]), "43\n");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_project_with_a_rust_crate_stages_runs_and_packs() {
+    let root = scratch("stage-project-rust");
+    let project = root.join("demo");
+    write_project(&project);
+    let file = project.join("project.toml");
+    let manifest = fs::read_to_string(&file).expect("read project.toml");
+    let manifest = manifest.replace("sources = [\"native/source/demo.c\"]\n", "")
+        + "\n[native.rust]\ncrate = \"native/rs\"\n";
+    fs::write(&file, manifest).expect("write project.toml");
+    for (name, contents) in RUST_CRATE {
+        let file = project.join(name);
+        fs::create_dir_all(file.parent().unwrap()).expect("create crate folder");
+        fs::write(file, contents).expect("write crate file");
+    }
+    succeed(&project, &["stage", "."]);
+    assert_eq!(succeed(&project, &["."]), "42\n");
+    let archive = succeed(&project, &["pack", ".", "../work"]);
+    assert_eq!(succeed(&project, &[archive.trim()]), "42\n");
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 

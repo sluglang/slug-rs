@@ -688,8 +688,8 @@ fn compile_command(remaining: &mut impl Iterator<Item = String>, json: bool) -> 
     compile(&source_path, &output_path, json)
 }
 
-/// `slug stage app.clutch...`: builds each named clutch directory's native
-/// library for this platform.
+/// `slug stage directory...`: builds the native library of each named clutch
+/// directory or project for this platform.
 fn stage_command(directories: &[String], json: bool) -> ExitCode {
     let fail = |kind, message: String| {
         eprint_startup_error(kind, "stage", message, json);
