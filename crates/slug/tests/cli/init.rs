@@ -82,6 +82,10 @@ fn a_new_project_pins_core_and_runs_offline() {
     assert!(manifest.contains("[dependencies.slug-core]"), "{manifest}");
     assert!(manifest.contains(&hash), "{manifest}");
     assert_eq!(read(&project.join("AGENTS.md")), "# Instructions\n");
+    #[cfg(not(windows))]
+    assert!(read(&project.join(".mcp.json")).contains("\"args\": [\"docs\", \"mcp\"]"));
+    #[cfg(not(windows))]
+    assert!(read(&project.join(".codex/config.toml")).contains("[mcp_servers.slug-docs]"));
     assert_eq!(
         read(&project.join("slug-lang/examples/README.md")),
         "examples\n"

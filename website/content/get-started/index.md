@@ -70,6 +70,11 @@ slug tests/all.slug
 `init` writes a program, a test, and the language documentation for coding
 agents. The first run may download the clutches the project pins.
 
+`slug docs` serves the project's `website/` with Slug's documentation and each
+dependency's. A coding agent can search the same pages: `init` writes a
+`.mcp.json` for it, and a `.codex/config.toml` for Codex. See
+[documentation](../docs/reference/cli.md#documentation).
+
 ## Write a program
 
 Save this as `hello.slug` and run `slug hello.slug`:

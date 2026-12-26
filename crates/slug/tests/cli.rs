@@ -47,6 +47,9 @@ mod concurrency;
 mod dependency_pins;
 #[path = "cli/diagnostics.rs"]
 mod diagnostics;
+#[cfg(not(windows))]
+#[path = "cli/docs.rs"]
+mod docs;
 #[path = "cli/enums.rs"]
 mod enums;
 #[path = "cli/filesystem.rs"]

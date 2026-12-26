@@ -138,6 +138,7 @@ fn arguments(command: Command, current: &str, before: &[&str]) -> Vec<String> {
         }
         (Command::Remove, []) => dependency_labels(),
         (Command::Deps, []) => words(&["tree", "fetch"]),
+        (Command::Docs, []) => words(&["mcp", "--port"]),
         (Command::Deps, ["fetch"]) => words(&["--all-platforms"]),
         (Command::Repo, []) => words(&["install", "list", "find", "purge"]),
         (Command::Repo, ["install"]) => words(&["\tfiles .clutch"]),
