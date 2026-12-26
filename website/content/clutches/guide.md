@@ -84,7 +84,6 @@ sources = ["native/words.c"]
 
 [native.libraries]
 "macos-aarch64" = "native/macos-aarch64/libwords.dylib"
-"macos-x86_64" = "native/macos-x86_64/libwords.dylib"
 "linux-aarch64" = "native/linux-aarch64/libwords.so"
 "linux-x86_64" = "native/linux-x86_64/libwords.so"
 
@@ -92,7 +91,9 @@ sources = ["native/words.c"]
 countRaw = { symbol = "words_count", signature = "(cstr text) -> i64" }
 ```
 
-List only the platforms you are able to build. `[native.functions.words]` ties
+List only the platforms you are able to build. Slug releases run on
+`macos-aarch64`, `linux-x86_64`, `linux-aarch64` and `windows-x86_64`.
+`[native.functions.words]` ties
 each `foreign` declaration in the module `words` to a plain C function.
 `native/words.h`:
 
@@ -239,7 +240,7 @@ mkdir -p dist
 slug pack . dist    # dist/words-0.1.0.clutch
 ```
 
-The archive holds `project.toml` as its manifest, the modules in `src/`,
+The archive holds a `clutch.toml` made from `project.toml`, the modules in `src/`,
 `assets/`, `docs/clutch/`, and the native headers, C sources and libraries.
 It leaves out `tests/` and a Rust crate's sources.
 
@@ -286,6 +287,55 @@ changed file fails for all of them. Release a new version instead, and say in
 your changelog what breaks. Native code runs with the user's full authority,
 which `slug add` tells them.
 
+## Publish large libraries separately
+
+An archive that embeds every library makes each user download all of them. The
+entry for a platform can instead name a clutch that holds that one library, as a
+`mysql` clutch might link one for each platform it supports. A user's Slug
+downloads only the one for their machine:
+
+```toml
+[native.libraries.macos-aarch64]
+url = "https://github.com/you/words/releases/download/v0.1.0/words-native-0.1.0-macos-aarch64.clutch"
+sha256 = "<hash of that file>"
+
+[native.libraries.linux-x86_64]
+url = "https://github.com/you/words/releases/download/v0.1.0/words-native-0.1.0-linux-x86_64.clutch"
+sha256 = "<hash of that file>"
+```
+
+The entries go under `[native.libraries]` in the same manifest, and you can mix
+them with embedded paths. Each linked clutch is a directory holding a manifest
+and one library, and nothing else:
+
+```text
+words-native.clutch/
+  clutch.toml
+  native/macos-aarch64/libwords.dylib
+```
+
+```toml
+name = "words-native"
+version = "0.1.0"
+
+[native.libraries]
+"macos-aarch64" = "native/macos-aarch64/libwords.dylib"
+```
+
+To release:
+
+1. Keep paths in `[native.libraries]` while you develop, since `slug stage`
+   builds to them, and stage on each platform.
+2. For each platform, copy its library into the directory above and run `slug
+   pack words-native.clutch dist`. That writes
+   `words-native-0.1.0-<platform>.clutch`.
+3. Upload those archives.
+4. Replace each path in `project.toml` with the archive's address and hash, then
+   pack and upload the parent.
+
+Users add only the parent. `slug deps fetch --all-platforms` fetches every
+linked library, for a machine that prepares offline bundles for others.
+
 ## Build for every platform
 
 A library is built on the platform it is for. This workflow stages and tests on
@@ -310,7 +360,6 @@ jobs:
           - { os: ubuntu-22.04, platform: linux-x86_64 }
           - { os: ubuntu-22.04-arm, platform: linux-aarch64 }
           - { os: macos-latest, platform: macos-aarch64 }
-          - { os: macos-15-intel, platform: macos-x86_64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -364,5 +413,7 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag dist/*
 ```
 
-A clutch without native code needs only the `release` job, without the
-artifact steps.
+The workflow embeds the libraries, and does not build for Windows.
+
+A clutch without native code needs only the `release` job. Remove its `needs`
+line, the download step, and the two lines of `Pack` that handle the archives.
