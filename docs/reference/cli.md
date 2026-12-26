@@ -20,7 +20,7 @@ checkout has no catalogue, so `init` says `slug-core` is not pinned.
 | Command | Effect |
 |---|---|
 | `slug init [directory]` | Make `directory`, or the current one, a project. Files already there are kept. |
-| `slug init --sync` | Replace the project's `slug-lang/` with the installation's, and rewrite its `.slug/docs/`. |
+| `slug init --sync` | Replace the project's `slug-lang/` with the installation's, rewrite its `.slug/docs/`, and write `.mcp.json` and `.codex/config.toml` where they are missing. |
 
 ### A project's documentation
 

@@ -129,6 +129,24 @@ fn init_keeps_what_is_there_and_sync_replaces_only_the_language_docs() {
     assert!(!project.join("src/main.slug").exists());
     assert!(!project.join("tests").exists());
 
+    // Sync writes the agent configuration that is missing and no other.
+    if !cfg!(windows) {
+        fs::remove_file(project.join(".mcp.json")).expect("remove configuration");
+        fs::write(project.join(".codex/config.toml"), "model = \"mine\"\n").expect("write own");
+        let (ok, stdout, stderr) = run(command(&root, &project).args(["init", "--sync"]));
+        assert!(ok, "{stderr}");
+        assert!(stdout.contains("created: .mcp.json"), "{stdout}");
+        assert!(stdout.contains(".codex/config.toml is kept"), "{stdout}");
+        assert!(read(&project.join(".mcp.json")).contains("slug-docs"));
+        assert_eq!(
+            read(&project.join(".codex/config.toml")),
+            "model = \"mine\"\n"
+        );
+        let (ok, stdout, stderr) = run(command(&root, &project).args(["init", "--sync"]));
+        assert!(ok, "{stderr}");
+        assert!(!stdout.contains(".mcp.json"), "{stdout}");
+    }
+
     fs::write(project.join("slug-lang/stale.md"), "old\n").expect("write stale file");
     fs::write(root.join("home/agent-docs/slug-lang/VERSION"), "2\n").expect("update docs");
     let (ok, _, stderr) = run(command(&root, &project.join("src")).args(["init", "--sync"]));
