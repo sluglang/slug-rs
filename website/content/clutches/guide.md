@@ -13,8 +13,7 @@ the file where people can fetch it.
 This guide builds a small clutch, `words`, that counts the words in a string.
 The [clutch reference](../docs/reference/clutches.md) has the full rules.
 
-> Native code at a project's root, as shown here, needs a Slug release later
-> than 0.11.3. Clutches without native code work with 0.11.3.
+> Native code at a project's root, as shown here, needs Slug 0.11.4 or later.
 
 ## Start a project
 
@@ -340,7 +339,7 @@ linked library, for a machine that prepares offline bundles for others.
 
 A library is built on the platform it is for. This workflow stages and tests on
 each, then packs them into one archive and drafts a release. Save it as
-`.github/workflows/release.yml`, set `SLUG_VERSION`, and push a tag:
+`.github/workflows/release.yml` and push a tag:
 
 ```yaml
 name: release
@@ -349,7 +348,7 @@ on:
     tags: ["v*"]
 
 env:
-  SLUG_VERSION: "X.Y.Z" # a Slug release later than 0.11.3
+  SLUG_VERSION: "0.11.4"
   MACOSX_DEPLOYMENT_TARGET: "12.0"
 
 jobs:
