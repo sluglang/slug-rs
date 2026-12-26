@@ -27,6 +27,9 @@ fn fixture_path(kind: &str) -> std::path::PathBuf {
 
 // Feature-oriented CLI test modules. Keep shared process and fixture helpers
 // here so each module can focus on one observable source-language boundary.
+#[cfg(feature = "concurrency")]
+#[path = "cli/agent_docs.rs"]
+mod agent_docs;
 #[path = "cli/basics.rs"]
 mod basics;
 #[cfg(feature = "concurrency")]

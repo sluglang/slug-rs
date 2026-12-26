@@ -10,6 +10,8 @@
   no longer needed for it.
 - `slug-lang/upgrading.md` tells a coding agent how to move a project to a
   newer Slug, clutch pins included.
+- `slug-lang/language.md` no longer teaches `struct`, removed in 0.11.0; run
+  `slug init --sync` to get the corrected page.
 
 ## 0.11.3 (2026-12-26)
 
