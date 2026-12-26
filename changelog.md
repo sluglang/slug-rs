@@ -5,7 +5,7 @@
 - `slug docs` serves a project's `website/`, Slug's documentation and each
   dependency's as one site, and `slug docs mcp` offers the same to a coding
   agent over MCP. `slug init` writes `.mcp.json` and `.codex/config.toml` for it. The site is built by
-  SSG 0.5.1, which the release's catalogue pins as `ssg`, fetched on first use.
+  SSG 0.5.2, which the release's catalogue pins as `ssg`, fetched on first use.
   Not on Windows yet.
 - A warning from a fork inside a cancelled fork, or from a fork cancelled while
   running, that a deferred block failed, is no longer lost.

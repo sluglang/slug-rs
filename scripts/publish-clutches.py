@@ -46,8 +46,8 @@ DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 # docs` runs `ssg`. The hash is in that release's `SHA256SUMS`.
 EXTERNAL = {
     "ssg": (
-        "https://github.com/sluglang/ssg/releases/download/v0.5.1/ssg-0.5.1.clutch",
-        "0ffcb45c55b4ca7b2c51391c9da82160ff0caa775ba3e75cf9a67e3e3fbfddff",
+        "https://github.com/sluglang/ssg/releases/download/v0.5.2/ssg-0.5.2.clutch",
+        "bb4be22e320235763c5723eaef175cb85ca07dcb2e689a22f18c3a3555db6065",
     ),
 }
 
