@@ -8,6 +8,8 @@ description = "Slug's standard libraries."
 A clutch's documentation is packed with it, so these pages describe the
 versions in this release. A project pins one with `slug add <name>`.
 
+To make your own, read [writing and publishing clutches](guide.md).
+
 - [slug-arcade](slug-arcade/README.md): A 1-bit arcade display, keyboard input, sound, and a 60 Hz frame clock, on macOS and Linux.
 - [slug-core](slug-core/README.md): Collections, strings, bytes, numbers, JSON and TOML, test assertions, clocks, seeded random numbers, standard input, and stop signals.
 - [slug-crypto](slug-crypto/README.md): SHA-256 content hashes and BIP-340 signature verification.
