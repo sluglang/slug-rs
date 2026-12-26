@@ -184,9 +184,11 @@ slug docs mcp          # for a coding agent, over MCP
   is an error, as when building it.
 - Nothing is written outside `.slug/`.
 
-The site is built by [SSG](https://github.com/sluglang/ssg), which `slug`
-fetches and checks against a hash the first time, along with what SSG depends
-on. It does not run on Windows yet.
+The site is built by [SSG](https://github.com/sluglang/ssg): the `ssg` entry of
+the release's [catalogue](clutches.md#the-catalogue), which `slug` fetches and
+checks against its hash the first time, along with what SSG depends on. A build
+in a checkout has no catalogue, so set `SLUG_SSG` to an SSG archive. It does
+not run on Windows yet.
 
 `init` writes two files that start `slug docs mcp`: `.mcp.json`, read by Claude
 Code and Copilot in VS Code among others, and `.codex/config.toml`, read by
@@ -272,6 +274,7 @@ using the `slug` beside it, or the one `SLUG_SERVER` names.
 
 | Variable | Effect |
 |---|---|
+| `SLUG_SSG` | The site generator `slug docs` runs, in place of the catalogue's. |
 | `SLUG_HOME` | The installation: library, catalogue, and a checkout's clutches. Defaults to the directory above an installed `slug`'s `bin/`. |
 | `SLUG_ROOT` | Where the store and caches are. Defaults to `~/.slug`. |
 | `SLUG_OFFLINE` | Set to any non-empty value to fetch nothing. |

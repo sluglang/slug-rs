@@ -109,3 +109,31 @@ fn docs_needs_a_project() {
     assert!(stderr.contains("usage: slug docs"), "{stderr}");
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+#[test]
+fn a_generator_nothing_names_is_an_error_before_anything_is_written() {
+    let root = project("docs-generator");
+    let app = root.join("app");
+    let home = root.join("home");
+    let run = || {
+        let output = slug()
+            .current_dir(&app)
+            .env("SLUG_HOME", &home)
+            .env_remove("SLUG_SSG")
+            .args(["docs", "mcp"])
+            .output()
+            .expect("run slug");
+        assert!(!output.status.success());
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    let stderr = run();
+    assert!(stderr.contains("no catalogue"), "{stderr}");
+    assert!(stderr.contains("SLUG_SSG"), "{stderr}");
+
+    write(&home.join("catalogue.toml"), "");
+    let stderr = run();
+    assert!(stderr.contains("no `ssg` entry"), "{stderr}");
+    assert!(!app.join(".slug/docs-site").exists());
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}

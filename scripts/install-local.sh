@@ -3,8 +3,9 @@
 # for local testing:
 #   SLUG_HOME=DIR sh scripts/install-local.sh
 # The clutches are packed from this checkout into $SLUG_HOME/clutch/, and the
-# catalogue pins them there, so nothing is fetched from a release. A project
-# that pins one of these names a path on this machine.
+# catalogue pins them there. A project that pins one of these names a path on
+# this machine. The catalogue's clutches released elsewhere, as SSG is, keep
+# their published addresses, and packing downloads them.
 # It replaces bin/, lib/, agent-docs/, docs/, catalogue.toml, LICENSE.md, README.md
 # and the slug-* entries of clutch/; anything else in $SLUG_HOME is kept.
 set -eu

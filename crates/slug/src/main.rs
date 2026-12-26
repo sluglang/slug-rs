@@ -646,15 +646,13 @@ fn docs_command(arguments: &[String], json: bool, allow_unexported: bool) -> Exi
     for note in site.notes {
         eprintln!("slug: {note}");
     }
-    // Another SSG, for trying one before pinning it.
-    match env::var("SLUG_SSG") {
-        Ok(ssg) if !ssg.is_empty() => run_entry(&ssg, &site.arguments, json, allow_unexported),
-        _ => run_remote(
-            &format!("{}#sha256={}", slug::docs::SSG_URL, slug::docs::SSG_SHA256),
-            &site.arguments,
-            json,
-            allow_unexported,
-        ),
+    match site.generator {
+        slug::docs::Generator::Named(ssg) => {
+            run_entry(&ssg, &site.arguments, json, allow_unexported)
+        }
+        slug::docs::Generator::Pinned(address) => {
+            run_remote(&address, &site.arguments, json, allow_unexported)
+        }
     }
 }
 
