@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.3 (2026-12-26)
+
 - `slug docs` serves a project's `website/`, Slug's documentation and each
   dependency's as one site, and `slug docs mcp` offers the same to a coding
   agent over MCP. `slug init` writes `.mcp.json` and `.codex/config.toml` for it, and
