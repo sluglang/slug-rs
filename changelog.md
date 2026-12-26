@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+## 0.11.4 (2026-12-26)
+
 - A project can hold native code: `project.toml` takes `[native]`, with its
   sources under `native/`, `slug stage` takes a project directory, and `slug
   pack` puts the library in the project's archive. A clutch under `clutch/` is
   no longer needed for it.
+- `slug-lang/upgrading.md` tells a coding agent how to move a project to a
+  newer Slug, clutch pins included.
+- `slug-lang/language.md` no longer teaches `struct`, removed in 0.11.0; run
+  `slug init --sync` to get the corrected page.
 
 ## 0.11.3 (2026-12-26)
 

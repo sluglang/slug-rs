@@ -5,7 +5,8 @@ This is a copied application-writing guide. Read
 [language.md](language.md) before writing code. Find the clutch for what you
 need in [clutches.md](clutches.md), and use the runnable
 [examples](examples/README.md) as starting points. When something fails,
-consult the [troubleshooting tables](troubleshooting.md).
+consult the [troubleshooting tables](troubleshooting.md). To move the project to
+a newer Slug, follow [upgrading](upgrading.md).
 
 The application's root `AGENTS.md` owns its commands, architecture, and local
 conventions. Keep additions there or in application docs so this directory can
