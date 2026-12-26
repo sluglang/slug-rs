@@ -6,7 +6,9 @@ use super::*;
 #[test]
 fn every_example_in_the_language_guide_runs() {
     let guide = fs::read_to_string(workspace_root().join("agent-docs/slug-lang/language.md"))
-        .expect("read the language guide");
+        .expect("read the language guide")
+        // A Windows checkout ends its lines with CRLF.
+        .replace("\r\n", "\n");
     let directory = std::env::temp_dir().join(format!("slug-agent-docs-{}", std::process::id()));
     fs::create_dir_all(&directory).expect("create a directory for the examples");
     let examples = guide.split("\n```slug\n").skip(1);
