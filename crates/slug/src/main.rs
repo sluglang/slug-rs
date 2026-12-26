@@ -408,6 +408,7 @@ fn main() -> ExitCode {
             Command::Init | Command::Add | Command::Remove | Command::Deps | Command::Repo => {
                 dependency_command(command.name(), &remaining.collect::<Vec<_>>(), json)
             }
+            Command::Docs => docs_command(&remaining.collect::<Vec<_>>(), json, allow_unexported),
             Command::Profile => profile_command(&mut remaining, json, allow_unexported),
             Command::Report => report_command(&mut remaining, json),
             Command::Completions => completions_command(&mut remaining, json),
@@ -628,6 +629,33 @@ fn run_remote(
         json,
         allow_unexported,
     )
+}
+
+/// Runs `docs`: writes what the site holds, then has SSG serve it.
+fn docs_command(arguments: &[String], json: bool, allow_unexported: bool) -> ExitCode {
+    let site = slug::docs::parse(arguments)
+        .map_err(|message| ("usage", message))
+        .and_then(|mode| slug::docs::prepare(mode).map_err(|message| ("host", message)));
+    let site = match site {
+        Ok(site) => site,
+        Err((kind, message)) => {
+            eprint_startup_error(kind, "docs", message, json);
+            return ExitCode::from(1);
+        }
+    };
+    for note in site.notes {
+        eprintln!("slug: {note}");
+    }
+    // Another SSG, for trying one before pinning it.
+    match env::var("SLUG_SSG") {
+        Ok(ssg) if !ssg.is_empty() => run_entry(&ssg, &site.arguments, json, allow_unexported),
+        _ => run_remote(
+            &format!("{}#sha256={}", slug::docs::SSG_URL, slug::docs::SSG_SHA256),
+            &site.arguments,
+            json,
+            allow_unexported,
+        ),
+    }
 }
 
 /// Runs `compile source output`, checking its arguments.

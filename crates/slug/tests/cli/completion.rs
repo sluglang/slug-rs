@@ -81,6 +81,7 @@ fn completes_commands_arguments_and_programs() {
         ("", &["remove", ""], &[]),
         ("", &["stage", ""], &["\tdirs"]),
         ("", &["deps", ""], &["tree", "fetch"]),
+        ("", &["docs", ""], &["mcp", "--port"]),
         ("", &["repo", "p"], &["purge"]),
         ("", &["completions", "z"], &["zsh"]),
         ("", &["compile", "a.slug", ""], &["\tfiles"]),

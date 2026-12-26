@@ -1375,7 +1375,8 @@ const DOCUMENTATION: &str = "docs";
 /// Where the directory at `root` keeps what its users read: all of a clutch
 /// directory's `docs/`, and a project's `docs/clutch/`, the rest of whose
 /// `docs/` is its own.
-fn documentation_folder(root: &Path) -> PathBuf {
+#[must_use]
+pub fn documentation_folder(root: &Path) -> PathBuf {
     let documentation = root.join(DOCUMENTATION);
     if root
         .extension()

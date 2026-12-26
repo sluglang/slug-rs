@@ -9,6 +9,7 @@ mod configuration;
 mod conformance;
 pub mod deps;
 pub mod diagnostic;
+pub mod docs;
 mod documentation;
 mod fixture;
 mod host;

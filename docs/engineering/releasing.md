@@ -94,6 +94,13 @@ clears it).
    gh workflow run image.yml -f version=<version>
    ```
 
+## The documentation generator
+
+`slug docs` runs a pinned SSG release: `SSG_URL` and `SSG_SHA256` in
+`crates/slug/src/docs.rs`, the hash from that release's `SHA256SUMS`. To move
+the pin, try the new one first with `SLUG_SSG=path/to/ssg.clutch`, then run
+`slug docs` and `slug docs mcp` in a project.
+
 ## Removing deprecated code
 
 A breaking release removes what earlier releases deprecated. When a release

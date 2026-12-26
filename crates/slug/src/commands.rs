@@ -10,6 +10,7 @@ pub enum Command {
     Add,
     Remove,
     Deps,
+    Docs,
     Repo,
     Compile,
     Report,
@@ -19,13 +20,14 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order `--help` lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Pack,
         Self::Stage,
         Self::Init,
         Self::Add,
         Self::Remove,
         Self::Deps,
+        Self::Docs,
         Self::Repo,
         Self::Compile,
         Self::Report,
@@ -42,6 +44,7 @@ impl Command {
             Self::Add => "add",
             Self::Remove => "remove",
             Self::Deps => "deps",
+            Self::Docs => "docs",
             Self::Repo => "repo",
             Self::Compile => "compile",
             Self::Report => "report",
@@ -70,6 +73,7 @@ impl Command {
             ],
             Self::Remove => &["remove label"],
             Self::Deps => &["deps tree | fetch [--all-platforms]"],
+            Self::Docs => &["docs [--port n] | docs mcp"],
             Self::Repo => &["repo install archive | list | find name | purge --all|hash..."],
             Self::Compile => &["[--diagnostic-format=json] compile program.slug output.cslug"],
             Self::Report => &["[--diagnostic-format=json] report program.slug|program.cslug"],

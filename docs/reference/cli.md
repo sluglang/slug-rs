@@ -164,6 +164,38 @@ installed, as it loads.
 Native clutches run native code with your full authority. `add` says when a
 clutch is one.
 
+## Documentation
+
+`slug docs` serves one site holding the project's `website/`, Slug's own
+documentation, and each dependency's, the last two under `slug-docs/`. It
+prints the address to open. Without a `website/` it holds the other two.
+
+```sh
+slug docs              # browse, on 127.0.0.1:8000
+slug docs --port 0     # on any free port
+slug docs mcp          # for a coding agent, over MCP
+```
+
+- Edits show without a restart: a browser after a refresh, on macOS only, and
+  an agent on every platform that runs `slug docs`.
+- A dependency kept in the project's `clutch/` is read from there. The others
+  are read from `.slug/docs/`, which `add` and `deps fetch` rewrite.
+- A broken link in a dependency's documentation is a warning; in `website/` it
+  is an error, as when building it.
+- Nothing is written outside `.slug/`.
+
+The site is built by [SSG](https://github.com/sluglang/ssg), which `slug`
+fetches and checks against a hash the first time, along with what SSG depends
+on. It does not run on Windows yet.
+
+`init` writes two files that start `slug docs mcp`: `.mcp.json`, read by Claude
+Code and Copilot in VS Code among others, and `.codex/config.toml`, read by
+Codex in a project you have marked as trusted. `slug` must be on the agent's
+`PATH`, and an agent usually asks before it starts a project's server.
+
+A large site can take some seconds to be ready. The Codex file allows 60, in
+place of its default of 10.
+
 ## The store
 
 ```text
