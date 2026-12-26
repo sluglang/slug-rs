@@ -164,18 +164,7 @@ pub fn init(directory: Option<&str>) -> Result<String, String> {
     report.file(&root, "README.md", &readme(&title))?;
     report.file(&root, ".gitignore", IGNORE)?;
     agent_documentation(&root, &mut report)?;
-    // `slug docs` does not run on Windows.
-    if !cfg!(windows) {
-        for (name, contents) in AGENT_SERVERS {
-            report.file(&root, name, contents)?;
-            if report.kept.iter().any(|kept| kept == name) {
-                report.notes.push(format!(
-                    "{name} is kept; to offer a coding agent the documentation, add the \
-                     `slug-docs` server there, running `slug docs mcp`"
-                ));
-            }
-        }
-    }
+    agent_servers(&root, &mut report)?;
     if let Err(message) = deps::declare_standard(&root, CORE) {
         report.notes.push(format!(
             "{CORE} is not declared: {message}\n  once it can be, run `slug add {CORE}`"
@@ -186,6 +175,28 @@ pub fn init(directory: Option<&str>) -> Result<String, String> {
         report.created.push(format!("{DOCUMENTATION}/"));
     }
     Ok(report.text(&root))
+}
+
+/// Offers each agent the `slug-docs` server: writes its configuration where
+/// there is none, and says so where one is there without the server, which is
+/// left as it is.
+fn agent_servers(root: &Path, report: &mut Report) -> Result<(), String> {
+    // `slug docs` does not run on Windows.
+    if cfg!(windows) {
+        return Ok(());
+    }
+    for (name, contents) in AGENT_SERVERS {
+        report.file(root, name, contents)?;
+        if report.kept.iter().any(|kept| kept == name)
+            && !fs::read_to_string(root.join(name)).is_ok_and(|found| found.contains("slug-docs"))
+        {
+            report.notes.push(format!(
+                "{name} is kept; to offer a coding agent the documentation, add the \
+                 `slug-docs` server there, running `slug docs mcp`"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn agent_documentation(root: &Path, report: &mut Report) -> Result<(), String> {
@@ -232,13 +243,14 @@ pub(crate) fn copy_directory(source: &Path, destination: &Path) -> Result<(), St
 }
 
 /// `slug init --sync`: replaces the project's `slug-lang/` with the
-/// installed one, and rewrites its `.slug/docs/`. Each is replaced whole, so
-/// files the new one dropped do not linger.
+/// installed one, rewrites its `.slug/docs/`, and writes the agent
+/// configuration it lacks. The first two are replaced whole, so files the new
+/// ones dropped do not linger.
 ///
 /// # Errors
 ///
 /// Returns a message when not in a project, the installation has no
-/// documentation, or it cannot be replaced.
+/// documentation, it cannot be replaced, or a file cannot be written.
 pub fn sync() -> Result<String, String> {
     let root = deps::project_root()?;
     let source = installed_documentation()
@@ -255,7 +267,15 @@ pub fn sync() -> Result<String, String> {
         fs::remove_dir_all(&destination).map_err(failed)?;
     }
     fs::rename(&staged, &destination).map_err(failed)?;
+    let mut report = Report::default();
+    agent_servers(&root, &mut report)?;
     let mut out = format!("updated {}", destination.display());
+    if !report.created.is_empty() {
+        out = format!("{out}\n  created: {}", report.created.join(", "));
+    }
+    for note in report.notes {
+        out = format!("{out}\n{note}");
+    }
     deps::note_documentation(&mut out, &root);
     Ok(out)
 }

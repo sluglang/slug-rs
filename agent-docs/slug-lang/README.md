@@ -41,6 +41,14 @@ does not redefine them. Report disagreements instead of silently choosing a
 new behavior. The source of Slug and of its clutches is at
 [sluglang/slug-rs](https://github.com/sluglang/slug-rs).
 
+### Finding a page
+
+A project's agent configuration offers the `slug-docs` MCP server, which
+searches `.slug/docs/` together with the project's `website/`. When you do not
+know which page covers something, use its `search_docs`, then `read_page` with
+a `heading` to read only that section. When you know the page, or the server is
+not available, read or search the files.
+
 ## A productive workflow
 
 1. Confirm the recorded runner and its installed clutches work
