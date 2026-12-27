@@ -842,7 +842,7 @@ pub const PACKED_PROGRAM_PREFIX: &[u8] = b"#!/usr/bin/env slug\n";
 /// `name` or `version`, embeds a library that is not built, or holds a file that breaks an
 /// archive rule.
 pub fn pack_clutch(directory: &Path) -> Result<PackedClutch, String> {
-    let packed = pack_fork(directory)?;
+    let packed = pack(directory, Libraries::All)?;
     if let Some((label, _)) = packed
         .info
         .dependencies
@@ -857,9 +857,23 @@ pub fn pack_clutch(directory: &Path) -> Result<PackedClutch, String> {
     Ok(packed)
 }
 
+/// Which of the libraries a native manifest embeds an archive must hold.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Libraries {
+    /// Every one, as a published archive must.
+    All,
+    /// This platform's, and whichever others have been built.
+    Host,
+}
+
 /// [`pack_clutch`] for a fork, which is run here and not published, so it
-/// may declare a dependency by name.
+/// may declare a dependency by name, and needs no other platform's library.
 pub(crate) fn pack_fork(directory: &Path) -> Result<PackedClutch, String> {
+    pack(directory, Libraries::Host)
+}
+
+/// Packs the clutch directory or project at `directory`.
+fn pack(directory: &Path, libraries: Libraries) -> Result<PackedClutch, String> {
     if !directory.is_dir() {
         return Err(format!(
             "{} is not a clutch directory or a project",
@@ -869,14 +883,14 @@ pub(crate) fn pack_fork(directory: &Path) -> Result<PackedClutch, String> {
     let root = fs::canonicalize(directory)
         .map_err(|error| format!("cannot access {}: {error}", directory.display()))?;
     if root.extension().and_then(|extension| extension.to_str()) == Some("clutch") {
-        pack_directory(&root)
+        pack_directory(&root, libraries)
     } else {
-        pack_project(&root)
+        pack_project(&root, libraries)
     }
 }
 
 /// Packs the clutch directory at `root`, canonical.
-fn pack_directory(root: &Path) -> Result<PackedClutch, String> {
+fn pack_directory(root: &Path, libraries: Libraries) -> Result<PackedClutch, String> {
     let clutch = ClutchRoot::Directory(root.to_path_buf());
     let info = read_clutch_info(root)?;
     let source = clutch.read_manifest().map_err(|error| error.to_string())?;
@@ -898,24 +912,34 @@ fn pack_directory(root: &Path) -> Result<PackedClutch, String> {
         files.insert(relative.replace('\\', "/"), contents);
     }
     if let Some(native) = &manifest.native {
-        pack_native(&clutch, root, native, &mut files)?;
+        pack_native(&clutch, root, native, libraries, &mut files)?;
     }
     finish_pack(root, info, manifest.modules.is_empty(), files)
 }
 
 /// Adds a native clutch's headers and sources, so it can be read where it is
-/// installed, and every library it embeds.
+/// installed, and the libraries it embeds that `wanted` asks for.
 fn pack_native(
     clutch: &ClutchRoot,
     root: &Path,
     native: &NativeClutch,
+    wanted: Libraries,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), String> {
     let manifest = &native.manifest;
     // What `link_args` names is built when the library is staged, so it stays
     // out: it is not a source.
     let sources = manifest.headers.iter().chain(&manifest.sources);
-    let libraries = native.libraries.values();
+    let host = current_platform().ok();
+    let libraries = native
+        .libraries
+        .iter()
+        .filter(|(platform, library)| {
+            wanted == Libraries::All
+                || Some(platform.as_str()) == host
+                || root.join(library).exists()
+        })
+        .map(|(_, library)| library);
     for (what, relative) in sources
         .map(|path| ("native source", path))
         .chain(libraries.map(|path| ("native library", path)))
@@ -923,7 +947,8 @@ fn pack_native(
         let location = file_path(root, relative, what).map_err(|message| {
             if what == "native library" {
                 format!(
-                    "{message}; build the libraries `{}` embeds before packing",
+                    "{message}; build the libraries `{0}` embeds before packing, with \
+                     `slug stage {0}` on each platform",
                     clutch.path().display()
                 )
             } else {
@@ -1210,7 +1235,7 @@ fn project_error(root: &Path, message: &str) -> String {
 
 /// Packs the project at `root`, canonical: its `project.toml`, with
 /// `[modules]` made from the `.slug` files under `src/`.
-fn pack_project(root: &Path) -> Result<PackedClutch, String> {
+fn pack_project(root: &Path, libraries: Libraries) -> Result<PackedClutch, String> {
     let shown = root.display();
     if !root.join(PROJECT_FILE).is_file() {
         return Err(format!(
@@ -1225,7 +1250,7 @@ fn pack_project(root: &Path) -> Result<PackedClutch, String> {
     check_packable(&manifest, "project.toml")?;
     if let Some(native) = &manifest.native {
         let clutch = ClutchRoot::Directory(root.to_path_buf());
-        pack_native(&clutch, root, native, &mut sources)?;
+        pack_native(&clutch, root, native, libraries, &mut sources)?;
     }
     let name = manifest.name.clone().unwrap_or_default();
     let configuration = fs::read_to_string(root.join("slug.toml")).ok();

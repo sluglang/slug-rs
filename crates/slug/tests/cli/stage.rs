@@ -195,6 +195,78 @@ fn a_project_with_a_rust_crate_stages_runs_and_packs() {
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
+/// A project at `root` that depends on nothing but what it is forked into:
+/// it runs the `demo` project at `root/some-checkout`.
+fn write_fork_user(root: &Path) -> std::path::PathBuf {
+    let user = root.join("user");
+    let dependency = succeed(&root.join("some-checkout"), &["pack", ".", "../work"]);
+    fs::create_dir_all(user.join("src")).expect("create project folder");
+    fs::write(user.join("project.toml"), "name = \"user\"\n").expect("write project.toml");
+    fs::write(
+        user.join("src/main.slug"),
+        "val {answer} = import(\"demo.native\")\nval main = fn() { println(answer()) }\n",
+    )
+    .expect("write program");
+    succeed(&user, &["add", dependency.trim()]);
+    user
+}
+
+/// A platform this one is not, with a library nothing builds here.
+fn add_another_platform(project: &Path) {
+    let file = project.join("project.toml");
+    let other = if std::env::consts::OS == "linux" {
+        "\"windows-x86_64\" = \"native/windows-x86_64/demo.dll\""
+    } else {
+        "\"linux-x86_64\" = \"native/linux-x86_64/libdemo.so\""
+    };
+    let manifest = fs::read_to_string(&file).expect("read project.toml");
+    let manifest = manifest.replace(
+        "[native.libraries]\n",
+        &format!("[native.libraries]\n{other}\n"),
+    );
+    fs::write(&file, manifest).expect("write project.toml");
+}
+
+#[test]
+fn a_fork_needs_only_this_platform_s_library() {
+    let root = scratch("fork-one-platform");
+    let project = root.join("some-checkout");
+    write_project(&project);
+    succeed(&project, &["stage", "."]);
+    let user = write_fork_user(&root);
+    add_another_platform(&project);
+
+    let fork = "demo=../some-checkout";
+    assert_eq!(succeed(&user, &["--fork", fork, "."]), "43\n");
+
+    // Publishing still needs every library.
+    let packed = slug()
+        .current_dir(&project)
+        .args(["pack", ".", "../work"])
+        .output()
+        .expect("run slug");
+    assert!(!packed.status.success());
+    let stderr = String::from_utf8_lossy(&packed.stderr);
+    assert!(stderr.contains("before packing"), "{stderr}");
+
+    // And a fork needs this platform's.
+    fs::remove_dir_all(
+        project
+            .join("native")
+            .join(slug_desktop_loader::clutch::current_platform().expect("a desktop platform")),
+    )
+    .expect("remove the library");
+    let unstaged = slug()
+        .current_dir(&user)
+        .args(["--fork", fork, "."])
+        .output()
+        .expect("run slug");
+    assert!(!unstaged.status.success());
+    let stderr = String::from_utf8_lossy(&unstaged.stderr);
+    assert!(stderr.contains("slug stage"), "{stderr}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
 #[test]
 fn a_project_s_native_table_needs_a_profile() {
     let root = scratch("stage-project-profile");
