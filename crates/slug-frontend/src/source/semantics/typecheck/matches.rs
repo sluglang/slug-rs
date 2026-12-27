@@ -90,6 +90,8 @@ pub(super) fn check_match(
         _ => None,
     };
     let mut arms = Vec::new();
+    // Whether an earlier case's guard may have assigned the subject.
+    let mut subject_changed = false;
     for case in cases {
         let reaching_type = unmatched.clone().unwrap_or_else(|| subject_type.clone());
         let mut scoped = environment.clone();
@@ -186,7 +188,9 @@ pub(super) fn check_match(
                 None => Some((remaining_members.clone(), remaining_members.clone())),
             };
             if let Some((matched, rest)) = narrowed {
-                apply_flow_facts(&mut scoped, vec![FlowFact::Binding(name.clone(), matched)]);
+                if !subject_changed {
+                    apply_flow_facts(&mut scoped, vec![FlowFact::Binding(name.clone(), matched)]);
+                }
                 if case.guard.is_none() && texts.is_some() {
                     *remaining_members = rest;
                 }
@@ -197,6 +201,7 @@ pub(super) fn check_match(
             kind: ExprKind::Name(name),
             ..
         }) = subject
+            && !subject_changed
         {
             let narrowed = case
                 .patterns
@@ -388,6 +393,15 @@ pub(super) fn check_match(
         }
         if let Some(guard) = &case.guard {
             check_expression(guard, &mut scoped, type_parameters)?;
+            // A guard runs whether or not its case is taken.
+            environment.carry_vars(&scoped);
+            if let Some(Expr {
+                kind: ExprKind::Name(name),
+                ..
+            }) = subject
+            {
+                subject_changed |= may_assign(guard, name, environment);
+            }
             {
                 let (facts, _) = condition_facts(guard, &scoped);
                 apply_flow_facts(&mut scoped, facts);
@@ -401,7 +415,10 @@ pub(super) fn check_match(
             surviving_subject_types.push(case_subject_type.unwrap_or(reaching_type));
         }
         results.push(checked.value_type);
-        arms.push(scoped);
+        // What a body that leaves the match assigns is not seen after it.
+        if checked.continuation == Continuation::FallsThrough {
+            arms.push(scoped);
+        }
     }
     // Any one arm may have run.
     for arm in &arms {

@@ -32,9 +32,9 @@ pub(super) fn check_defer(
         scoped.enter_scope();
         scoped.declare(name.to_string(), SemanticBinding::value(Type::universal()));
         scoped.enter_handler(name);
-        let handled = check_expression(value, &mut scoped, type_parameters)?;
-        environment.merge_compatible_types(&scoped, &scoped);
-        handled
+        // It runs when the block fails, not here.
+        scoped.forget_mutable_facts();
+        check_expression(value, &mut scoped, type_parameters)?
     } else {
         // It runs when the block exits, not here.
         let mut scoped = environment.clone();

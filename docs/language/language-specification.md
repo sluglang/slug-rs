@@ -276,7 +276,8 @@ if (current != nil) {
 A `var` declared from a record without an annotation keeps its fields, as do
 the records that are their values: a later value has at least those fields,
 each of its type. A value that adds a key, or one that lacks a field, is an
-error. A `var` used as a map, whose keys come and go, is annotated:
+error, and a field that starts as `nil` stays `nil` unless the annotation says
+what else it holds. A `var` used as a map, whose keys come and go, is annotated:
 
 ```slug
 var at = {x: 0, y: 0}

@@ -867,7 +867,15 @@ pub(super) fn check_binary(
             type_parameters,
         );
     }
-    let right_type = check_expression(right, environment, type_parameters)?;
+    let right_type = if matches!(operator, Binary::Coalesce) {
+        // It runs only when the left side is `nil`.
+        let mut right_environment = environment.clone();
+        let right_type = check_expression(right, &mut right_environment, type_parameters)?;
+        environment.carry_vars(&right_environment);
+        right_type
+    } else {
+        check_expression(right, environment, type_parameters)?
+    };
     // A list literal appended to a list of tuples is the tuple
     // its elements make, as `pairs :+ [x, y]`; a map literal
     // added to a map of tuples has them as its values.

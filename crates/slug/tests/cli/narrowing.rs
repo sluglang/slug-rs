@@ -713,6 +713,12 @@ fn a_test_of_a_var_stops_holding_when_the_var_may_change() {
         "if (x != nil) { 1 /> fn(n) { x = nil }; f(x) }",
         "val g = fn() { defer { x = nil }; nil }\nif (x != nil) { g(); f(x) }",
         "if (x != nil) { { defer { x = nil }; nil }; f(x) }",
+        "val g = fn() { if (x != nil) { defer onerror(e) { f(x) }; clear(); throw Error(\"boom\") }\n 0 }",
+        "val g = fn() { x = nil; defer onerror(e) { x = 5; 0 }; f(x) }",
+        "val no = fn():bool { x = nil; false }\nif (x != nil) { match 1 { _ if no() => 0; _ => f(x) } }",
+        "val no = fn():bool { x = nil; false }\nmatch x { nil => 0; _ if no() => 0; _ => f(x) }",
+        "val reset = fn(n:num):bool { x = nil; true }\nif (x != nil && (1 /> reset)) { f(x) }",
+        "val y:num|nil = 1\nx = nil\ny ?? { x = 5; 1 }\nf(x)",
         "val state = import(\"state\")\nif (state.x != nil) { state.clear(); f(state.x) }",
     ] {
         let (_, stderr) = run(body);
@@ -727,6 +733,7 @@ fn a_test_of_a_var_stops_holding_when_the_var_may_change() {
         "val on = fn():bool { true }\nif (on() && x != nil) { println(f(x)) }",
         "val now = x\nif (now != nil) { clear(); println(f(now)) }",
         "if (x != nil) { { defer { x = nil }; println(f(x)) } }",
+        "val g = fn() {\n if (x != nil) { match 2 { 1 => { x = nil; return 0 }; _ => nil }\n println(f(x)) }\n 0 }\ng()",
     ] {
         let (stdout, stderr) = run(body);
         assert_eq!(stdout, "2\n", "{body}: {stderr}");

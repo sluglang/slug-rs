@@ -283,6 +283,14 @@ pub(super) fn may_assign(expression: &Expr, name: &str, environment: &Environmen
             ExprKind::Select(_) | ExprKind::Nursery { .. } => {
                 environment.effects.wait_assigns(&site)
             }
+            // `x /> f` calls `f`, which is then a function passed around.
+            ExprKind::Binary {
+                operator: Binary::Pipeline,
+                right,
+                ..
+            } if !matches!(right.kind, ExprKind::Call { .. }) => {
+                environment.effects.wait_assigns(&site)
+            }
             _ => false,
         };
         let mut found = direct;
