@@ -8,6 +8,12 @@
   be `nil`. Before, such a `var` accepted a value without a field and still
   typed the field as its first value's, so a program could pass the check and
   fail with a `nil` when it ran.
+- **Breaking:** what a `nil` test or an assignment established about a `var`
+  no longer holds after something that may assign it: a call that reaches an
+  assignment, or, when a function that assigns it is passed around, exported or
+  spawned, any call or wait. Read it into a `val` first, as in `val now =
+  current`, and test that. Before, such a program passed the check and could
+  fail with a `nil` when it ran.
 - A `var` record's field that was built by a call or a slice, as in
   `var s = {pic: bytes[:3]}`, is no longer typed as possibly `nil`.
 - `slug-arcade` has moved to

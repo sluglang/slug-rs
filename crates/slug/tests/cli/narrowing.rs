@@ -668,3 +668,68 @@ fn a_call_that_only_throws_narrows_what_follows_it() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn a_test_of_a_var_stops_holding_when_the_var_may_change() {
+    let directory = fixture_path("var-may-change");
+    fs::create_dir_all(&directory).expect("create fixture directory");
+    let path = directory.join("main.slug");
+    fs::write(
+        directory.join("state.slug"),
+        "export var x:num|nil = 1\nexport val clear = fn() { x = nil }\n",
+    )
+    .expect("write module");
+    let run = |body: &str| {
+        fs::write(
+            &path,
+            format!(
+                "val f = fn(n:num):num {{ n + 1 }}\n\
+                 var x:num|nil = 1\n\
+                 val clear = fn() {{ x = nil }}\n\
+                 {body}\n"
+            ),
+        )
+        .expect("write source");
+        let output = slug().arg(&path).output().expect("run source");
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    // Each of these runs code that sets `x` to `nil` before reading it.
+    for body in [
+        "if (x != nil) { clear(); f(x) }",
+        "val outer = fn() { clear() }\nif (x != nil) { outer(); f(x) }",
+        "val go = fn(g:fn():num|nil) { g() }\nif (x != nil) { go(clear); f(x) }",
+        "val ops = {go: clear}\nif (x != nil) { ops.go(); f(x) }",
+        "x = 5\nclear()\nf(x)",
+        "if (x != nil) { nursery { val t = spawn { clear() }\n select { await t } }\n f(x) }",
+        "if (x != nil) { if (true) { clear() }; f(x) }",
+        "if (x != nil) { match 1 { _ => { x = nil } }; f(x) }",
+        "if (x != nil) { match x { n:num => { clear() } }; f(x) }",
+        "if (x != nil) { true && { x = nil; true }; f(x) }",
+        "val reset = fn():bool { x = nil; true }\nif (x != nil && reset()) { f(x) }",
+        "if (x != nil) { 1 /> fn(n) { x = nil }; f(x) }",
+        "val g = fn() { defer { x = nil }; nil }\nif (x != nil) { g(); f(x) }",
+        "if (x != nil) { { defer { x = nil }; nil }; f(x) }",
+        "val state = import(\"state\")\nif (state.x != nil) { state.clear(); f(state.x) }",
+    ] {
+        let (_, stderr) = run(body);
+        assert!(stderr.contains("semantic error"), "{body}: {stderr}");
+    }
+
+    // Nothing here can change `x` between the test and the read.
+    for body in [
+        "if (x != nil) { println(f(x)) }",
+        "val log = fn() { nil }\nif (x != nil) { log(); println(f(x)) }",
+        "if (x != nil) { println(f(x)); clear() }",
+        "val on = fn():bool { true }\nif (on() && x != nil) { println(f(x)) }",
+        "val now = x\nif (now != nil) { clear(); println(f(now)) }",
+        "if (x != nil) { { defer { x = nil }; println(f(x)) } }",
+    ] {
+        let (stdout, stderr) = run(body);
+        assert_eq!(stdout, "2\n", "{body}: {stderr}");
+    }
+    fs::remove_dir_all(directory).expect("remove fixtures");
+}

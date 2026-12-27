@@ -822,7 +822,12 @@ pub(super) fn check_binary(
                 environment.record_implicit_subject(right.span.clone(), left_type);
                 check_expression(right, environment, type_parameters)
             }
-            _ => check_expression(right, environment, type_parameters),
+            // A function written here runs now.
+            _ => {
+                let result = check_expression(right, environment, type_parameters);
+                environment.forget_after_wait();
+                result
+            }
         };
     }
     if matches!(operator, Binary::And | Binary::Or) {
@@ -837,6 +842,7 @@ pub(super) fn check_binary(
             },
         );
         let right = check_expression(right, &mut right_environment, type_parameters)?;
+        environment.carry_vars(&right_environment);
         return Ok(Type::union([left_type, right]));
     }
     // `value + {field: v, ...}` on a struct or record sets its

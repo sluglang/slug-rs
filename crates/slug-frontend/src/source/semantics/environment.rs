@@ -1,3 +1,4 @@
+use super::updates::{Effects, VarSite};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -145,6 +146,8 @@ pub(super) struct SemanticBinding {
     pub(super) resource_identity: Option<ResourceIdentity>,
     pub(super) type_members: HashMap<String, TypeMember>,
     pub(super) module_binding: bool,
+    /// Where a `var` is declared, and its name.
+    pub(super) site: Option<Rc<VarSite>>,
     /// For a module binding, the schemas its exported types name, including
     /// private ones, so an importer can check their fields.
     pub(super) schemas: Vec<SemanticBinding>,
@@ -251,6 +254,7 @@ impl SemanticBinding {
             resource_identity: None,
             type_members: HashMap::new(),
             module_binding: false,
+            site: None,
             schemas: Vec::new(),
             declared: None,
             nil_start: None,
@@ -275,6 +279,7 @@ impl SemanticBinding {
             resource_identity: None,
             type_members: HashMap::new(),
             module_binding: false,
+            site: None,
             schemas: Vec::new(),
             declared: None,
             nil_start: None,
@@ -307,6 +312,7 @@ impl SemanticBinding {
             resource_identity: None,
             type_members,
             module_binding: true,
+            site: None,
             schemas,
             declared: None,
             nil_start: None,
@@ -694,6 +700,8 @@ pub(super) struct Environment {
     /// function. `None` outside any function.
     function: Option<Rc<RefCell<FunctionReturns>>>,
     nil_starts: Rc<RefCell<NilStarts>>,
+    /// Which calls and waits may assign which `var`s.
+    pub(super) effects: Rc<Effects>,
     /// The name the innermost enclosing `onerror` handler binds to what it
     /// caught, for a non-exhaustive match over it to suggest rethrowing.
     caught: Option<Rc<str>>,
@@ -738,6 +746,7 @@ impl Environment {
             records: Rc::new(RefCell::new(SemanticRecords::default())),
             function: None,
             nil_starts: Rc::new(RefCell::new(NilStarts::default())),
+            effects: Rc::default(),
             caught: None,
         }
     }
@@ -1073,6 +1082,72 @@ impl Environment {
                 binding.value_type = binding.value_type.widen_for_var();
             }
             binding.declared = Some(binding.value_type.clone());
+            binding.site = Some(Rc::new((declaration.clone(), name.to_string())));
+        }
+    }
+
+    /// Forgets what is known of each `var` the call at `call` may assign.
+    pub(super) fn forget_after_call(&mut self, call: &SourceSpan) {
+        let effects = Rc::clone(&self.effects);
+        self.forget_where(|site| site.is_none_or(|site| effects.call_assigns(call, site)));
+    }
+
+    /// Forgets what is known of each `var` another task may assign while this
+    /// one waits.
+    pub(super) fn forget_after_wait(&mut self) {
+        let effects = Rc::clone(&self.effects);
+        self.forget_where(|site| site.is_none_or(|site| effects.wait_assigns(site)));
+    }
+
+    /// Forgets what is known of the `var` `name`.
+    pub(super) fn forget_var(&mut self, name: &str) {
+        if let Some(binding) = self.lookup_mut(name)
+            && let Some(declared) = binding.declared.clone()
+        {
+            binding.value_type = declared;
+        }
+    }
+
+    /// The names of the `var`s in scope.
+    pub(super) fn var_names(&self) -> Vec<String> {
+        self.scopes
+            .iter()
+            .flat_map(|scope| scope.iter())
+            .filter(|(_, binding)| binding.declared.is_some())
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    /// Carries into this environment what `copy`, checked from a copy of it,
+    /// assigned or forgot of its `var`s: code that may or may not run.
+    pub(super) fn carry_vars(&mut self, copy: &Self) {
+        for (index, scope) in self.scopes.iter_mut().enumerate() {
+            let Some(other) = copy.scopes.get(index) else {
+                continue;
+            };
+            if Rc::ptr_eq(scope, other) {
+                continue;
+            }
+            let changed = scope
+                .iter()
+                .filter(|(_, binding)| binding.declared.is_some())
+                .filter_map(|(name, binding)| {
+                    let other = other.get(name)?;
+                    (other.value_type != binding.value_type).then(|| {
+                        let joined =
+                            Type::union([binding.value_type.clone(), other.value_type.clone()]);
+                        (name.clone(), joined)
+                    })
+                })
+                .collect::<Vec<_>>();
+            if changed.is_empty() {
+                continue;
+            }
+            let scope = Rc::make_mut(scope);
+            for (name, value_type) in changed {
+                Rc::make_mut(scope.get_mut(&name).expect("read from this scope")).value_type =
+                    value_type;
+            }
         }
     }
 
@@ -1080,11 +1155,16 @@ impl Environment {
     /// in scope, as a nested function must: it may run after any later
     /// assignment.
     pub(super) fn forget_mutable_facts(&mut self) {
+        self.forget_where(|_| true);
+    }
+
+    fn forget_where(&mut self, forgets: impl Fn(Option<&VarSite>) -> bool) {
         let established = |binding: &SemanticBinding| {
             binding
                 .declared
                 .as_ref()
                 .is_some_and(|declared| *declared != binding.value_type)
+                && forgets(binding.site.as_deref())
         };
         for scope in &mut self.scopes {
             if !scope.values().any(|binding| established(binding)) {

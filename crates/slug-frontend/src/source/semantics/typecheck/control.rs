@@ -36,7 +36,10 @@ pub(super) fn check_defer(
         environment.merge_compatible_types(&scoped, &scoped);
         handled
     } else {
-        check_expression(value, environment, type_parameters)?
+        // It runs when the block exits, not here.
+        let mut scoped = environment.clone();
+        scoped.forget_mutable_facts();
+        check_expression(value, &mut scoped, type_parameters)?
     };
     // An error handler that completes normally recovers, and its
     // value becomes the enclosing function's result.

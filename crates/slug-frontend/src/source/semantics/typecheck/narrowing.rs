@@ -166,7 +166,9 @@ pub(super) fn condition_facts(
                 apply_flow_facts(&mut narrowed, left_known.clone());
                 let (right_then, right_else) = condition_facts(right, &narrowed);
                 let right_known = if and { right_then } else { right_else };
-                let known = left_known.into_iter().chain(right_known).collect();
+                let known = still_holding(left_known, right, environment)
+                    .chain(right_known)
+                    .collect();
                 return if and {
                     (known, Vec::new())
                 } else {
@@ -222,11 +224,16 @@ pub(super) fn condition_facts(
                 .map(|binding| binding.value_type.clone()),
             // Only an immutable binding's member keeps its value, so only its
             // members are narrowed; the condition's check recorded the type.
-            ExprKind::Index { collection, .. } => match &collection.kind {
+            ExprKind::Index { collection, index } => match &collection.kind {
                 ExprKind::Name(name)
-                    if environment
-                        .lookup(name)
-                        .is_some_and(|binding| binding.declared.is_none()) =>
+                    if environment.lookup(name).is_some_and(|binding| {
+                        binding.declared.is_none()
+                            && !matches!(&index.kind, ExprKind::Value(Value::Str(key))
+                                    if binding
+                                        .members
+                                        .get(key.as_ref())
+                                        .is_some_and(|member| member.declared.is_some()))
+                    }) =>
                 {
                     environment.recorded_expression_type(&tested.span)
                 }
@@ -245,6 +252,58 @@ pub(super) fn condition_facts(
             (nil, non_nil)
         }
     })
+}
+
+/// The `facts` that still hold once `later` has run.
+fn still_holding(
+    facts: FlowFacts,
+    later: &Expr,
+    environment: &Environment,
+) -> impl Iterator<Item = FlowFact> {
+    facts.into_iter().filter(move |fact| match fact {
+        FlowFact::Binding(name, _) => !may_assign(later, name, environment),
+        FlowFact::Member(..) => true,
+    })
+}
+
+/// Whether running `expression` may assign the `var` `name`.
+pub(super) fn may_assign(expression: &Expr, name: &str, environment: &Environment) -> bool {
+    crate::source::stack::grow(|| {
+        let site = environment
+            .lookup(name)
+            .and_then(|binding| binding.site.clone());
+        let Some(site) = site else {
+            return false;
+        };
+        let direct = match &expression.kind {
+            // A function's body runs only when it is called.
+            ExprKind::Function { .. } => return false,
+            ExprKind::Assign { name: assigned, .. } => assigned.as_str() == name,
+            ExprKind::Call { .. } => environment.effects.call_assigns(&expression.span, &site),
+            ExprKind::Select(_) | ExprKind::Nursery { .. } => {
+                environment.effects.wait_assigns(&site)
+            }
+            _ => false,
+        };
+        let mut found = direct;
+        expression.for_each_child(|child| found |= may_assign(child, name, environment));
+        found
+    })
+}
+
+/// Forgets what is known of the `var`s the `defer`s among `values` assign,
+/// as they run when the block of `values` exits.
+pub(super) fn forget_deferred(values: &[Expr], environment: &mut Environment) {
+    for value in values {
+        let ExprKind::Defer { value, .. } = &value.kind else {
+            continue;
+        };
+        for name in environment.var_names() {
+            if may_assign(value, &name, environment) {
+                environment.forget_var(&name);
+            }
+        }
+    }
 }
 
 pub(super) fn apply_flow_facts(environment: &mut Environment, facts: FlowFacts) {
