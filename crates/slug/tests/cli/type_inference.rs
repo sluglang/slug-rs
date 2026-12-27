@@ -968,3 +968,46 @@ fn a_function_passed_as_a_bare_fn_that_could_not_be_called_is_refused_where_it_i
     );
     assert!(stderr.contains("code: type_mismatch"), "{stderr}");
 }
+
+#[test]
+fn a_var_record_keeps_its_fields() {
+    let path = fixture_path("var-record-shape");
+    let run = |source: &str| {
+        fs::write(&path, source).expect("write var record source");
+        let output = slug().arg(&path).output().expect("run var record source");
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    // Fields, nested ones too, keep their types through updates, and one a
+    // call or a slice built is not taken to be `nil`.
+    let (stdout, stderr) = run("val next = fn(n:num):num { n + 1 }\n\
+         val take = fn(b:bytes):num { len(b) }\n\
+         val pic = 0x\"0001\"\n\
+         var s = {pos: {x: next(0)}, pic: pic[:1]}\n\
+         val step = fn() { s = s + {pos: {x: next(s.pos.x)}} }\n\
+         step()\n\
+         println(s.pos.x, take(s.pic))\n");
+    assert_eq!(stdout, "2 1\n", "{stderr}");
+
+    // A value of another shape would leave a field typed that is not there.
+    for assignment in [
+        "s = {b: 2}",
+        "s = s + {b: 2}",
+        "s = {a: nil}",
+        "s = {a: \"one\"}",
+    ] {
+        let (_, stderr) = run(&format!("var s = {{a: 1}}\n{assignment}\n"));
+        assert!(stderr.contains("semantic error"), "{assignment}: {stderr}");
+    }
+
+    // A map's key may be absent, whatever it was first declared from.
+    let (_, stderr) = run("val one = 1\n\
+         var seen:map<str, num> = {a: one}\n\
+         seen = {b: 2}\n\
+         val a:num = seen.a\n");
+    assert!(stderr.contains("expected num, got num|nil"), "{stderr}");
+    fs::remove_file(path).expect("remove var record fixture");
+}
