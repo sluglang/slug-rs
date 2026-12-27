@@ -12,13 +12,15 @@ use std::{
     sync::OnceLock,
 };
 
+/// One `--fork`, as [`parse_fork`] reads it.
+pub use slug_desktop_loader::resolve::Fork;
 use slug_desktop_loader::{
     ClutchRepository, ClutchVersion, Declared, Dependency, NativeInfo, PROJECT_FILE,
     catalogue::CATALOGUE_FILE,
     catalogue::Catalogue,
     clutch::{check_label, check_project_dependencies, current_platform},
     read_clutch_info, read_project_dependencies,
-    resolve::{Fork, Resolved, fetch_linked, resolve, resolve_with},
+    resolve::{Resolved, fetch_linked, resolve, resolve_with},
     store::{Store, default_root, fetch, fetch_https, sha256_hex},
 };
 use slug_loader::suggest_module_names;

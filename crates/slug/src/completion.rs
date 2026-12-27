@@ -31,10 +31,11 @@ const TARGETS: &str = "\tfiles .slug .cslug .clutch";
 const FILES: &str = "\tfiles";
 const FOLDERS: &str = "\tdirs";
 
-const OPTIONS: [&str; 7] = [
+const OPTIONS: [&str; 8] = [
     "--allow-unexported",
     "--diagnostic-format=json",
     "--fork",
+    "--fork-native",
     "--help",
     "--version",
     "--watch",
@@ -65,13 +66,13 @@ fn answer(current: &str, before: &[String]) -> Vec<String> {
     let first = loop {
         match before.next() {
             Some("run") => run = true,
-            Some("--fork") => {
+            Some("--fork" | "--fork-native") => {
                 if before.next().is_none() {
                     return words(&[FILES]);
                 }
             }
             Some("--diagnostic-format=json" | "--watch" | "--allow-unexported") => {}
-            Some(word) if word.starts_with("--fork=") => {}
+            Some(word) if word.starts_with("--fork=") || word.starts_with("--fork-native=") => {}
             other => break other,
         }
     };

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `--fork-native name=path` forks as `--fork` does, building the clutch's
+  native code first when its sources have changed. With `--watch`, a change to
+  its C or Rust sources rebuilds and restarts the program.
 - `--fork` of a native clutch needs only this platform's library. It failed
   unless every platform the clutch lists had been built, which `slug pack`
   still requires.

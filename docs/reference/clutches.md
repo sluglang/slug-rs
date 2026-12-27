@@ -567,7 +567,23 @@ uses one. The importing rules are unchanged: a fork of a transitive
 dependency is used by the clutch that depends on it, and the project still
 cannot import it. A name that matches nothing in the closure, a path that
 holds a different clutch, a lone program, and `slug pack` are errors. A
-native clutch can be forked once its library for this platform is built.
+native clutch can be forked once its library for this platform is built; the
+libraries of other platforms need not be.
+
+`--fork` runs no compiler and no script. `--fork-native name=path` forks in the
+same way, but first does what [`slug stage`](cli.md) does, running the
+directory's build script and compiler, when its library for this platform is
+missing or older than something it is built from: its manifest, the headers
+and sources it lists, or a file under `native/` or its Rust crate. A file that
+was only deleted is not noticed, nor a change of compiler; `slug stage` builds
+regardless. A build script must write only into `native/<platform>/`, the
+folder of the library: what it writes elsewhere under `native/` looks like a
+changed source, and builds again every time. With `--watch`, a change to any of those files builds and restarts
+the program, and a build that fails leaves the old program running:
+
+```text
+slug --watch --fork-native arcade=../arcade .
+```
 
 ### Native dependencies
 

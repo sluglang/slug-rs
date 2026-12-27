@@ -5,6 +5,7 @@ use std::{
     env, fs,
     path::{Component, Path, PathBuf},
     process::Command,
+    time::SystemTime,
 };
 
 use crate::{
@@ -38,14 +39,7 @@ pub fn stage(clutch_root: &Path, platform: &str) -> Result<PathBuf, ManifestErro
     let root = std::path::absolute(clutch_root).map_err(|error| {
         ManifestError::new("clutch", format!("{}: {error}", clutch_root.display()))
     })?;
-    // A project's `[native]` table is in its `project.toml`.
-    let project = root.join("project.toml");
-    let file = root.join("clutch.toml");
-    let file = if !file.is_file() && project.is_file() {
-        project
-    } else {
-        file
-    };
+    let file = root.join(manifest_file(&root));
     let source = fs::read_to_string(&file).map_err(|error| {
         ManifestError::new(
             "manifest",
@@ -72,6 +66,153 @@ pub fn stage(clutch_root: &Path, platform: &str) -> Result<PathBuf, ManifestErro
         )?;
     }
     build_dynamic(&root, &manifest, &provider, platform)
+}
+
+/// Stages `root` as [`stage`] does, if its library for `platform` is missing or
+/// older than one of its [`inputs`], calling `building` first. Returns whether
+/// it did.
+///
+/// # Errors
+///
+/// Returns a checked error when `root` has no native code, or [`stage`] does.
+pub fn stage_if_stale(
+    root: &Path,
+    platform: &str,
+    building: impl FnOnce(),
+) -> Result<bool, ManifestError> {
+    if !is_stale(root, platform)? {
+        return Ok(false);
+    }
+    building();
+    let started = SystemTime::now();
+    let built = stage(root, platform)?;
+    // Dated from when the build began, so that a source changed while it ran
+    // is newer than it, and built again.
+    fs::File::options()
+        .write(true)
+        .open(&built)
+        .and_then(|file| file.set_modified(started))
+        .map_err(|error| {
+            ManifestError::new(
+                "native.libraries",
+                format!("cannot date {}: {error}", built.display()),
+            )
+        })?;
+    Ok(true)
+}
+
+/// Whether the library of `root` for `platform` is missing or older than one of
+/// its [`inputs`].
+///
+/// # Errors
+///
+/// Returns a checked error when `root` has no native code.
+pub fn is_stale(root: &Path, platform: &str) -> Result<bool, ManifestError> {
+    let manifest = read_manifest(root)?;
+    let modified = |path: &Path| fs::metadata(path).and_then(|data| data.modified()).ok();
+    let built = manifest
+        .libraries
+        .get(platform)
+        .and_then(|library| modified(&root.join(library)));
+    Ok(built.is_none_or(|built| {
+        inputs(root)
+            .iter()
+            .filter_map(|input| modified(input))
+            .any(|changed| changed > built)
+    }))
+}
+
+/// The files that staging `root` builds from: its manifest, the headers and
+/// sources it lists, and what is under `native/` and its Rust crate, apart
+/// from what staging writes there.
+#[must_use]
+pub fn inputs(root: &Path) -> Vec<PathBuf> {
+    let mut files = vec![root.join(manifest_file(root))];
+    let manifest = read_manifest(root).ok();
+    let mut folders = vec![root.join("native")];
+    if let Some(manifest) = &manifest {
+        let listed = manifest.headers.iter().chain(&manifest.sources);
+        files.extend(listed.map(|path| root.join(path)));
+        folders.extend(manifest.rust.iter().map(|path| root.join(path)));
+    }
+    let outputs = manifest.map_or_else(Vec::new, |manifest| {
+        manifest
+            .libraries
+            .values()
+            .map(|path| root.join(path))
+            .collect::<Vec<_>>()
+    });
+    // A folder under `native/` that a library is built into holds only what
+    // staging writes.
+    let built_into = outputs
+        .iter()
+        .filter_map(|library| library.parent())
+        .filter(|folder| {
+            folder
+                .parent()
+                .is_some_and(|parent| parent.ends_with("native"))
+        })
+        .collect::<Vec<_>>();
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name == "target" {
+                continue;
+            }
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                if !built_into.contains(&path.as_path()) {
+                    folders.push(path);
+                }
+            } else if !outputs.contains(&path)
+                && !name.ends_with(".shim.c")
+                && name != PRODUCER_HEADER_NAME
+            {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// The libraries `root` names, built or not.
+#[must_use]
+pub fn libraries(root: &Path) -> Vec<PathBuf> {
+    read_manifest(root).map_or_else(
+        |_| Vec::new(),
+        |manifest| {
+            manifest
+                .libraries
+                .values()
+                .map(|path| root.join(path))
+                .collect()
+        },
+    )
+}
+
+/// The file of `root` that holds its `[native]` table: a project's is its
+/// `project.toml`.
+fn manifest_file(root: &Path) -> &'static str {
+    if !root.join("clutch.toml").is_file() && root.join("project.toml").is_file() {
+        "project.toml"
+    } else {
+        "clutch.toml"
+    }
+}
+
+fn read_manifest(root: &Path) -> Result<NativeManifest, ManifestError> {
+    let file = root.join(manifest_file(root));
+    let source = fs::read_to_string(&file).map_err(|error| {
+        ManifestError::new(
+            "manifest",
+            format!("cannot read {}: {error}", file.display()),
+        )
+    })?;
+    NativeManifest::from_clutch_source(&source)
 }
 
 /// Runs `command`, whose output goes where this process's does.
