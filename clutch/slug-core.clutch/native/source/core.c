@@ -126,6 +126,20 @@ bool slug_core_add(int64_t left, int64_t right, int64_t *sum) {
 }
 
 double slug_core_sqrt(double value) { return sqrt(value); }
+double slug_core_sin(double value) { return sin(value); }
+double slug_core_cos(double value) { return cos(value); }
+double slug_core_tan(double value) { return tan(value); }
+double slug_core_asin(double value) { return asin(value); }
+double slug_core_acos(double value) { return acos(value); }
+double slug_core_atan(double value) { return atan(value); }
+double slug_core_sinh(double value) { return sinh(value); }
+double slug_core_cosh(double value) { return cosh(value); }
+double slug_core_tanh(double value) { return tanh(value); }
+double slug_core_asinh(double value) { return asinh(value); }
+double slug_core_acosh(double value) { return acosh(value); }
+double slug_core_atanh(double value) { return atanh(value); }
+double slug_core_atan2(double y, double x) { return atan2(y, x); }
+double slug_core_hypot(double x, double y) { return hypot(x, y); }
 
 int64_t slug_core_ord(const char *text, size_t length) {
   if (length == 0) return -1;

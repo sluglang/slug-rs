@@ -8,6 +8,20 @@
 // Typed native bindings, declared in this clutch's manifest.
 foreign addRaw = fn(left:num, right:num):[bool, num]
 foreign sqrtRaw = fn(value:num):num
+foreign sinRaw = fn(value:num):num
+foreign cosRaw = fn(value:num):num
+foreign tanRaw = fn(value:num):num
+foreign asinRaw = fn(value:num):num
+foreign acosRaw = fn(value:num):num
+foreign atanRaw = fn(value:num):num
+foreign sinhRaw = fn(value:num):num
+foreign coshRaw = fn(value:num):num
+foreign tanhRaw = fn(value:num):num
+foreign asinhRaw = fn(value:num):num
+foreign acoshRaw = fn(value:num):num
+foreign atanhRaw = fn(value:num):num
+foreign atan2Raw = fn(y:num, x:num):num
+foreign hypotRaw = fn(x:num, y:num):num
 
 /**
  * Returns the integer sum of `left` and `right`.
@@ -101,4 +115,170 @@ export val min = fn(left:num, right:num):num {
 @testWith([3, -1], 3, [-1, 3], 3, [2, 2], 2, [1.5, 2], 2)
 export val max = fn(left:num, right:num):num {
     if (right > left) { right } else { left }
+}
+
+// The largest magnitude `sinh` and `cosh` have a result for.
+val HYPERBOLIC_LIMIT = 710.47
+
+/** The ratio of a circle's circumference to its diameter. */
+export val pi = 3.141592653589793
+
+/**
+ * Returns `degrees` as radians, which the trigonometric functions take:
+ * `radians(180)` is `pi`.
+ */
+@testWith([180], 3.141592653589793, [0], 0)
+export val radians = fn(degrees:num):num { degrees * pi / 180 }
+
+/**
+ * Returns `radians` as degrees: `degrees(pi)` is 180.
+ */
+@testWith([3.141592653589793], 180, [0], 0)
+export val degrees = fn(radians:num):num { radians * 180 / pi }
+
+/**
+ * Returns the sine of `value`, an angle in radians.
+ */
+@testWith([0], 0)
+export val sin = fn(value:num):num {
+    sinRaw(value)
+}
+
+/**
+ * Returns the cosine of `value`, an angle in radians.
+ */
+@testWith([0], 1)
+export val cos = fn(value:num):num {
+    cosRaw(value)
+}
+
+/**
+ * Returns the tangent of `value`, an angle in radians.
+ */
+@testWith([0], 0)
+export val tan = fn(value:num):num {
+    tanRaw(value)
+}
+
+/**
+ * Returns the angle whose sine is `value`, in radians from `-pi / 2` to
+ * `pi / 2`.
+ *
+ * Throws a `math.domain` error when `value` is outside -1 to 1.
+ */
+@testWith([0], 0)
+export val asin = fn(value:num):num {
+    if (value < -1 || value > 1) {
+        fail("math.domain", "asin requires a number from -1 to 1")
+    }
+    asinRaw(value)
+}
+
+/**
+ * Returns the angle whose cosine is `value`, in radians from 0 to `pi`.
+ *
+ * Throws a `math.domain` error when `value` is outside -1 to 1.
+ */
+@testWith([1], 0)
+export val acos = fn(value:num):num {
+    if (value < -1 || value > 1) {
+        fail("math.domain", "acos requires a number from -1 to 1")
+    }
+    acosRaw(value)
+}
+
+/**
+ * Returns the angle whose tangent is `value`, in radians from `-pi / 2` to
+ * `pi / 2`. To find the direction of a point, use `atan2`.
+ */
+@testWith([0], 0)
+export val atan = fn(value:num):num {
+    atanRaw(value)
+}
+
+/**
+ * Returns the angle of the point (`x`, `y`) from the positive x axis, in
+ * radians from `-pi` to `pi`. Note that `y` comes first. `atan2(0, 0)` is 0.
+ *
+ * Where y grows downwards, as on a screen, a positive angle is clockwise.
+ */
+@testWith([0, 1], 0, [0, 0], 0)
+export val atan2 = fn(y:num, x:num):num {
+    atan2Raw(y, x)
+}
+
+/**
+ * Returns the distance from the origin to (`x`, `y`): `hypot(3, 4)` is 5.
+ */
+@testWith([3, 4], 5, [-3, -4], 5)
+export val hypot = fn(x:num, y:num):num {
+    hypotRaw(x, y)
+}
+
+/**
+ * Returns the hyperbolic sine of `value`.
+ *
+ * Throws a `math.range` error when the result is too large to hold.
+ */
+@testWith([0], 0)
+export val sinh = fn(value:num):num {
+    if (value < -HYPERBOLIC_LIMIT || value > HYPERBOLIC_LIMIT) {
+        fail("math.range", "sinh overflowed")
+    }
+    sinhRaw(value)
+}
+
+/**
+ * Returns the hyperbolic cosine of `value`.
+ *
+ * Throws a `math.range` error when the result is too large to hold.
+ */
+@testWith([0], 1)
+export val cosh = fn(value:num):num {
+    if (value < -HYPERBOLIC_LIMIT || value > HYPERBOLIC_LIMIT) {
+        fail("math.range", "cosh overflowed")
+    }
+    coshRaw(value)
+}
+
+/**
+ * Returns the hyperbolic tangent of `value`.
+ */
+@testWith([0], 0)
+export val tanh = fn(value:num):num {
+    tanhRaw(value)
+}
+
+/**
+ * Returns the inverse hyperbolic sine of `value`.
+ */
+@testWith([0], 0)
+export val asinh = fn(value:num):num {
+    asinhRaw(value)
+}
+
+/**
+ * Returns the inverse hyperbolic cosine of `value`.
+ *
+ * Throws a `math.domain` error when `value` is less than 1.
+ */
+@testWith([1], 0)
+export val acosh = fn(value:num):num {
+    if (value < 1) {
+        fail("math.domain", "acosh requires a number of 1 or more")
+    }
+    acoshRaw(value)
+}
+
+/**
+ * Returns the inverse hyperbolic tangent of `value`.
+ *
+ * Throws a `math.domain` error unless `value` is between -1 and 1.
+ */
+@testWith([0], 0)
+export val atanh = fn(value:num):num {
+    if (value <= -1 || value >= 1) {
+        fail("math.domain", "atanh requires a number between -1 and 1")
+    }
+    atanhRaw(value)
 }

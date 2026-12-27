@@ -41,6 +41,20 @@ notifyRaw = { symbol = "slug_core_notify_signals", signature = "(i64 kinds, prod
 [native.functions."slug.math"]
 addRaw = { symbol = "slug_core_add", signature = "(i64 left, i64 right, out i64 sum) -> bool", thread_safe = true }
 sqrtRaw = { symbol = "slug_core_sqrt", signature = "(f64 value) -> f64", thread_safe = true }
+sinRaw = { symbol = "slug_core_sin", signature = "(f64 value) -> f64", thread_safe = true }
+cosRaw = { symbol = "slug_core_cos", signature = "(f64 value) -> f64", thread_safe = true }
+tanRaw = { symbol = "slug_core_tan", signature = "(f64 value) -> f64", thread_safe = true }
+asinRaw = { symbol = "slug_core_asin", signature = "(f64 value) -> f64", thread_safe = true }
+acosRaw = { symbol = "slug_core_acos", signature = "(f64 value) -> f64", thread_safe = true }
+atanRaw = { symbol = "slug_core_atan", signature = "(f64 value) -> f64", thread_safe = true }
+sinhRaw = { symbol = "slug_core_sinh", signature = "(f64 value) -> f64", thread_safe = true }
+coshRaw = { symbol = "slug_core_cosh", signature = "(f64 value) -> f64", thread_safe = true }
+tanhRaw = { symbol = "slug_core_tanh", signature = "(f64 value) -> f64", thread_safe = true }
+asinhRaw = { symbol = "slug_core_asinh", signature = "(f64 value) -> f64", thread_safe = true }
+acoshRaw = { symbol = "slug_core_acosh", signature = "(f64 value) -> f64", thread_safe = true }
+atanhRaw = { symbol = "slug_core_atanh", signature = "(f64 value) -> f64", thread_safe = true }
+atan2Raw = { symbol = "slug_core_atan2", signature = "(f64 y, f64 x) -> f64", thread_safe = true }
+hypotRaw = { symbol = "slug_core_hypot", signature = "(f64 x, f64 y) -> f64", thread_safe = true }
 
 [native.functions."slug.bytes"]
 findRaw = { symbol = "slug_core_find", signature = "(bytes data, bytes needle, i64 from) -> i64", thread_safe = true }
