@@ -504,12 +504,6 @@
    "setup": ""
   },
   {
-   "id": "type-struct",
-   "kind": "stringify_error",
-   "value": "S { x: 1 }",
-   "setup": "val S = struct { x }"
-  },
-  {
    "id": "roundtrip-canonical",
    "kind": "roundtrip",
    "input": " { \"b\" : [ 1 , 2 ] , \"a\" : \"x\" } ",

@@ -710,7 +710,7 @@ val emitMap = fn(m:map<any|nil, any|nil>, out:str):str {
  * ascending order.
  *
  * Throws an `Error` with `type` "json.type" when `value` contains a value
- * with no JSON form, such as a function, bytes, a struct, an enum value, or a
+ * with no JSON form, such as a function, bytes, an enum value, or a
  * map with a non-string key.
  */
 @testWith(

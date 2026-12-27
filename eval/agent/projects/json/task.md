@@ -73,7 +73,7 @@ Returns compact, canonical JSON text for `value`: no whitespace anywhere.
 - A map is an object with its keys sorted in ascending order by Slug's string
   ordering (`<`), so `{"b": 1, "a": 2}` writes `{"a":2,"b":1}`.
 
-A value with no JSON form, such as a function, bytes, a struct, an enum value,
+A value with no JSON form, such as a function, bytes, an enum value,
 or a map with a non-string key, anywhere inside `value`, throws an `Error` with
 `type: "json.type"` and any `msg`.
 
