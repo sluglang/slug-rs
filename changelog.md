@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `slug-arcade` has moved to
+  [its own repository](https://github.com/sluglang/slug-arcade). The catalogue
+  lists its 0.12.0, a 2D game library that keeps the earlier calls and adds
+  Windows. A project pinned to an earlier archive is unaffected.
+
 ## 0.11.5 (2026-12-27)
 
 - `--fork-native name=path` forks as `--fork` does, building the clutch's

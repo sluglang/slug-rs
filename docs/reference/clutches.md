@@ -140,7 +140,8 @@ plugin. A C source that sends into a Slug channel includes the generated
 `link` names system libraries the shim links with `-l`. `native.link_args`
 adds linker arguments for one platform: an argument starting with `-` is
 passed as written, and any other is a path inside the clutch, such as a
-vendored static library. `slug.arcade` uses it for its vendored raylib:
+vendored static library. [slug-arcade](https://github.com/sluglang/slug-arcade)
+uses it for its vendored raylib:
 
 ```toml
 [native.link_args]

@@ -66,7 +66,6 @@ CHECKS = {
         'val sqlite = import("slug.db.sqlite")\nval db = sqlite.open(":memory:")\nprintln("opened")\n',
         "opened",
     ),
-    "slug.arcade": ('val arcade = import("slug.arcade")\nprintln("loaded")\n', "loaded"),
 }
 
 # The commands of `agent-docs/slug-lang/examples/README.md`: the directory each

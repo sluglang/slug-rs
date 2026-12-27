@@ -25,6 +25,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import arcade_clutch
+
 
 def digests(hashes, window):
     """Window digests of a run's frame hashes, 8 bytes per frame."""
@@ -61,7 +63,7 @@ def first_difference(got, want, path="$"):
     return f"{path} is {json.dumps(got)[:80]}, expected {json.dumps(want)[:80]}"
 
 
-def run(slug, slug_home, project_dir, program_path, script, seconds, args=(), files=None, dump=False):
+def run(slug, project_dir, program_path, script, seconds, args=(), files=None, dump=False):
     """Runs a program on an input script and returns (hashes, sound lines,
     error, dumped JSON or None)."""
     with tempfile.TemporaryDirectory(prefix="slug-eval-arcade-") as directory:
@@ -83,7 +85,7 @@ def run(slug, slug_home, project_dir, program_path, script, seconds, args=(), fi
         sounds = directory / "sounds.txt"
         environment = {
             **os.environ,
-            "SLUG_HOME": str(slug_home),
+            "SLUG_HOME": str(arcade_clutch.home()),
             "SLUG_ARCADE_HEADLESS": str(directory / "script.txt"),
             "SLUG_ARCADE_HASHES": str(hashes),
             "SLUG_ARCADE_SOUNDS": str(sounds),
@@ -117,12 +119,12 @@ def run(slug, slug_home, project_dir, program_path, script, seconds, args=(), fi
         return hashes.read_bytes(), lines, None, dumped
 
 
-def grade(slug, slug_home, project_dir, program_path, suite):
+def grade(slug, project_dir, program_path, suite):
     window = suite["window"]
     outcomes = []
     for case in suite["cases"]:
         hashes, sounds, error, dumped = run(
-            slug, slug_home, project_dir, program_path, case["script"], case["seconds"],
+            slug, project_dir, program_path, case["script"], case["seconds"],
             case.get("args", ()), case.get("files"), "dump" in case,
         )
         if error is not None:

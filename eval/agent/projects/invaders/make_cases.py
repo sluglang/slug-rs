@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 sys.path.insert(0, str(REPO / "eval" / "agent" / "harness"))
+import arcade_clutch  # noqa: E402
 import arcade_grader  # noqa: E402
 
 WINDOW = 30
@@ -66,7 +67,7 @@ def bot(frames, skill, seed):
         capture_output=True,
         text=True,
         check=True,
-        env={**os.environ, "SLUG_HOME": str(REPO)},
+        env={**os.environ, "SLUG_HOME": str(arcade_clutch.home())},
     )
     return completed.stdout
 
@@ -138,7 +139,7 @@ def main():
     for name, description, text in plans:
         frames = int(text.strip().splitlines()[-1].split()[1])
         seconds = 20 + frames // 150
-        hashes, sounds, error, _ = arcade_grader.run(SLUG, REPO, HERE, HERE / "reference" / "invaders.slug", text, seconds)
+        hashes, sounds, error, _ = arcade_grader.run(SLUG, HERE, HERE / "reference" / "invaders.slug", text, seconds)
         if error is not None:
             raise SystemExit(f"{name}: reference failed: {error}")
         if len(hashes) // 8 != frames:

@@ -10,7 +10,6 @@ versions in this release. A project pins one with `slug add <name>`.
 
 To make your own, read [writing and publishing clutches](guide.md).
 
-- [slug-arcade](slug-arcade/README.md): A 1-bit arcade display, keyboard input, sound, and a 60 Hz frame clock, on macOS and Linux.
 - [slug-core](slug-core/README.md): Collections, strings, bytes, numbers, JSON and TOML, test assertions, clocks, seeded random numbers, standard input, and stop signals.
 - [slug-crypto](slug-crypto/README.md): SHA-256 content hashes and BIP-340 signature verification.
 - [slug-db-sqlite](slug-db-sqlite/README.md): SQLite databases, prepared statements, and transactions. It needs the system's SQLite.
@@ -20,3 +19,7 @@ To make your own, read [writing and publishing clutches](guide.md).
 - [slug-random-secure](slug-random-secure/README.md): Unpredictable random numbers and tokens from the operating system.
 - [slug-text-markdown](slug-text-markdown/README.md): Markdown to safe HTML, and a typed document tree.
 - [slug-text-mustache](slug-text-mustache/README.md): Mustache templates.
+
+Some libraries are released from their own repositories:
+
+- [slug-arcade](https://github.com/sluglang/slug-arcade): A 2D game library: graphics, sound, keyboard and mouse input, and a 60 Hz frame clock, on macOS, Linux and Windows.

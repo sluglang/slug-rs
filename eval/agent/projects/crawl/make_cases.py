@@ -13,7 +13,7 @@ Targeted cases build their snapshots from seed 1's first level (and a few
 others) with helpers below; bot cases come from tools/bot.py.
 
 Usage: make_cases.py   (needs the release slug build and the staged
-slug-arcade clutch; $SLUG overrides the binary)
+published slug-arcade clutch; $SLUG overrides the binary)
 """
 
 import json
@@ -139,7 +139,7 @@ def make(case_id, description, start, text_or_keys):
     frames = 2 + 2 * len(pressed) + 1
     seconds = 20 + frames // 150
     hashes, _, error, dumped = arcade_grader.run(
-        SLUG, REPO, HERE, HERE / "reference" / "crawl.slug", text, seconds * 3, args, files, True)
+        SLUG, HERE, HERE / "reference" / "crawl.slug", text, seconds * 3, args, files, True)
     if error:
         sys.exit(f"{case_id}: the Slug reference failed: {error}")
     for key, shift in pressed:
