@@ -1221,7 +1221,7 @@ fn out_of_range_integer_literals_offer_a_float() {
 #[test]
 fn reserved_words_used_as_names_say_so() {
     for (name, source, column, word) in [
-        ("reserved-binding", "val copy = 1\n", 5, "copy"),
+        ("reserved-binding", "val match = 1\n", 5, "match"),
         (
             "reserved-parameter",
             "val f = fn(match) { 1 }\n",
