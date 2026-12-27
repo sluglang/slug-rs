@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `--fork` of a native clutch needs only this platform's library. It failed
+  unless every platform the clutch lists had been built, which `slug pack`
+  still requires.
+
 ## 0.11.4 (2026-12-26)
 
 - A project can hold native code: `project.toml` takes `[native]`, with its
