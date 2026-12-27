@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.5 (2026-12-27)
+
 - `--fork-native name=path` forks as `--fork` does, building the clutch's
   native code first when its sources have changed. With `--watch`, a change to
   its C or Rust sources rebuilds and restarts the program.
