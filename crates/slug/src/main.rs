@@ -283,6 +283,8 @@ struct Options {
     run: bool,
     /// Where each `--watch` is among the arguments.
     watch: Vec<usize>,
+    /// The forks given as `--fork-native`, whose native code is built first.
+    native_forks: Vec<slug::deps::Fork>,
 }
 
 /// Set by [`CHECK_OPTION`]: the program is compiled and not run.
@@ -305,41 +307,65 @@ fn leading_options(
         let Some(option) = remaining.peek() else {
             break;
         };
-        let fork = match option.as_str() {
-            "run" if !options.run => {
-                options.run = true;
-                None
-            }
-            "--diagnostic-format=json" => {
-                options.json = true;
-                None
-            }
-            "--watch" => {
-                options.watch.push(index);
-                None
-            }
-            CHECK_OPTION => {
-                CHECK_ONLY.store(true, Ordering::Relaxed);
-                None
-            }
-            "--allow-unexported" => {
-                options.allow_unexported = true;
-                None
-            }
-            text if text.starts_with("--fork=") => Some(text["--fork=".len()..].to_owned()),
-            "--fork" => {
-                remaining.next();
-                Some(
-                    remaining
-                        .peek()
-                        .cloned()
-                        .ok_or_else(|| ("--fork takes name=path".to_owned(), options.json))?,
-                )
-            }
-            _ => break,
-        };
+        let mut native = false;
+        let fork =
+            match option.as_str() {
+                "run" if !options.run => {
+                    options.run = true;
+                    None
+                }
+                "--diagnostic-format=json" => {
+                    options.json = true;
+                    None
+                }
+                "--watch" => {
+                    options.watch.push(index);
+                    None
+                }
+                CHECK_OPTION => {
+                    CHECK_ONLY.store(true, Ordering::Relaxed);
+                    None
+                }
+                "--allow-unexported" => {
+                    options.allow_unexported = true;
+                    None
+                }
+                text if text.starts_with("--fork=") => Some(text["--fork=".len()..].to_owned()),
+                "--fork" => {
+                    remaining.next();
+                    Some(
+                        remaining
+                            .peek()
+                            .cloned()
+                            .ok_or_else(|| ("--fork takes name=path".to_owned(), options.json))?,
+                    )
+                }
+                text if text.starts_with("--fork-native=") => {
+                    native = true;
+                    Some(text["--fork-native=".len()..].to_owned())
+                }
+                "--fork-native" => {
+                    native = true;
+                    remaining.next();
+                    Some(remaining.peek().cloned().ok_or_else(|| {
+                        ("--fork-native takes name=path".to_owned(), options.json)
+                    })?)
+                }
+                _ => break,
+            };
         if let Some(text) = fork {
-            forks.push(slug::deps::parse_fork(&text).map_err(|message| (message, options.json))?);
+            let parsed = slug::deps::parse_fork(&text).map_err(|message| {
+                let message = if native {
+                    message.replacen("--fork", "--fork-native", 1)
+                } else {
+                    message
+                };
+                (message, options.json)
+            })?;
+            if native {
+                options.native_forks.push(parsed.clone());
+            }
+            forks.push(parsed);
         }
         remaining.next();
     }
@@ -376,6 +402,7 @@ fn main() -> ExitCode {
         allow_unexported,
         run,
         watch,
+        native_forks,
     } = match leading_options(&mut remaining) {
         Ok(options) => options,
         Err((message, json)) => {
@@ -394,7 +421,15 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     if !watch.is_empty() {
-        return watch_command(remaining.peek().map(String::as_str), &watch, run, json);
+        let target = remaining.peek().map(String::as_str);
+        return watch_command(target, &watch, &native_forks, run, json);
+    }
+    // Under `--watch` it is each child that builds, the one that checks first,
+    // so that a build that fails leaves the running program alone.
+    let packing = !run && remaining.peek().is_some_and(|word| word == "pack");
+    if !packing && let Err(message) = build_forks(&native_forks) {
+        eprint_startup_error("usage", "fork", message, json);
+        return ExitCode::from(1);
     }
     if run {
         return run_command(&mut remaining, json, allow_unexported);
@@ -431,6 +466,39 @@ fn main() -> ExitCode {
         }
         Some(path) => run_entry(path, &remaining.collect::<Vec<_>>(), json, allow_unexported),
     }
+}
+
+/// Builds the native code of each `--fork-native` whose library is missing or
+/// older than its sources.
+fn build_forks(forks: &[slug::deps::Fork]) -> Result<(), String> {
+    if forks.is_empty() {
+        return Ok(());
+    }
+    let platform = slug_desktop_loader::clutch::current_platform()?;
+    for fork in forks {
+        // The child that checks for `--watch` is silent: the supervisor says it.
+        let building = || {
+            if !CHECK_ONLY.load(Ordering::Relaxed) {
+                announce_build(&fork.name);
+            }
+        };
+        slug_native_manifest::stage_if_stale(&unprefixed(&fork.path), platform, building)
+            .map_err(|error| format!("--fork-native {}: {error}", fork.name))?;
+    }
+    Ok(())
+}
+
+fn announce_build(name: &str) {
+    eprintln!("slug: building native code for `{name}`");
+}
+
+/// `path` without the `\\?\` that canonicalizing a drive's path puts before it
+/// on Windows, which a build script's shell and compiler may not take.
+fn unprefixed(path: &Path) -> PathBuf {
+    path.to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .map_or_else(|| path.to_path_buf(), PathBuf::from)
 }
 
 /// `slug pack directory [output-directory]`.
@@ -486,7 +554,13 @@ fn completions_command(remaining: &mut impl Iterator<Item = String>, json: bool)
 /// `slug --watch target [arguments...]`: runs the target as `slug` or `slug
 /// run` would, without the `--watch` options, and restarts it when its
 /// sources change.
-fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool) -> ExitCode {
+fn watch_command(
+    target: Option<&str>,
+    options: &[usize],
+    native_forks: &[slug::deps::Fork],
+    run: bool,
+    json: bool,
+) -> ExitCode {
     let fail = |message: String| {
         eprint_startup_error("usage", "watch", message, json);
         ExitCode::from(1)
@@ -504,7 +578,7 @@ fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool)
             "only `slug run` fetches: slug run --watch {target}"
         ));
     }
-    let sources = match watched(target) {
+    let sources = match watched(target, native_forks) {
         Ok(sources) => sources,
         Err(message) => return fail(message),
     };
@@ -512,11 +586,21 @@ fn watch_command(target: Option<&str>, options: &[usize], run: bool, json: bool)
     for &index in options.iter().rev() {
         arguments.remove(index);
     }
-    watch::supervise(&sources, &arguments, CHECK_OPTION).unwrap_or_else(fail)
+    let checking = || {
+        let Ok(platform) = slug_desktop_loader::clutch::current_platform() else {
+            return;
+        };
+        for fork in native_forks {
+            if slug_native_manifest::is_stale(&fork.path, platform).unwrap_or(false) {
+                announce_build(&fork.name);
+            }
+        }
+    };
+    watch::supervise(&sources, &arguments, CHECK_OPTION, &checking).unwrap_or_else(fail)
 }
 
 /// Where the sources of `target`, and of this run's forks, are.
-fn watched(target: &str) -> Result<Vec<watch::Source>, String> {
+fn watched(target: &str, native_forks: &[slug::deps::Fork]) -> Result<Vec<watch::Source>, String> {
     use watch::Source;
     let mut sources = slug::deps::forks()
         .iter()
@@ -553,6 +637,13 @@ fn watched(target: &str) -> Result<Vec<watch::Source>, String> {
         sources.push(Source::File(project.join("slug.toml")));
     }
     sources.push(Source::File(PathBuf::from("slug.toml")));
+    // A `--fork-native` is restarted by what its library is built from. The
+    // library is not watched, as building it would restart the program again.
+    for fork in native_forks {
+        sources.push(Source::Inputs(fork.path.clone()));
+        let built = slug_native_manifest::libraries(&fork.path);
+        sources.extend(built.into_iter().map(Source::Ignored));
+    }
     Ok(sources)
 }
 

@@ -59,6 +59,7 @@ address belongs to the program.
 |---|---|
 | `--watch` | [Restart](#restarting-on-changes) the program when its sources change. |
 | `--fork name=path` | Use the local clutch or project at `path` in place of the dependency `name`. Not hash-verified. Repeatable. |
+| `--fork-native name=path` | As `--fork`, first [building its native code](clutches.md#working-on-a-dependency) if it has changed. Repeatable. |
 | `--diagnostic-format=json` | Report errors as [JSON](diagnostics.md). |
 | `--allow-unexported` | Let the program inspect unexported declarations, as `slug test` does. |
 
@@ -75,7 +76,8 @@ slug run --watch --fork markdown=../markdown .
 `--watch` runs the program, and restarts it when its sources change: the
 project's, a local clutch's, or a fork's. It first compiles the new code
 without running it, and while that fails, the old program keeps running. A
-program that ends is run again at the next change.
+program that ends is run again at the next change. C and Rust sources are
+watched only for a `--fork-native`, which is then built before the restart.
 
 The program is stopped with `SIGTERM`, and killed after 5 seconds, so one
 that saves on `SIGTERM` keeps its data; on Windows it is killed at once. A

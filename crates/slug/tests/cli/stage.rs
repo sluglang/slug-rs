@@ -268,6 +268,60 @@ fn a_fork_needs_only_this_platform_s_library() {
 }
 
 #[test]
+fn fork_native_builds_only_when_a_source_has_changed() {
+    let root = scratch("fork-native");
+    let project = root.join("some-checkout");
+    write_project(&project);
+    succeed(&project, &["stage", "."]);
+    let user = write_fork_user(&root);
+    // What a build script writes beside the library is not a source, so it
+    // does not have the next run build again.
+    fs::write(
+        project.join("native/stage-prerequisites.sh"),
+        "mkdir -p \"native/$1\" && echo built > \"native/$1/prerequisite\"\n",
+    )
+    .expect("write the build script");
+    let built = project.join("native");
+    let built = built.join(slug_desktop_loader::clutch::current_platform().expect("a platform"));
+    fs::remove_dir_all(&built).expect("remove the library");
+
+    let run = || {
+        let output = slug()
+            .current_dir(&user)
+            .args(["--fork-native", "demo=../some-checkout", "."])
+            .output()
+            .expect("run slug");
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    // Built because it is missing, then left alone.
+    let (ok, stdout, stderr) = run();
+    assert!(ok && stdout == "43\n", "{stdout}{stderr}");
+    assert!(stderr.contains("building native code"), "{stderr}");
+    let (ok, stdout, stderr) = run();
+    assert!(ok && stdout == "43\n", "{stdout}{stderr}");
+    assert!(!stderr.contains("building native code"), "{stderr}");
+
+    // Built again when a source changes.
+    let source = project.join("native/source/demo.c");
+    let changed = fs::read_to_string(&source)
+        .expect("read demo.c")
+        .replace("43", "44");
+    fs::write(&source, changed).expect("write demo.c");
+    let (ok, stdout, stderr) = run();
+    assert!(ok && stdout == "44\n", "{stdout}{stderr}");
+
+    // And a build that fails says why.
+    fs::write(&source, "not C\n").expect("write demo.c");
+    let (ok, _, stderr) = run();
+    assert!(!ok && stderr.contains("--fork-native demo:"), "{stderr}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn a_project_s_native_table_needs_a_profile() {
     let root = scratch("stage-project-profile");
     write_project(&root.join("demo"));

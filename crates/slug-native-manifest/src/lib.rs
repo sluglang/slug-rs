@@ -14,7 +14,7 @@ use std::{
     fmt,
 };
 
-pub use build::{build_dynamic, c_compiler, stage};
+pub use build::{build_dynamic, c_compiler, inputs, is_stale, libraries, stage, stage_if_stale};
 pub use compat::check_foreign_declarations;
 pub use shim::{
     DYNAMIC_DEFINE, PRODUCER_HEADER, PRODUCER_HEADER_NAME, SHIM_C_FLAGS, check, generate,

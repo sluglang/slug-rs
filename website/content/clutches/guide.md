@@ -256,7 +256,11 @@ slug add ../words/dist/words-0.1.0.clutch
 ```
 
 While you are still changing the clutch, `slug --fork words=../words .` runs
-`app` against your working copy instead of the pinned archive.
+`app` against your working copy instead of the pinned archive. For a native
+clutch, `--fork-native words=../words` also builds its library when its sources
+have changed, and with `--watch` rebuilds and restarts as you edit. Have a
+`stage-prerequisites.sh` write only into `native/<platform>/`, or it looks as if
+the sources keep changing.
 
 ## Publish it
 

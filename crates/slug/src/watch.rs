@@ -37,6 +37,10 @@ pub enum Source {
     Script(PathBuf),
     /// One file, which need not exist.
     File(PathBuf),
+    /// What a clutch directory or project builds its native code from.
+    Inputs(PathBuf),
+    /// A file not to watch, though another source holds it.
+    Ignored(PathBuf),
 }
 
 /// Which files under a directory count.
@@ -125,6 +129,12 @@ impl Scan {
     fn source(&mut self, source: &Source) -> Result<(), String> {
         match source {
             Source::File(path) => self.file(path.clone()),
+            Source::Inputs(root) => {
+                for path in slug_native_manifest::inputs(root) {
+                    self.file(path);
+                }
+            }
+            Source::Ignored(_) => {}
             Source::Script(folder) => self.walk(folder, Matching::Script, 0)?,
             Source::Clutch(root) => self.walk(root, Matching::Clutch, 0)?,
             Source::Project(root) => {
@@ -155,21 +165,28 @@ fn scan(sources: &[Source]) -> Result<Snapshot, String> {
     for source in sources {
         scan.source(source)?;
     }
+    for source in sources {
+        if let Source::Ignored(path) = source {
+            scan.files.remove(path);
+        }
+    }
     Ok(scan.files)
 }
 
 /// Runs slug with `arguments` as a child, restarting it when a file among
 /// `sources` changes, until interrupted or terminated. `check` is the option
-/// that makes a child compile the program and stop.
+/// that makes a child compile the program and stop; `checking` is called before
+/// each of those, to say what it will do that takes time.
 pub fn supervise(
     sources: &[Source],
     arguments: &[String],
     check: &str,
+    checking: &dyn Fn(),
 ) -> Result<ExitCode, String> {
     let program = env::current_exe().map_err(|error| format!("cannot find slug: {error}"))?;
     signals::listen();
     let mut running = None;
-    let ended = watch(&program, sources, arguments, check, &mut running);
+    let ended = watch(&program, sources, arguments, check, checking, &mut running);
     // However the watching ended, the program does not outlive it.
     if let Some(mut child) = running {
         // An interrupt from the terminal reaches the child too, and a second
@@ -191,6 +208,7 @@ fn watch(
     sources: &[Source],
     arguments: &[String],
     check: &str,
+    checking: &dyn Fn(),
     running: &mut Option<Child>,
 ) -> Result<(), String> {
     let mut seen = scan(sources)?;
@@ -198,6 +216,7 @@ fn watch(
     loop {
         // `seen` was taken before the check, so a change made during it is
         // seen after.
+        checking();
         let Some((compiles, errors)) = compile_check(program, arguments, check)? else {
             return Ok(());
         };
@@ -238,8 +257,9 @@ fn watch(
 }
 
 /// Compiles the program in a child of its own: whether it compiled, and what
-/// it said; `None` when a signal arrives first, which ends the child. It only
-/// compiles, so killing it loses nothing.
+/// it said; `None` when a signal arrives first, which ends the child. Killing
+/// it loses nothing: it only compiles, and a `--fork-native` build it stops
+/// is done again next time.
 fn compile_check(
     program: &Path,
     arguments: &[String],
@@ -479,6 +499,57 @@ mod tests {
                 "native/x/libx.so",
                 "project.toml",
                 "slug.toml",
+                "src/main.slug",
+            ]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn native_code_is_watched_by_what_it_is_built_from() {
+        let root = env::temp_dir().join(format!("slug-watch-native-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for file in [
+            "project.toml",
+            "src/main.slug",
+            "native/source/x.c",
+            "native/source/x.h",
+            // What staging writes.
+            "native/here/libx.so",
+            "native/here/libx.shim.c",
+        ] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        fs::write(
+            root.join("project.toml"),
+            "name = \"x\"\n[native]\nprofile = \"core\"\n\
+             [native.libraries]\n\"linux-x86_64\" = \"native/here/libx.so\"\n",
+        )
+        .unwrap();
+        let sources = [
+            Source::Project(root.clone()),
+            Source::Inputs(root.clone()),
+            Source::Ignored(root.join("native/here/libx.so")),
+        ];
+        let mut names = scan(&sources)
+            .unwrap()
+            .keys()
+            .map(|path| {
+                path.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "native/source/x.c",
+                "native/source/x.h",
+                "project.toml",
                 "src/main.slug",
             ]
         );
