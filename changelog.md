@@ -14,6 +14,9 @@
   [its own repository](https://github.com/sluglang/slug-arcade). The catalogue
   lists its 0.12.0, a 2D game library that keeps the earlier calls and adds
   Windows. A project pinned to an earlier archive is unaffected.
+- `slug.math` has trigonometry: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
+  `atan2`, `hypot`, the hyperbolic functions and their inverses, `pi`, and
+  `radians` and `degrees`.
 
 ## 0.11.5 (2026-12-27)
 

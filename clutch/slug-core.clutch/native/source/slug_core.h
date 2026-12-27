@@ -38,6 +38,20 @@ bool slug_core_add(int64_t left, int64_t right, int64_t *sum);
 
 /* Returns the square root of `value`. */
 double slug_core_sqrt(double value);
+double slug_core_sin(double value);
+double slug_core_cos(double value);
+double slug_core_tan(double value);
+double slug_core_asin(double value);
+double slug_core_acos(double value);
+double slug_core_atan(double value);
+double slug_core_sinh(double value);
+double slug_core_cosh(double value);
+double slug_core_tanh(double value);
+double slug_core_asinh(double value);
+double slug_core_acosh(double value);
+double slug_core_atanh(double value);
+double slug_core_atan2(double y, double x);
+double slug_core_hypot(double x, double y);
 
 /* Returns the Unicode scalar value of the first character of `text`, which is
  * valid UTF-8, or -1 when `length` is 0. */
