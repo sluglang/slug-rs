@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the agent package's index of the clutches a release publishes, from
 each clutch's `clutch.toml` and the first paragraph of its
-`docs/README.md`.
+`docs/README.md`, with the libraries in `EXTERNAL_LIBRARIES`.
 
     python3 -I scripts/generate-clutch-index.py [OUTPUT]
 """
@@ -37,6 +37,17 @@ and ask before building or staging one. An embedded host has its own modules.
 |---|---|---|
 """
 
+# The libraries released from their own repositories, whose pages are not here
+# to read: the modules of each and what it is for. Each is also in the
+# `EXTERNAL` of `publish-clutches.py`.
+EXTERNAL_LIBRARIES = {
+    "slug-arcade": (
+        ["slug.arcade"],
+        "A 2D game library: graphics, sound, keyboard and mouse input, and a 60 Hz frame clock, on macOS, "
+        "Linux and Windows.",
+    ),
+}
+
 
 def publishing():
     """`publish-clutches.py`, which says what a release publishes."""
@@ -62,13 +73,18 @@ def summary(page):
 
 def main():
     publish = publishing()
-    rows = []
-    for name in sorted(publish.CLUTCHES):
+    unlisted = EXTERNAL_LIBRARIES.keys() - publish.EXTERNAL.keys()
+    if unlisted:
+        sys.exit(f"not in EXTERNAL: {', '.join(sorted(unlisted))}")
+    libraries = dict(EXTERNAL_LIBRARIES)
+    for name in publish.CLUTCHES:
         clutch = os.path.join(ROOT, "clutch", f"{name}.clutch")
         modules = sorted(publish.table(read(clutch, "clutch.toml"), "[modules]"))
+        libraries[name] = (modules, summary(read(clutch, "docs", "README.md")))
+    rows = []
+    for name, (modules, purpose) in sorted(libraries.items()):
         listed = ", ".join(f"`{module}`" for module in modules)
-        page = read(clutch, "docs", "README.md")
-        rows.append(f"| `{name}` | {listed} | {summary(page)} |\n")
+        rows.append(f"| `{name}` | {listed} | {purpose} |\n")
     output = sys.argv[1] if len(sys.argv) > 1 else OUTPUT
     with open(output, "w", encoding="utf-8", newline="\n") as file:
         file.write(INTRODUCTION + "".join(rows))

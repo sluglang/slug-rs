@@ -22,6 +22,9 @@
 # Agent evaluation results; the harness recreates them locally.
 /eval/agent/results/
 
+# Downloads the harness pins, such as the arcade clutch.
+/eval/agent/.cache/
+
 # Crawl worlds saved by clutch/slug-games-crawl.clutch/play.slug.
 /crawl.db*
 /website/dist/

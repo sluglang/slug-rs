@@ -43,8 +43,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 
 # Clutches released elsewhere that the catalogue lists: address and hash. `slug
-# docs` runs `ssg`. The hash is in that release's `SHA256SUMS`.
+# docs` runs `ssg`; `slug-arcade` is a library in a repository of its own. The
+# hash is in that release's `SHA256SUMS`.
 EXTERNAL = {
+    "slug-arcade": (
+        "https://github.com/sluglang/slug-arcade/releases/download/v0.12.0/slug-arcade-0.12.0.clutch",
+        "54db1aab574f9b77303780b3b0206d38cd6a0d6ec6cf900718e283794de3419e",
+    ),
     "ssg": (
         "https://github.com/sluglang/ssg/releases/download/v0.5.3/ssg-0.5.3.clutch",
         "f271fe74b0ab0ba6d3966bbee471f8360697710c3ed28e710fc2860e3e14057e",
@@ -56,7 +61,6 @@ EXTERNAL = {
 # `slug-games-crawl` is a frozen application, kept for benchmarks and checks.
 CLUTCHES = {
     "slug-core": [],
-    "slug-arcade": [],
     "slug-db-sqlite": [],
     "slug-io-fs": [],
     "slug-archive-zip": ["slug-core", "slug-io-fs"],

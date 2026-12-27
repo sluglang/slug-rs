@@ -274,7 +274,7 @@ def grade(slug, slug_home, project_dir, module_path, module):
     if suite.get("kind") == "http":
         return http_grader.grade(slug, slug_home, project_dir, module_path, module, suite, load_cases(project_dir))
     if suite.get("kind") == "arcade":
-        return arcade_grader.grade(slug, slug_home, project_dir, module_path, suite)
+        return arcade_grader.grade(slug, project_dir, module_path, suite)
     outcomes = []
     prelude = suite.get("prelude", "")
     for case in load_cases(project_dir):

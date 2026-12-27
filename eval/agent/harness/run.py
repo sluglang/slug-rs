@@ -33,6 +33,7 @@ EVAL = HERE.parent
 REPO = EVAL.parent.parent
 sys.path.insert(0, str(HERE))
 
+import arcade_clutch  # noqa: E402
 from cases import ENTRY, load_cases, run_case  # noqa: E402
 import projects  # noqa: E402
 
@@ -141,7 +142,6 @@ LIBRARY_SOURCES = [
     ("clutch/slug-net-http.clutch/modules", "library/http"),
     ("clutch/slug-text-mustache.clutch/modules", "library/mustache"),
     ("clutch/slug-random-secure.clutch/modules", "library/random-secure"),
-    ("clutch/slug-arcade.clutch/modules", "library/arcade"),
 ]
 
 CODING_PROMPT = """\
@@ -323,8 +323,10 @@ def prepare_workspace(run, run_temp):
         shutil.copyfile(REPO / path, docs / Path(path).name)
     for source, target in LIBRARY_SOURCES:
         shutil.copytree(REPO / source, docs / target, ignore=leaving_out(withheld(run)))
+    arcade = arcade_clutch.clutch()
+    shutil.copytree(arcade / "modules", docs / "library/arcade")
     withheld_pages = {REPO / WITHHELD_DOCS[module] for module in withheld(run)}
-    for pages in sorted((REPO / "clutch").glob("*.clutch/docs")):
+    for pages in sorted([*(REPO / "clutch").glob("*.clutch/docs"), arcade / "docs"], key=lambda path: path.parent.name):
         clutch = pages.parent
         if clutch.name not in HIDDEN_CLUTCHES and pages not in withheld_pages:
             shutil.copytree(pages, docs / "clutches" / clutch.stem, ignore=leaving_out(withheld(run)))
@@ -491,6 +493,8 @@ def isolated_install(slug, withheld_modules):
     ignore = leaving_out(withheld_modules, "tests", *HIDDEN_CLUTCHES)
     for directory in ("lib", "clutch"):
         shutil.copytree(REPO / directory, install / "home" / directory, ignore=ignore)
+    arcade = arcade_clutch.clutch()
+    shutil.copytree(arcade, install / "home" / "clutch" / arcade.name, ignore=ignore)
     (install / "bin").mkdir()
     shutil.copy2(slug, install / "bin" / "slug-real")
     shutil.copy2(HERE / "slug_wrapper.py", install / "bin" / "slug_wrapper.py")
