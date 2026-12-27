@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking:** a `var` declared from a record without an annotation keeps its
+  fields: a later value has them all, with their types, and adds none. Annotate
+  one used as a map, as `var seen:map<str, num> = {a: 1}`, whose reads may then
+  be `nil`. Before, such a `var` accepted a value without a field and still
+  typed the field as its first value's, so a program could pass the check and
+  fail with a `nil` when it ran.
+- A `var` record's field that was built by a call or a slice, as in
+  `var s = {pic: bytes[:3]}`, is no longer typed as possibly `nil`.
 - `slug-arcade` has moved to
   [its own repository](https://github.com/sluglang/slug-arcade). The catalogue
   lists its 0.12.0, a 2D game library that keeps the earlier calls and adds

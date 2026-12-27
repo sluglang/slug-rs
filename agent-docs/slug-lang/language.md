@@ -38,7 +38,8 @@ function that always throws returns `never`, `fn(msg:str):never`, and a call
 to it ends its block as `throw` does.
 Annotations do not coerce values. A `var`'s inferred type constrains later
 assignments, so annotate a binding that intentionally holds several kinds of
-value.
+value. A `var` record also keeps its fields: annotate one used as a map, as
+`var seen:map<str, num> = {a: 1}`.
 
 Slug is strictly typed: every value has a static type, inferred or annotated,
 or the program does not compile. Annotate a parameter whose uses do not show

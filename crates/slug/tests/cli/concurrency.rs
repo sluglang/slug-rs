@@ -624,7 +624,7 @@ fn a_fork_cannot_update_a_variable_it_captured() {
     let path = fixture_path("fork-captured-update");
     fs::write(
         &path,
-        "val main = fn() {\n    var found = {a: 1}\n    val add = fn() { found = found + {b: 2} }\n    val t = fork { add(); 1 }\n    val result = fn() {\n        defer onerror(e) { println((e as {msg: str}).msg) }\n        select { await t }\n    }\n    result()\n    println(found)\n}\n",
+        "val main = fn() {\n    var found:map<str, num> = {a: 1}\n    val add = fn() { found = found + {b: 2} }\n    val t = fork { add(); 1 }\n    val result = fn() {\n        defer onerror(e) { println((e as {msg: str}).msg) }\n        select { await t }\n    }\n    result()\n    println(found)\n}\n",
     )
     .expect("write fork update source");
     let output = slug().arg(&path).output().expect("run fork update source");

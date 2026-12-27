@@ -253,6 +253,22 @@ nil test refines the type that following code reads, but never the declared
 type; a nested function reads a captured `var` by its declared type, since it
 may run after any later assignment.
 
+A `var` declared from a record without an annotation keeps its fields, as do
+the records that are their values: a later value has at least those fields,
+each of its type. A value that adds a key, or one that lacks a field, is an
+error. A `var` used as a map, whose keys come and go, is annotated:
+
+```slug
+var at = {x: 0, y: 0}
+at = at + {x: 1}          // valid: the same fields
+at = {x: 2, y: 3}         // valid
+// at = {x: 2}            // semantic error: field `y` is missing
+
+var seen:map<str, num> = {a: 1}
+seen = seen + {b: 2}      // valid: a map
+val a:num|nil = seen.a    // a map's key may be absent
+```
+
 At module top level, `{*}` may be used as a declaration pattern. It requires a
 map with string keys and creates one top-level binding per entry. This is the
 module-import selection form: `val {*} = import("slug.std")`. When its right
@@ -1540,7 +1556,8 @@ a function literal passed where its type is known, and direct nil-partitioned
 parameters. A parameter outside them is annotated.
 
 An inferred `var` binding fixes its static type from its initializer; later
-assignments must conform to that type and do not widen it. An annotated `var`
+assignments must conform to that type and do not widen it, so a record keeps
+its fields. An annotated `var`
 uses its annotation as the fixed type instead. A `var` declared from an empty
 literal, `[]` or `{}`, is annotated, since nothing it starts with gives its
 elements a type.

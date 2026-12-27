@@ -1187,6 +1187,29 @@ impl Type {
         }
     }
 
+    /// The type of a `var` declared without an annotation from a value of
+    /// this type: a record keeps its fields, as do the records that are
+    /// their values, and anything else is widened as `widen_literals` does.
+    pub(super) fn widen_for_var(&self) -> Self {
+        match self {
+            Self::Record {
+                fields,
+                map: true,
+                closed,
+            } => Self::Record {
+                fields: std::rc::Rc::new(
+                    fields
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.widen_for_var()))
+                        .collect(),
+                ),
+                map: true,
+                closed: *closed,
+            },
+            other => other.widen_literals(),
+        }
+    }
+
     /// The type with every tuple in it widened to a list.
     pub(super) fn widen_tuples(&self) -> Self {
         match self {

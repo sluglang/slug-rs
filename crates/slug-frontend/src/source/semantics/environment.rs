@@ -1060,10 +1060,17 @@ impl Environment {
                 };
                 binding.nil_start = Some(NilStart { site, assignments });
             }
-            // A `var`'s later values need not keep its first value's length
-            // or keys, unless its annotation says they do.
+            // What was known of each member of the first value is not known
+            // of a later one, so its members are read from its type alone. A
+            // module is never assigned another value's members.
+            if !binding.module_binding {
+                binding.members.clear();
+            }
+            // A `var`'s later values need not keep its first value's length,
+            // but a record keeps its fields, unless an annotation says
+            // otherwise.
             if !annotated {
-                binding.value_type = binding.value_type.widen_literals();
+                binding.value_type = binding.value_type.widen_for_var();
             }
             binding.declared = Some(binding.value_type.clone());
         }
