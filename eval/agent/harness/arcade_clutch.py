@@ -48,9 +48,11 @@ def home():
     arcade = clutch()
     directory = CACHE / "home"
     (directory / "clutch").mkdir(parents=True, exist_ok=True)
-    links = {directory / "lib": REPO / "lib", directory / "clutch" / arcade.name: arcade}
+    links = {directory / "lib": REPO / "lib"}
     for source in (REPO / "clutch").glob("*.clutch"):
         links[directory / "clutch" / source.name] = source
+    # Over a `slug-arcade.clutch` an older checkout left build output in.
+    links[directory / "clutch" / arcade.name] = arcade
     for entry in (directory / "clutch").iterdir():
         if entry.is_symlink() and entry not in links:
             entry.unlink(missing_ok=True)
