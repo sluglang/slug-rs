@@ -1016,8 +1016,6 @@ impl Lexer {
                         "select" => TokenKind::Select,
                         "as" => TokenKind::As,
                         "match" => TokenKind::Match,
-                        "struct" => TokenKind::Struct,
-                        "copy" => TokenKind::Copy,
                         "true" => TokenKind::True,
                         "false" => TokenKind::False,
                         "nil" => TokenKind::Nil,
@@ -1047,7 +1045,7 @@ impl Lexer {
 /// Name<T> = Other<T>`), as a generic alias is written.
 fn opens_type_arguments(tokens: &[Token], type_angles: usize) -> bool {
     match tokens.last().map(|token| &token.kind) {
-        Some(TokenKind::Fn | TokenKind::Struct) => true,
+        Some(TokenKind::Fn) => true,
         Some(TokenKind::Name(name)) => {
             matches!(
                 name.as_str(),
@@ -1079,7 +1077,6 @@ fn in_type_position(tokens: &[Token]) -> bool {
             | TokenKind::LBracket
             | TokenKind::RBracket
             | TokenKind::Fn
-            | TokenKind::Struct
             | TokenKind::Nil => {}
             _ => return false,
         }

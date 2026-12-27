@@ -350,7 +350,6 @@ impl ParameterConstraints {
             | ExprKind::Select(_)
             | ExprKind::Match { .. }
             | ExprKind::StructInit { .. }
-            | ExprKind::StructCopy { .. }
             | ExprKind::Index { .. }
             | ExprKind::Slice { .. }
             | ExprKind::Enum { .. } => {}

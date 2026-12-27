@@ -155,7 +155,6 @@ fn strict_message(finding: &Finding) -> (SourceErrorCode, String) {
             let example = match name {
                 "map" => "map<str, num>",
                 "fn" => "fn(str):num",
-                "struct" => "struct<Point>",
                 "task" => "task<num>",
                 "source" => "source<str>",
                 _ => "list<num>",
@@ -808,11 +807,10 @@ fn is_empty_literal(expression: &Expr) -> bool {
 /// The first collection named without its type arguments in `annotation`.
 fn bare_name(annotation: &TypeAnnotation) -> Option<&str> {
     match annotation {
-        TypeAnnotation::Name(name) => matches!(
-            name.as_str(),
-            "list" | "map" | "fn" | "struct" | "task" | "source"
-        )
-        .then_some(name.as_str()),
+        TypeAnnotation::Name(name) => {
+            matches!(name.as_str(), "list" | "map" | "fn" | "task" | "source")
+                .then_some(name.as_str())
+        }
         TypeAnnotation::Apply { arguments, .. }
         | TypeAnnotation::Tuple(arguments)
         | TypeAnnotation::Union(arguments) => arguments.iter().find_map(bare_name),

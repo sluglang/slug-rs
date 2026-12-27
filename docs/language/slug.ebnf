@@ -97,8 +97,7 @@ index_suffix = "[" , index_args , "]" ;
 dot_suffix = "." , identifier ;
 
 (* Struct construction is a postfix form. A struct's fields are updated with
-   `+`, as `value + { field: v }`; the removed `value copy { ... }` form is
-   parsed only to report it, with a fix. *)
+   `+`, as `value + { field: v }`. *)
 struct_init = "{" , { NEWLINE } , [ struct_init_fields ] , "}" ;
 
 primary = literal
@@ -187,7 +186,6 @@ map_entry = map_key , ":" , expression ;
    own type. *)
 map_key = identifier | string | [ "-" ] , number | bytes | boolean | "[" , expression , "]" ;
 
-(* `struct { ... }` is removed: a fixed set of fields is a closed record type. *)
 struct_schema_fields = struct_schema_field , { member_sep , struct_schema_field } , [ member_sep ] ;
 (* Payload fields of an enum case. *)
 struct_schema_field = identifier , [ ":" , type_annotation ] , [ "=" , expression ] ;

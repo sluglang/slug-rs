@@ -24,6 +24,11 @@
 - `slug.math` has trigonometry: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`,
   `atan2`, `hypot`, the hyperbolic functions and their inverses, `pi`, and
   `radians` and `degrees`.
+- **Breaking:** the diagnostics and fixes for removed syntax are gone:
+  `struct`, `copy`, `Error {...}` and `fn<result, params>` now fail with an
+  ordinary error that does not name the replacement. To have them rewritten,
+  run the fixes with 0.11.5 before upgrading. `copy` and `struct` are no longer
+  reserved, and may be used as names.
 
 ## 0.11.5 (2026-12-27)
 

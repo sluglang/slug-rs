@@ -259,12 +259,6 @@ impl Expr {
                     visit(value)?;
                 }
             }
-            ExprKind::StructCopy { value, fields } => {
-                visit(value)?;
-                for (_, replacement) in fields {
-                    visit(replacement)?;
-                }
-            }
             ExprKind::Index { collection, index } => {
                 visit(collection)?;
                 visit(index)?;
@@ -419,10 +413,6 @@ pub(super) enum ExprKind {
         schema: Box<Expr>,
         fields: Vec<(String, Expr)>,
     },
-    StructCopy {
-        value: Box<Expr>,
-        fields: Vec<(String, Expr)>,
-    },
     Index {
         collection: Box<Expr>,
         index: Box<Expr>,
@@ -521,97 +511,7 @@ pub(super) enum TypeAnnotation {
     Number(i64),
 }
 
-impl TypeAnnotation {
-    /// The annotation as it is written, in source order: a function type as
-    /// `fn(params):result`, which `Apply` holds as `fn` with its result
-    /// first.
-    pub(super) fn text(&self) -> String {
-        match self {
-            Self::Name(name) => name.clone(),
-            Self::Literal(text) => format!("{text:?}"),
-            Self::Number(value) => value.to_string(),
-            Self::Apply { name, arguments } if name == "fn" && !arguments.is_empty() => {
-                let parameters = arguments[1..]
-                    .iter()
-                    .map(Self::text)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("fn({parameters}):{}", arguments[0].text())
-            }
-            Self::Apply { name, arguments } => format!(
-                "{name}<{}>",
-                arguments
-                    .iter()
-                    .map(Self::text)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            Self::Poly {
-                names,
-                parameters,
-                result,
-            } => format!(
-                "fn<{}>({}):{}",
-                names
-                    .iter()
-                    .map(|(name, bound)| match bound {
-                        Some(bound) => format!("{name}:{}", bound.text()),
-                        None => name.clone(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                parameters
-                    .iter()
-                    .map(Self::text)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                result.text()
-            ),
-            Self::Tuple(elements) => format!(
-                "[{}]",
-                elements
-                    .iter()
-                    .map(Self::text)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            Self::Record { fields, closed } => {
-                let fields = fields
-                    .iter()
-                    .map(|(name, annotation)| format!("{name}: {}", annotation.text()))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if *closed {
-                    format!("{{| {fields} |}}")
-                } else {
-                    format!("{{{fields}}}")
-                }
-            }
-            Self::Union(members) => {
-                let last = members.len().saturating_sub(1);
-                members
-                    .iter()
-                    .enumerate()
-                    .map(|(index, member)| {
-                        // A function type's result takes the rest of a
-                        // union, so one that is not last is grouped.
-                        if index < last && member.is_function_type() {
-                            format!("({})", member.text())
-                        } else {
-                            member.text()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("|")
-            }
-        }
-    }
-
-    fn is_function_type(&self) -> bool {
-        matches!(self, Self::Poly { .. })
-            || matches!(self, Self::Apply { name, arguments } if name == "fn" && !arguments.is_empty())
-    }
-}
+impl TypeAnnotation {}
 #[derive(Clone, Debug)]
 pub(super) struct MatchCase {
     pub(super) patterns: Vec<CasePattern>,
@@ -771,8 +671,6 @@ pub(super) enum TokenKind {
     /// `as`, the checked conversion `value as Type`.
     As,
     Match,
-    Struct,
-    Copy,
     True,
     False,
     Nil,
@@ -882,8 +780,6 @@ impl TokenKind {
             Self::Select => "select",
             Self::As => "as",
             Self::Match => "match",
-            Self::Struct => "struct",
-            Self::Copy => "copy",
             Self::True => "true",
             Self::False => "false",
             Self::Nil => "nil",
@@ -921,8 +817,6 @@ impl TokenKind {
             Self::Select => "`select`".into(),
             Self::As => "`as`".into(),
             Self::Match => "`match`".into(),
-            Self::Struct => "`struct`".into(),
-            Self::Copy => "`copy`".into(),
             Self::True => "`true`".into(),
             Self::False => "`false`".into(),
             Self::Nil => "`nil`".into(),

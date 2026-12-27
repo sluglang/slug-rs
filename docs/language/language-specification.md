@@ -66,17 +66,15 @@ statement begins with `else`, so an `else` at the start of a line, after any
 blank or comment lines, continues the `if` before it; a `;` before `else` still
 ends that `if`.
 
-These words are reserved and cannot be used as names: `as`, `copy`, `defer`, `else`,
+These words are reserved and cannot be used as names: `as`, `defer`, `else`,
 `enum`, `export`, `false`, `fn`, `foreign`, `fork`, `if`, `match`, `nil`,
 `nursery`, `onerror`, `onsuccess`, `recur`, `resource`, `return`, `select`,
-`spawn`, `struct`, `throw`, `true`, `val`, and `var`. `copy` and `struct` are no
-longer syntax, but stay reserved so that a program still using one is told what
-to write instead: `+`, or a closed record type. `limit` is a keyword only
+`spawn`, `throw`, `true`, `val`, and `var`. `limit` is a keyword only
 directly after `nursery`, and `task` only directly before `var` or `val` at the
 start of a statement; both are ordinary names elsewhere. A reserved word may still
 be a map key, a property name after `.`, or a record field name, none of which
-binds a name: `{nil: 1, copy: true}` has the string keys `"nil"` and
-`"copy"`, read as `m.nil` and `m.copy`. `true` and `false` are the exception
+binds a name: `{nil: 1, match: true}` has the string keys `"nil"` and
+`"match"`, read as `m.nil` and `m.match`. `true` and `false` are the exception
 as map keys: like number and bytes literals, they are keys of their own type,
 so `{true: 1}` has the boolean key `true`. A map pattern with a reserved key
 needs an explicit pattern, `{nil: value}`, since the shorthand `{nil}` would
@@ -573,10 +571,7 @@ val first:User = { name: "Slug", active: true }
 val second:User = first + { active: false }
 ```
 
-The `struct` form that earlier versions of the language had is removed:
-`val User = struct { ... }`, `struct<User>` and `_: struct` are compile errors,
-and the error for a declaration carries a fix that rewrites it and each
-construction. An enum case may still carry a payload, `Result.Ok { value: 1 }`;
+There is no `struct` declaration. An enum case may carry a payload, `Result.Ok { value: 1 }`;
 its value is a struct of that case, with the fields in declaration order and
 defaults, and it compares equal to another of the same case with equal fields.
 The [Structs](structs.md) supplement describes enum payloads.

@@ -35,7 +35,6 @@ use self::functions::check_function_literal;
 use self::matches::check_match;
 use self::operators::check_binary;
 use self::operators::check_index;
-use self::structs::check_struct_copy;
 use self::structs::check_struct_init;
 
 use std::collections::HashMap;
@@ -578,9 +577,6 @@ fn check_expression_inner(
             ),
             ExprKind::StructInit { schema, fields } => {
                 check_struct_init(expression, schema, fields, environment, type_parameters)
-            }
-            ExprKind::StructCopy { value, fields } => {
-                check_struct_copy(expression, value, fields, environment, type_parameters)
             }
             ExprKind::Index { collection, index } => {
                 check_index(expression, collection, index, environment, type_parameters)

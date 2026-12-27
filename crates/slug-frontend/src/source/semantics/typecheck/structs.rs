@@ -5,7 +5,6 @@ use super::declarations::expression_binding;
 use super::declarations::known_schema_identity;
 use super::generics::infer;
 use super::nil_starts::explain_nil_start;
-use super::operators::check_field_update;
 use super::operators::require_operation_operand;
 use super::require;
 use crate::source::SourceError;
@@ -103,27 +102,4 @@ pub(super) fn check_struct_init(
         .map_or(Type::Struct(None, Vec::new()), |identity| {
             Type::Struct(Some(identity), arguments)
         }))
-}
-
-/// A struct copy with replaced fields.
-pub(super) fn check_struct_copy(
-    expression: &Expr,
-    value: &Expr,
-    fields: &[(String, Expr)],
-    environment: &mut Environment,
-    type_parameters: &[String],
-) -> Result<Type, SourceError> {
-    let result = check_expression(value, environment, type_parameters)?;
-    let fields = fields
-        .iter()
-        .map(|(name, replacement)| (name.as_str(), replacement, replacement))
-        .collect::<Vec<_>>();
-    check_field_update(
-        expression,
-        result,
-        &fields,
-        false,
-        environment,
-        type_parameters,
-    )
 }

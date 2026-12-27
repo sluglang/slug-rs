@@ -2,7 +2,7 @@
 //! literals.
 
 use super::super::ast::{StringPart, Token, TokenKind, TypeAnnotation};
-use super::super::{SourceEdit, SourceError, SourceErrorCode, SourcePosition, SourceRange};
+use super::super::{SourceError, SourceErrorCode, SourcePosition};
 use super::Parser;
 
 impl Parser {
@@ -94,7 +94,7 @@ impl Parser {
         if fields.is_empty() {
             return Err(SourceError::at(
                 SourceErrorCode::ExpectedSyntax,
-                "a record type needs at least one field; use `map` or `struct` for any map or struct",
+                "a record type needs at least one field; use `map` for any map",
                 open.span.clone(),
             )
             .with_end(self.peek().end));
@@ -131,7 +131,6 @@ impl Parser {
                     self.consume(&TokenKind::RParen, "expected ) after the type")?;
                     return Ok(inner);
                 }
-                TokenKind::Struct => return self.removed_struct_type(&token),
                 TokenKind::LBracket => {
                     let mut elements = Vec::new();
                     if !self.matches(&TokenKind::RBracket) {
@@ -206,11 +205,7 @@ impl Parser {
     /// parameters.
     fn function_type(&mut self, keyword: &Token) -> Result<TypeAnnotation, SourceError> {
         if self.matches(&TokenKind::Less) {
-            return if self.type_arguments_precede_paren() {
-                self.polymorphic_function_type(keyword)
-            } else {
-                self.removed_function_type(keyword)
-            };
+            return self.polymorphic_function_type(keyword);
         }
         if !self.matches(&TokenKind::LParen) {
             return Ok(TypeAnnotation::Name("fn".into()));
@@ -296,123 +291,6 @@ impl Parser {
             parameters,
             result: Box::new(result),
         })
-    }
-
-    /// The error for `struct<S>`, which `S` replaced, with the edit that
-    /// writes it: a declared struct becomes a closed record type of its name.
-    /// A bare `struct` has no replacement to offer.
-    fn removed_struct_type(&mut self, keyword: &Token) -> Result<TypeAnnotation, SourceError> {
-        let error = |end| {
-            SourceError::at(
-                SourceErrorCode::RemovedSyntax,
-                "`struct` is removed: write the closed record type itself, `S` for `struct<S>`, or a record type `{| field: type |}`",
-                keyword.span.clone(),
-            )
-            .with_end(end)
-        };
-        if !self.matches(&TokenKind::Less) {
-            return Err(error(keyword.end));
-        }
-        self.next();
-        let inner = self.type_annotation()?;
-        let close = self.consume_type_close("expected > in type annotation")?;
-        Err(error(close.end).with_fix_edits(
-            "write the type the struct's name now is",
-            vec![SourceEdit {
-                range: SourceRange {
-                    start: SourcePosition {
-                        line: keyword.span.line,
-                        column: keyword.span.column,
-                    },
-                    end: close.end,
-                },
-                text: inner.text(),
-            }],
-        ))
-    }
-
-    /// The error for `fn<result, params>`, the spelling a function type had
-    /// before `fn(params):result`, with the edit that writes it.
-    fn removed_function_type(&mut self, keyword: &Token) -> Result<TypeAnnotation, SourceError> {
-        self.next();
-        let mut arguments = Vec::new();
-        if !self.matches(&TokenKind::Greater) {
-            loop {
-                arguments.push(self.type_annotation()?);
-                if !self.matches(&TokenKind::Comma) {
-                    break;
-                }
-                self.next();
-            }
-        }
-        let close = self.consume_type_close("expected > in type annotation")?;
-        let old = format!(
-            "fn<{}>",
-            arguments
-                .iter()
-                .map(TypeAnnotation::text)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let error = |message: String| {
-            SourceError::at(
-                SourceErrorCode::RemovedSyntax,
-                message,
-                keyword.span.clone(),
-            )
-            .with_end(close.end)
-        };
-        if arguments.is_empty() {
-            return Err(error(
-                "`fn<>` is removed: a function type is written `fn(params):result`".into(),
-            ));
-        }
-        let new = TypeAnnotation::Apply {
-            name: "fn".into(),
-            arguments,
-        }
-        .text();
-        let start = SourcePosition {
-            line: keyword.span.line,
-            column: keyword.span.column,
-        };
-        Err(error(format!("`{old}` is written `{new}` now")).with_fix(
-            format!("write `{new}`"),
-            SourceEdit {
-                range: SourceRange {
-                    start,
-                    end: close.end,
-                },
-                text: new,
-            },
-        ))
-    }
-
-    /// Whether the `<...>` that begins at the next token is followed by a
-    /// `(`, which makes what is inside type parameters, not types.
-    fn type_arguments_precede_paren(&self) -> bool {
-        let mut depth = 0usize;
-        let mut index = self.index;
-        while let Some(token) = self.tokens.get(index) {
-            match token.kind {
-                TokenKind::Less => depth += 1,
-                TokenKind::Greater => depth = depth.saturating_sub(1),
-                // `>>` closes two: with only ours open, it closes an
-                // enclosing type's too, which the next token follows.
-                TokenKind::ShiftRight if depth < 2 => return false,
-                TokenKind::ShiftRight => depth -= 2,
-                TokenKind::End => return false,
-                _ => {}
-            }
-            index += 1;
-            if depth == 0 {
-                return self
-                    .tokens
-                    .get(index)
-                    .is_some_and(|next| matches!(next.kind, TokenKind::LParen));
-            }
-        }
-        false
     }
 
     /// Consumes the `>` closing a type's arguments. The lexer reads `>>` as

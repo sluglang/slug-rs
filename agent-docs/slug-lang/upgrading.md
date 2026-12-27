@@ -20,7 +20,10 @@ project. Ask the user before installing or switching runners.
    Read this page again afterwards, as it may have changed. It does not change
    `project.toml`, `AGENTS.md`, or any source.
 5. **Run the checks** with the new runner and the old pins. Fix what the
-   changelog explains. An error for removed syntax names its replacement.
+   changelog explains. An error for removed syntax names its replacement,
+   for one release. A project older than 0.11 that still uses `struct`, `copy`,
+   `Error {...}` or `fn<result, params>` should upgrade to 0.11.5 first, the
+   last release that rewrites them, then continue.
 6. **Update the clutch pins.** `project.toml` keeps the versions it was given.
    Compare each pin's `sha256` with the entry of the same name in
    `catalogue.toml`, in the new installation's directory. For each that differs,

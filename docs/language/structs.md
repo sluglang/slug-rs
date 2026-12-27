@@ -2,8 +2,7 @@
 
 There is no `struct` declaration. A fixed set of fields is a [closed record
 type](record-types.md), `{| name: str |}`, and its values are
-maps. The `struct` form that earlier versions had is a compile error whose
-fix rewrites it; see the [decision](../decisions/2026-12-19-remove-structs.md).
+maps; see the [decision](../decisions/2026-12-19-remove-structs.md).
 
 What remains is the value an enum case with a payload makes. This supplement
 describes it: construction, defaults, access, equality, updates, and patterns.

@@ -811,21 +811,6 @@ impl Compiler {
                         .push_struct_fields(fields.iter().map(|(name, _)| name.clone()).collect());
                     state.emit(Op::Struct(fields), &expression.span);
                 }
-                ExprKind::StructCopy { value, fields } => {
-                    self.expression(state, value)?;
-                    for (name, replacement) in fields {
-                        self.expression(state, replacement)?;
-                        self.emit_checks(
-                            state,
-                            &expression.span,
-                            |place| matches!(place, CheckPlace::Field(field) if field == name),
-                        )?;
-                    }
-                    let fields = self
-                        .program
-                        .push_struct_fields(fields.iter().map(|(name, _)| name.clone()).collect());
-                    state.emit(Op::StructCopy(fields), &expression.span);
-                }
                 ExprKind::Index { .. } => self.compile_index(state, expression)?,
                 ExprKind::Slice { .. } => self.compile_slice(state, expression)?,
                 ExprKind::Block(values) => {
