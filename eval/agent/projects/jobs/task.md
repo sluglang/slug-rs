@@ -14,20 +14,21 @@ can write `jobs.Status.Ok`.
 
 ## `Job`
 
-A struct schema with these fields, so callers can write
-`jobs.Job { name: "build", deps: ["fetch"], action: fn(inputs) { ... } }`:
+A record type with these fields, so callers can write a job as
+`{name: "build", deps: ["fetch"], action: fn(inputs) { ... }, retries: 0, timeout: 0}`.
+Callers give every field.
 
-| Field | Default | Meaning |
-|---|---|---|
-| `name` | required | The job's name, a string, unique within one job list. |
-| `action` | required | A function of one argument, `inputs`, that does the job's work and returns its result, which may be any value, including `nil`. |
-| `deps` | `[]` | The names of the jobs this job depends on. A name may repeat; repeats have no further effect. |
-| `retries` | `0` | How many more attempts to make after a failed or timed-out one. |
-| `timeout` | `0` | Milliseconds an attempt may take before it counts as timed out; `0` means no limit. |
+| Field | Meaning |
+|---|---|
+| `name` | The job's name, a string, unique within one job list. |
+| `action` | A function of one argument, `inputs`, that does the job's work and returns its result, which may be any value, including `nil`. |
+| `deps` | The names of the jobs this job depends on. A name may repeat; repeats have no further effect. |
+| `retries` | How many more attempts to make after a failed or timed-out one. |
+| `timeout` | Milliseconds an attempt may take before it counts as timed out; `0` means no limit. |
 
 ## `Outcome`
 
-A struct schema describing how a job ended, with these fields:
+A record type describing how a job ended, with these fields:
 
 | Field | Meaning |
 |---|---|

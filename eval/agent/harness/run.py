@@ -490,7 +490,9 @@ def isolated_install(slug, withheld_modules):
     solutions and hidden cases live, leaving out `withheld_modules`."""
     install = Path(tempfile.mkdtemp(prefix="slug-eval-install-"))
     # Clutch tests are left out: some hold project suites' hidden cases.
-    ignore = leaving_out(withheld_modules, "tests", *HIDDEN_CLUTCHES)
+    # A `slug-arcade.clutch` here is only what an older checkout built; the
+    # pinned one is copied below.
+    ignore = leaving_out(withheld_modules, "tests", "slug-arcade.clutch", *HIDDEN_CLUTCHES)
     for directory in ("lib", "clutch"):
         shutil.copytree(REPO / directory, install / "home" / directory, ignore=ignore)
     arcade = arcade_clutch.clutch()
