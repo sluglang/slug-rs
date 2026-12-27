@@ -253,10 +253,31 @@ nil test refines the type that following code reads, but never the declared
 type; a nested function reads a captured `var` by its declared type, since it
 may run after any later assignment.
 
+What was established about a `var` holds only while nothing can assign it. A
+call of a function declared with `val name = fn ...` that assigns the `var`,
+directly or through the functions it calls, ends it. When a function that can
+assign the `var` is passed around, stored, exported, or spawned, any call, any
+`select`, and leaving a `nursery` end it, since any of them may run that
+function. A `defer` that assigns it ends it where its block exits. A value read
+into a `val` is not affected:
+
+```slug
+var current:num|nil = 1
+val clear = fn() { current = nil }
+
+if (current != nil) {
+    val now = current
+    clear()
+    now + 1             // valid: `now` is a num
+    // current + 1      // semantic error: `current` may be `nil`
+}
+```
+
 A `var` declared from a record without an annotation keeps its fields, as do
 the records that are their values: a later value has at least those fields,
 each of its type. A value that adds a key, or one that lacks a field, is an
-error. A `var` used as a map, whose keys come and go, is annotated:
+error, and a field that starts as `nil` stays `nil` unless the annotation says
+what else it holds. A `var` used as a map, whose keys come and go, is annotated:
 
 ```slug
 var at = {x: 0, y: 0}

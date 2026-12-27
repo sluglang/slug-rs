@@ -82,7 +82,7 @@ pub(in crate::source) use self::module::is_import_callee;
 use self::module::{
     analyze_expressions, collect_imports, predeclare_functions, unavailable_import_name,
 };
-use self::narrowing::{apply_flow_facts, condition_facts};
+use self::narrowing::{apply_flow_facts, condition_facts, forget_deferred};
 use self::nil_starts::{explain_nil_start, infer_nil_starts};
 use self::operators::{prefix_result, require_operation_operand, slice_result};
 use self::patterns::join_branches;
@@ -452,6 +452,7 @@ fn check_expression_inner(
                 for value in values {
                     result = check_expression(value, &mut scoped, type_parameters)?;
                 }
+                forget_deferred(values, &mut scoped);
                 environment.merge_compatible_types(&scoped, &scoped);
                 Ok(result)
             }
@@ -554,13 +555,19 @@ fn check_expression_inner(
                 if let Some(limit) = limit {
                     check_expression(limit, environment, type_parameters)?;
                 }
-                check_expression(body, environment, type_parameters)
+                let result = check_expression(body, environment, type_parameters)?;
+                // Leaving it waits for its tasks.
+                environment.forget_after_wait();
+                Ok(result)
             }
             ExprKind::Recur(arguments) => {
                 check_recur(expression, arguments, environment, type_parameters)
             }
             ExprKind::Select(cases) => {
-                check_select(expression, cases, environment, type_parameters)
+                environment.forget_after_wait();
+                let result = check_select(expression, cases, environment, type_parameters)?;
+                environment.forget_after_wait();
+                Ok(result)
             }
             ExprKind::Match { subject, cases } => check_match(
                 expression,
@@ -619,10 +626,12 @@ fn check_expression_with_flow(
                 let checked = check_expression_with_flow(value, &mut scoped, type_parameters)?;
                 result = checked.value_type;
                 if checked.continuation == Continuation::Terminates {
+                    forget_deferred(values, &mut scoped);
                     environment.merge_compatible_types(&scoped, &scoped);
                     return Ok(CheckedExpression::terminates(result));
                 }
             }
+            forget_deferred(values, &mut scoped);
             environment.merge_compatible_types(&scoped, &scoped);
             return Ok(CheckedExpression::falls_through(result));
         }

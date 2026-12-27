@@ -78,8 +78,30 @@ pub(super) fn callable_result_type(value_type: &Type) -> Type {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+/// Checks a call, after which a `var` it may assign is known only by its
+/// declared type.
 pub(super) fn check_call(
+    callee: &Expr,
+    arguments: &[CallArgument],
+    expression: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+    piped: Option<Type>,
+) -> Result<Type, SourceError> {
+    let result = check_invocation(
+        callee,
+        arguments,
+        expression,
+        environment,
+        type_parameters,
+        piped,
+    )?;
+    environment.forget_after_call(&expression.span);
+    Ok(result)
+}
+
+#[allow(clippy::too_many_lines)]
+fn check_invocation(
     callee: &Expr,
     arguments: &[CallArgument],
     expression: &Expr,

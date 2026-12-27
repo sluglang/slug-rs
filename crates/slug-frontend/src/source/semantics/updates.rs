@@ -25,6 +25,49 @@ use super::{
     },
 };
 
+/// Where a test of a `var` stops holding: a `var` some function assigns may
+/// change while other code runs.
+#[derive(Debug, Default)]
+pub(super) struct Effects {
+    /// Every `var` analysed, by its declaration and name.
+    known: HashSet<VarSite>,
+    /// Those a function that is passed around, exported, or spawned can
+    /// assign, so any call or wait may run it.
+    loose: HashSet<VarSite>,
+    /// Those each direct call of a named function can assign, by the call.
+    calls: HashMap<SourceSpan, HashSet<VarSite>>,
+}
+
+pub(super) type VarSite = (SourceSpan, String);
+
+impl Effects {
+    /// Whether the call at `call` may assign the `var` declared at `site`. A
+    /// `var` not analysed, as one of an interactive session's earlier entry,
+    /// may be assigned by any.
+    pub(super) fn call_assigns(&self, call: &SourceSpan, site: &VarSite) -> bool {
+        self.wait_assigns(site) || self.calls.get(call).is_some_and(|vars| vars.contains(site))
+    }
+
+    /// Whether another task or a passed function may assign it, which a wait
+    /// lets run.
+    pub(super) fn wait_assigns(&self, site: &VarSite) -> bool {
+        self.loose.contains(site) || !self.known.contains(site)
+    }
+}
+
+pub(super) fn effects(expressions: &[Expr]) -> Effects {
+    let mut analysis = Analysis {
+        for_effects: true,
+        ..Analysis::default()
+    };
+    analysis.scopes.push(HashMap::new());
+    analysis.predeclare(expressions);
+    for expression in expressions {
+        analysis.walk(expression);
+    }
+    analysis.effects()
+}
+
 /// Returns an error for the first assignment that discards a change a call
 /// inside it makes to the assigned `var`.
 pub(super) fn check_lost_updates(expressions: &[Expr]) -> Result<(), SourceError> {
@@ -67,6 +110,14 @@ struct Analysis<'a> {
     scopes: Vec<HashMap<String, Symbol>>,
     /// Per `var`, the function that declares it, or `None` at module level.
     vars: Vec<Option<usize>>,
+    sites: Vec<VarSite>,
+    /// Whether this walk is for `effects`, which also follows how functions
+    /// are used.
+    for_effects: bool,
+    /// The functions used other than by calling them by name.
+    escaped: HashSet<usize>,
+    /// The calls of named functions.
+    direct: Vec<(SourceSpan, usize)>,
     functions: Vec<FunctionFacts>,
     /// The functions whose bodies are being walked, outermost first.
     enclosing: Vec<usize>,
@@ -120,6 +171,7 @@ impl<'a> Analysis<'a> {
                     for name in names {
                         let symbol = if *mutable {
                             self.vars.push(self.enclosing.last().copied());
+                            self.sites.push((value.span.clone(), name.to_string()));
                             Symbol::Var(self.vars.len() - 1)
                         } else {
                             Symbol::Other
@@ -148,8 +200,13 @@ impl<'a> Analysis<'a> {
     }
 
     fn read(&mut self, name: &str, span: &'a SourceSpan) {
-        let Symbol::Var(var) = self.resolve(name) else {
-            return;
+        let var = match self.resolve(name) {
+            Symbol::Var(var) => var,
+            Symbol::Function(function) => {
+                self.escaped.insert(function);
+                return;
+            }
+            Symbol::Other => return,
         };
         for &index in self.active.last().into_iter().flatten() {
             if self.assignments[index].var == var {
@@ -250,8 +307,19 @@ impl<'a> Analysis<'a> {
                     }
                 }
             }
-            ExprKind::Declare { pattern, value, .. } => {
+            ExprKind::Declare {
+                pattern,
+                value,
+                exported,
+                ..
+            } => {
                 self.walk_pattern(pattern);
+                if *exported
+                    && let Pattern::Binding(name) = pattern
+                    && let Symbol::Function(function) = self.resolve(name)
+                {
+                    self.escaped.insert(function);
+                }
                 if let (
                     ExprKind::Function {
                         parameters, body, ..
@@ -298,14 +366,29 @@ impl<'a> Analysis<'a> {
                 parameters, body, ..
             } => {
                 let function = self.new_function();
+                self.escaped.insert(function);
                 self.walk_function(function, parameters, body);
             }
+            ExprKind::Spawn { body, .. } if self.for_effects => {
+                let function = self.new_function();
+                self.escaped.insert(function);
+                self.walk_function(function, &[], body);
+            }
             ExprKind::Call { callee, arguments } => {
-                self.walk(callee);
+                let named = match &callee.kind {
+                    ExprKind::Name(name) => match self.resolve(name) {
+                        Symbol::Function(function) => Some((name, function)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                // Calling a function by name does not pass it around.
+                if named.is_none() {
+                    self.walk(callee);
+                }
                 self.walk_arguments(arguments);
-                if let ExprKind::Name(name) = &callee.kind
-                    && let Symbol::Function(function) = self.resolve(name)
-                {
+                if let Some((name, function)) = named {
+                    self.direct.push((expression.span.clone(), function));
                     self.call(function, name, expression);
                 }
             }
@@ -342,7 +425,17 @@ impl<'a> Analysis<'a> {
                 value, error_name, ..
             } => {
                 let names = error_name.iter().map(String::as_str).collect::<Vec<_>>();
-                self.walk_scoped(&names, &[value]);
+                if self.for_effects {
+                    let function = self.new_function();
+                    if let Some(current) = self.current() {
+                        self.functions[current].calls.insert(function);
+                    }
+                    self.enclosing.push(function);
+                    self.walk_scoped(&names, &[value]);
+                    self.enclosing.pop();
+                } else {
+                    self.walk_scoped(&names, &[value]);
+                }
             }
             // Their defaults are not walked.
             ExprKind::Foreign { .. } | ExprKind::Enum { .. } => {}
@@ -368,6 +461,66 @@ impl<'a> Analysis<'a> {
                 .calls
                 .iter()
                 .any(|&callee| self.reaches(callee, var, visited))
+    }
+
+    /// The `var`s each function can assign, through the functions it calls.
+    fn reached(&self) -> Vec<HashSet<usize>> {
+        let visible = |function: usize, var: usize| {
+            self.vars[var]
+                .is_none_or(|declaring| self.functions[function].enclosing.contains(&declaring))
+        };
+        let mut reached = self
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(function, facts)| {
+                facts
+                    .assigns
+                    .iter()
+                    .copied()
+                    .filter(|&var| visible(function, var))
+                    .collect::<HashSet<_>>()
+            })
+            .collect::<Vec<_>>();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (function, facts) in self.functions.iter().enumerate() {
+                let found = facts
+                    .calls
+                    .iter()
+                    .flat_map(|&callee| reached[callee].iter().copied())
+                    .filter(|&var| visible(function, var) && !reached[function].contains(&var))
+                    .collect::<Vec<_>>();
+                changed |= !found.is_empty();
+                reached[function].extend(found);
+            }
+        }
+        reached
+    }
+
+    fn effects(&self) -> Effects {
+        let reached = self.reached();
+        let sites = |functions: &mut dyn Iterator<Item = &usize>| {
+            functions
+                .flat_map(|&function| reached[function].iter())
+                .map(|&var| self.sites[var].clone())
+                .collect::<HashSet<_>>()
+        };
+        let mut calls = HashMap::<SourceSpan, HashSet<VarSite>>::new();
+        for (call, function) in &self.direct {
+            if !reached[*function].is_empty() {
+                calls
+                    .entry(call.clone())
+                    .or_default()
+                    .extend(sites(&mut std::iter::once(function)));
+            }
+        }
+        Effects {
+            known: self.sites.iter().cloned().collect(),
+            loose: sites(&mut self.escaped.iter()),
+            calls,
+        }
     }
 
     fn report(&self) -> Result<(), SourceError> {
