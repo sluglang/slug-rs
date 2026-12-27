@@ -244,14 +244,14 @@ var fireBounce = 0
 
 var obj2Timer = 0
 var obj2Extra = 2
-var rolling = rollingInit
+var rolling: Shot = rollingInit
 var obj3Timer = 0
 var obj3Extra = 0
-var plunger = plungerInit
+var plunger: Shot = plungerInit
 var obj4Timer = 0
 var obj4Extra = 0
-var squiggly = squigglyInit
-var ash = rollingInit
+var squiggly: Shot = squigglyInit
+var ash: Shot = rollingInit
 var otherShot1 = 0
 var otherShot2 = 0
 
