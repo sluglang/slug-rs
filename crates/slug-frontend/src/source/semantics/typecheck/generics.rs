@@ -798,15 +798,13 @@ pub(super) fn infer_parameter(
     if is_dynamic_operation_type(actual) {
         return Ok(());
     }
-    if let Type::Generic(index) = expected
-        && let Some(previous) = substitutions.get(index)
-    {
-        return require(actual, previous, span);
-    }
-    // With nothing to infer, the argument's parameter need only take what
-    // the expected one is given.
-    if !expected.contains_part(&|part| matches!(part, Type::Generic(_))) {
-        return require(actual, expected, span);
+    // With nothing left to infer, as in `list<T>` where the arguments before
+    // have given `T`, the argument's parameter need only take what the
+    // expected one is given.
+    if !expected.contains_part(
+        &|part| matches!(part, Type::Generic(index) if !substitutions.contains_key(index)),
+    ) {
+        return require(actual, &substitute(expected, substitutions), span);
     }
     infer(expected, actual, substitutions, span)
 }
