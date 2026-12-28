@@ -149,6 +149,23 @@ pub(super) fn instantiate_candidate(
         }
         substitutions.insert(index, argument);
     }
+    // Inference reads the arguments in turn, and a later one may widen a type
+    // argument an earlier one was accepted under, so each must conform to its
+    // parameter as it is now.
+    for (_, parameter, actual) in &bound.values {
+        if holds_unknown(actual) {
+            continue;
+        }
+        if let Err(error) = crate::source::semantic::with_type_parameter_names(
+            &signature.type_parameter_names,
+            || require_substituted(&parameter.value_type, &substitutions, actual, span),
+        ) {
+            if report_mismatch {
+                return Err(error);
+            }
+            return Ok(None);
+        }
+    }
     let bound_types = bound
         .values
         .iter()
@@ -763,6 +780,11 @@ pub(super) fn infer_parameter(
         && let Some(previous) = substitutions.get(index)
     {
         return require(actual, previous, span);
+    }
+    // With nothing to infer, the argument's parameter need only take what
+    // the expected one is given.
+    if !expected.contains_part(&|part| matches!(part, Type::Generic(_))) {
+        return require(actual, expected, span);
     }
     infer(expected, actual, substitutions, span)
 }

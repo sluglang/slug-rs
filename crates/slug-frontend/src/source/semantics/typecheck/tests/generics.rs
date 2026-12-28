@@ -843,3 +843,47 @@ fn an_enclosing_bound_holds_in_a_generic_literal_inside() {
         "}\n",
     ));
 }
+
+#[test]
+fn a_call_takes_a_function_only_if_its_parameters_take_what_it_is_given() {
+    let show = "val show = fn(n:num):nil { println(n) }\n";
+    let g = "val g = fn(use:fn(num|nil):nil):nil { use(nil) }\n";
+    for call in [
+        "g(show)\n",
+        "g(use = show)\n",
+        "val lib = {g: g}\nlib.g(show)\n",
+        "show /> g\n",
+    ] {
+        refuses(&format!("{show}{g}{call}"), "expected num, got num|nil");
+    }
+    // A function that takes more than it is given serves.
+    compiles(concat!(
+        "val g = fn(use:fn(num):nil):nil { use(1) }\n",
+        "val wide = fn(n:num|str):nil { println(n) }\n",
+        "g(wide)\n",
+    ));
+}
+
+#[test]
+fn an_argument_conforms_to_its_parameter_after_a_later_one_widens_it() {
+    refuses(
+        concat!(
+            "val f = fn<T>(use:fn(T):nil, x:T):nil { use(x) }\n",
+            "val show = fn(n:num):nil { println(n) }\n",
+            "f(show, nil)\n",
+        ),
+        "expected fn(num|nil):nil, got fn(num):nil",
+    );
+    refuses(
+        concat!(
+            "val f = fn<T>(s:sink<T>, x:T):nil { println(x) }\n",
+            "val h = fn(s:sink<num>):nil { f(s, nil) }\n",
+        ),
+        "expected sink<num|nil>, got sink<num>",
+    );
+    // A value may still be widened by a later `nil`.
+    compiles(concat!(
+        "val or = fn<T>(a:T, b:T):T { a }\n",
+        "val x:num|nil = or(1, nil)\n",
+    ));
+}

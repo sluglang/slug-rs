@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking:** a call checks a function given as an argument as a binding
+  does: its parameters must take what the expected function type is given.
+  `g(show)`, where `g` takes a `fn(num|nil):nil` and `show` takes a `num`,
+  compiled and could fail with a `nil` when it ran, as did a generic call
+  where a later `nil` widened a type parameter an earlier function or sink
+  had been accepted under. A function that takes more than it is given, as a
+  `fn(num|str)` where a `fn(num)` is expected, is now accepted, where the
+  call refused it.
 - **Breaking:** a `var` declared from a record without an annotation keeps its
   fields: a later value has them all, with their types, and adds none. Annotate
   one used as a map, as `var seen:map<str, num> = {a: 1}`, whose reads may then
