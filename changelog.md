@@ -11,7 +11,9 @@
   where a later `nil` widened a type parameter an earlier function or sink
   had been accepted under. A function that takes more than it is given, as a
   `fn(num|str)` where a `fn(num)` is expected, is now accepted, where the
-  call refused it.
+  call refused it, also where the parameter is built from a type parameter an
+  earlier argument gave, as a `fn(list<num|nil>)` where a `fn(list<T>)` is
+  expected and `T` is `num`.
 - **Breaking:** a `var` declared from a record without an annotation keeps its
   fields: a later value has them all, with their types, and adds none.
   Annotate one used as a map, as `var seen:map<str, num> = {a: 1}`, whose

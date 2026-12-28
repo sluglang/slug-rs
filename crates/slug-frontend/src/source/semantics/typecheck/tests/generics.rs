@@ -937,3 +937,26 @@ fn a_parameter_of_any_value_is_not_met_by_a_narrower_function() {
         );
     }
 }
+
+#[test]
+fn a_function_taking_more_serves_where_its_parameter_is_built_from_a_known_type_argument() {
+    for (parameter, built, value) in [
+        ("list<num|nil>", "list<T>", "[x]"),
+        ("map<str, num|nil>", "map<str, T>", "{a: x}"),
+        ("{v: num|nil}", "{v: T}", "{v: x}"),
+    ] {
+        compiles(&format!(
+            "val call = fn<T>(x:T, use:fn({built}):nil):nil {{ use({value}) }}\nval show = fn(v:{parameter}):nil {{ println(v) }}\ncall(1, show)\n"
+        ));
+    }
+    // One that takes less is still refused.
+    refuses(
+        concat!(
+            "val call = fn<T>(x:T, use:fn(list<T>):nil):nil { use([x]) }\n",
+            "val show = fn(xs:list<num>):nil { println(xs) }\n",
+            "val y:num|nil = 1\n",
+            "val f = fn(y:num|nil):nil { call(y, show) }\n",
+        ),
+        "expected list<num>, got list<num|nil>",
+    );
+}
