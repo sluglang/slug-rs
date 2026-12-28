@@ -672,17 +672,18 @@ fn generic_mismatch_diagnostics_include_the_inferred_type() {
 #[test]
 fn a_record_literal_and_an_open_record_type_print_apart() {
     // The starting value is a record written as a value; the callback's
-    // annotated result is an open record type. The first prints as `{| |}`.
+    // annotated result is an open record type the value does not meet. The
+    // first prints as `{| |}`.
     let source = concat!(
-        "val fold = fn<A, T>(xs:list<T>, init:A, step:fn(T, A):A):A { init }\n",
+        "val fold = fn<A, T>(xs:list<T>, init:A, step:fn(A, T):A):A { init }\n",
         "type Chain = {ok: bool, last: num}\n",
-        "val r = fold([1, 2], {ok: true, last: 0}, fn(acc:Chain, o:num):Chain { acc })\n",
+        "val r = fold([1, 2], {ok: true}, fn(acc:Chain, o:num):Chain { acc })\n",
     );
     let error = compile_with_builtins(source).expect_err("the kinds differ");
     assert!(
         error
             .message
-            .contains("expected {| last: num, ok: bool |}, got {last: num, ok: bool}"),
+            .contains("expected {| ok: bool |}, got {last: num, ok: bool}"),
         "{}",
         error.message
     );
@@ -886,4 +887,41 @@ fn an_argument_conforms_to_its_parameter_after_a_later_one_widens_it() {
         "val or = fn<T>(a:T, b:T):T { a }\n",
         "val x:num|nil = or(1, nil)\n",
     ));
+}
+
+#[test]
+fn a_map_literals_type_argument_gives_way_to_a_declared_record_type() {
+    let run =
+        "val run = fn<S>(load:fn():S, update:fn(S):S|nil, draw:fn(S):nil):nil { draw(load()) }\n";
+    let state = concat!(
+        "type State = {n:num}\n",
+        "val load = fn() { {n: 0} }\n",
+        "val update = fn(s:State):State|nil { s + {n: s.n + 1} }\n",
+    );
+    compiles(&format!(
+        "{run}{state}run(load, update, fn(s) {{ println(s.n) }})\n"
+    ));
+    // A closed record type is not met by the wider one, wherever it is.
+    let closed = "val draw = fn(s:{| n:num |}):nil { println(s.n) }\n";
+    refuses(
+        &format!("{run}{state}{closed}run(load, update, draw)\n"),
+        "expected {| n: num |}, got {n: num}",
+    );
+    refuses(
+        &format!(
+            "val run = fn<S>(load:fn():S, draw:fn(S):nil, update:fn(S):S|nil):nil {{ draw(load()) }}\n{state}{closed}run(load, draw, update)\n"
+        ),
+        "expected fn({n: num}):nil",
+    );
+    // Two literals are not joined, and a literal must meet the type.
+    refuses(
+        "val f = fn<T>(a:T, b:T):T { a }\nf({n: 0}, {n: \"x\"})\n",
+        "generic T was inferred as",
+    );
+    refuses(
+        &format!(
+            "{run}type State = {{n:num, m:num}}\nval load = fn() {{ {{n: 0}} }}\nval update = fn(s:State):State|nil {{ s }}\nrun(load, update, fn(s) {{ println(s.n) }})\n"
+        ),
+        "generic S was inferred as",
+    );
 }

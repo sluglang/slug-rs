@@ -1692,6 +1692,13 @@ explicit, so inside the declaration a `T` may be `nil` and does not conform to
 `str|nil` to `list<T|nil>` infers `T` as `str`; `nil` by itself does not infer
 `T` through such a position.
 
+Arguments are read in turn, and each must conform to its parameter at the type
+arguments the whole call settles on. A type argument first read from a map
+literal gives way to a declared, open record type that the literal conforms to,
+so a `load` that returns `{n: 0}` serves with an `update` that returns
+`type State = {n: num}`. Two literals are not joined, and a closed record type
+is kept.
+
 A function's type parameter may have a bound, a record type, written out or
 named by an alias, that mentions none of the function's type parameters:
 `fn<T:{x: num}>(p:T):T { p + {x: p.x + 1} }`. A type argument meets the
