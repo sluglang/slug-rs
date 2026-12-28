@@ -925,3 +925,15 @@ fn a_map_literals_type_argument_gives_way_to_a_declared_record_type() {
         "generic S was inferred as",
     );
 }
+
+#[test]
+fn a_parameter_of_any_value_is_not_met_by_a_narrower_function() {
+    for wanted in ["any", "any|nil"] {
+        refuses(
+            &format!(
+                "val g = fn(use:fn({wanted}):nil):nil {{ use(\"a\") }}\nval show = fn(n:num):nil {{ println(n) }}\ng(show)\n"
+            ),
+            "expected num",
+        );
+    }
+}
