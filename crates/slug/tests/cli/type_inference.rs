@@ -837,7 +837,7 @@ fn a_string_literal_type_is_checked_from_source_and_from_an_artifact() {
 }
 
 #[test]
-fn a_record_literal_start_and_an_annotated_result_say_why_they_differ() {
+fn a_record_literal_start_takes_an_annotated_result_type() {
     let path = fixture_path("reduce-record-kinds");
     let fold = |start: &str| {
         format!(
@@ -848,26 +848,22 @@ fn a_record_literal_start_and_an_annotated_result_say_why_they_differ() {
              println(r)\n"
         )
     };
-    // The starting value is a record written as a value, which prints as
-    // `{| ... |}`: it is not the open record type the result is.
-    fs::write(&path, fold("val start = {ok: true, last: 0}")).expect("write fixture");
-    let output = slug().arg(&path).output().expect("run slug");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    assert!(
-        stderr.contains("expected {| last: num, ok: bool |}, got {last: num, ok: bool}"),
-        "{stderr}"
-    );
-    // Giving it the type is accepted.
-    fs::write(&path, fold("val start:Chain = {ok: true, last: 0}")).expect("write fixture");
-    let output = slug().arg(&path).output().expect("run slug");
+    // With the type or without: a record written as a value gives way to the
+    // declared type the callback returns.
+    for start in [
+        "val start = {ok: true, last: 0}",
+        "val start:Chain = {ok: true, last: 0}",
+    ] {
+        fs::write(&path, fold(start)).expect("write fixture");
+        let output = slug().arg(&path).output().expect("run slug");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout, b"{\"ok\": true, \"last\": 3}\n");
+    }
     fs::remove_file(&path).expect("remove fixture");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, b"{\"ok\": true, \"last\": 3}\n");
 }
 
 #[test]

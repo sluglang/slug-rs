@@ -149,6 +149,23 @@ pub(super) fn instantiate_candidate(
         }
         substitutions.insert(index, argument);
     }
+    // Inference reads the arguments in turn, and a later one may widen a type
+    // argument an earlier one was accepted under, so each must conform to its
+    // parameter as it is now.
+    for (_, parameter, actual) in &bound.values {
+        if holds_unknown(actual) {
+            continue;
+        }
+        if let Err(error) = crate::source::semantic::with_type_parameter_names(
+            &signature.type_parameter_names,
+            || require_substituted(&parameter.value_type, &substitutions, actual, span),
+        ) {
+            if report_mismatch {
+                return Err(error);
+            }
+            return Ok(None);
+        }
+    }
     let bound_types = bound
         .values
         .iter()
@@ -357,6 +374,24 @@ pub(super) fn more_specific(left: &InstantiatedCandidate, right: &InstantiatedCa
     type_or_generic_more_specific || (left.non_variadic && right.uses_empty_variadic)
 }
 
+/// Whether a type argument read from a map literal gives way to `actual`, a
+/// declared record type the literal meets, as a state that `load` writes out
+/// does to the `State` that `update` returns. Two literals are never joined,
+/// and a closed record type is kept.
+fn gives_way(literal: &Type, actual: &Type) -> bool {
+    matches!(literal, Type::Record { map: true, .. })
+        && matches!(
+            actual,
+            Type::Record {
+                map: false,
+                closed: false,
+                ..
+            }
+        )
+        && !actual.is_assignable_to(literal)
+        && literal.is_assignable_to(actual)
+}
+
 pub(super) fn infer(
     expected: &Type,
     actual: &Type,
@@ -377,6 +412,10 @@ pub(super) fn infer(
             {
                 let widened = Type::union([previous.clone(), actual.clone()]);
                 substitutions.insert(*index, widened);
+                return Ok(());
+            }
+            if gives_way(previous, actual) {
+                substitutions.insert(*index, actual.clone());
                 return Ok(());
             }
             return require(previous, actual, span);
@@ -763,6 +802,11 @@ pub(super) fn infer_parameter(
         && let Some(previous) = substitutions.get(index)
     {
         return require(actual, previous, span);
+    }
+    // With nothing to infer, the argument's parameter need only take what
+    // the expected one is given.
+    if !expected.contains_part(&|part| matches!(part, Type::Generic(_))) {
+        return require(actual, expected, span);
     }
     infer(expected, actual, substitutions, span)
 }
