@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Breaking:** a call checks a function given as an argument as a binding
+  does: its parameters must take what the expected function type is given.
+  `g(show)`, where `g` takes a `fn(num|nil):nil` and `show` takes a `num`,
+  compiled and could fail with a `nil` when it ran, as did a generic call
+  where a later `nil` widened a type parameter an earlier function or sink
+  had been accepted under. A function that takes more than it is given, as a
+  `fn(num|str)` where a `fn(num)` is expected, is now accepted, where the
+  call refused it.
 - **Breaking:** a `var` declared from a record without an annotation keeps its
   fields: a later value has them all, with their types, and adds none. Annotate
   one used as a map, as `var seen:map<str, num> = {a: 1}`, whose reads may then
@@ -15,6 +23,12 @@
   spawned, any call or wait. Read it into a `val` first, as in `val now =
   current`, and test that. Before, such a program passed the check and could
   fail with a `nil` when it ran.
+- A type parameter inferred from a map literal gives way to a declared record
+  type that the literal meets. A `load` that returns `{n: 0}` now serves with
+  an `update` that returns `State`, without `load` saying so, and a `reduce`
+  whose starting value is written out takes its callback's annotated result
+  type. A generic overload can now match where only one taking `any` did, and
+  is then the one called.
 - A `var` record's field that was built by a call or a slice, as in
   `var s = {pic: bytes[:3]}`, is no longer typed as possibly `nil`.
 - `slug-arcade` has moved to
