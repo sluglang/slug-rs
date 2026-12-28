@@ -1200,3 +1200,18 @@ fn named_arguments_follow_whatever_shadows_a_builtin() {
     }
     fs::remove_file(&mine).expect("remove module");
 }
+
+#[test]
+fn copy_and_struct_are_ordinary_names() {
+    let directory = fixture_path("copy-and-struct-names");
+    fs::create_dir_all(&directory).expect("create fixture directory");
+    let path = directory.join("main.slug");
+    fs::write(
+        &path,
+        "val copy = 1\nval struct = 2\nval s = {copy: copy, struct: struct}\nprintln(s.copy + s.struct)\n",
+    )
+    .expect("write source");
+    let output = slug().arg(&path).output().expect("run source");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n", "{output:?}");
+    fs::remove_dir_all(directory).expect("remove fixtures");
+}

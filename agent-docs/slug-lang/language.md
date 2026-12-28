@@ -139,8 +139,7 @@ println(label(disabled))
 println([disabled.name, disabled.active])
 ```
 
-A value of a record type is an ordinary map literal; there is no constructor,
-and `struct` is not part of the language. A literal given a closed type may
+A value of a record type is an ordinary map literal; there is no constructor. A literal given a closed type may
 list no other key, and a field it omits must take `nil`. For a default, write a
 function that builds the literal. Declare shared types once at module level.
 

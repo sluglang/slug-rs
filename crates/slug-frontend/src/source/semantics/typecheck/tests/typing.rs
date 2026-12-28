@@ -554,44 +554,6 @@ fn a_function_type_gives_its_result() {
 }
 
 #[test]
-fn the_result_first_spelling_names_its_replacement() {
-    for (old, new) in [
-        ("fn<num, num>", "fn(num):num"),
-        ("fn<num>", "fn():num"),
-        ("fn<str, num, bool>", "fn(num, bool):str"),
-        ("fn<any|nil, {x: num}>", "fn({x: num}):any|nil"),
-    ] {
-        let error = compile_with_builtins(&format!("val f:{old} = 1\n"))
-            .expect_err("the old spelling is removed");
-        assert!(
-            error
-                .message
-                .contains(&format!("`{old}` is written `{new}` now")),
-            "{}",
-            error.message
-        );
-        // It carries the edit that writes it.
-        let [fix] = error.fixes() else {
-            panic!("one fix: {}", error.message);
-        };
-        assert_eq!(fix.edits.len(), 1);
-        assert_eq!(fix.edits[0].text, new, "{old}");
-    }
-    // One inside another is reported innermost first, as each fix is applied
-    // and the program checked again.
-    refuses(
-        "val f:fn<fn<num>, num> = 1\n",
-        "`fn<num>` is written `fn():num` now",
-    );
-    // Where it is the type of a conversion, too.
-    refuses(
-        "val x = 1 as fn<num, num>\n",
-        "`fn<num, num>` is written `fn(num):num` now",
-    );
-    refuses("val f:fn<> = 1\n", "`fn<>` is removed");
-}
-
-#[test]
 fn a_function_type_may_have_type_parameters_of_its_own() {
     // A record of generic functions: each call infers its own afresh.
     compiles(concat!(

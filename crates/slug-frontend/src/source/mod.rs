@@ -15,8 +15,6 @@ mod assets;
 mod ast;
 #[path = "lowering/compiler/mod.rs"]
 mod compiler;
-#[path = "syntax/copy_removal.rs"]
-mod copy_removal;
 #[path = "semantics/environment.rs"]
 pub(crate) mod environment;
 #[path = "semantics/forks.rs"]

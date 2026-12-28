@@ -322,7 +322,6 @@ impl Parser {
             }
             self.separators();
         }
-        super::copy_removal::reject_copies(&expressions, &self.tokens)?;
         Ok(expressions)
     }
 
@@ -568,10 +567,6 @@ impl Parser {
                 } else if self.matches(&TokenKind::LBrace) && self.starts_struct_init() {
                     let span = self.next().span;
                     value = self.struct_init(value, span)?;
-                } else if self.matches(&TokenKind::Copy) {
-                    let span = self.next().span;
-                    self.consume(&TokenKind::LBrace, "expected { after copy")?;
-                    value = self.struct_copy(value, span)?;
                 } else {
                     break;
                 }
@@ -625,8 +620,7 @@ impl Parser {
                 | TokenKind::Int(_)
                 | TokenKind::Minus
                 | TokenKind::Fn
-                | TokenKind::Struct
-                | TokenKind::Nil
+                    | TokenKind::Nil
                 // A function type's parameters, `fn(str):num`, and a group.
                 | TokenKind::LParen
                 | TokenKind::RParen => {}
@@ -764,8 +758,6 @@ impl Parser {
                 TokenKind::Fork => return self.spawn(span, true),
                 TokenKind::Select => return self.select(span),
                 TokenKind::Match => return self.match_expression(span),
-                TokenKind::Struct => return self.struct_schema(span),
-                TokenKind::Copy => return Err(self.prefix_copy(&token)),
                 _ => {
                     return Err(SourceError::at_token(
                         SourceErrorCode::ExpectedSyntax,

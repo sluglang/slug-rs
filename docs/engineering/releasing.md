@@ -54,7 +54,7 @@ archive with that catalogue (`build`).
 
 `SHA256SUMS` lists the hash of every archive and of the catalogue.
 
-Known gaps: the Windows archive has no native `slug-arcade`, and the binaries are not yet signed, so macOS quarantines a
+Known gap: the binaries are not yet signed, so macOS quarantines a
 downloaded archive (`xattr -dr com.apple.quarantine slug-<version>-<platform>`
 clears it).
 
@@ -114,8 +114,8 @@ tests, and the changelog entries stay as the record.
 Before cutting a breaking release, search for what is due:
 
 - Removed-syntax diagnostics from the previous breaking release, such as the
-  `struct` and `copy` errors in `crates/slug-frontend/src/source/syntax/`.
-  Those removed in 0.11.0 go in 0.12.0.
+  errors with the `removed_syntax` code in
+  `crates/slug-frontend/src/source/syntax/`.
 - Anything marked deprecated in the code, the documentation or the changelog.
 
 List what was removed under **Breaking:** in the new release's changelog, and

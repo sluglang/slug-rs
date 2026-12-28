@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.12.0 (2026-12-28)
+
 - **Breaking:** a call checks a function given as an argument as a binding
   does: its parameters must take what the expected function type is given.
   `g(show)`, where `g` takes a `fn(num|nil):nil` and `show` takes a `num`,
@@ -13,18 +15,24 @@
   earlier argument gave, as a `fn(list<num|nil>)` where a `fn(list<T>)` is
   expected and `T` is `num`.
 - **Breaking:** a `var` declared from a record without an annotation keeps its
-  fields: a later value has them all, with their types, and adds none. Annotate
-  one used as a map, as `var seen:map<str, num> = {a: 1}`, whose reads may then
-  be `nil`. A field that starts as `nil` stays `nil`, so declare what it will
-  hold, as `var s:{n: num, target: num|nil} = {n: 0, target: nil}`. Before, such a `var` accepted a value without a field and still
-  typed the field as its first value's, so a program could pass the check and
-  fail with a `nil` when it ran.
+  fields: a later value has them all, with their types, and adds none.
+  Annotate one used as a map, as `var seen:map<str, num> = {a: 1}`, whose
+  reads may then be `nil`. A field that starts as `nil` stays `nil`, so
+  declare what it will hold, as `var s:{n: num, target: num|nil} = {n: 0,
+  target: nil}`. Before, such a `var` accepted a value without a field and
+  still typed the field as its first value's, so a program could pass the
+  check and fail with a `nil` when it ran.
 - **Breaking:** what a `nil` test or an assignment established about a `var`
   no longer holds after something that may assign it: a call that reaches an
   assignment, or, when a function that assigns it is passed around, exported or
   spawned, any call or wait. Read it into a `val` first, as in `val now =
   current`, and test that. Before, such a program passed the check and could
   fail with a `nil` when it ran.
+- **Breaking:** the diagnostics and fixes for removed syntax are gone:
+  `struct`, `copy`, `Error {...}` and `fn<result, params>` now fail with an
+  ordinary error that does not name the replacement. To have them rewritten,
+  run the fixes with 0.11.5 before upgrading. `copy` and `struct` are no longer
+  reserved, and may be used as names.
 - A type parameter inferred from a map literal gives way to a declared record
   type that the literal meets. A `load` that returns `{n: 0}` now serves with
   an `update` that returns `State`, without `load` saying so, and a `reduce`
