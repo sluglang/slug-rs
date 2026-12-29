@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `slug.math` has `floor`, `ceil`, `round`, `pow`, `exp`, `log`, `log2` and
+  `log10`. The three that round give integers, as `pow` does for a whole result.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as

@@ -82,3 +82,38 @@ val absOfTheMostNegativeIntegerOverflows = fn() {
     assertEqual(math.abs(MIN + 1), 9223372036854775807)
     assertEqual(failure(fn() { math.abs(MIN) }), ["math.range", "abs overflowed"])
 }
+
+@test
+val roundingGivesIntegersThatIndex = fn() {
+    val items = ["a", "b", "c"]
+    assertEqual(items[math.floor(1.9)], "b")
+    assertEqual(items[math.ceil(1.1)], "c")
+    assertEqual(items[math.round(0.6)], "b")
+    assertEqual(items[math.pow(2, 1)], "c")
+}
+
+@test
+val roundingKeepsLargeIntegersExact = fn() {
+    assertEqual(math.floor(9223372036854775807), 9223372036854775807)
+    assertEqual(math.round(MIN), MIN)
+    assertEqual(math.ceil(9223372036854775806), 9223372036854775806)
+    assertEqual(failure(fn() { math.ceil(9223372036854775808.0) }), ["math.range", "the result is outside the integer range"])
+    assertEqual(failure(fn() { math.floor(100000000000000000000.0) }), ["math.range", "the result is outside the integer range"])
+}
+
+@test
+val powersAndLogarithmsRejectWhatTheyCannotGive = fn() {
+    assertEqual(failure(fn() { math.pow(-8, 0.5) }), ["math.domain", "pow of a negative number requires a whole exponent"])
+    assertEqual(failure(fn() { math.pow(0, -1) }), ["math.domain", "pow of 0 requires an exponent of 0 or more"])
+    assertEqual(failure(fn() { math.pow(10, 400) }), ["math.range", "pow overflowed"])
+    assertEqual(failure(fn() { math.exp(1000) }), ["math.range", "exp overflowed"])
+    assertEqual(failure(fn() { math.log(0) }), ["math.domain", "log requires a number above 0"])
+    assertEqual(failure(fn() { math.log2(-1) }), ["math.domain", "log2 requires a number above 0"])
+    assertEqual(failure(fn() { math.log10(0) }), ["math.domain", "log10 requires a number above 0"])
+}
+
+@test
+val expUndoesLog = fn() {
+    assertEqual(math.abs(math.exp(math.log(20)) - 20) < 0.000001, true)
+    assertEqual(math.pow(2, 100) > 1000000000000000000.0, true)
+}
