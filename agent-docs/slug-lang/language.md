@@ -116,6 +116,7 @@ Lists and maps are immutable values. Appending (`:+`), concatenating lists
 values; `+` also replaces a record's fields, as `user + { active: false }`. Retain the result or reassign a `var`. A right-hand map merge overwrites
 matching keys. Map order is unspecified. A missing map key returns `nil`.
 `??` evaluates its fallback only for `nil`, preserving `false`, `0`, and `""`.
+The fallback may leave instead: `name ?? return nil`, `name ?? throw ...`.
 
 Bare map keys are strings: `{name: value}`, and `{nil: 1}` has the key `"nil"`;
 but `true`, `false`, and numbers are keys of their own type, so a table of

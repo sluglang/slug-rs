@@ -7,6 +7,7 @@
 ```text
 nowMs = fn():num
 monotonicMs = fn():num
+monotonicNs = fn():num
 sleepMs = fn(milliseconds:num):nil
 ```
 
@@ -23,6 +24,9 @@ val start = time.monotonicMs()
 work()
 println("took ", time.monotonicMs() - start, " ms")
 ```
+
+`monotonicNs` reads the same clock in nanoseconds, for timing what takes only a
+few milliseconds, such as one frame of a game.
 
 Both are whole milliseconds. Waiting goes through the scheduler: `sleepMs`
 parks only the task that calls it, while the program's other tasks run.

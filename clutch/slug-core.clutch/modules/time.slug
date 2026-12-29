@@ -1,5 +1,6 @@
 /**
- * slug.time — clocks and waiting: `nowMs`, `monotonicMs`, and `sleepMs`.
+ * slug.time — clocks and waiting: `nowMs`, `monotonicMs`, `monotonicNs`, and
+ * `sleepMs`.
  *
  * The clutch's docs/ describes it in full.
  */
@@ -7,6 +8,7 @@
 // Typed native bindings, declared in this clutch's manifest.
 foreign nowMsRaw = fn():num
 foreign monotonicMsRaw = fn():num
+foreign monotonicNsRaw = fn():num
 
 /**
  * Whole milliseconds since the Unix epoch, 1970-01-01T00:00:00Z, on the
@@ -21,6 +23,13 @@ export val nowMs = fn():num { nowMsRaw() }
  * It is the clock `select { after }` timers wait on.
  */
 export val monotonicMs = fn():num { monotonicMsRaw() }
+
+/**
+ * Whole nanoseconds on the same clock as `monotonicMs`, for timing what takes
+ * less than a few milliseconds. The clock may move in steps longer than one
+ * nanosecond.
+ */
+export val monotonicNs = fn():num { monotonicNsRaw() }
 
 /**
  * Waits `milliseconds`, a non-negative whole number, as `select { after }`

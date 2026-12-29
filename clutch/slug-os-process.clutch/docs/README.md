@@ -14,6 +14,7 @@ enum RunError { NotFound, Failed, TimedOut, TooLarge }
 ```slug
 val process = import("slug.os.process")
 val {Result} = import("slug.std")
+val {fromBytes} = import("slug.string")
 
 match process.run(["git", "rev-parse", "HEAD"], {directory: "/work/project"}) {
     {value}: Result.Ok => value.stdout /> fromBytes() /> println()

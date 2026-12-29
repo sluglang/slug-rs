@@ -32,6 +32,9 @@ fn native_print(call: &mut NativeCall<'_>) -> NativeStatus {
     native_write(call, false)
 }
 
+/// 128 and `SIGPIPE`'s number.
+const BROKEN_PIPE_STATUS: i32 = 141;
+
 fn native_println(call: &mut NativeCall<'_>) -> NativeStatus {
     native_write(call, true)
 }
@@ -54,6 +57,11 @@ fn native_write(call: &mut NativeCall<'_>, newline: bool) -> NativeStatus {
     }
     .and_then(|()| stdout.flush());
     if let Err(error) = result {
+        // Whoever was reading has gone, as `head` does: end quietly, with the
+        // status a shell gives a program that a closed pipe stops.
+        if error.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(BROKEN_PIPE_STATUS);
+        }
         return call.raise(slug_vm::NativeError::new(
             "native.io",
             format!("cannot write standard output: {error}"),
