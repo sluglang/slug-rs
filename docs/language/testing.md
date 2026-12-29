@@ -47,7 +47,7 @@ them, so a filtered test may behave differently from the same test in a full
 run. A module's top-level code runs when its tests are loaded.
 
 A program can also call the runner itself, `slug.test.runner`, with its own
-list of modules; [its reference](../reference/builtins.md#test-runner-slugtestrunner)
+list of modules; [the builtins reference](../reference/builtins.md)
 describes it. The manual patterns below explain how assertions and custom
 runners work.
 
