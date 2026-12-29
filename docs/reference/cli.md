@@ -271,8 +271,9 @@ and the library. An archive with programs runs as
 | `slug program.cslug [arguments...]` | Run an artifact, without the sources. |
 | `slug report program.slug` | Print what the program can touch outside its own code, without running it. See [the report](capability-report.md). |
 | `slug profile [-o file.pprof] [--period-us n] program [arguments...]` | Run a program and write where its time went: a [pprof](https://github.com/google/pprof) file, `profile.pprof` by default, and a short summary on standard error. The program's own output and exit status are unchanged. See [Profiling](profiling.md). |
-| `slug --version` | The version and build. |
-| `slug --help` | A usage summary. |
+| `slug --version`, `slug -v` | The version and build. |
+| `slug --help`, `slug -h` | A usage summary. |
+| `slug <command> --help`, `-h` | The usage of one command. |
 
 ## The REPL
 
