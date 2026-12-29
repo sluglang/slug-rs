@@ -47,8 +47,8 @@ DEFAULT_OUT = os.path.join(ROOT, "target", "release-clutches")
 # hash is in that release's `SHA256SUMS`.
 EXTERNAL = {
     "slug-arcade": (
-        "https://github.com/sluglang/slug-arcade/releases/download/v0.12.0/slug-arcade-0.12.0.clutch",
-        "54db1aab574f9b77303780b3b0206d38cd6a0d6ec6cf900718e283794de3419e",
+        "https://github.com/sluglang/slug-arcade/releases/download/v0.12.1/slug-arcade-0.12.1.clutch",
+        "d3b0b1ca5233a6312f11169f6b0f597f6a149b8f32512ee8ca9a927c663ce74e",
     ),
     "ssg": (
         "https://github.com/sluglang/ssg/releases/download/v0.5.3/ssg-0.5.3.clutch",

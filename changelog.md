@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.13.0 (2026-12-29)
+
+- **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
+  version.
+- **Breaking:** `slug test` is a command, and tests projects as well as
+  clutches. In a project it finds the `@test` and `@testWith` functions under
+  `src/` and `tests/`, exported or not, with no list of modules; `--filter` and
+  `--verbose` choose what is run and printed. It no longer needs
+  `--allow-unexported`. A clutch run prints totals as the application runner
+  does, a run with no tests fails, and a user's own `test.slug` is run with
+  `slug run test`. `slug init` no longer writes `tests/all.slug`. A clutch
+  directory that is not the installed one is refused, where the installed copy
+  was tested in its name.
 - A function nothing names is shown after the function it is written in, as
   `strike.<fn #21>`, in profiles and stack traces.
 - The profiler's guide ships with Slug, as `docs/reference/profiling.md`, so
@@ -13,8 +26,6 @@
 - `slug.time` has `monotonicNs`, the monotonic clock in nanoseconds.
 - `slug.math` has `floor`, `ceil`, `round`, `pow`, `exp`, `log`, `log2` and
   `log10`. The three that round give integers, as `pow` does for a whole result.
-- **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
-  version.
 - Every command takes `-h` and `--help`, and prints its usage. Options before a
   program are `slug`'s and those after it are the program's, so
   `slug app.slug -h` still passes `-h` to `app.slug`. An option `slug` does not
@@ -29,17 +40,10 @@
   refused as providing `main` twice.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
-- **Breaking:** `slug test` is a command, and tests projects as well as
-  clutches. In a project it finds the `@test` and `@testWith` functions under
-  `src/` and `tests/`, exported or not, with no list of modules; `--filter` and
-  `--verbose` choose what is run and printed. It no longer needs
-  `--allow-unexported`. A clutch run prints totals as the application runner
-  does, a run with no tests fails, and a user's own `test.slug` is run with
-  `slug run test`. `slug init` no longer writes `tests/all.slug`. A clutch
-  directory that is not the installed one is refused, where the installed copy
-  was tested in its name.
 - `slug.test.runner` says where a failed assertion or an unexpected error was
   raised, with the calls that led there.
+- The catalogue pins `slug-arcade` 0.12.1, whose `loop` takes a `Mix`, the
+  volume and pitch.
 
 ## 0.12.0 (2026-12-28)
 
