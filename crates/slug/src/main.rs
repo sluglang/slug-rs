@@ -421,8 +421,10 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     if !watch.is_empty() {
-        let target = remaining.peek().map(String::as_str);
-        return watch_command(target, &watch, &native_forks, run, json);
+        let words = remaining.clone().collect::<Vec<_>>();
+        let target = words.first().map(String::as_str);
+        let rest = words.get(1..).unwrap_or_default();
+        return watch_command(target, rest, &watch, &native_forks, run, json);
     }
     // Under `--watch` it is each child that builds, the one that checks first,
     // so that a build that fails leaves the running program alone.
@@ -554,9 +556,11 @@ fn completions_command(remaining: &mut impl Iterator<Item = String>, json: bool)
 
 /// `slug --watch target [arguments...]`: runs the target as `slug` or `slug
 /// run` would, without the `--watch` options, and restarts it when its
-/// sources change.
+/// sources change. The target `test` is the command, run again after each
+/// change to what it tests.
 fn watch_command(
     target: Option<&str>,
+    rest: &[String],
     options: &[usize],
     native_forks: &[slug::deps::Fork],
     run: bool,
@@ -569,7 +573,8 @@ fn watch_command(
     let Some(target) = target else {
         return fail("--watch requires a target".into());
     };
-    if !run && Command::named(target).is_some() {
+    let testing = !run && Command::named(target) == Some(Command::Test);
+    if !run && !testing && Command::named(target).is_some() {
         return fail(format!(
             "--watch runs a program, and `{target}` is a command"
         ));
@@ -579,7 +584,8 @@ fn watch_command(
             "only `slug run` fetches: slug run --watch {target}"
         ));
     }
-    let sources = match watched(target, native_forks) {
+    let tests = testing.then_some(rest);
+    let sources = match watched(target, tests, native_forks) {
         Ok(sources) => sources,
         Err(message) => return fail(message),
     };
@@ -601,7 +607,11 @@ fn watch_command(
 }
 
 /// Where the sources of `target`, and of this run's forks, are.
-fn watched(target: &str, native_forks: &[slug::deps::Fork]) -> Result<Vec<watch::Source>, String> {
+fn watched(
+    target: &str,
+    tests: Option<&[String]>,
+    native_forks: &[slug::deps::Fork],
+) -> Result<Vec<watch::Source>, String> {
     use watch::Source;
     let mut sources = slug::deps::forks()
         .iter()
@@ -613,7 +623,18 @@ fn watched(target: &str, native_forks: &[slug::deps::Fork]) -> Result<Vec<watch:
             }
         })
         .collect::<Vec<_>>();
-    if let Some((clutch, _)) = clutch_target(target) {
+    if let Some(arguments) = tests {
+        for tested in slug::testing::tested(arguments)? {
+            match tested {
+                slug::testing::Tested::Project(root) => {
+                    // Only sources, as a test may write a file beside itself.
+                    sources.push(Source::Script(root.join("tests")));
+                    sources.push(Source::Project(root));
+                }
+                slug::testing::Tested::Clutch(path) => sources.push(Source::Clutch(path)),
+            }
+        }
+    } else if let Some((clutch, _)) = clutch_target(target) {
         let path = Path::new(clutch);
         if !target.contains("://") && path.is_dir() {
             sources.push(Source::Clutch(path.to_path_buf()));
@@ -758,19 +779,26 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
     };
     let slug_home = slug::slug_home();
     let library = default_library_root(slug_home.as_deref());
-    let (layout, path, source, installed) = match slug::testing::plan(arguments, library.as_deref())
-    {
-        Ok(slug::testing::Plan::Run {
+    let plan = match slug::testing::plan(arguments, library.as_deref()) {
+        Ok(plan) => plan,
+        Err(message) => return cannot(message),
+    };
+    // The check before a `--watch` restart: a test run reports what does not
+    // compile itself, and a project with no tests yet must get to say so.
+    if CHECK_ONLY.load(Ordering::Relaxed) {
+        return ExitCode::SUCCESS;
+    }
+    let (layout, path, source, installed) = match plan {
+        slug::testing::Plan::Run {
             layout,
             path,
             source,
             installed,
-        }) => (layout, path, source, installed),
-        Ok(slug::testing::Plan::Empty(message)) => {
+        } => (layout, path, source, installed),
+        slug::testing::Plan::Empty(message) => {
             println!("{message}");
             return ExitCode::from(1);
         }
-        Err(message) => return cannot(message),
     };
     if check_project(&layout, json).is_err() {
         return ExitCode::from(2);

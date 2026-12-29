@@ -36,6 +36,34 @@ pub enum Plan {
     Empty(String),
 }
 
+/// What a run's arguments have it test.
+#[derive(Debug)]
+pub enum Tested {
+    /// The project at this root.
+    Project(PathBuf),
+    /// This clutch directory.
+    Clutch(PathBuf),
+}
+
+/// What `slug test arguments...` tests, without looking for the tests, so
+/// that `--watch` knows what to watch whatever state the sources are in.
+///
+/// # Errors
+///
+/// Returns why the run cannot start: bad arguments or no project.
+pub fn tested(arguments: &[String]) -> Result<Vec<Tested>, String> {
+    let arguments = parse_arguments(arguments)?;
+    if arguments.targets.iter().any(|target| is_clutch(target)) {
+        return Ok(arguments
+            .targets
+            .iter()
+            .map(|target| Tested::Clutch(PathBuf::from(target)))
+            .collect());
+    }
+    let (_, root) = project(arguments.targets.first().map(Path::new))?;
+    Ok(vec![Tested::Project(root)])
+}
+
 /// A module of a clutch that is to be tested, and the clutch's directory.
 #[derive(Debug)]
 pub struct Installed {
@@ -113,6 +141,19 @@ fn parse_arguments(arguments: &[String]) -> Result<Arguments, String> {
             parsed.filter.clone_from(text);
         } else if let Some(filter) = argument.strip_prefix("--filter=") {
             filter.clone_into(&mut parsed.filter);
+        } else if ["--watch", "--fork", "--fork-native"]
+            .iter()
+            .any(|option| argument.split('=').next() == Some(option))
+        {
+            // A fork given alone takes the next word as its value.
+            let value = if argument.starts_with("--fork") && !argument.contains('=') {
+                " name=path"
+            } else {
+                ""
+            };
+            return Err(format!(
+                "{argument} goes before the command: slug {argument}{value} test"
+            ));
         } else if argument.starts_with('-') {
             return Err(format!("unknown option {argument}\n{USAGE}"));
         } else {
@@ -126,8 +167,9 @@ fn is_clutch(target: &str) -> bool {
     target.trim_end_matches(['/', '\\']).ends_with(".clutch")
 }
 
-fn plan_project(arguments: &Arguments) -> Result<Plan, String> {
-    let target = arguments.targets.first().map(Path::new);
+/// The project that `target`, or else the current directory, is in: its
+/// layout and root.
+fn project(target: Option<&Path>) -> Result<(ProgramLayout, PathBuf), String> {
     let start = match target {
         Some(path) if path.is_file() => path.parent().unwrap_or(path),
         Some(path) if path.is_dir() => path,
@@ -145,6 +187,12 @@ fn plan_project(arguments: &Arguments) -> Result<Plan, String> {
             "there is no project here: a project's root holds {PROJECT_MARKER}\n{USAGE}"
         ));
     };
+    Ok((layout, root))
+}
+
+fn plan_project(arguments: &Arguments) -> Result<Plan, String> {
+    let target = arguments.targets.first().map(Path::new);
+    let (layout, root) = project(target)?;
 
     let mut source_modules = discover(&root.join("src"), &arguments.filter)?;
     let mut test_modules = discover(&root.join("tests"), &arguments.filter)?;

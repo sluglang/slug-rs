@@ -72,6 +72,7 @@ impl Command {
             Self::Test => &[
                 "test [--filter text] [--verbose] [project | module.slug]",
                 "test [--filter text] [--verbose] name.clutch...",
+                "--watch test [--filter text] [--verbose] [project | module.slug | name.clutch...]",
             ],
             Self::Init => &["init [directory] | --sync"],
             Self::Add => &[

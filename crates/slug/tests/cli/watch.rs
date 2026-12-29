@@ -34,7 +34,12 @@ struct Watching {
 
 impl Watching {
     fn start(directory: &Path, arguments: &[&str]) -> Self {
+        Self::start_with(directory, arguments, &[])
+    }
+
+    fn start_with(directory: &Path, arguments: &[&str], environment: &[(&str, &Path)]) -> Self {
         let mut child = slug()
+            .envs(environment.iter().copied())
             .current_dir(directory)
             .args(arguments)
             .stdin(Stdio::null())
@@ -218,6 +223,38 @@ fn a_change_in_a_fork_restarts_the_program_that_uses_it() {
     watching.wait_for("the program ended");
     fs::write(&words, "export val word = \"forked\"\n").expect("edit fork");
     watching.wait_for("forked");
+    watching.stop();
+    fs::remove_dir_all(root).expect("remove project");
+}
+
+// Testing a project needs the runner and `slug.test`, which the checkout has.
+#[test]
+fn runs_the_tests_again_when_one_or_the_code_changes() {
+    let root = project("tests");
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::write(
+        root.join("project.toml"),
+        "name = \"app\"\n[dependencies.slug-core]\n",
+    )
+    .expect("write project");
+    fs::write(root.join("src/word.slug"), "export val word = \"one\"\n").expect("write module");
+
+    // With no tests yet, it says so and waits.
+    let mut watching =
+        Watching::start_with(&root, &["--watch", "test"], &[("SLUG_HOME", &checkout)]);
+    watching.wait_for("no tests");
+    watching.wait_for("the program ended");
+
+    fs::create_dir_all(root.join("tests")).expect("create tests");
+    fs::write(
+        root.join("tests/words.slug"),
+        "val {word} = import(\"word\")\n@test\nval isTwo = fn() { word == \"two\" }\n",
+    )
+    .expect("write test");
+    watching.wait_for("Failures: 1");
+
+    fs::write(root.join("src/word.slug"), "export val word = \"two\"\n").expect("fix module");
+    watching.wait_for("Passed: 1,");
     watching.stop();
     fs::remove_dir_all(root).expect("remove project");
 }

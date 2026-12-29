@@ -79,6 +79,8 @@ without running it, and while that fails, the old program keeps running. A
 program that ends is run again at the next change. C and Rust sources are
 watched only for a `--fork-native`, which is then built before the restart.
 
+Of the commands, only [`test`](#testing) takes `--watch`, as `slug --watch test`.
+
 The program is stopped with `SIGTERM`, and killed after 5 seconds, so one
 that saves on `SIGTERM` keeps its data; on Windows it is killed at once. A
 `--watch` after the target belongs to the program.
@@ -146,6 +148,10 @@ project against a local dependency:
 ```sh
 slug --fork markdown=../markdown.clutch test
 ```
+
+`slug --watch test` runs the tests again after each change to what is tested: a
+project's sources, `tests/` among them, or the clutch directories named, and any
+fork's. It takes the same arguments, and waits where there are no tests yet.
 
 A file or directory named `test` is run with `slug run test`.
 
