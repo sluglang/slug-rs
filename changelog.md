@@ -7,6 +7,10 @@
 - A program writing to a pipe that has closed, as into `head`, ends quietly with
   status 141. It raised a `native.io` error. Its `defer` blocks do not run.
 - `slug.time` has `monotonicNs`, the monotonic clock in nanoseconds.
+- A clutch's `main` is its own where the clutch is a dependency too. `slug
+  pack` failed for a project with `src/main.slug` that depends on a clutch with
+  a program, and two such clutches could not be added to one project, each
+  refused as providing `main` twice.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as
