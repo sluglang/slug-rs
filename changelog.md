@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A function nothing names is shown after the function it is written in, as
+  `strike.<fn #21>`, in profiles and stack traces.
+- The profiler's guide ships with Slug, as `docs/reference/profiling.md`, so
+  `slug docs` finds it.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as

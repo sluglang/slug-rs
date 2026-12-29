@@ -54,6 +54,12 @@ cannot support the task, report what is missing and ask how to proceed.
 | A `@testWith` example is skipped or fails unexpectedly | Check complete argument-list/result pairs, positional argument order, and the expected return value. | Use `[]` for zero arguments and keep every pair complete. `test.examples` produces no examples for an odd tag argument count; validate tag shape rather than counting that as a pass. |
 | A failed check still produces a successful test-process exit | `test.runTest` and `test.check` return failure records instead of throwing them. | Assert that each result is `nil`, or collect failures and explicitly fail at the end. Count executed tests so empty discovery cannot silently pass. |
 
+## A slow program
+
+`slug profile program.slug` writes `profile.pprof` and prints where the time
+went, with no setup. The profiler guide, `reference/profiling.md`, is in the
+project's `.slug/docs/slug/`, and `slug docs mcp` searches it.
+
 ## Capture useful diagnostics
 
 From the application directory, substitute its actual entry and arguments:

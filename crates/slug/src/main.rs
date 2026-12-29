@@ -1725,7 +1725,7 @@ fn execute(
         .map(|(request, snapshot)| write_profile_on_signal(request, snapshot));
     let outcome = vm.run_program(&program);
     // Counting builds report the VM's internal counters, documented in
-    // docs/engineering/benchmarking.md.
+    // docs/reference/profiling.md.
     #[cfg(feature = "metrics")]
     if std::env::var_os("SLUG_DUMP_METRICS").is_some() {
         eprintln!("{:#?}", vm.metrics());
