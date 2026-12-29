@@ -617,10 +617,13 @@ label defaults to the clutch's name.
 
 `main` is private to its clutch. A clutch may list a module named `main`,
 and its programs may run it, but no repository manifest, and no
-`ClutchRepository::new`, may index it; only a clutch being run provides one.
+`ClutchRepository::new`, may index it: each clutch's `main` is its own, and is
+the entry when that clutch runs.
 The entry program and the clutch's own modules can import it; a module of
 another clutch cannot. So a clutch's `main` never meets another, and every
-app can keep its entry in `src/main.slug`.
+app can keep its entry in `src/main.slug`. A library with a program is a
+dependency like any other: its `main` is neither the project's nor another
+library's.
 
 ## `clutch/` folders and resolution
 

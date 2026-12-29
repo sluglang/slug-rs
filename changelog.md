@@ -6,6 +6,10 @@
   when another module names one of its types. It was "`sim.Rock` cannot be
   resolved: module `sim` … has no types here, because it does not compile:",
   with the cause at the end of the line and no source.
+- A clutch's `main` is its own where the clutch is a dependency too. `slug
+  pack` failed for a project with `src/main.slug` that depends on a clutch with
+  a program, and two such clutches could not be added to one project, each
+  refused as providing `main` twice.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as

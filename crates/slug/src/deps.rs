@@ -599,7 +599,10 @@ fn tree_line(
     if let Ok(modules) = ClutchRepository::from_clutch(&clutch.path) {
         let mut names = modules.module_names().collect::<Vec<_>>();
         names.sort_unstable();
-        let _ = writeln!(out, "{indent}  provides {}", names.join(", "));
+        // A clutch with only a program provides nothing to import.
+        if !names.is_empty() {
+            let _ = writeln!(out, "{indent}  provides {}", names.join(", "));
+        }
     }
     for (nested, hash) in &clutch.dependencies {
         tree_line(out, depth + 1, nested, hash, by_hash, shown);
