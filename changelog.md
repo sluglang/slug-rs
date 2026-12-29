@@ -7,6 +7,12 @@
 - A program writing to a pipe that has closed, as into `head`, ends quietly with
   status 141. It raised a `native.io` error. Its `defer` blocks do not run.
 - `slug.time` has `monotonicNs`, the monotonic clock in nanoseconds.
+- **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
+  version.
+- Every command takes `-h` and `--help`, and prints its usage. Options before a
+  program are `slug`'s and those after it are the program's, so
+  `slug app.slug -h` still passes `-h` to `app.slug`. An option `slug` does not
+  have is now reported as one, rather than read as a file.
 - A module that does not compile is reported as its own error, at its own line,
   when another module names one of its types. It was "`sim.Rock` cannot be
   resolved: module `sim` … has no types here, because it does not compile:",

@@ -428,8 +428,11 @@ fn main() -> ExitCode {
     }) else {
         return ExitCode::from(1);
     };
+    let words = remaining.clone().collect::<Vec<_>>();
+    if let Some(code) = answer_without_running(&executable, &words, run, json) {
+        return code;
+    }
     if !watch.is_empty() {
-        let words = remaining.clone().collect::<Vec<_>>();
         let target = words.first().map(String::as_str);
         let rest = words.get(1..).unwrap_or_default();
         return watch_command(target, rest, &watch, &native_forks, run, json);
@@ -461,11 +464,7 @@ fn main() -> ExitCode {
         };
     }
     match word.as_deref() {
-        Some("--version" | "-V") => {
-            println!("slug-vm {}{}", env!("CARGO_PKG_VERSION"), build_details());
-            ExitCode::SUCCESS
-        }
-        Some("--help" | "-h") | None => print_usage(&executable),
+        None => print_usage(&executable),
         Some(url) if url.contains("://") => {
             eprint_startup_error(
                 "usage",
@@ -975,6 +974,64 @@ fn dependency_command(command: &str, arguments: &[String], json: bool) -> ExitCo
     }
 }
 
+/// Answers a command line that only asks about `slug` itself, or gives it an
+/// option it does not have. `words` are those after the leading options: the
+/// first is the command or the program, and all after a program are its own.
+fn answer_without_running(
+    executable: &str,
+    words: &[String],
+    run: bool,
+    json: bool,
+) -> Option<ExitCode> {
+    let (first, rest) = words.split_first()?;
+    match first.as_str() {
+        "-h" | "--help" => Some(print_usage(executable)),
+        "-v" | "--version" => {
+            println!("slug-vm {}{}", env!("CARGO_PKG_VERSION"), build_details());
+            Some(ExitCode::SUCCESS)
+        }
+        option if option.len() > 1 && option.starts_with('-') => {
+            eprint_startup_error(
+                "usage",
+                "option",
+                format!("unknown option {option}; `slug --help` lists them"),
+                json,
+            );
+            Some(ExitCode::from(1))
+        }
+        // After `run`, the first word is a program whatever it is called.
+        word => {
+            let command = Command::named(word).filter(|_| !run)?;
+            asks_for_help(command, rest).then(|| print_command_usage(executable, command))
+        }
+    }
+}
+
+/// Whether `-h` or `--help` among the words after `command` is one of its
+/// options, not an option's value or a profiled program's argument.
+fn asks_for_help(command: Command, words: &[String]) -> bool {
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "-h" | "--help" => return true,
+            "--filter" | "--port" | "-o" | "--period-us" => {
+                words.next();
+            }
+            word if command == Command::Profile && !word.starts_with('-') => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn print_command_usage(executable: &str, command: Command) -> ExitCode {
+    println!("Usage:");
+    for line in command.usage() {
+        println!("  {executable} {line}");
+    }
+    ExitCode::SUCCESS
+}
+
 /// Prints the command-line usage.
 fn print_usage(executable: &str) -> ExitCode {
     let build = if cfg!(feature = "concurrency") {
@@ -989,6 +1046,9 @@ fn print_usage(executable: &str) -> ExitCode {
     for line in Command::ALL.into_iter().flat_map(Command::usage) {
         println!("  {executable} {line}");
     }
+    println!(
+        "  {executable} command -h|--help\n  {executable} -h|--help\n  {executable} -v|--version"
+    );
     println!(
         "\nSupports the Slug core: bindings, functions, blocks, conditionals, match, return, throw, defer, recur, collections, arithmetic and logic, calls, print, println, and len. Compiled .cslug artifacts are closed programs and run without source resolution."
     );
