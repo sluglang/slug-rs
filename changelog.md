@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `slug --watch test` runs the tests again after each change to the code or
+  the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as
   clutches. In a project it finds the `@test` and `@testWith` functions under
   `src/` and `tests/`, exported or not, with no list of modules; `--filter` and

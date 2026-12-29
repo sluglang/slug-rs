@@ -457,6 +457,12 @@ fn tests_a_project_against_a_fork_of_a_dependency() {
     let stderr = text(&output.stderr);
     assert!(stderr.contains("is not the installed one"), "{stderr}");
 
+    // After the command, the hint is a command that works.
+    let output = home.slug("app", &["--fork", "testing=../testing.clutch"]);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("slug --fork name=path test"), "{stderr}");
+
     // A clutch has no dependency a fork could replace, so none is ignored.
     let output = Command::new(env!("CARGO_BIN_EXE_slug"))
         .env("SLUG_HOME", &home.0)

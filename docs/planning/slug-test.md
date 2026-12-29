@@ -1,6 +1,6 @@
 # `slug test` for projects and clutches
 
-Status: agreed 2026-12-28. Stages 1 and 2 are implemented.
+Status: agreed 2026-12-28. Stages 1, 2 and 3 are implemented.
 
 ## Problem
 
