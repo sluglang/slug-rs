@@ -6,6 +6,7 @@
 pub enum Command {
     Pack,
     Stage,
+    Test,
     Init,
     Add,
     Remove,
@@ -20,9 +21,10 @@ pub enum Command {
 
 impl Command {
     /// Every command, in the order `--help` lists them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Pack,
         Self::Stage,
+        Self::Test,
         Self::Init,
         Self::Add,
         Self::Remove,
@@ -40,6 +42,7 @@ impl Command {
         match self {
             Self::Pack => "pack",
             Self::Stage => "stage",
+            Self::Test => "test",
             Self::Init => "init",
             Self::Add => "add",
             Self::Remove => "remove",
@@ -66,6 +69,10 @@ impl Command {
                 &["[--diagnostic-format=json] pack app.clutch|project [output-directory]"]
             }
             Self::Stage => &["[--diagnostic-format=json] stage directory..."],
+            Self::Test => &[
+                "test [--filter text] [--verbose] [project | module.slug]",
+                "test [--filter text] [--verbose] name.clutch...",
+            ],
             Self::Init => &["init [directory] | --sync"],
             Self::Add => &[
                 "add name|archive [label]",

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** `slug test` is a command, and tests projects as well as
+  clutches. In a project it finds the `@test` and `@testWith` functions under
+  `src/` and `tests/`, exported or not, with no list of modules; `--filter` and
+  `--verbose` choose what is run and printed. It no longer needs
+  `--allow-unexported`. A clutch run prints totals as the application runner
+  does, a run with no tests fails, and a user's own `test.slug` is run with
+  `slug run test`. `slug init` no longer writes `tests/all.slug`. A clutch
+  directory that is not the installed one is refused, where the installed copy
+  was tested in its name.
 - `slug.test.runner` says where a failed assertion or an unexpected error was
   raised, with the calls that led there.
 

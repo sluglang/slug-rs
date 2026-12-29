@@ -73,7 +73,7 @@ CHECKS = {
 EXAMPLES = (
     (".", ["hello/src/main.slug"], 0, "Hello, Slug!"),
     (".", ["modules/src/main.slug"], 0, "Hello, Slug!"),
-    (".", ["modules/tests/all.slug"], 0, "Tests run: 3, Passed: 3, Failures: 0, Errors: 0"),
+    (".", ["test", "modules"], 0, "Tests run: 3, Passed: 3, Failures: 0, Errors: 0"),
     ("files", ["src/main.slug"], 0, "2"),
     ("files", ["src/main.slug", "--example.lines.path=assets/lines.txt"], 0, "2"),
     ("files", ["src/main.slug", "--example.lines.path=assets/missing.txt"], 1, ""),

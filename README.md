@@ -209,7 +209,7 @@ slug-rs is a Rust workspace with deliberately narrow boundaries:
 | `crates/slug-native-*` | Typed native manifests and the adapter that is exclusively responsible for shim calls. |
 | `crates/slug-static-host`, `crates/slug-embedded-build`, `firmware/` | Static module contracts, firmware build descriptors, and the ESP32-S3 firmware. |
 | `clutch/` | The standard library and other modules, as clutches. |
-| `lib/` | The `slug.builtin` contract, `slug.channel`, and installed tools such as the `slug test` runner. |
+| `lib/` | The `slug.builtin` contract, `slug.channel`, and the `slug.test.runner` that `slug test` uses. |
 | `tests/conformance` | Portable source fixtures with versioned sidecars. |
 
 The VM executes `Program`s made of chunks, constants, and typed instruction

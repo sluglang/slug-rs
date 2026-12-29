@@ -106,7 +106,8 @@ program, selects the versioned JSON diagnostic representation defined in
 [Error Behavior](errors.md#command-line-json-diagnostics). The optional runner
 flag `--allow-unexported` grants the program the `describe.unexported`
 permission, so `describe(module, unexported = true)` may return a module's
-unexported declarations; only the user running slug can grant it. Runner flags
+unexported declarations; only the user running slug can grant it, with this
+flag or by running `slug test`. Runner flags
 may appear in either order. Arguments after the entry program are program
 arguments and cannot select a runner mode.
 The final expression value is not implicitly printed by the command-line

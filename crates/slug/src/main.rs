@@ -440,6 +440,7 @@ fn main() -> ExitCode {
             Command::Compile => compile_command(&mut remaining, json),
             Command::Pack => pack_command(&mut remaining, json),
             Command::Stage => stage_command(&remaining.collect::<Vec<_>>(), json),
+            Command::Test => test_command(&remaining.collect::<Vec<_>>(), json),
             Command::Init | Command::Add | Command::Remove | Command::Deps | Command::Repo => {
                 dependency_command(command.name(), &remaining.collect::<Vec<_>>(), json)
             }
@@ -745,6 +746,81 @@ fn docs_command(arguments: &[String], json: bool, allow_unexported: bool) -> Exi
             run_remote(&address, &site.arguments, json, allow_unexported)
         }
     }
+}
+
+/// `slug test`: finds the tests and runs them as one program. Running it
+/// grants `describe.unexported`, so that tests need not be exported. Exits
+/// with 2 when the run cannot start.
+fn test_command(arguments: &[String], json: bool) -> ExitCode {
+    let cannot = |message: String| {
+        eprint_startup_error("usage", "test", message, json);
+        ExitCode::from(2)
+    };
+    let slug_home = slug::slug_home();
+    let library = default_library_root(slug_home.as_deref());
+    let (layout, path, source, installed) = match slug::testing::plan(arguments, library.as_deref())
+    {
+        Ok(slug::testing::Plan::Run {
+            layout,
+            path,
+            source,
+            installed,
+        }) => (layout, path, source, installed),
+        Ok(slug::testing::Plan::Empty(message)) => {
+            println!("{message}");
+            return ExitCode::from(1);
+        }
+        Err(message) => return cannot(message),
+    };
+    if check_project(&layout, json).is_err() {
+        return ExitCode::from(2);
+    }
+    // A clutch run has no project whose dependency a fork could replace.
+    if layout.project().is_none()
+        && let Some(fork) = slug::deps::forks().first()
+    {
+        return cannot(format!(
+            "--fork {} applies when testing a project, not a clutch",
+            fork.name
+        ));
+    }
+    let entry_module = "slug-test";
+    let (vm, loader) = match build_default_host_vm(&layout, slug_home.as_deref(), &[], entry_module)
+    {
+        Ok(host) => host,
+        Err(error) => return cannot(error.to_string()),
+    };
+    for slug::testing::Installed {
+        clutch,
+        module,
+        directory,
+    } in installed
+    {
+        // Modules are described by name, so a copy installed elsewhere would
+        // be the one tested.
+        match loader.resolve_module(&module) {
+            Ok(source)
+                if fs::canonicalize(source.key.as_str())
+                    .is_ok_and(|path| path.starts_with(&directory)) => {}
+            Ok(source) => {
+                return cannot(format!(
+                    "clutch `{clutch}` at {} is not the installed one: `{module}` is {}",
+                    directory.display(),
+                    source.key.as_str()
+                ));
+            }
+            Err(error) => return cannot(format!("clutch `{clutch}` is not installed: {error}")),
+        }
+    }
+    execute(
+        vm,
+        &loader,
+        &path.to_string_lossy(),
+        &source,
+        entry_module,
+        json,
+        true,
+    )
 }
 
 /// Runs `compile source output`, checking its arguments.

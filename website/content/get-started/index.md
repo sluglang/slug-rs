@@ -64,7 +64,7 @@ completes.
 slug init greeter
 cd greeter
 slug .
-slug tests/all.slug
+slug test
 ```
 
 `init` writes a program, a test, and the language documentation for coding

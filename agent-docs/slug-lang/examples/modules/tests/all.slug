@@ -1,5 +1,0 @@
-val runner = import("slug.test.runner")
-
-val main = fn():num {
-    runner.run(["app.greeting", "checks"], fn(name:str):list { describe(name) })
-}

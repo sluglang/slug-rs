@@ -50,7 +50,7 @@ application/
         app/
             greeting.slug
     tests/
-        all.slug
+        checks.slug
     assets/
     clutch/
 ```
@@ -109,7 +109,7 @@ declares its own `[dependencies]` in `clutch.toml`.
 
 ```sh
 slug src/main.slug
-slug tests/all.slug
+slug test
 ```
 
 The runner evaluates the entry module, then invokes a local top-level `main`.
@@ -123,8 +123,7 @@ or an intentional exit status; do not accidentally return a numeric total.
 
 Application tests can be ordinary programs importing `slug.test` and the
 application modules. A failed assertion throws and makes the run fail. Keep
-many assertions in one process. The installed `slug test` tool is for clutch
-suites; it is not a general application test-directory discovery command.
+many assertions in one process. `slug test` runs a project's tagged tests.
 
 ### Test functions with `@test`
 
@@ -142,25 +141,23 @@ export val greetingTest = fn() {
 ```
 
 The [module example](examples/README.md) puts these functions in
-`tests/checks.slug`. Use the installed `slug.test.runner` from a small test
-entry, such as `tests/all.slug`:
+`tests/checks.slug`. `slug test`, from anywhere in the project, finds every
+`@test` and `@testWith` function under `src/` and `tests/`, exported or not,
+and runs them:
 
-```slug
-val runner = import("slug.test.runner")
-
-val main = fn():num {
-    runner.run(["app.greeting", "checks"], fn(name:str):list { describe(name) })
-}
+```text
+slug test                       # the project's tests
+slug test tests/checks.slug     # one module's
+slug test --filter greeting     # those whose label holds the text
+slug test --verbose             # print passing tests too
 ```
 
-Keep the discovery callback in the application entry: `describe` resolves
-module names from the callback's defining module, so `checks` can resolve to
-`tests/checks.slug`. Export tests for discovery without unexported-inspection
-permission. The runner continues after failures, reports assertion failures
-and unexpected errors separately, prints totals, and returns 0 or 1. Return
-its status from `main`; ignoring it can make a failing suite exit successfully.
-Pass `true` as the third argument to also print passing tests. Empty suites
-and malformed tags fail. There is no directory scan: list the modules to test.
+It runs in one process, so modules share their state between tests. It
+continues after failures, reports assertion failures and unexpected errors
+separately with where each was raised, and exits with 0 when all pass, 1 when
+a test fails or none is found, and 2 when it cannot run. It refuses a name
+that both `src/` and `tests/` use when the `src/` module has tests. A module
+with no tags is not loaded.
 
 ### Examples beside functions with `@testWith`
 
@@ -182,10 +179,7 @@ discovers and runs both. If writing custom tooling, `test.examples` reads
 argument/result pairs and `test.check` executes one; `check` returns `nil` or
 a failure record rather than failing the process itself.
 
-For installed clutch suites, the `slug test` runner discovers `@testWith`
-examples and zero-argument `@test` functions. A `@test` function passes when
-it does not throw or return `false`. Follow that clutch's documented runner
-command and test-file registration.
+`slug test ./name.clutch` runs the tests of an installed clutch the same way.
 
 ## Configuration and diagnostics
 

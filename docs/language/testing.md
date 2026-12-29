@@ -5,58 +5,51 @@ import that module from a test program, and run many assertions in one
 `slug` run. Each test then costs a function call rather than a process, and
 one run reports every failing test.
 
-## Use the installed application runner
+## `slug test`
 
-`lib/slug/test/runner.slug` supplies `slug.test.runner`. Tag ordinary
-zero-argument test functions with `@test` and input/result examples with
-`@testWith([arguments...], expected, ...)`. An example's arguments are data
-the checker does not type, so a function whose parameters include one of a
-function, sink, source, or task type is tested with `@test` instead, calling
-it with typed arguments. Export declarations that the test entry should
-discover, then put this entry in `tests/all.slug`:
+Tag ordinary zero-argument test functions with `@test` and input/result
+examples with `@testWith([arguments...], expected, ...)`. An example's
+arguments are data the checker does not type, so a function whose parameters
+include one of a function, sink, source, or task type is tested with `@test`
+instead, calling it with typed arguments. Then run, from anywhere in the
+project:
 
-```slug
-val runner = import("slug.test.runner")
-
-val main = fn():num {
-    runner.run(["app.logic", "checks"], fn(name:str):list { describe(name) })
-}
+```sh
+slug test
 ```
 
-Here `app.logic` names `src/app/logic.slug`, and `checks` names
-`tests/checks.slug`. Define the discovery callback in the application entry
-so relative module names resolve there rather than beside the installed
-runner. Only exported declarations are described by default. No directory
-scan or unexported-inspection permission is required.
-
-Run with `"$SLUG_HOME/target/release/slug" tests/all.slug`. The runner executes
-both tags, continues after failures, and prints separate pass, failure, and
-unexpected-error counts. Each example counts as a test. Discovery and tag
-errors are reported without counting as executed tests. Empty suites and
-malformed tags fail. Duplicate module names run once. Passing `true` as the
-third argument also prints passing tests.
+It finds the tagged functions in every module under `src/` and `tests/`,
+exported or not, with no list to keep. It continues after failures and prints
+separate pass, failure, and unexpected-error counts; each example counts as a
+test. Discovery and tag errors are reported without counting as executed
+tests, and a project with no tests fails. [`slug test`](../reference/cli.md#testing)
+describes its options and exit statuses.
 
 A failed assertion or an unexpected error is followed by where it was raised
 and the calls that led there, leaving out those inside `slug.test` and the
-runner:
+runner. A wrong `@testWith` result or a returned `false` threw nothing, so it
+names the line of the function:
 
 ```text
 ERROR checks.crashes: test threw
   error:     {"type": "out_of_bounds", "msg": "list index is out of bounds", "data": nil}
-  at /work/robot/tests/checks.slug:3:37 in deep
-  at /work/robot/tests/checks.slug:14:5 in crashes
+  at tests/checks.slug:3:37 in deep
+  at tests/checks.slug:14:5 in crashes
+FAIL app.logic.twice, example 1: wrong result
+  arguments: [2]
+  expected:  4
+  actual:    3
+  at src/app/logic.slug:8
 ```
 
-A wrong `@testWith` result or a returned `false` throws nothing, so it names
-only the test.
+The tests run in one process and share module state; nothing resets it between
+them, so a filtered test may behave differently from the same test in a full
+run. A module's top-level code runs when its tests are loaded.
 
-Return the runner's 0/1 result from `main` so failures become a failing process
-exit. Module initialization failures are caught when discovery occurs in the
-callback, allowing other named modules to run. Tests execute in one process
-and share module state; the runner does not reset that state between tests.
-
-The separate installed `slug test` tool remains the runner for clutch suites.
-The manual patterns below explain how assertions and custom runners work.
+A program can also call the runner itself, `slug.test.runner`, with its own
+list of modules; [its reference](../reference/builtins.md#test-runner-slugtestrunner)
+describes it. The manual patterns below explain how assertions and custom
+runners work.
 
 ## Keep the logic in a module
 
@@ -215,12 +208,12 @@ robot/
   project.toml
   src/robot.slug        the logic: `import("robot")`
   src/main.slug         the entry program
-  tests/all.slug        `slug tests/all.slug` imports robot and moves
-  tests/moves.slug
+  tests/moves.slug      `slug test` runs its tagged functions
 ```
 
 Modules in `src/` cannot import tests, since `tests/` is outside the module
-root. Run `slug tests/all.slug` from anywhere in the project.
+root. A module name may not be used by both `src/` and `tests/` when the one in
+`src/` has tests.
 
 ## Checking the whole program
 
@@ -230,6 +223,6 @@ user would, then read what it wrote. When a script in another language runs
 run fails, since slug's diagnostic is on stderr; otherwise a failure shows
 only an exit status.
 
-Installed clutches can also tag functions with `@test` and `@testWith` and
-run them with `slug test`; see `slug.test`'s source,
+Installed clutches tag functions the same way and run them with
+`slug test ./name.clutch`; see `slug.test`'s source,
 `clutch/slug-core.clutch/modules/test.slug`.

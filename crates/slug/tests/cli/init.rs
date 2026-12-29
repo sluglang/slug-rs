@@ -199,7 +199,7 @@ fn the_scaffold_runs_and_passes_its_test() {
     let (ok, stdout, stderr) = run(checkout(&work.join("app")).arg("."));
     assert!(ok, "{stderr}");
     assert_eq!(stdout, "Hello, Slug!\n");
-    let (ok, stdout, stderr) = run(checkout(&work.join("app")).arg("tests/all.slug"));
+    let (ok, stdout, stderr) = run(checkout(&work.join("app")).arg("test"));
     assert!(ok, "{stdout}{stderr}");
     assert!(stdout.contains("Passed: 1,"), "{stdout}");
     fs::remove_dir_all(root).expect("remove scratch directory");

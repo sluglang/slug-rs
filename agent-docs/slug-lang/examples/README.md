@@ -21,18 +21,17 @@ Expected output: `Hello, Slug!`.
 
 ```sh
 slug modules/src/main.slug
-slug modules/tests/all.slug
+slug test modules
 ```
 
 Expected output: `Hello, Slug!`, then
 `Tests run: 3, Passed: 3, Failures: 0, Errors: 0` from the test program.
 The greeting function carries `@testWith` input/result pairs, and
 `modules/tests/checks.slug` contains an ordinary `@test` function with
-assertions. The test entry imports the installed `slug.test.runner` and supplies
-a discovery callback using `describe`. It runs all tests even after failures,
-prints totals, and returns a failing exit status for failures, errors, malformed
-tags, or an empty suite. Both tags need runner wiring; imports alone do not
-execute them. The installation must contain `lib/slug/test/runner.slug`.
+assertions. `slug test` finds both by their tags, with no list of modules to
+keep. It runs all tests even after failures, prints totals, and returns a
+failing exit status for failures, errors, malformed tags, or a project with no
+tests. Imports alone do not execute a tagged test.
 
 ## Configuration and file cleanup
 
