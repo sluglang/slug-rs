@@ -12,7 +12,9 @@ use super::require;
 use crate::source::{
     SourceError, SourceErrorCode,
     ast::{CallArgument, Expr, ExprKind, TypeAnnotation},
-    environment::{Environment, ImportSnapshots, ModuleSnapshot, SemanticBinding, SessionSnapshot},
+    environment::{
+        Environment, ImportSnapshots, ModuleSnapshot, SemanticBinding, SessionSnapshot, Unavailable,
+    },
     semantic::{Type, resolve_static_annotation},
 };
 
@@ -182,7 +184,7 @@ pub(in crate::source) fn modules_interface_mismatch(
     let imports = ImportSnapshots::resolve(names, false, |name| {
         snapshots
             .remove(name)
-            .ok_or_else(|| format!("`{name}` was not loaded"))
+            .ok_or_else(|| Unavailable::CannotLoad(format!("`{name}` was not loaded")))
     });
     let environment = Environment::with_imports_and_session(imports, &SessionSnapshot::default());
     let Some(module) = imported_modules(&arguments, &environment) else {

@@ -39,7 +39,7 @@ use compiler::Compiler;
 use lexer::Lexer;
 use parser::Parser;
 
-use self::environment::{ImportSnapshots, ModuleSnapshot};
+use self::environment::{ImportSnapshots, ModuleSnapshot, Unavailable};
 pub use interactive::compile_interactive_forms;
 pub(crate) use interactive::compile_interactive_forms_with_resolver;
 pub use interactive::{
@@ -434,7 +434,7 @@ pub(crate) fn compile_with_resolver(
     path: &str,
     source: &str,
     module_name: Option<&str>,
-    resolve: impl FnMut(&str) -> Result<ModuleSnapshot, String>,
+    resolve: impl FnMut(&str) -> Result<ModuleSnapshot, Unavailable>,
     read_asset: impl FnMut(&str) -> Result<Vec<u8>, String>,
 ) -> Result<CompiledSource, SourceError> {
     let include_implicit_builtins = module_name != Some("slug.builtin");
@@ -479,7 +479,7 @@ pub(crate) fn interface_with_resolver(
     path: &str,
     source: &str,
     module_name: Option<&str>,
-    resolve: impl FnMut(&str) -> Result<ModuleSnapshot, String>,
+    resolve: impl FnMut(&str) -> Result<ModuleSnapshot, Unavailable>,
 ) -> Result<ModuleSnapshot, SourceError> {
     let include_implicit_builtins = module_name != Some("slug.builtin");
     let tokens = Lexer::new(path, source).tokens()?;

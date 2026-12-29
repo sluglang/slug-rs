@@ -364,17 +364,7 @@ pub(super) fn resolve_struct_reference(
                     .lookup(module)
                     .and_then(|binding| binding.unavailable_module.as_ref())
             {
-                let reason = environment.unavailable_import(unavailable).unwrap_or(
-                    "it cannot be loaded, it does not compile, or it imports this module",
-                );
-                return SourceError::semantic(
-                    SourceErrorCode::UnknownType,
-                    format!(
-                        "`{name}` cannot be resolved: module `{unavailable}`, imported as \
-                         `{module}`, has no types here, because {reason}"
-                    ),
-                    span.clone(),
-                );
+                return environment.unavailable_type_error(name, module, unavailable, span);
             }
             SourceError::semantic(
                 SourceErrorCode::InvalidTypeArguments,

@@ -11,7 +11,7 @@ use slug_vm::Program;
 use super::{
     SourceError,
     compiler::Compiler,
-    environment::{ImportSnapshots, ModuleSnapshot, SessionSnapshot},
+    environment::{ImportSnapshots, ModuleSnapshot, SessionSnapshot, Unavailable},
     lexer::Lexer,
     parser::Parser,
     typecheck,
@@ -96,9 +96,9 @@ pub fn compile_interactive_forms(
     state: &InteractiveCompilerState,
 ) -> Result<Vec<InteractiveCompilation>, SourceError> {
     compile_interactive_forms_with_resolver(path, source, state, |name| {
-        Err(format!(
+        Err(Unavailable::CannotLoad(format!(
             "`{name}` cannot be loaded without a module resolver"
-        ))
+        )))
     })
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn compile_interactive_forms_with_resolver(
     path: &str,
     source: &str,
     state: &InteractiveCompilerState,
-    mut resolve: impl FnMut(&str) -> Result<ModuleSnapshot, String>,
+    mut resolve: impl FnMut(&str) -> Result<ModuleSnapshot, Unavailable>,
 ) -> Result<Vec<InteractiveCompilation>, SourceError> {
     let tokens = Lexer::new(path, source).tokens()?;
     let expressions = Parser::new(tokens).parse()?;

@@ -7,6 +7,10 @@
 - A program writing to a pipe that has closed, as into `head`, ends quietly with
   status 141. It raised a `native.io` error. Its `defer` blocks do not run.
 - `slug.time` has `monotonicNs`, the monotonic clock in nanoseconds.
+- A module that does not compile is reported as its own error, at its own line,
+  when another module names one of its types. It was "`sim.Rock` cannot be
+  resolved: module `sim` … has no types here, because it does not compile:",
+  with the cause at the end of the line and no source.
 - A clutch's `main` is its own where the clutch is a dependency too. `slug
   pack` failed for a project with `src/main.slug` that depends on a clutch with
   a program, and two such clutches could not be added to one project, each
