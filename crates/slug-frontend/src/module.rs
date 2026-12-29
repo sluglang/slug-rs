@@ -9,7 +9,8 @@ use crate::{
     SourceError,
     source::{
         InteractiveCompilation, InteractiveCompilerState, compile_with_resolver,
-        environment::ModuleSnapshot, foreign_declarations, interface_with_resolver,
+        environment::{ModuleSnapshot, Unavailable},
+        foreign_declarations, interface_with_resolver,
     },
 };
 use slug_loader::{
@@ -459,11 +460,11 @@ impl ModuleGraph {
         &self,
         resolver: &dyn ModuleResolver,
         request: ModuleRequest<'_>,
-    ) -> Result<ModuleSnapshot, String> {
+    ) -> Result<ModuleSnapshot, Unavailable> {
         if request.name == BUILTIN_CONTRACT {
-            return self
-                .builtin_snapshot(resolver)
-                .ok_or_else(|| "the host's builtin contract does not compile".into());
+            return self.builtin_snapshot(resolver).ok_or_else(|| {
+                Unavailable::CannotLoad("the host's builtin contract does not compile".into())
+            });
         }
         if let Some(key) = self.resolved_key(request)
             && let Some(snapshot) = self.state.semantic_snapshots.borrow().get(&key)
@@ -471,7 +472,7 @@ impl ModuleGraph {
             return Ok(snapshot.clone());
         }
         let source = resolve_module(resolver, request)
-            .map_err(|error| format!("it cannot be loaded: {error}"))?;
+            .map_err(|error| Unavailable::CannotLoad(error.to_string()))?;
         self.remember_resolution(request, &source.key);
         if let Some(snapshot) = self.state.semantic_snapshots.borrow().get(&source.key) {
             return Ok(snapshot.clone());
@@ -492,7 +493,7 @@ impl ModuleGraph {
                 .borrow_mut()
                 .insert(source.key.clone())
             {
-                return Err("it imports this module".into());
+                return Err(Unavailable::Cycle("it imports this module".into()));
             }
             let interface = interface_with_resolver(
                 &source.diagnostic_name,
@@ -505,7 +506,9 @@ impl ModuleGraph {
             self.state.interfacing.borrow_mut().remove(&source.key);
             self.state.cycle_cut.set(true);
             return interface.map_err(|error| {
-                format!("it imports this module, and its declarations do not compile: {error}")
+                Unavailable::Cycle(format!(
+                    "it imports this module, and its declarations do not compile: {error}"
+                ))
             });
         }
         let outer_cut = self.state.cycle_cut.replace(false);
@@ -517,7 +520,7 @@ impl ModuleGraph {
                 &source.text,
                 Some(request.name),
             )
-            .map_err(|error| format!("it does not compile: {error}"));
+            .map_err(|error| Unavailable::DoesNotCompile(Box::new(error)));
         let cut = self.state.cycle_cut.replace(outer_cut);
         self.state
             .resolving_snapshots
@@ -819,7 +822,11 @@ impl ModuleGraph {
             &contract.diagnostic_name,
             &contract.text,
             Some(BUILTIN_CONTRACT),
-            |_| Err("the builtin contract imports nothing".into()),
+            |_| {
+                Err(Unavailable::CannotLoad(
+                    "the builtin contract imports nothing".into(),
+                ))
+            },
             |name| {
                 Err(format!(
                     "no asset `{name}`: the builtin contract has no assets"
