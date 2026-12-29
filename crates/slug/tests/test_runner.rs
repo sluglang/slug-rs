@@ -197,3 +197,86 @@ fn slug_test_runner_leads_with_why_a_module_cannot_be_discovered() {
     );
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn slug_test_runner_says_where_a_failure_was_raised() {
+    let home = Home::new("export val x = 1\n", "");
+    let library = home.0.join("lib/slug/test");
+    fs::create_dir_all(&library).expect("create test library");
+    fs::copy(
+        workspace_root().join("lib/slug/test/runner.slug"),
+        library.join("runner.slug"),
+    )
+    .expect("copy application test runner");
+    fs::write(
+        home.0.join("checks.slug"),
+        "val test = import(\"slug.test\")\n\
+         val deep = fn(xs:list<num>):num { xs[9] }\n\
+         @test\n\
+         export val fails = fn() {\n\
+         \x20   test.assertEqual(3, 2)\n\
+         }\n\
+         @test\n\
+         export val crashes = fn() {\n\
+         \x20   deep([1])\n\
+         }\n\
+         @testWith([1], 2)\n\
+         export val wrong = fn(n:num):num { n }\n\
+         val down = fn(n:num):num { if (n == 0) { deep([]) } else { 1 + down(n - 1) } }\n\
+         @test\n\
+         export val long = fn() {\n\
+         \x20   down(30)\n\
+         }\n",
+    )
+    .expect("write module");
+    fs::write(
+        home.0.join("all.slug"),
+        "val runner = import(\"slug.test.runner\")\n\
+         val main = fn():num { runner.run([\"checks\"], fn(name:str):list { describe(name) }) }\n",
+    )
+    .expect("write entry");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_slug"))
+        .env("SLUG_HOME", &home.0)
+        .arg(home.0.join("all.slug"))
+        .current_dir(&home.0)
+        .output()
+        .expect("run slug");
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let stdout = text(&output.stdout);
+    // Each place is in the test's own file: neither the assertion's frames
+    // nor the runner's are listed, and a wrong result has none.
+    let (short, long) = stdout
+        .split_once("ERROR checks.long")
+        .unwrap_or_else(|| panic!("no long trace: {stdout}"));
+    // A long trace keeps the test's own call below the ones left out.
+    let cut = long.lines().collect::<Vec<_>>();
+    assert!(
+        cut.iter().any(|line| line.ends_with(" more calls")),
+        "{stdout}"
+    );
+    assert!(
+        cut[cut.len() - 2].ends_with("checks.slug:16:5 in long"),
+        "{stdout}"
+    );
+    let places = short
+        .lines()
+        .filter_map(|line| line.strip_prefix("  at "))
+        .map(|place| {
+            place
+                .rsplit_once("checks.slug:")
+                .unwrap_or_else(|| panic!("a frame outside the test: {stdout}"))
+                .1
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        places,
+        ["5:9 in fails", "2:37 in deep", "9:5 in crashes"],
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("Tests run: 4, Passed: 0, Failures: 2, Errors: 2\n"),
+        "{stdout}"
+    );
+}

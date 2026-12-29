@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `slug.test.runner` says where a failed assertion or an unexpected error was
+  raised, with the calls that led there.
+
 ## 0.12.0 (2026-12-28)
 
 - **Breaking:** a call checks a function given as an argument as a binding
