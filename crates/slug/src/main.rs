@@ -1657,6 +1657,9 @@ fn check_packed(path: &Path, info: &slug_desktop_loader::ClutchInfo) -> Result<(
         .module_names()
         .map(str::to_owned)
         .collect::<Vec<_>>();
+    if modules.has_main() {
+        names.push("main".into());
+    }
     names.sort();
     for name in names {
         let source = loader

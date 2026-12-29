@@ -53,6 +53,9 @@ pub struct DesktopResolver {
     /// The project's own native code, from `[native]` in its `project.toml`.
     project_native: Option<Rc<clutch::ProjectNative>>,
     clutch_repository: ClutchRepository,
+    /// The clutch whose program runs, whose `main` an import with no
+    /// importer means.
+    running: Option<clutch::ClutchRoot>,
     /// What the installation's catalogue offers beyond the repository.
     catalogue: Option<Rc<catalogue::CatalogueUse>>,
     /// Clutch directories that a project could declare, to say so when one
@@ -187,6 +190,7 @@ impl DesktopResolver {
             project_root: None,
             project_native: None,
             clutch_repository,
+            running: None,
             catalogue: None,
             declarable: None,
             dependency_scopes: None,
@@ -195,6 +199,14 @@ impl DesktopResolver {
             typed_text_results: Rc::new(RefCell::new(HashMap::new())),
             test_modules: Cell::new(false),
         }
+    }
+
+    /// Says that the clutch indexed by `clutch`, from
+    /// [`ClutchRepository::from_clutch`], is the one whose program runs.
+    #[must_use]
+    pub fn with_running_clutch(mut self, clutch: &ClutchRepository) -> Self {
+        self.running = clutch.main_root().cloned();
+        self
     }
 
     /// Limits which dependency archives each importer may import from.
@@ -240,6 +252,34 @@ impl DesktopResolver {
                 location: name.into(),
                 message,
             })
+    }
+
+    /// The clutch whose `main` an import of `main` by `importer` means: the
+    /// importer's own, or the running clutch when there is no importer.
+    fn own_main(&self, request: ModuleRequest<'_>) -> Option<&clutch::ClutchRoot> {
+        if request.name != clutch::PRIVATE_MAIN {
+            return None;
+        }
+        let root = match request.importer {
+            Some(importer) => self.clutch_containing(Path::new(importer.as_str()))?,
+            None => self.running.as_ref()?,
+        };
+        // By what its manifest lists, so that a `main` it cannot load says
+        // why.
+        self.clutch_repository.owns_main(root).then_some(root)
+    }
+
+    /// Why a clutch without a `main` cannot import one, when `request` is
+    /// such a clutch's and another clutch here has one.
+    fn private_main(&self, request: ModuleRequest<'_>) -> Option<ModuleLoadError> {
+        let importer = request.importer?;
+        (request.name == clutch::PRIVATE_MAIN
+            && self.clutch_repository.main_root().is_some()
+            && self.clutch_containing(Path::new(importer.as_str())).is_some())
+        .then(|| ModuleLoadError::Clutch {
+            location: importer.as_str().into(),
+            message: "`main` is private to the clutch that provides it; only its own modules can import it".into(),
+        })
     }
 
     fn clutch_containing(&self, path: &Path) -> Option<&clutch::ClutchRoot> {
@@ -592,7 +632,9 @@ impl ModuleResolver for DesktopResolver {
         if let Some(library_root) = &self.library_root {
             candidates.push((library_root, library_root.join(&relative)));
         }
-        for (root, path) in &candidates {
+        // A clutch's `main` is its own, ahead of any file of that name.
+        let own = self.own_main(request);
+        for (root, path) in candidates.iter().filter(|_| own.is_none()) {
             match read_contained_source(root, path) {
                 Ok(Some((path, text))) => {
                     return Ok(ModuleSource {
@@ -608,8 +650,11 @@ impl ModuleResolver for DesktopResolver {
                 Ok(None) => {}
             }
         }
-        if let Some(root) = self.clutch_provider(request.name)? {
-            self.check_private_main(request, root)?;
+        let provider = match own {
+            Some(root) => Some(root),
+            None => self.clutch_provider(request.name)?,
+        };
+        if let Some(root) = provider {
             self.check_dependency_scope(request, root)?;
             let module = clutch::load_module(root, request.name).map_err(|message| {
                 ModuleLoadError::Clutch {
@@ -648,6 +693,9 @@ impl ModuleResolver for DesktopResolver {
         }
         if let Some(source) = self.resolve_test_module(request.name) {
             return source;
+        }
+        if let Some(error) = self.private_main(request) {
+            return Err(error);
         }
         Err(self.not_found(request.name, &candidates, &relative))
     }
@@ -710,8 +758,6 @@ impl DesktopResolver {
         }))
     }
 
-    /// A clutch's `main` is its own: the entry program, or a module of the
-    /// same clutch, may import it, and nothing else.
     fn check_dependency_scope(
         &self,
         request: ModuleRequest<'_>,
@@ -743,25 +789,6 @@ impl DesktopResolver {
                     message,
                 }
             })
-    }
-
-    fn check_private_main(
-        &self,
-        request: ModuleRequest<'_>,
-        provider: &clutch::ClutchRoot,
-    ) -> Result<(), ModuleLoadError> {
-        match request.importer {
-            Some(importer)
-                if request.name == clutch::PRIVATE_MAIN
-                    && self.clutch_containing(Path::new(importer.as_str())) != Some(provider) =>
-            {
-                Err(ModuleLoadError::Clutch {
-                    location: importer.as_str().into(),
-                    message: "`main` is private to the clutch that provides it; only its own modules can import it".into(),
-                })
-            }
-            _ => Ok(()),
-        }
     }
 }
 
@@ -1614,7 +1641,9 @@ mod tests {
             .expect("index the other clutch")
             .layer(ClutchRepository::from_clutch(&app).expect("index the running clutch"))
             .expect("layer the running clutch");
-        let resolver = DesktopResolver::with_clutch_repository(&root, None, repository);
+        let running = ClutchRepository::from_clutch(&app).expect("index the running clutch");
+        let resolver = DesktopResolver::with_clutch_repository(&root, None, repository)
+            .with_running_clutch(&running);
         let main = resolver
             .resolve(ModuleRequest::new(None, "main"))
             .expect("the entry resolves `main`");
@@ -1637,6 +1666,61 @@ mod tests {
                 .contains("`main` is private to the clutch"),
             "{error}"
         );
+        fs::remove_dir_all(root).expect("remove temporary resolver directory");
+    }
+
+    #[test]
+    fn clutches_with_a_main_each_live_together() {
+        let root = root();
+        // One has nothing but its program, and is still known to be a clutch.
+        let alone = directory_clutch(
+            &root,
+            "alone",
+            &[("main", "main.slug", "export val who = \"alone\"\n")],
+        );
+        let library = directory_clutch(
+            &root,
+            "library",
+            &[
+                ("main", "main.slug", "export val who = \"library\"\n"),
+                ("library.part", "part.slug", "export val x = 1\n"),
+            ],
+        );
+        let project = root.join("project");
+        fs::create_dir_all(&project).expect("create project");
+        fs::write(project.join("main.slug"), "export val who = \"project\"\n")
+            .expect("write project main");
+
+        let repository = ClutchRepository::from_clutch(&alone)
+            .expect("index one")
+            .layer(ClutchRepository::from_clutch(&library).expect("index the other"))
+            .expect("two clutches with a `main` do not conflict");
+        assert_eq!(
+            repository.module_names().collect::<Vec<_>>(),
+            ["library.part"]
+        );
+        let resolver = DesktopResolver::with_clutch_repository(&project, None, repository);
+        let text = |importer: Option<&ModuleKey>| {
+            resolver
+                .resolve(ModuleRequest::new(importer, "main"))
+                .expect("resolve `main`")
+                .text
+        };
+        // The project's own, and each clutch's from inside it.
+        assert_eq!(text(None), "export val who = \"project\"\n");
+        let part = resolver
+            .resolve(ModuleRequest::new(None, "library.part"))
+            .expect("resolve the library's module");
+        assert_eq!(text(Some(&part.key)), "export val who = \"library\"\n");
+        let inside = ModuleKey::new(alone.join("modules/main.slug").to_string_lossy());
+        assert_eq!(text(Some(&inside)), "export val who = \"alone\"\n");
+        // A `main` that is listed and cannot be loaded says why, rather
+        // than giving way to another file.
+        fs::remove_file(library.join("modules/main.slug")).expect("remove `main`");
+        let error = resolver
+            .resolve(ModuleRequest::new(Some(&part.key), "main"))
+            .expect_err("the library's `main` is missing");
+        assert!(error.to_string().contains("main.slug"), "{error}");
         fs::remove_dir_all(root).expect("remove temporary resolver directory");
     }
 }
