@@ -6,6 +6,11 @@
   `strike.<fn #21>`, in profiles and stack traces.
 - The profiler's guide ships with Slug, as `docs/reference/profiling.md`, so
   `slug docs` finds it.
+- `??` may be followed by `return` or `throw`, as in
+  `names[key] ?? throw Error(type = "missing")`.
+- A program writing to a pipe that has closed, as into `head`, ends quietly with
+  status 141. It raised a `native.io` error. Its `defer` blocks do not run.
+- `slug.time` has `monotonicNs`, the monotonic clock in nanoseconds.
 - `slug.math` has `floor`, `ceil`, `round`, `pow`, `exp`, `log`, `log2` and
   `log10`. The three that round give integers, as `pow` does for a whole result.
 - **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the

@@ -401,7 +401,11 @@ impl Parser {
                 }
                 let span = self.next().span;
                 // `+:` and `??` group to the right, recursing once per link.
-                let right = if matches!(operator, Binary::Prepend | Binary::Coalesce) {
+                let right = if matches!(operator, Binary::Coalesce)
+                    && matches!(self.kind(), TokenKind::Return | TokenKind::Throw)
+                {
+                    self.leaving()?
+                } else if matches!(operator, Binary::Prepend | Binary::Coalesce) {
                     self.chained(&span, |parser| parser.binary(precedence))?
                 } else {
                     self.binary(precedence + 1)?
@@ -419,6 +423,17 @@ impl Parser {
             Ok(left)
         })
     }
+    /// The `return` or `throw` after `??`, as the block of it alone.
+    fn leaving(&mut self) -> Result<Expr, SourceError> {
+        let span = self.peek().span.clone();
+        let statement = self.statement()?;
+        Ok(Expr::new(
+            ExprKind::Block(vec![statement]),
+            span,
+            self.previous_end(),
+        ))
+    }
+
     /// An operand with any conversions, `value as Type`, applied: they bind
     /// tighter than every binary operator and looser than prefix ones. A
     /// conversion is a call of the builtin `as` with its type as the type

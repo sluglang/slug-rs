@@ -8,6 +8,15 @@ val nowIsAfter2026 = fn() {
 }
 
 @test
+val nanosecondsAreTheMonotonicClock = fn() {
+    val before = time.monotonicMs()
+    val precise = time.monotonicNs()
+    val after = time.monotonicMs()
+    assertTrue(precise == int(precise))
+    assertTrue(precise / 1000000 >= before && precise / 1000000 < after + 1)
+}
+
+@test
 val clocksAreWholeMilliseconds = fn() {
     // One read each: two reads can straddle a millisecond.
     val now = time.nowMs()
