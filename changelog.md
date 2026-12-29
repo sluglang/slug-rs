@@ -42,6 +42,8 @@
   the tests, a fork's among them.
 - `slug.test.runner` says where a failed assertion or an unexpected error was
   raised, with the calls that led there.
+- The catalogue pins `slug-arcade` 0.12.1, whose `loop` takes a `Mix`, the
+  volume and pitch.
 
 ## 0.12.0 (2026-12-28)
 
