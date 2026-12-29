@@ -112,5 +112,7 @@ int64_t slug_core_now_ms(void);
 /* Milliseconds since an arbitrary origin on a clock that never goes back:
  * the one Rust's std::time::Instant reads, which the VM's timers use. */
 int64_t slug_core_monotonic_ms(void);
+/* The same clock in nanoseconds. */
+int64_t slug_core_monotonic_ns(void);
 
 #endif

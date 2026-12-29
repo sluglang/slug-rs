@@ -1215,3 +1215,52 @@ fn copy_and_struct_are_ordinary_names() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n", "{output:?}");
     fs::remove_dir_all(directory).expect("remove fixtures");
 }
+
+#[test]
+fn a_coalesce_may_return_or_throw() {
+    let path = fixture_path("coalesce-leaves");
+    fs::write(
+        &path,
+        "val doubled = fn(n:num|nil):num {\n\
+             val value = n ?? return -1\n\
+             value * 2\n\
+         }\n\
+         val needed = fn(n:num|nil):num {\n\
+                 n ?? throw Error(type = \"missing\", msg = \"no n\")\n\
+         }\n\
+         println(doubled(4), doubled(nil), needed(7))\n\
+         println(needed(nil))\n",
+    )
+    .expect("write Slug source");
+    let output = slug().arg(&path).output().expect("run Slug source");
+    fs::remove_file(path).expect("remove Slug source");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "8 -1 7\n",
+        "{stderr}"
+    );
+    assert!(!output.status.success());
+    assert!(stderr.contains("missing"), "{stderr}");
+}
+
+#[test]
+fn a_closed_output_pipe_ends_the_program_quietly() {
+    let path = fixture_path("closed-pipe");
+    fs::write(
+        &path,
+        "val write = fn(n:num) { println(\"line\"); recur(n + 1) }\nwrite(0)\n",
+    )
+    .expect("write Slug source");
+    let mut child = slug()
+        .arg(&path)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run Slug source");
+    drop(child.stdout.take());
+    let output = child.wait_with_output().expect("wait for Slug");
+    fs::remove_file(path).expect("remove Slug source");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(141));
+}

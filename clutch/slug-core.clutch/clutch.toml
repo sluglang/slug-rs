@@ -75,3 +75,4 @@ findRaw = { symbol = "slug_core_find", signature = "(bytes data, bytes needle, i
 [native.functions."slug.time"]
 nowMsRaw = { symbol = "slug_core_now_ms", signature = "() -> i64", thread_safe = true }
 monotonicMsRaw = { symbol = "slug_core_monotonic_ms", signature = "() -> i64", thread_safe = true }
+monotonicNsRaw = { symbol = "slug_core_monotonic_ns", signature = "() -> i64", thread_safe = true }

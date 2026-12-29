@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `??` may be followed by `return` or `throw`, as in
+  `names[key] ?? throw Error(type = "missing")`.
+- A program writing to a pipe that has closed, as into `head`, ends quietly with
+  status 141. It raised a `native.io` error. Its `defer` blocks do not run.
+- `slug.time` has `monotonicNs`, the monotonic clock in nanoseconds.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as

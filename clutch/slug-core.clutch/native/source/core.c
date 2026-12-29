@@ -508,13 +508,14 @@ int64_t slug_core_now_ms(void) {
 #endif
 }
 
-int64_t slug_core_monotonic_ms(void) {
+int64_t slug_core_monotonic_ns(void) {
 #if defined(_WIN32)
   LARGE_INTEGER frequency, counter;
   QueryPerformanceFrequency(&frequency);
   QueryPerformanceCounter(&counter);
-  return (int64_t)(counter.QuadPart / frequency.QuadPart * 1000 +
-                   counter.QuadPart % frequency.QuadPart * 1000 / frequency.QuadPart);
+  return (int64_t)(counter.QuadPart / frequency.QuadPart * 1000000000 +
+                   counter.QuadPart % frequency.QuadPart * 1000000000 /
+                       frequency.QuadPart);
 #else
 #if defined(__APPLE__)
   /* What std::time::Instant reads on macOS. */
@@ -524,6 +525,10 @@ int64_t slug_core_monotonic_ms(void) {
 #endif
   struct timespec now;
   clock_gettime(clock, &now);
-  return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+  return (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
 #endif
+}
+
+int64_t slug_core_monotonic_ms(void) {
+  return slug_core_monotonic_ns() / 1000000;
 }
