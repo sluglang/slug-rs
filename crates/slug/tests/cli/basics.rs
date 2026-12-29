@@ -116,7 +116,7 @@ fn does_not_recognize_the_removed_type_check_mode() {
     assert!(
         String::from_utf8(output.stderr)
             .unwrap()
-            .starts_with("slug: cannot read")
+            .starts_with("slug: unknown option -type-check")
     );
 }
 
@@ -381,4 +381,66 @@ fn imports_library_modules_from_slug_home() {
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), "42\n");
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn slug_answers_for_the_options_before_a_program_and_leaves_the_rest_to_it() {
+    let run = |arguments: &[&str]| {
+        let output = slug().args(arguments).output().expect("run slug");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let version = run(&["--version"]);
+    assert_eq!(run(&["-v"]), version);
+    assert!(version.1.starts_with("slug-vm "), "{}", version.1);
+    assert_eq!(run(&["-h"]), run(&["--help"]));
+    for arguments in [
+        &["test", "-h"][..],
+        &["pack", "--help"],
+        &["--watch", "test", "--help"],
+        &["profile", "-o", "out.pprof", "--help"],
+        &["test", "--filter", "name", "-h"],
+    ] {
+        let (status, stdout, stderr) = run(arguments);
+        assert_eq!(status, Some(0), "{arguments:?}: {stderr}");
+        let command = arguments.iter().find(|word| !word.starts_with('-'));
+        assert!(
+            stdout.starts_with("Usage:") && stdout.contains(command.expect("a command")),
+            "{arguments:?}: {stdout}"
+        );
+    }
+    for arguments in [&["-V"][..], &["--typo", "app.slug"], &["run", "-x"]] {
+        let (status, _, stderr) = run(arguments);
+        assert_eq!(status, Some(1), "{arguments:?}");
+        assert!(stderr.contains("unknown option"), "{arguments:?}: {stderr}");
+    }
+
+    // What follows a program is the program's, profiled or not.
+    let program = fixture_path("own-options");
+    fs::write(
+        &program,
+        "val main = fn(args:list<str>) { println(args) }\n",
+    )
+    .expect("write program");
+    let path = program.to_string_lossy().into_owned();
+    let profile = format!("{path}.pprof");
+    let profiled = ["profile", "-o", &profile, &path, "-h", "-v"];
+    let mut programs = vec![
+        vec![path.as_str(), "-h", "-v"],
+        vec!["run", &path, "-h", "-v"],
+    ];
+    // The slim build has no profiler.
+    if cfg!(feature = "threads") {
+        programs.push(profiled.to_vec());
+    }
+    for arguments in &programs {
+        let (status, stdout, stderr) = run(arguments);
+        assert_eq!(status, Some(0), "{arguments:?}: {stderr}");
+        assert_eq!(stdout, "[\"-h\", \"-v\"]\n", "{arguments:?}: {stderr}");
+    }
+    fs::remove_file(program).expect("remove program");
+    let _ = fs::remove_file(&profile);
 }
