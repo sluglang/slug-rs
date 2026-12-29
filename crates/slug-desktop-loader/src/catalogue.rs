@@ -15,7 +15,7 @@ use std::{
 
 use crate::{
     ClutchRepository,
-    clutch::{self, ClutchInfo, ClutchRoot, Dependency, PRIVATE_MAIN, read_clutch_info},
+    clutch::{self, ClutchInfo, ClutchRoot, Dependency, read_clutch_info},
     resolve::fetch_library,
     store::Store,
 };
@@ -167,10 +167,7 @@ fn check_entry(path: &Path, name: &str, entry: &CatalogueEntry) -> Result<Clutch
         return Err(format!("the archive is `{}`", info.name));
     }
     let repository = ClutchRepository::from_clutch(path).map_err(|error| error.to_string())?;
-    let mut provided = repository
-        .module_names()
-        .filter(|module| *module != PRIVATE_MAIN)
-        .collect::<Vec<_>>();
+    let mut provided = repository.module_names().collect::<Vec<_>>();
     provided.sort_unstable();
     let mut listed = entry.modules.iter().map(String::as_str).collect::<Vec<_>>();
     listed.sort_unstable();

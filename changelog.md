@@ -8,6 +8,10 @@
   program are `slug`'s and those after it are the program's, so
   `slug app.slug -h` still passes `-h` to `app.slug`. An option `slug` does not
   have is now reported as one, rather than read as a file.
+- A clutch's `main` is its own where the clutch is a dependency too. `slug
+  pack` failed for a project with `src/main.slug` that depends on a clutch with
+  a program, and two such clutches could not be added to one project, each
+  refused as providing `main` twice.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as

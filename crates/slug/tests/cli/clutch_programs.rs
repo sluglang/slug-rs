@@ -541,11 +541,8 @@ fn packs_a_project_with_main_as_its_program() {
         slug_desktop_loader::ClutchRepository::from_clutch(&archive).expect("index packed project");
     let mut modules = repository.module_names().collect::<Vec<_>>();
     modules.sort_unstable();
-    assert_eq!(
-        modules,
-        ["demo.greet", "main"],
-        "tests and other files stay out"
-    );
+    assert_eq!(modules, ["demo.greet"], "tests and other files stay out");
+    assert!(repository.has_main(), "`main` is the clutch's own");
 
     // Named programs in the project's clutch.toml are kept as written.
     write_project(
@@ -774,6 +771,77 @@ pub(crate) fn pack_dependency(
     let archive = out.join(format!("{name}-1.0.0.clutch"));
     let hash = slug_desktop_loader::store::sha256_hex(&fs::read(&archive).expect("read archive"));
     (archive, hash)
+}
+
+#[test]
+fn a_dependency_keeps_its_main_to_itself() {
+    let root = scratch("dependency-main");
+    let store = root.join("store");
+    // Two libraries, each with a program that is its own `main`, which one
+    // of its modules imports.
+    let library = |name: &str| {
+        pack_dependency(
+            &root,
+            name,
+            &format!(
+                "[modules.main]\nsource = \"main.slug\"\n\
+                 [modules.\"lib.{name}\"]\nsource = \"part.slug\"\n\
+                 [programs]\n{name} = \"main\"\n"
+            ),
+            &[
+                (
+                    "main.slug",
+                    &format!("export val who = \"{name}\"\nprintln(who)\n"),
+                ),
+                (
+                    "part.slug",
+                    "export val own = fn():str { import(\"main\").who }\n",
+                ),
+            ],
+        )
+        .0
+    };
+    let (one, two) = (library("one"), library("two"));
+
+    let app = root.join("app");
+    fs::create_dir_all(app.join("src")).expect("create project");
+    fs::write(
+        app.join("project.toml"),
+        "name = \"app\"\nversion = \"1.0.0\"\n",
+    )
+    .expect("write project");
+    fs::write(
+        app.join("src/main.slug"),
+        "val {own: one} = import(\"lib.one\")\nval {own: two} = import(\"lib.two\")\n\
+         println(one(), two())\n",
+    )
+    .expect("write main");
+    for archive in [&one, &two] {
+        let (status, _, stderr) =
+            run_with_store(&app, &store, &["add", &archive.to_string_lossy()]);
+        assert_eq!(status, Some(0), "{stderr}");
+    }
+    let (status, run, stderr) = run_with_store(&app, &store, &["."]);
+    assert_eq!(status, Some(0), "{stderr}");
+    // Each library's `main` runs when its own module first imports it.
+    assert_eq!(run, "one\ntwo\none two\n");
+
+    let out = root.join("packed");
+    fs::create_dir_all(&out).expect("create output directory");
+    let (status, _, stderr) = run_with_store(&app, &store, &["pack", ".", &out.to_string_lossy()]);
+    assert_eq!(status, Some(0), "{stderr}");
+    let archive = out.join("app-1.0.0.clutch");
+    let (status, packed, stderr) = run_with_store(&root, &store, &[&archive.to_string_lossy()]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(packed, run);
+    let compiled = out.join("app.cslug").display().to_string();
+    let (status, _, stderr) =
+        run_with_store(&app, &store, &["compile", "src/main.slug", &compiled]);
+    assert_eq!(status, Some(0), "{stderr}");
+    let (status, artifact, stderr) = run_with_store(&root, &store, &[&compiled]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(artifact, run);
+    fs::remove_dir_all(root).expect("remove scratch directory");
 }
 
 /// What a checkout has installed is not there where an archive is used.
