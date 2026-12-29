@@ -50,6 +50,9 @@ pub(super) struct Compiler {
     /// The name a `val` gives the function literal about to be compiled,
     /// taken by it so a nested function does not share it.
     function_name: Option<String>,
+    /// The name of the innermost named function being compiled, which the
+    /// functions in it that nothing names are told by.
+    enclosing_function: Option<String>,
     /// The names chunks have taken: a program names each only once.
     chunk_names: HashSet<String>,
     globals: HashMap<String, bool>,
@@ -159,6 +162,7 @@ impl Compiler {
             chunks: Vec::new(),
             program: ProgramBuilder::new(),
             function_name: None,
+            enclosing_function: None,
             chunk_names: HashSet::new(),
             globals,
             callable_globals,

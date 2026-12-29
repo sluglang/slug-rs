@@ -342,8 +342,13 @@ impl Compiler {
             self.tags(state, &parameter.tags, None, &expression.span)?;
         }
         let names = plain_parameters(parameters, &expression.span)?;
-        let (mut chunk, captures) =
-            self.function(&names, parameters, body, state, &expression.span)?;
+        let outer = self.enclosing_function.clone();
+        if declared.is_some() {
+            self.enclosing_function.clone_from(&declared);
+        }
+        let compiled = self.function(&names, parameters, body, state, &expression.span);
+        self.enclosing_function = outer;
+        let (mut chunk, captures) = compiled?;
         if let Some(identity) = self.function_identity(&expression.span) {
             chunk.callable_identity = Some(identity);
         }
@@ -366,12 +371,15 @@ impl Compiler {
         // A function a `val` names takes its name, so a trace or a profile
         // says which it is. A program names a chunk once, so the next of the
         // name, an overload or a local of the same name elsewhere, is told
-        // apart by its number, as is a function nothing names. `main` is the
-        // module's own.
+        // apart by its number, as is a function nothing names, which also takes
+        // the name of the function around it. `main` is the module's own.
         chunk.name = match declared {
             Some(name) if name != "main" && self.chunk_names.insert(name.clone()) => name,
             Some(name) => format!("{name} #{index}"),
-            None => format!("<fn #{index}>"),
+            None => match &self.enclosing_function {
+                Some(enclosing) => format!("{enclosing}.<fn #{index}>"),
+                None => format!("<fn #{index}>"),
+            },
         };
         self.chunks.push(chunk);
         let captures = self.program.push_capture_list(captures);

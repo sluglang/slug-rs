@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A function nothing names is shown after the function it is written in, as
+  `strike.<fn #21>`, in profiles and stack traces.
+- The profiler's guide ships with Slug, as `docs/reference/profiling.md`, so
+  `slug docs` finds it.
 - `??` may be followed by `return` or `throw`, as in
   `names[key] ?? throw Error(type = "missing")`.
 - A program writing to a pipe that has closed, as into `head`, ends quietly with

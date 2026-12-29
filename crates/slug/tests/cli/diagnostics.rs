@@ -1613,3 +1613,21 @@ fn an_unknown_name_an_imported_module_exports_says_how_to_get_it() {
     }
     fs::remove_dir_all(&directory).expect("remove scratch directory");
 }
+
+#[test]
+fn a_function_nothing_names_is_told_by_the_one_around_it() {
+    let path = fixture_path("enclosing-name");
+    fs::write(
+        &path,
+        "val apply = fn(f:fn():num):num { f() }\n\
+         val strike = fn(n:num):num {\n\
+             apply(fn() { apply(fn() { n % 0 }) })\n\
+         }\n\
+         println(strike(1))\n",
+    )
+    .expect("write Slug source");
+    let output = slug().arg(&path).output().expect("run Slug source");
+    fs::remove_file(path).expect("remove Slug source");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.matches("in strike.<fn #").count(), 2, "{stderr}");
+}

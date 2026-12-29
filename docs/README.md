@@ -43,6 +43,7 @@ packed with it. This directory holds what belongs to Slug itself.
 |---|---|
 | [builtins.md](reference/builtins.md) | The implicit builtins, `slug.channel`, and `slug.test.runner`. |
 | [docker.md](reference/docker.md) | The container image: running programs and servers, and what a container protects. |
+| [profiling.md](reference/profiling.md) | `slug profile`: where a program spends its time. |
 | [cli.md](reference/cli.md) | The `slug` and `slug-repl` commands, environment variables, and where files are. |
 | [compatibility.md](reference/compatibility.md) | Promises and intentional non-promises. |
 | [compiled-artifacts.md](reference/compiled-artifacts.md) | VM-first `.cslug` whole-program artifact contract. |
