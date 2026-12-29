@@ -836,9 +836,10 @@ fn clutch_host_vm(
         entry_module,
     );
     // The clutch runs in place of an installed clutch of its name, if any.
+    let running = ClutchRepository::from_clutch(clutch)?;
     let clutches = installed
         .without_clutch(&info.name)
-        .layer(ClutchRepository::from_clutch(clutch)?)?;
+        .layer(running.clone())?;
     // A clutch directory's relative pins start at it; an archive has no
     // directory to start from.
     let mut dependencies = info.dependencies.clone();
@@ -850,7 +851,8 @@ fn clutch_host_vm(
     let (clutches, scopes) = layer_dependencies(clutches, &dependencies, clutch, None)?;
     let mut resolver =
         DesktopResolver::with_clutch_repository(".", default_library_root(slug_home), clutches)
-            .without_project_modules();
+            .without_project_modules()
+            .with_running_clutch(&running);
     if let Some(scopes) = scopes {
         resolver = resolver.with_dependency_scopes(scopes);
     }
