@@ -24,6 +24,18 @@ fn importer_stderr(name: &str, modules: &[(&str, &str)], main: &str) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// That `stderr` leads with the broken module's own error, at its line.
+fn assert_reports_the_modules_error(stderr: &str, file: &str) {
+    let first = stderr.lines().next().unwrap_or_default();
+    assert!(
+        first.starts_with("slug: semantic error: expected num, got str"),
+        "{stderr}"
+    );
+    assert!(stderr.contains(&format!("{file}:2:")), "{stderr}");
+    assert!(stderr.contains("export val f = fn():num"), "{stderr}");
+    assert!(!stderr.contains("cannot be resolved"), "{stderr}");
+}
+
 #[test]
 fn an_alias_names_an_imported_type_and_a_checked_var_stays_proven() {
     // An alias may name an imported module's type; a `var` assigned an
@@ -54,10 +66,9 @@ fn an_alias_names_an_imported_type_and_a_checked_var_stays_proven() {
 }
 
 #[test]
-fn a_type_from_a_module_that_does_not_compile_names_that_module() {
-    // An import with no types here, as one that does not compile, makes a
-    // type named through it say which module it is, not that the import is
-    // unknown.
+fn a_type_from_a_module_that_does_not_compile_gives_its_error() {
+    // A type named through an import that does not compile reports what is
+    // wrong in that module, where it is.
     let directory =
         std::env::temp_dir().join(format!("slug-cli-unavailable-{}", std::process::id()));
     fs::create_dir_all(&directory).expect("make module directory");
@@ -78,16 +89,13 @@ fn a_type_from_a_module_that_does_not_compile_names_that_module() {
         .expect("run importer");
     fs::remove_dir_all(&directory).expect("remove module directory");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("`broken.T` cannot be resolved: module `broken`, imported as `broken`, has no types here, because it does not compile: "),
-        "{stderr}"
-    );
+    assert_reports_the_modules_error(&stderr, "broken.slug");
 }
 
 #[test]
-fn a_type_in_a_function_from_a_module_that_does_not_compile_names_that_module() {
+fn a_type_in_a_function_from_a_module_that_does_not_compile_gives_its_error() {
     // Named in a function body, after the import's declaration is checked,
-    // the type still says which module it is, not that the import is no
+    // the type still gives the module's error, not that the import is no
     // module.
     let stderr = importer_stderr(
         "body",
@@ -97,11 +105,36 @@ fn a_type_in_a_function_from_a_module_that_does_not_compile_names_that_module() 
         )],
         "val broken = import(\"broken\")\nval g = fn(x) { match x { t: broken.T => 1\n _ => 2 } }\nprintln(g(1))\n",
     );
+    assert_reports_the_modules_error(&stderr, "broken.slug");
+    assert!(!stderr.contains("is not a module binding"), "{stderr}");
+}
+
+#[test]
+fn a_broken_module_is_reported_through_the_modules_between() {
+    // `main` imports `user`, which names a type of `broken`.
+    let stderr = importer_stderr(
+        "between",
+        &[
+            (
+                "broken",
+                "export type T = {a: num}\nexport val f = fn():num { \"x\" }\n",
+            ),
+            (
+                "user",
+                "val broken = import(\"broken\")\nexport val g = fn(t: broken.T) { t.a }\n",
+            ),
+        ],
+        "val user = import(\"user\")\n",
+    );
+    let cause = stderr
+        .split_once("caused by:")
+        .map_or("", |(_, cause)| cause.trim_start());
     assert!(
-        stderr.contains("`broken.T` cannot be resolved: module `broken`, imported as `broken`, has no types here, because it does not compile: "),
+        cause.starts_with("semantic error: expected num, got str"),
         "{stderr}"
     );
-    assert!(!stderr.contains("is not a module binding"), "{stderr}");
+    assert!(cause.contains("broken.slug:2:"), "{stderr}");
+    assert!(!stderr.contains("cannot be resolved"), "{stderr}");
 }
 
 #[test]

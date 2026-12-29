@@ -127,7 +127,11 @@ fn first_unavailable_import(
                         (expression.span.line, expression.span.column) < (span.line, span.column)
                     })
                 {
-                    found = Some((expression.span.clone(), module.to_string(), reason.clone()));
+                    found = Some((
+                        expression.span.clone(),
+                        module.to_string(),
+                        reason.to_string(),
+                    ));
                 }
             }
         }
