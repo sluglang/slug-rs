@@ -36,6 +36,20 @@ errors are reported without counting as executed tests. Empty suites and
 malformed tags fail. Duplicate module names run once. Passing `true` as the
 third argument also prints passing tests.
 
+A failed assertion or an unexpected error is followed by where it was raised
+and the calls that led there, leaving out those inside `slug.test` and the
+runner:
+
+```text
+ERROR checks.crashes: test threw
+  error:     {"type": "out_of_bounds", "msg": "list index is out of bounds", "data": nil}
+  at /work/robot/tests/checks.slug:3:37 in deep
+  at /work/robot/tests/checks.slug:14:5 in crashes
+```
+
+A wrong `@testWith` result or a returned `false` throws nothing, so it names
+only the test.
+
 Return the runner's 0/1 result from `main` so failures become a failing process
 exit. Module initialization failures are caught when discovery occurs in the
 callback, allowing other named modules to run. Tests execute in one process

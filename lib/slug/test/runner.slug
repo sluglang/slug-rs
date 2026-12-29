@@ -8,6 +8,7 @@
 
 val test = import("slug.test")
 val {each} = import("slug.std")
+val {join, split} = import("slug.string")
 
 /**
  * A declaration as `describe` gives it, as much of it as `run` reads: its
@@ -26,20 +27,116 @@ type Outcome = {|
     expected: any|nil,
     actual: any|nil,
     error: any|nil,
+    trace: str,
 |}
 
-val makeOutcome = fn(kind:str, msg:str = "", expected:any|nil = nil, actual:any|nil = nil, error:any|nil = nil):Outcome {
-    {kind: kind, msg: msg, expected: expected, actual: actual, error: error}
+val makeOutcome = fn(
+    kind:str,
+    msg:str = "",
+    expected:any|nil = nil,
+    actual:any|nil = nil,
+    error:any|nil = nil,
+    trace:str = "",
+):Outcome {
+    {kind: kind, msg: msg, expected: expected, actual: actual, error: error, trace: trace}
+}
+
+// The modules imported here are whichever `slug-core` the program pins, so the
+// runner uses of them only what every release has had.
+val startsWith = fn(text:str, prefix:str):bool {
+    len(text) >= len(prefix) && text[0:len(prefix)] == prefix
+}
+
+// As `test.attempt`, with the `stacktrace` of what was thrown, which can only
+// be read in the handler. It is here rather than in `slug.test`, which may be
+// older than the runner.
+val capture = fn(work:fn():any|nil):{threw: bool, value: any|nil, trace: str} {
+    defer onerror(error) {
+        return {threw: true, value: error, trace: stacktrace(error)}
+    }
+    {threw: false, value: work(), trace: ""}
+}
+
+// A place in a trace, and the function it is in, or "" when it names none.
+type Call = {|at: str, function: str|}
+
+// The calls in a `stacktrace`, innermost first. Its text ends with where the
+// error was raised, `at` a location, then `in NAME at LOCATION` for each
+// function, the location being where NAME was called from. So each location is
+// in the function named on the next line. The message comes first and may hold
+// newlines, so the lines are read from the end.
+val calls = fn(trace:str):list<Call> {
+    val lines = split(split(trace, "\n\ncaused by:\n")[0], "\n")
+    val first = fn(i:num):num { if (i > 0 && startsWith(lines[i - 1], "  in ")) { recur(i - 1) } else { i } }
+    val start = first(len(lines))
+    val raised = if (start > 0 && startsWith(lines[start - 1], "  at ")) { lines[start - 1][5:] } else { "" }
+    val go = fn(i:num, at:str, out:list<Call>):list<Call> {
+        if (i == len(lines)) { return out }
+        val parts = split(lines[i][5:], " at ")
+        val name = parts[0]
+        val from = join(parts[1:], " at ")
+        recur(i + 1, from, if (at == "") { out } else { out :+ {at: at, function: name} })
+    }
+    go(start, raised, [])
+}
+
+// The file of a `path:line:column` location.
+val fileOf = fn(at:str):str {
+    val parts = split(at, ":")
+    join(parts[0:len(parts) - 2], ":")
+}
+
+// The file that raises when `work` is called, found by calling it, so that no
+// installed path is assumed.
+val raisingFile = fn(work:fn():any|nil):str {
+    val found = calls(capture(work).trace)
+    if (len(found) == 0) { "" } else { fileOf(found[0].at) }
+}
+
+// How many calls of a trace to print.
+val traceLimit = 10
+
+// Prints the calls of `trace` that are the program's: none of `slug.test`'s,
+// and none from the runner's own call of the test outwards. When that leaves
+// nothing, as for a test of `slug.test` itself, every call is printed.
+val printTrace = fn(trace:str):nil {
+    if (trace == "") { return nil }
+    val all = calls(trace)
+    val assertions = raisingFile(fn() { test.fail("") })
+    val runner = raisingFile(fn() { throw "" })
+    val own = fn(i:num, out:list<Call>):list<Call> {
+        if (i == len(all) || startsWith(all[i].at, runner + ":")) { return out }
+        recur(i + 1, if (startsWith(all[i].at, assertions + ":")) { out } else { out :+ all[i] })
+    }
+    val kept = own(0, [])
+    val shown = if (len(kept) == 0) { all } else { kept }
+    val line = fn(call:Call):nil {
+        // An unnamed function's number tells a reader nothing.
+        val within = if (call.function == "" || startsWith(call.function, "<fn")) { "" } else { " in ${call.function}" }
+        println("  at ${call.at}$within")
+    }
+    // A long trace is cut in the middle: its last call is the test's own.
+    val cut = len(shown) > traceLimit + 1
+    val go = fn(i:num):nil {
+        if (i == len(shown) || (cut && i == traceLimit)) { return nil }
+        line(shown[i])
+        recur(i + 1)
+    }
+    go(0)
+    if (cut) {
+        println("  ... ${len(shown) - traceLimit - 1} more calls")
+        line(shown[len(shown) - 1])
+    }
 }
 
 val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool):Outcome {
-    val result = test.attempt(fn() { work(...arguments) })
+    val result = capture(fn() { work(...arguments) })
     if (result.threw) {
         match result.value {
             {type: "test.failure", msg: message, data: {expected: wanted, actual: found}} => {
-                makeOutcome("fail", msg = "$message", expected = wanted, actual = found)
+                makeOutcome("fail", msg = "$message", expected = wanted, actual = found, trace = result.trace)
             }
-            error => makeOutcome("error", msg = "test threw", error = error)
+            error => makeOutcome("error", msg = "test threw", error = error, trace = result.trace)
         }
     } else if (example && result.value != expected) {
         makeOutcome("fail", msg = "wrong result", expected = expected, actual = result.value)
@@ -59,7 +156,9 @@ val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool
  * are visible by default. Names run once, in supplied order; declarations and
  * examples run in metadata order. verbose also prints passing tests.
  *
- * Prints failures, unexpected errors, and totals. Returns 0 on success or 1
+ * Prints failures, unexpected errors, and totals. A failure or error that
+ * threw is followed by where it was raised and the calls that led there; a
+ * wrong example result or a returned `false` threw nothing and has none. Returns 0 on success or 1
  * for a failed test, a discovery/tag error, or a suite with no tests. Return
  * this value from main to make it the process exit status.
  */
@@ -90,6 +189,7 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
                     println("  error:     ${outcome.error}")
                 }
             }
+            printTrace(outcome.trace)
         }
         nil
     }
