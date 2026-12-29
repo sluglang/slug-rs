@@ -25,6 +25,9 @@ type TestFile = (ClutchRoot, String);
 #[derive(Clone, Default)]
 pub struct ClutchRepository {
     providers: HashMap<String, ClutchRoot>,
+    /// The clutches that have a `main`, which is each one's own and so is
+    /// not indexed by name.
+    mains: Vec<ClutchRoot>,
     /// Each indexed clutch's test files, by import name: the clutch root and
     /// the file's path in it, which is read only when the module resolves.
     tests: HashMap<String, TestFile>,
@@ -36,6 +39,7 @@ impl fmt::Debug for ClutchRepository {
         formatter
             .debug_struct("ClutchRepository")
             .field("providers", &self.providers)
+            .field("mains", &self.mains)
             .field("tests", &self.tests)
             .field("plugin_initializer_count", &self.plugin_initializers.len())
             .finish()
@@ -166,9 +170,7 @@ impl ClutchRepository {
         directories
             .into_iter()
             .try_fold(Self::default(), |repository, path| {
-                let mut clutch = Self::from_clutch(path)?;
-                clutch.providers.remove(PRIVATE_MAIN);
-                repository.layer(clutch)
+                repository.layer(Self::from_clutch(path)?)
             })
     }
 
@@ -199,6 +201,7 @@ impl ClutchRepository {
             });
         }
         self.providers.extend(other.providers);
+        self.mains.extend(other.mains);
         self.tests.extend(other.tests);
         self.plugin_initializers.extend(other.plugin_initializers);
         Ok(self)
@@ -236,16 +239,18 @@ impl ClutchRepository {
             .map_err(invalid)?
             .into_iter()
             .collect::<HashMap<_, _>>();
-        let providers = manifest
+        let mut providers = manifest
             .modules
             .into_keys()
             .map(|module| (module, clutch.clone()))
             .collect::<HashMap<_, _>>();
+        let mains = providers.remove(PRIVATE_MAIN).into_iter().collect();
         if let Some(name) = tests.keys().find(|test| providers.contains_key(*test)) {
             return Err(ClutchRepositoryError::DuplicateProvider { name: name.clone() });
         }
         Ok(Self {
             providers,
+            mains,
             tests,
             plugin_initializers: HashMap::new(),
         })
@@ -258,6 +263,7 @@ impl ClutchRepository {
     pub fn without_clutch(mut self, name: &str) -> Self {
         let named = |root: &ClutchRoot| root.clutch_name().as_deref() == Some(name);
         self.providers.retain(|_, root| !named(root));
+        self.mains.retain(|root| !named(root));
         self.tests.retain(|_, (root, _)| !named(root));
         self
     }
@@ -307,7 +313,7 @@ impl ClutchRepository {
     /// The indexed clutch whose files include `path`.
     pub(crate) fn root_containing(&self, path: &Path) -> Option<&ClutchRoot> {
         if path.to_str().is_some_and(ClutchRoot::is_archive_location) {
-            return self.providers.values().find(|root| root.contains(path));
+            return self.roots().find(|root| root.contains(path));
         }
         // An entry program's source need not be a file, but its directory is.
         let path = fs::canonicalize(path).ok().or_else(|| {
@@ -317,10 +323,33 @@ impl ClutchRepository {
             };
             Some(fs::canonicalize(parent).ok()?.join(path.file_name()?))
         })?;
-        self.providers.values().find(|root| root.contains(&path))
+        self.roots().find(|root| root.contains(&path))
     }
 
-    /// The names of every module a clutch in this repository provides.
+    /// Every indexed clutch, one with only a `main` among them.
+    fn roots(&self) -> impl Iterator<Item = &ClutchRoot> {
+        self.providers.values().chain(&self.mains)
+    }
+
+    /// The first clutch indexed that has a `main`.
+    pub(crate) fn main_root(&self) -> Option<&ClutchRoot> {
+        self.mains.first()
+    }
+
+    /// Whether the clutch at `root` has a `main`.
+    pub(crate) fn owns_main(&self, root: &ClutchRoot) -> bool {
+        self.mains.iter().any(|main| main.path() == root.path())
+    }
+
+    /// Whether a clutch here has a `main`, which [`Self::module_names`]
+    /// leaves out.
+    #[must_use]
+    pub fn has_main(&self) -> bool {
+        !self.mains.is_empty()
+    }
+
+    /// The names of every module a clutch in this repository provides to
+    /// others: a clutch's `main` is not one.
     pub fn module_names(&self) -> impl Iterator<Item = &str> {
         self.providers.keys().map(String::as_str)
     }
@@ -345,11 +374,13 @@ impl ClutchRepository {
     }
 }
 
-/// The module each clutch may have for itself alone: no repository indexes
-/// it, and only its own clutch's modules import it.
+/// The module each clutch may have for itself alone: it is not indexed by
+/// name, its own clutch's modules import it, and it is the entry when that
+/// clutch runs.
 pub(crate) const PRIVATE_MAIN: &str = "main";
 
-const PRIVATE_MAIN_MESSAGE: &str = "a repository cannot index `main`: it is private to its clutch, which provides it only when it runs";
+const PRIVATE_MAIN_MESSAGE: &str =
+    "a repository cannot index `main`: it is private to its clutch, whose own modules import it";
 
 /// Initializes one manifest-selected plugin within one clutch-owned scope.
 pub type ClutchPluginInitializer =
