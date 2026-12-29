@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A module that does not compile is reported as its own error, at its own line,
+  when another module names one of its types. It was "`sim.Rock` cannot be
+  resolved: module `sim` … has no types here, because it does not compile:",
+  with the cause at the end of the line and no source.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as

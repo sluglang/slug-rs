@@ -12,6 +12,7 @@ use super::{
     *,
 };
 use crate::source::ast::Binary;
+use crate::source::environment::Unavailable;
 
 mod checks;
 mod closed_records;
@@ -145,17 +146,21 @@ pub(super) fn compile_with_builtins(source: &str) -> Result<slug_vm::Program, So
         None,
         |name| {
             if name != "slug.builtin" {
-                return Err(format!("no module `{name}` here"));
+                return Err(Unavailable::CannotLoad(format!("no module `{name}` here")));
             }
             super::super::compile_with_resolver(
                 "<slug.builtin>",
                 contract,
                 Some("slug.builtin"),
-                |_| Err("the builtin contract imports nothing".into()),
+                |_| {
+                    Err(Unavailable::CannotLoad(
+                        "the builtin contract imports nothing".into(),
+                    ))
+                },
                 super::super::no_assets,
             )
             .map(|compiled| compiled.snapshot)
-            .map_err(|error| error.message)
+            .map_err(|error| Unavailable::DoesNotCompile(Box::new(error)))
         },
         super::super::no_assets,
     )

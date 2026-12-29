@@ -8,13 +8,34 @@ use std::{
 
 use slug_vm::{CallableIdentity, ForeignResourceSignature, SourcePosition, SourceSpan};
 
+use super::SourceError;
 use super::{
     ast::Expr,
     semantic::{EnumIdentity, ResourceIdentity, SchemaIdentity, Type},
 };
 
-pub(super) fn deferred_import_failure(reason: &str) -> bool {
-    reason.starts_with("it cannot be loaded") || reason.starts_with("it does not compile")
+/// Why an import has no snapshot.
+#[derive(Clone, Debug)]
+pub(crate) enum Unavailable {
+    CannotLoad(String),
+    /// With the error the module's own compilation gives.
+    DoesNotCompile(Box<SourceError>),
+    /// It imports the module being compiled.
+    Cycle(String),
+}
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CannotLoad(error) => write!(formatter, "it cannot be loaded: {error}"),
+            Self::DoesNotCompile(error) => write!(formatter, "it does not compile: {error}"),
+            Self::Cycle(reason) => formatter.write_str(reason),
+        }
+    }
+}
+
+pub(super) fn deferred_import_failure(reason: &Unavailable) -> bool {
+    !matches!(reason, Unavailable::Cycle(_))
 }
 
 #[derive(Clone)]
@@ -448,7 +469,7 @@ pub(crate) struct SessionSnapshot {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ImportSnapshots {
     snapshots: HashMap<String, ModuleSnapshot>,
-    unavailable: HashMap<String, String>,
+    unavailable: HashMap<String, Unavailable>,
 }
 
 impl ImportSnapshots {
@@ -461,7 +482,7 @@ impl ImportSnapshots {
     pub(crate) fn resolve(
         names: Vec<String>,
         builtins: bool,
-        mut resolve: impl FnMut(&str) -> Result<ModuleSnapshot, String>,
+        mut resolve: impl FnMut(&str) -> Result<ModuleSnapshot, Unavailable>,
     ) -> Self {
         let mut imports = Self::new();
         for name in names {
@@ -501,8 +522,8 @@ impl ImportSnapshots {
     }
 
     /// Why import `name` has no snapshot, if it was resolved and has none.
-    pub(super) fn unavailable(&self, name: &str) -> Option<&str> {
-        self.unavailable.get(name).map(String::as_str)
+    pub(super) fn unavailable(&self, name: &str) -> Option<&Unavailable> {
+        self.unavailable.get(name)
     }
 }
 
@@ -607,7 +628,7 @@ pub(super) struct SemanticAnalysis {
     pub(super) import_exports: BTreeMap<String, Vec<String>>,
     /// Each module the module imports that could not be loaded, as one that
     /// does not compile, with why.
-    pub(super) unavailable_imports: HashMap<String, String>,
+    pub(super) unavailable_imports: HashMap<String, Unavailable>,
     /// Source ranges whose unknown types originate in an import that fails at runtime.
     pub(super) deferred_import_values: HashMap<(SourceSpan, SourcePosition), String>,
 }
@@ -1303,17 +1324,7 @@ impl Environment {
                 )
             })?;
             if let Some(unavailable) = &binding.unavailable_module {
-                let reason = self.unavailable_import(unavailable).unwrap_or(
-                    "it cannot be loaded, it does not compile, or it imports this module",
-                );
-                return Err(super::SourceError::semantic(
-                    super::SourceErrorCode::UnknownType,
-                    format!(
-                        "`{name}` cannot be resolved: module `{unavailable}`, imported as \
-                         `{module}`, has no types here, because {reason}"
-                    ),
-                    span.clone(),
-                ));
+                return Err(self.unavailable_type_error(name, module, unavailable, span));
             }
             if !binding.module_binding {
                 return Err(super::SourceError::semantic(
@@ -1435,7 +1446,35 @@ impl Environment {
     }
 
     /// Why import `name` has no snapshot here, when it has none.
-    pub(super) fn unavailable_import(&self, name: &str) -> Option<&str> {
+    /// The error for `name`, a type named through the import `module` of
+    /// `unavailable`, which has none. For a module that does not compile,
+    /// that is its own error: what is wrong is there, not at the name.
+    pub(super) fn unavailable_type_error(
+        &self,
+        name: &str,
+        module: &str,
+        unavailable: &str,
+        span: &SourceSpan,
+    ) -> super::SourceError {
+        let reason = self.unavailable_import(unavailable);
+        if let Some(Unavailable::DoesNotCompile(error)) = reason {
+            return (**error).clone();
+        }
+        let reason = reason.map_or_else(
+            || "it cannot be loaded, it does not compile, or it imports this module".into(),
+            ToString::to_string,
+        );
+        super::SourceError::semantic(
+            super::SourceErrorCode::UnknownType,
+            format!(
+                "`{name}` cannot be resolved: module `{unavailable}`, imported as \
+                 `{module}`, has no types here, because {reason}"
+            ),
+            span.clone(),
+        )
+    }
+
+    pub(super) fn unavailable_import(&self, name: &str) -> Option<&Unavailable> {
         self.imports.unavailable(name)
     }
 
