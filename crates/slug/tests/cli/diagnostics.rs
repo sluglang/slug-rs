@@ -1510,7 +1510,7 @@ fn a_bare_list_case_binds_a_list_of_any_value_under_strict_typing() {
 }
 
 #[test]
-fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
+fn a_struct_type_of_a_broken_module_gives_the_modules_error() {
     let directory =
         std::env::temp_dir().join(format!("slug-cli-broken-struct-{}", std::process::id()));
     fs::create_dir_all(&directory).expect("create broken struct directory");
@@ -1532,13 +1532,12 @@ fn a_struct_type_of_a_broken_module_says_why_it_cannot_resolve() {
     fs::remove_dir_all(&directory).expect("remove broken struct directory");
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     assert_eq!(output.status.code(), Some(1));
+    // What is wrong is in `bad`, and is reported there.
     assert!(
-        stderr.contains(
-            "`b.SKind.S` cannot be resolved: module `bad`, imported as `b`, has no types here, \
-             because it does not compile: expected num, got str"
-        ),
+        stderr.starts_with("slug: semantic error: expected num, got str"),
         "{stderr}"
     );
+    assert!(stderr.contains("bad.slug:2:"), "{stderr}");
 }
 
 #[test]

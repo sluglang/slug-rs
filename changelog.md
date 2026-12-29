@@ -8,6 +8,10 @@
   program are `slug`'s and those after it are the program's, so
   `slug app.slug -h` still passes `-h` to `app.slug`. An option `slug` does not
   have is now reported as one, rather than read as a file.
+- A module that does not compile is reported as its own error, at its own line,
+  when another module names one of its types. It was "`sim.Rock` cannot be
+  resolved: module `sim` … has no types here, because it does not compile:",
+  with the cause at the end of the line and no source.
 - A clutch's `main` is its own where the clutch is a dependency too. `slug
   pack` failed for a project with `src/main.slug` that depends on a clutch with
   a program, and two such clutches could not be added to one project, each
