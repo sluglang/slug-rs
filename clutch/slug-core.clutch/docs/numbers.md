@@ -44,3 +44,17 @@ val vy = math.sin(math.radians(heading)) * speed
 `atan2` takes `y` first. Results are floating point, so `sin(pi)` is a very
 small number and not exactly 0; compare with a tolerance. The last digits can
 differ between platforms.
+
+## Rounding, powers and logarithms
+
+`floor`, `ceil` and `round` give integers, so their results can index a list.
+`round` goes away from zero when two integers are as near. `pow` gives an
+integer for a whole result up to 2^53. `log` is the natural logarithm, with
+`log2` and `log10` beside it.
+
+```slug
+val math = import("slug.math")
+
+val column = math.floor(x / 16)
+val frequency = 440 * math.pow(2, semitones / 12)
+```
