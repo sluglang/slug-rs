@@ -6,6 +6,8 @@
   `strike.<fn #21>`, in profiles and stack traces.
 - The profiler's guide ships with Slug, as `docs/reference/profiling.md`, so
   `slug docs` finds it.
+- `slug.math` has `floor`, `ceil`, `round`, `pow`, `exp`, `log`, `log2` and
+  `log10`. The three that round give integers, as `pow` does for a whole result.
 - **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
   version.
 - Every command takes `-h` and `--help`, and prints its usage. Options before a
