@@ -52,6 +52,13 @@ double slug_core_acosh(double value);
 double slug_core_atanh(double value);
 double slug_core_atan2(double y, double x);
 double slug_core_hypot(double x, double y);
+/* Returns whether `base` to the power `exponent` is finite, and sets `result`
+ * to it, or to 0 when it is not. */
+bool slug_core_pow(double base, double exponent, double *result);
+double slug_core_exp(double value);
+double slug_core_log(double value);
+double slug_core_log2(double value);
+double slug_core_log10(double value);
 
 /* Returns the Unicode scalar value of the first character of `text`, which is
  * valid UTF-8, or -1 when `length` is 0. */

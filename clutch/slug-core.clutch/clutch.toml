@@ -55,6 +55,11 @@ acoshRaw = { symbol = "slug_core_acosh", signature = "(f64 value) -> f64", threa
 atanhRaw = { symbol = "slug_core_atanh", signature = "(f64 value) -> f64", thread_safe = true }
 atan2Raw = { symbol = "slug_core_atan2", signature = "(f64 y, f64 x) -> f64", thread_safe = true }
 hypotRaw = { symbol = "slug_core_hypot", signature = "(f64 x, f64 y) -> f64", thread_safe = true }
+powRaw = { symbol = "slug_core_pow", signature = "(f64 base, f64 exponent, out f64 result) -> bool", thread_safe = true }
+expRaw = { symbol = "slug_core_exp", signature = "(f64 value) -> f64", thread_safe = true }
+logRaw = { symbol = "slug_core_log", signature = "(f64 value) -> f64", thread_safe = true }
+log2Raw = { symbol = "slug_core_log2", signature = "(f64 value) -> f64", thread_safe = true }
+log10Raw = { symbol = "slug_core_log10", signature = "(f64 value) -> f64", thread_safe = true }
 
 [native.functions."slug.bytes"]
 findRaw = { symbol = "slug_core_find", signature = "(bytes data, bytes needle, i64 from) -> i64", thread_safe = true }

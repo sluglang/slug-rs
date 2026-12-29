@@ -140,6 +140,17 @@ double slug_core_acosh(double value) { return acosh(value); }
 double slug_core_atanh(double value) { return atanh(value); }
 double slug_core_atan2(double y, double x) { return atan2(y, x); }
 double slug_core_hypot(double x, double y) { return hypot(x, y); }
+bool slug_core_pow(double base, double exponent, double *result) {
+  const double power = pow(base, exponent);
+  const bool finite = isfinite(power);
+  /* Slug refuses a number that is not finite, even one it is told to ignore. */
+  *result = finite ? power : 0;
+  return finite;
+}
+double slug_core_exp(double value) { return exp(value); }
+double slug_core_log(double value) { return log(value); }
+double slug_core_log2(double value) { return log2(value); }
+double slug_core_log10(double value) { return log10(value); }
 
 int64_t slug_core_ord(const char *text, size_t length) {
   if (length == 0) return -1;
