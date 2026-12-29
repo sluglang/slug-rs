@@ -4,6 +4,12 @@
 
 - `slug.math` has `floor`, `ceil`, `round`, `pow`, `exp`, `log`, `log2` and
   `log10`. The three that round give integers, as `pow` does for a whole result.
+- **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
+  version.
+- Every command takes `-h` and `--help`, and prints its usage. Options before a
+  program are `slug`'s and those after it are the program's, so
+  `slug app.slug -h` still passes `-h` to `app.slug`. An option `slug` does not
+  have is now reported as one, rather than read as a file.
 - A module that does not compile is reported as its own error, at its own line,
   when another module names one of its types. It was "`sim.Rock` cannot be
   resolved: module `sim` … has no types here, because it does not compile:",
