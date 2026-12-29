@@ -595,6 +595,54 @@ pub fn foreign_declarations(
         .collect())
 }
 
+/// A top-level declaration tagged `@test` or `@testWith`, and where it starts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TaggedTest {
+    pub name: String,
+    pub line: u32,
+    /// It is tagged `@test`.
+    pub test: bool,
+    /// How many examples each of its `@testWith` tags gives.
+    pub examples: Vec<usize>,
+}
+
+/// The top-level declarations of `source` that are tagged as tests, found by
+/// parsing it, so that a test tool need not run a module to know it has tests.
+///
+/// # Errors
+///
+/// Returns a source error when `source` does not parse.
+pub fn tagged_tests(path: &str, source: &str) -> Result<Vec<TaggedTest>, SourceError> {
+    let tokens = Lexer::new(path, source).tokens()?;
+    let expressions = Parser::new(tokens).parse()?;
+    Ok(expressions
+        .iter()
+        .filter_map(|expression| {
+            let (ast::ExprKind::Declare {
+                pattern: ast::Pattern::Binding(name),
+                tags,
+                ..
+            }
+            | ast::ExprKind::Foreign { name, tags, .. }) = &expression.kind
+            else {
+                return None;
+            };
+            let test = tags.iter().any(|tag| tag.name == "test");
+            let examples = tags
+                .iter()
+                .filter(|tag| tag.name == "testWith")
+                .map(|tag| tag.arguments.len() / 2)
+                .collect::<Vec<_>>();
+            (test || !examples.is_empty()).then(|| TaggedTest {
+                name: name.clone(),
+                line: expression.span.line,
+                test,
+                examples,
+            })
+        })
+        .collect())
+}
+
 /// How a host's runtime differs from its `slug.builtin` contract: each
 /// `foreign` declaration with no registered builtin of its arity, each
 /// registered builtin it does not declare, and an `Error` type that is not the

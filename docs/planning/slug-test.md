@@ -1,6 +1,6 @@
 # `slug test` for projects and clutches
 
-Status: agreed 2026-12-28. Stage 1 is implemented.
+Status: agreed 2026-12-28. Stages 1 and 2 are implemented.
 
 ## Problem
 
@@ -168,7 +168,3 @@ line needs the runtime to expose an import failure's own location.
 
 Test isolation, hiding the output of passing tests, timings, and running in
 parallel.
-
-## To verify during stage 2
-
-- The loader accepts an entry path with no file behind it.

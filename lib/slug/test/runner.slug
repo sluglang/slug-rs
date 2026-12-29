@@ -47,6 +47,8 @@ val startsWith = fn(text:str, prefix:str):bool {
     len(text) >= len(prefix) && text[0:len(prefix)] == prefix
 }
 
+val contains = fn(text:str, part:str):bool { part == "" || len(split(text, part)) > 1 }
+
 // As `test.attempt`, with the `stacktrace` of what was thrown, which can only
 // be read in the handler. It is here rather than in `slug.test`, which may be
 // older than the runner.
@@ -96,10 +98,15 @@ val raisingFile = fn(work:fn():any|nil):str {
 // How many calls of a trace to print.
 val traceLimit = 10
 
+// A location as it reads from `base`, a directory with its separator.
+val from = fn(base:str, at:str):str {
+    if (base != "" && startsWith(at, base)) { at[len(base):] } else { at }
+}
+
 // Prints the calls of `trace` that are the program's: none of `slug.test`'s,
 // and none from the runner's own call of the test outwards. When that leaves
 // nothing, as for a test of `slug.test` itself, every call is printed.
-val printTrace = fn(trace:str):nil {
+val printTrace = fn(trace:str, base:str):nil {
     if (trace == "") { return nil }
     val all = calls(trace)
     val assertions = raisingFile(fn() { test.fail("") })
@@ -113,7 +120,7 @@ val printTrace = fn(trace:str):nil {
     val line = fn(call:Call):nil {
         // An unnamed function's number tells a reader nothing.
         val within = if (call.function == "" || startsWith(call.function, "<fn")) { "" } else { " in ${call.function}" }
-        println("  at ${call.at}$within")
+        println("  at ${from(base, call.at)}$within")
     }
     // A long trace is cut in the middle: its last call is the test's own.
     val cut = len(shown) > traceLimit + 1
@@ -158,18 +165,38 @@ val invoke = fn(work:fn, arguments:list<any|nil>, expected:any|nil, example:bool
  *
  * Prints failures, unexpected errors, and totals. A failure or error that
  * threw is followed by where it was raised and the calls that led there; a
- * wrong example result or a returned `false` threw nothing and has none. Returns 0 on success or 1
+ * wrong example result or a returned `false` threw nothing and has none.
+ *
+ * filter, unless empty, runs only the tests whose label contains it. places
+ * gives a location for a label without its example number, printed for a
+ * failure that threw nothing. heading, unless empty, leads the totals. A
+ * location under the directory base, given with its separator, is printed
+ * relative to it. Returns 0 on success or 1
  * for a failed test, a discovery/tag error, or a suite with no tests. Return
  * this value from main to make it the process exit status.
  */
-export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = false):num {
+export val run = fn(
+    modules:list<str>,
+    discover:fn(str):list,
+    verbose:bool = false,
+    filter:str = "",
+    places:map<str, str> = {},
+    heading:str = "",
+    base:str = "",
+):num {
     var passed = 0
     var failed = 0
     var errors = 0
     var executed = 0
     var seen:map<str, bool> = {}
 
-    val report = fn(label:str, outcome:Outcome, arguments:list<any|nil>|nil, ran:bool):nil {
+    val report = fn(
+        label:str,
+        outcome:Outcome,
+        arguments:list<any|nil>|nil,
+        ran:bool,
+        place:str|nil = nil,
+    ):nil {
         if (ran) { executed = executed + 1 }
         if (outcome.kind == "pass") {
             passed = passed + 1
@@ -189,34 +216,42 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
                     println("  error:     ${outcome.error}")
                 }
             }
-            printTrace(outcome.trace)
+            if (outcome.trace != "") {
+                printTrace(outcome.trace, base)
+            } else if (place != nil) {
+                println("  at ${from(base, place)}")
+            }
         }
         nil
     }
 
     val runDeclaration = fn(moduleName:str, declaration:Declaration):nil {
         val label = moduleName + "." + declaration.name
+        val place = places[label]
+        val wanted = contains(label, filter)
         each(declaration.tags, fn(tag:Tag) {
             if (tag.name != "test" && tag.name != "testWith") { return nil }
             match declaration.value {
                 work:fn => {
                     if (tag.name == "test") {
                         if (len(tag.arguments) != 0) {
-                            report(label, makeOutcome("error", msg = "@test takes no tag arguments"), nil, false)
-                        } else {
-                            report(label, invoke(work, [], nil, false), nil, true)
+                            report(label, makeOutcome("error", msg = "@test takes no tag arguments"), nil, false, place)
+                        } else if (wanted) {
+                            report(label, invoke(work, [], nil, false), nil, true, place)
                         }
                     } else if (len(tag.arguments) == 0 || len(tag.arguments) % 2 != 0) {
-                        report(label, makeOutcome("error", msg = "@testWith needs argument-list/result pairs"), nil, false)
+                        report(label, makeOutcome("error", msg = "@testWith needs argument-list/result pairs"), nil, false, place)
                     } else {
                         val examples = test.examples(tag)
                         val go = fn(i:num):nil {
                             if (i < len(examples)) {
                                 val example = examples[i]
                                 val exampleLabel = label + ", example ${i + 1}"
-                                match example.arguments {
-                                    arguments:list => report(exampleLabel, invoke(work, arguments, example.expected, true), arguments, true)
-                                    invalid => report(exampleLabel, makeOutcome("error", msg = "example arguments must be a list", error = invalid), nil, false)
+                                if (contains(exampleLabel, filter)) {
+                                    match example.arguments {
+                                        arguments:list => report(exampleLabel, invoke(work, arguments, example.expected, true), arguments, true, place)
+                                        invalid => report(exampleLabel, makeOutcome("error", msg = "example arguments must be a list", error = invalid), nil, false, place)
+                                    }
                                 }
                                 recur(i + 1)
                             }
@@ -224,7 +259,7 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
                         go(0)
                     }
                 }
-                _ => report(label, makeOutcome("error", msg = "test tag requires a function"), nil, false)
+                _ => report(label, makeOutcome("error", msg = "test tag requires a function"), nil, false, place)
             }
             nil
         })
@@ -248,8 +283,10 @@ export val run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = fal
         nil
     })
     if (executed == 0 && errors == 0) {
-        report("suite", makeOutcome("error", msg = "no tests discovered"), nil, false)
+        val msg = if (filter == "") { "no tests discovered" } else { "no test matches the filter" }
+        report("suite", makeOutcome("error", msg = msg), nil, false)
     }
-    println("Tests run: $executed, Passed: $passed, Failures: $failed, Errors: $errors")
+    val lead = if (heading == "") { "" } else { "$heading: " }
+    println("${lead}Tests run: $executed, Passed: $passed, Failures: $failed, Errors: $errors")
     if (failed > 0 || errors > 0) { 1 } else { 0 }
 }

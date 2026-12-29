@@ -147,9 +147,18 @@ fn arguments(command: Command, current: &str, before: &[&str]) -> Vec<String> {
         (Command::Compile, []) => words(&["\tfiles .slug"]),
         (Command::Compile, [_]) => words(&[FILES]),
         (Command::Report, []) => words(&["\tfiles .slug .cslug"]),
+        (Command::Test, before) if before.last() != Some(&"--filter") => test(current),
         (Command::Profile, before) => profile(current, before),
         (Command::Completions, []) => words(&["bash", "fish", "zsh"]),
         _ => Vec::new(),
+    }
+}
+
+fn test(current: &str) -> Vec<String> {
+    if current.starts_with('-') {
+        words(&["--filter", "--verbose"])
+    } else {
+        words(&[FILES])
     }
 }
 

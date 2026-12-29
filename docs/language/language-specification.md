@@ -1102,7 +1102,8 @@ val examples = describe("calc")[0].tags   // [{name: "testWith", arguments: [[1,
 By default only exported declarations are returned. `unexported = true` adds
 the others, which bypasses the module's encapsulation, so it is allowed only
 when the user running slug grants the `describe.unexported` permission with
-`--allow-unexported`; otherwise it is a `permission` runtime error. A host
+`--allow-unexported` or by running `slug test`; otherwise it is a `permission`
+runtime error. A host
 without module metadata, such as one running a compiled `.cslug` artifact,
 reports that it cannot describe modules.
 

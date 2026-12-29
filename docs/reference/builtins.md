@@ -94,7 +94,9 @@ Installed source: `lib/slug/test/runner.slug` in the Slug home.
 ```text
 type Declaration = {name: str, value: any|nil, tags: list<Tag>}
 type Tag = {name: str, arguments: list<any|nil>}
-run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = false):num
+run = fn(modules:list<str>, discover:fn(str):list, verbose:bool = false,
+         filter:str = "", places:map<str, str> = {}, heading:str = "",
+         base:str = ""):num
 ```
 
 Pass module names and an application-defined callback
@@ -111,4 +113,7 @@ Module names run once in supplied order, declarations in metadata order, and
 examples in tag order. `verbose` prints passing tests as well as failures.
 The result is 0 for success and 1 for any failure/error or no tests; return it
 from the application's `main`. No filesystem scanning or legacy argument
-parser is involved. The separate `slug test` tool still runs clutch suites.
+parser is involved: [`slug test`](cli.md#testing) finds tests and calls it.
+`filter` runs only the tests whose label holds it, `places` gives a location
+for a label to print under a failure that threw nothing, `heading` leads the
+totals, and a location under `base` is printed relative to it.

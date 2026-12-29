@@ -203,26 +203,26 @@ caller, hence `panic = "abort"`.
 
 ## Test it
 
-A test is a program under `tests/` that imports the module by name. Replace
-`tests/all.slug`:
+A test is a tagged function in a module under `tests/` that imports the module
+by name. Save this as `tests/words.slug`:
 
 ```slug
 val words = import("words")
 val test = import("slug.test")
 
-val main = fn() {
+@test
+val countsWords = fn() {
     test.assertEqual(words.count(""), 0)
     test.assertEqual(words.count("  two   words "), 2)
-    println("ok")
 }
 ```
 
 ```sh
-slug tests/all.slug
+slug test
 ```
 
-For more tests, [testing a program](../docs/language/testing.md) shows the
-runner.
+[Testing a program](../docs/language/testing.md) describes the tags and what a
+failure prints.
 
 ## Document it
 
@@ -376,7 +376,7 @@ jobs:
           tar -xzf "$name.tar.gz"
           echo "$RUNNER_TEMP/$name/bin" >> "$GITHUB_PATH"
       - run: slug stage .
-      - run: slug tests/all.slug
+      - run: slug test
       - run: tar -cf "native-${{ matrix.platform }}.tar" "native/${{ matrix.platform }}"
       - uses: actions/upload-artifact@v4
         with:

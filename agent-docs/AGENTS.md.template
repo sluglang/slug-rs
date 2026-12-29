@@ -23,8 +23,8 @@ Fill in these details when adopting this template:
 - Required configuration and sample values:
 
 For the conventional layout, start with `slug src/main.slug` and
-`slug tests/all.slug`, writing the runner's path for `slug`; replace these if
-this application uses other entries.
+`slug test`, writing the runner's path for `slug`; replace these if this
+application uses other commands.
 
 ## Working rules
 
@@ -49,10 +49,8 @@ this application uses other entries.
   values before using them. An annotation does not convert a value.
 - Add focused tests for changed behavior and run the project's documented
   checks. Use `@test` for ordinary zero-argument test functions and
-  `@testWith(...)` for input/result examples beside functions; ensure the
-  test entry uses the installed `slug.test.runner` and returns its status.
-  Report the exact commands and any checks
-  you could not run.
+  `@testWith(...)` for input/result examples beside functions; `slug test`
+  finds both. Report the exact commands and any checks you could not run.
 - If a required capability is unavailable, explain the gap and choose an
   explicit alternative within the task's scope. Do not invent APIs.
 - Keep project-specific guidance here or in project docs outside `slug-lang/`.

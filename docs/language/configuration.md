@@ -112,7 +112,7 @@ clutch](../reference/clutches.md#running-a-clutch)).
 
 In a project, imports search the importing file's directory, then `src/`, then the library root, then clutches. The
 project root itself is not searched: `src/orble/app.slug` is the module `orble.app`, and a `.slug` file beside
-`project.toml` is not a module. Any program in the project, such as `slug src/main.slug` or `slug tests/all.slug`, reads
+`project.toml` is not a module. Any program in the project, such as `slug src/main.slug` or `slug test`, reads
 the project's `slug.toml` and imports from its `src/`, wherever it runs from. Every directory but the root is optional
 to have, and none can be renamed. A project's [native code](../reference/clutches.md#native-code-in-a-project) is
 declared by `[native]` in `project.toml`, and a clutch under `clutch/` can hold more. With a `name` and `version`, `slug pack` packs

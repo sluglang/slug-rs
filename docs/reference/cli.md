@@ -10,7 +10,7 @@ rules for clutches and dependencies are in [clutches.md](clutches.md).
 slug init greeter     # a new project, pinning slug-core
 cd greeter
 slug .                # run it
-slug tests/all.slug   # run its tests
+slug test             # run its tests
 ```
 
 `init` takes the `slug-core` pin and the agent documentation from the
@@ -121,27 +121,33 @@ place of the second source, with the working directory's applied over it.
 
 ## Testing
 
-A project tests itself with an ordinary program, which `slug init` writes as
-`tests/all.slug`:
+`slug test` runs the functions tagged `@test` or `@testWith`:
 
-```sh
-slug tests/all.slug
+```text
+slug test [--filter text] [--verbose] [project | module.slug]
+slug test [--filter text] [--verbose] name.clutch...
 ```
 
-[Testing a program](../language/testing.md) describes `@test`, `@testWith`,
-and the runner it uses.
+With no target it takes the project holding the current directory and finds the
+tests under its `src/` and `tests/`, by parsing them: a module with no tags is
+not loaded. `--filter` runs the tests whose label, as `app.greet, example 2`,
+holds the text, and `--verbose` prints passing tests too. A clutch must be the
+installed one; its modules and listed test files are run.
 
-`slug test` is for the tests of installed clutches, and is not a way to run a
-project's:
+Running it lets the program [inspect unexported declarations](../language/testing.md),
+so a test need not be exported. It exits 0 when every test passes, 1 when a
+test fails, a module cannot be loaded, or no test ran, and 2 when it cannot
+run: bad arguments, no project, a clutch that is not installed, or a module
+name that `src/` and `tests/` both use when the `src/` one has tests.
+
+`--fork` and `--fork-native` go before the command, as for a run, to test a
+project against a local dependency:
 
 ```sh
-slug --allow-unexported test ./name.clutch ...
+slug --fork markdown=../markdown.clutch test
 ```
 
-It runs every tagged function in each clutch's modules and listed test files.
-It exits 1 when a test fails and 2 when it cannot run. `test` is a program in
-the installation's library, so a file or directory of that name where you are
-is run instead.
+A file or directory named `test` is run with `slug run test`.
 
 ## Dependencies
 
