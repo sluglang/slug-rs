@@ -5,7 +5,7 @@
 # hmac and argon2 and bitcoin-core's libsecp256k1 through the secp256k1 crate;
 # `cargo deny` reads the crate's lockfile.
 name = "slug-crypto"
-version = "0.12.0"
+version = "0.13.0"
 
 [modules]
 "slug.crypto.hash" = { source = "modules/hash.slug" }
