@@ -343,7 +343,11 @@ linked library, for a machine that prepares offline bundles for others.
 
 A library is built on the platform it is for. This workflow stages and tests on
 each, then packs them into one archive and drafts a release. Save it as
-`.github/workflows/release.yml` and push a tag:
+`.github/workflows/release.yml`.
+
+The release's notes are the section of `changelog.md` headed `## <version>`.
+Before tagging, set `version` in `project.toml`, rename `## Unreleased` to
+`## <version> (<date>)`, and push a `v<version>` tag:
 
 ```yaml
 name: release
@@ -390,6 +394,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - name: Write the release notes
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          awk -v version="$version" '/^## /{p = ($2 == version); next} p' changelog.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "changelog.md has no notes for $version" >&2; exit 1; }
       - name: Install Slug
         run: |
           name="slug-$SLUG_VERSION-linux-x86_64"
@@ -413,10 +422,15 @@ jobs:
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag dist/*
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          ls dist/*-"$version".clutch   # the tag matches project.toml
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag \
+            --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
 ```
 
 The workflow embeds the libraries, and does not build for Windows.
 
 A clutch without native code needs only the `release` job. Remove its `needs`
-line, the download step, and the two lines of `Pack` that handle the archives.
+line, the step that downloads the libraries, and the two lines of `Pack` that
+handle the archives.
