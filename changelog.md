@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
+  version.
+- Every command takes `-h` and `--help`, and prints its usage. Options before a
+  program are `slug`'s and those after it are the program's, so
+  `slug app.slug -h` still passes `-h` to `app.slug`. An option `slug` does not
+  have is now reported as one, rather than read as a file.
 - `slug --watch test` runs the tests again after each change to the code or
   the tests, a fork's among them.
 - **Breaking:** `slug test` is a command, and tests projects as well as
