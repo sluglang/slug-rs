@@ -26,6 +26,9 @@ pub(super) struct NativeFunctionInner {
     pub(super) callback: for<'call> fn(&mut NativeCall<'call>) -> NativeStatus,
     /// Its clutch declares it safe to call from any thread, so a fork may.
     pub(super) thread_safe: crate::sync::Flag,
+    /// It returns its one argument's length, so compiled code may answer
+    /// without calling it.
+    measures_length: crate::sync::Flag,
     /// It only waits, so a profile counts its time as idle.
     waits: crate::sync::Flag,
 }
@@ -45,6 +48,7 @@ impl NativeFunction {
             member_key,
             callback,
             thread_safe: crate::sync::Flag::new(false),
+            measures_length: crate::sync::Flag::new(false),
             waits: crate::sync::Flag::new(false),
         }))
     }
@@ -84,6 +88,20 @@ impl NativeFunction {
 
     pub(crate) fn waits(&self) -> bool {
         self.0.waits.get()
+    }
+
+    /// Declares that the function does nothing but return the length of its
+    /// one argument: the characters of a `str`, or the elements of `bytes`,
+    /// a `list` or a `map`. Compiled code then takes the length itself and
+    /// calls the function only for other arguments.
+    #[doc(hidden)]
+    pub fn declare_measures_length(&self) {
+        self.0.measures_length.set(true);
+    }
+
+    #[cfg(feature = "native-hooks")]
+    pub(crate) fn measures_length(&self) -> bool {
+        self.0.measures_length.get()
     }
 
     #[must_use]

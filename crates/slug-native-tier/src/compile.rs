@@ -269,6 +269,7 @@ pub(crate) fn compile(
     function: &Function,
     dump: bool,
     place: &dyn Fn(usize) -> Option<(u32, u32)>,
+    is_len: &dyn Fn(u32) -> bool,
 ) -> Result<Compiled, String> {
     qualify_at(function, place)?;
     let mut context = Context::new();
@@ -293,14 +294,23 @@ pub(crate) fn compile(
     );
     let (exits, owning, operations, matches) = {
         let builder = FunctionBuilder::new(&mut context.func, &mut builder_context);
-        Lowering::new(
+        let mut lowering = Lowering::new(
             builder,
             function,
             pointer,
             call_conv,
             sites.as_ptr() as usize,
-        )
-        .lower()?
+        );
+        lowering.lengths = function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.insts)
+            .filter_map(|inst| match (&inst.op, &inst.results[..]) {
+                (Op::GetGlobal(name), &[result]) if is_len(name.get()) => Some(result.index()),
+                _ => None,
+            })
+            .collect();
+        lowering.lower()?
     };
     let cells = if function.cells.iter().any(|cell| *cell) {
         function.cells.clone()
@@ -343,6 +353,8 @@ struct Runtime {
     release: cranelift_codegen::ir::SigRef,
     exit: cranelift_codegen::ir::SigRef,
     call: cranelift_codegen::ir::SigRef,
+    /// `(callee, argument, out) -> answered`.
+    length: cranelift_codegen::ir::SigRef,
     /// `(context, operand, out) -> status`: globals, captures, constants.
     operand: cranelift_codegen::ir::SigRef,
     /// `(context, value, out) -> status`: `Negate` and `Not`.
@@ -397,6 +409,7 @@ impl Runtime {
                 ],
                 &[types::I32],
             ),
+            length: signature(&[pointer, pointer, pointer], &[types::I32]),
             entry: signature(&[pointer, pointer], &[types::I32]),
             exited: signature(&[pointer, pointer], &[]),
             operand: signature(&[pointer, types::I32, pointer], &[types::I32]),
@@ -465,6 +478,8 @@ struct Lowering<'a> {
     /// The entry block past its leading entry checks, where a `recur`
     /// whose arguments pass them restarts.
     past_checks: Option<CodeBlock>,
+    /// The values read from the module-level name `len`.
+    lengths: Vec<usize>,
 }
 
 /// Why generated code leaves to the interpreter at an exit.
@@ -554,6 +569,7 @@ impl<'a> Lowering<'a> {
             callee_context,
             kinds: crate::kinds::Kinds::of(function),
             past_checks: None,
+            lengths: Vec::new(),
         }
     }
 
@@ -1702,6 +1718,8 @@ impl<'a> Lowering<'a> {
         (count, proven): (usize, bool),
         position: (usize, usize),
     ) -> Result<(), String> {
+        let done = self.builder.create_block();
+        self.measure(inst, position, done);
         // A called value is below its arguments.
         let below = usize::from(matches!(callee, Callee::Value));
         if inst.args.len() != count + below || inst.results.len() != 1 {
@@ -1736,7 +1754,6 @@ impl<'a> Lowering<'a> {
         let arguments = self.address(arguments);
         let before = self.exit_block(inst);
         let after = self.exit_after_call(inst);
-        let done = self.builder.create_block();
         if let Some(site) = site {
             let slow = self.builder.create_block();
             self.direct_call(site, (arguments, count, proven), inst, (slow, done, after));
@@ -1802,6 +1819,65 @@ impl<'a> Lowering<'a> {
         }
         self.builder.switch_to_block(done);
         Ok(())
+    }
+
+    /// Where `inst` calls a value read as `len` with one argument, takes
+    /// the length without making the call, and continues at `done`, when
+    /// the value is the builtin and the argument has a length. Otherwise
+    /// continues where the call is then made. The argument is read where it is, and dropped if the call would
+    /// have taken it: what it holds may then be updated in place.
+    fn measure(&mut self, inst: &Inst, position: (usize, usize), done: CodeBlock) {
+        let (&[callee, argument], &[result]) = (&inst.args[..], &inst.results[..]) else {
+            return;
+        };
+        if !self.lengths.contains(&callee.index()) {
+            return;
+        }
+        let slot = self.slot(argument.index());
+        let callee = self.slot(callee.index());
+        let callee = self.address(callee);
+        let value = self.address(slot);
+        let out = self.slot(result.index());
+        let out = self.address(out);
+        let answered = self.call(
+            self.runtime.length,
+            runtime::native_length as *const () as usize,
+            &[callee, value, out],
+        )[0];
+        let measured = self.builder.create_block();
+        let declined = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(answered, measured, &[], declined, &[]);
+        self.builder.switch_to_block(measured);
+        if self.owning[argument.index()] && self.moves(argument, inst, position) {
+            self.drop_counted(slot);
+            self.store_tag(slot, layout::NIL);
+        }
+        self.builder.ins().jump(done, &[]);
+        self.builder.switch_to_block(declined);
+    }
+
+    /// Drops the value in `place`, when it is one that counts references.
+    fn drop_counted(&mut self, place: Place) {
+        let tag = self.load_tag(place);
+        let counted = self.builder.ins().icmp_imm(
+            IntCC::SignedGreaterThanOrEqual,
+            tag,
+            layout::FIRST_COUNTED,
+        );
+        let release = self.builder.create_block();
+        let next = self.builder.create_block();
+        self.builder.ins().brif(counted, release, &[], next, &[]);
+        self.builder.switch_to_block(release);
+        let address = self.address(place);
+        self.call(
+            self.runtime.drop,
+            runtime::native_drop as *const () as usize,
+            &[address],
+        );
+        self.builder.ins().jump(next, &[]);
+        self.builder.switch_to_block(next);
     }
 
     /// Call site `site`'s record, continuing past checks that it still
@@ -2350,24 +2426,7 @@ impl<'a> Lowering<'a> {
         }
         for index in owning {
             let slot = self.slot(index);
-            let tag = self.load_tag(slot);
-            let counted = self.builder.ins().icmp_imm(
-                IntCC::SignedGreaterThanOrEqual,
-                tag,
-                layout::FIRST_COUNTED,
-            );
-            let release = self.builder.create_block();
-            let next = self.builder.create_block();
-            self.builder.ins().brif(counted, release, &[], next, &[]);
-            self.builder.switch_to_block(release);
-            let slot = self.address(slot);
-            self.call(
-                self.runtime.drop,
-                runtime::native_drop as *const () as usize,
-                &[slot],
-            );
-            self.builder.ins().jump(next, &[]);
-            self.builder.switch_to_block(next);
+            self.drop_counted(slot);
         }
     }
 

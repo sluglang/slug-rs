@@ -285,10 +285,11 @@ impl Tier {
         }
         let jit = self.jit.as_ref()?;
         let place = |ip: usize| program.instruction_position(chunk, ip);
+        let is_len = |name: u32| program.module_name_of(name) == Some("len");
         // A bug in code generation leaves the chunk interpreted rather than
         // ending the program.
         let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compile::compile(jit, &function, self.config.dump, &place)
+            compile::compile(jit, &function, self.config.dump, &place, &is_len)
         }))
         .unwrap_or_else(|_| Err("code generation panicked".into()));
         match compiled {

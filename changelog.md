@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `len` is much cheaper in compiled code, which takes the length itself and
+  makes no call.
 - A native function may declare `waits = true` in `[native.functions]`, and
   `slug profile` then counts the time in it as idle. A game's wait for the next
   frame no longer reads as work.
