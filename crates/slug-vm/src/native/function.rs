@@ -29,6 +29,8 @@ pub(super) struct NativeFunctionInner {
     /// It returns its one argument's length, so compiled code may answer
     /// without calling it.
     measures_length: crate::sync::Flag,
+    /// It only waits, so a profile counts its time as idle.
+    waits: crate::sync::Flag,
 }
 
 impl NativeFunction {
@@ -47,6 +49,7 @@ impl NativeFunction {
             callback,
             thread_safe: crate::sync::Flag::new(false),
             measures_length: crate::sync::Flag::new(false),
+            waits: crate::sync::Flag::new(false),
         }))
     }
 
@@ -75,6 +78,16 @@ impl NativeFunction {
         }
         self.0.thread_safe.set(true);
         Ok(())
+    }
+
+    /// Declares that the function only waits, as its clutch's manifest
+    /// says: a profile counts the time in it as idle, not as work.
+    pub fn declare_waits(&self) {
+        self.0.waits.set(true);
+    }
+
+    pub(crate) fn waits(&self) -> bool {
+        self.0.waits.get()
     }
 
     /// Declares that the function does nothing but return the length of its

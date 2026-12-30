@@ -1023,9 +1023,11 @@ mod timed {
             {
                 let state = match boundary {
                     Boundary::Foreign => ProfileState::Foreign,
+                    Boundary::Wait => ProfileState::Idle,
                     Boundary::Import => ProfileState::Import,
                 };
-                profile.explain(state, watch, || Some(name()));
+                // A wait is idle time, with nothing to name.
+                profile.explain(state, watch, || (state != ProfileState::Idle).then(name));
             }
         }
 
@@ -1504,10 +1506,12 @@ pub(crate) struct Watch {
     order: u64,
 }
 
-/// What a host boundary is: a call into the host, or an `import`.
+/// What a host boundary is: a call into the host, one declared to only
+/// wait, or an `import`.
 #[derive(Clone, Copy)]
 pub(super) enum Boundary {
     Foreign,
+    Wait,
     Import,
 }
 

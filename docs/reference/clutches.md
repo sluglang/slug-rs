@@ -193,6 +193,16 @@ functions. `slug stage path/to/project` builds the library, and
 [packing the project](#packing-a-project) puts it in the archive with its
 headers and sources, so a dependent sees an ordinary native clutch.
 
+A function that does nothing but wait, as for the next frame, may say so:
+
+```toml
+waitRaw = { symbol = "demo_wait", signature = "() -> void", waits = true }
+```
+
+[A profile](profiling.md) then counts the time in it as `(idle)`, not as work.
+Slug 0.13.1 and earlier reject the setting, so a project that uses it needs a
+later release.
+
 A clutch under `clutch/` is still the place for native code that needs its own
 name, version, or dependencies, and for a second library.
 

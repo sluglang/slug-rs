@@ -56,6 +56,9 @@ above it. A line ends in `(unattributed)` for time that passed with no check
 and no such call to explain it: a gap, under the stack the VM was in when it
 next looked, not charged to a line.
 
+A native function whose project declares that it only waits,
+[`waits = true`](clutches.md), is counted as `(idle)` too.
+
 Samples are taken at calls and `recur`s, so inside an interpreted loop the
 line is where the `recur` sends control, not where the work was. A call into
 the host that a native-tier function makes is charged to the stack where the

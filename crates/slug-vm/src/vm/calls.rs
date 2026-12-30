@@ -942,11 +942,14 @@ impl Vm {
         #[cfg(not(feature = "concurrency"))]
         let domain = 0;
         let sends = signature.map_or(&[][..], ForeignResourceSignature::send_types);
+        let boundary = if function.waits() {
+            super::profile::Boundary::Wait
+        } else {
+            super::profile::Boundary::Foreign
+        };
         let watch = self.profile_watch();
         let invocation = function.invoke(arguments, domain, sends);
-        self.profile_done(watch, super::profile::Boundary::Foreign, || {
-            function.qualified_name()
-        });
+        self.profile_done(watch, boundary, || function.qualified_name());
         // A producer minted from a channel argument needs progress wakeups,
         // as a native-created channel result does.
         for argument in arguments {
