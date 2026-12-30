@@ -356,7 +356,7 @@ on:
     tags: ["v*"]
 
 env:
-  SLUG_VERSION: "0.13.0"
+  SLUG_VERSION: "0.13.1"
   MACOSX_DEPLOYMENT_TARGET: "12.0"
 
 jobs:
