@@ -58,7 +58,8 @@ statement_sep = ";" | NEWLINE ;
 Newlines separate statements only where the lexer and parser permit automatic
 statement termination. Authors should use parentheses or a continued operator
 expression when a value spans lines. A newline after an infix operator, or
-before a line that begins with one, continues the expression. `-` and `!` are
+before a line that begins with one, continues the expression, with or without
+comment lines between them. `-` and `!` are
 also prefix operators, so a line beginning with `-` continues only when a space
 follows the `-`, and one beginning with `!` only as `!=`: after `val k = f(x)`,
 a line `-k + 1` is a statement of its own, while `    - k` subtracts. No

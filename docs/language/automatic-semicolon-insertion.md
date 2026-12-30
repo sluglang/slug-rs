@@ -22,6 +22,9 @@ statement ends it rather than continuing.
 `*`, `/`, `%`, equality, comparison, logical-and/or, bitwise-and/or, shift,
 list append/prepend, `/>`, or `.`.
 
+Lines holding only comments, between the two, change neither case. A blank line
+before an infix continuation token ends the expression.
+
 ```slug
 val total = first +
   second
