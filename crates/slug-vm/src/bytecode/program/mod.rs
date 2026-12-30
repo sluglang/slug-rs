@@ -483,6 +483,14 @@ impl Program {
             .sum()
     }
 
+    /// The module-level name numbered `id`, for the native tier to know
+    /// which calls may measure a length.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn module_name_of(&self, id: u32) -> Option<&str> {
+        self.global_name(GlobalNameId::new(id))
+    }
+
     /// The line and column of instruction `ip` of chunk `chunk`, for the
     /// native tier to say where what it refuses is written.
     #[doc(hidden)]

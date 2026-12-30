@@ -90,6 +90,20 @@ fn native_callable(
     }
 }
 
+/// What a function declared to measure length returns for `value`, when it
+/// is something with a length.
+#[cfg(feature = "native-hooks")]
+fn length_of(value: &Value) -> Option<i64> {
+    let length = match value {
+        Value::Str(text) => text.char_len(),
+        Value::Bytes(bytes) => bytes.len(),
+        Value::List(values) => values.len(),
+        Value::Map(entries) => entries.view().len(),
+        _ => return None,
+    };
+    i64::try_from(length).ok()
+}
+
 /// The slot of module-level name `name` in `closure`'s module: the one
 /// its slot cache holds, or else the one its name has, which the cache
 /// then holds, as the interpreter's read by name caches it. A write by
@@ -1249,6 +1263,20 @@ impl Vm {
         };
         let slot = super::native::native_slot(caller, name)?;
         self.native_value_callee(caller.globals.borrow().value(slot))
+    }
+
+    /// What `callee` returns for `argument`, when it is a function declared
+    /// to measure length and `argument` has one: native code then makes no
+    /// call. `None` for anything else, and native code calls `callee`.
+    #[cfg(feature = "native-hooks")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn native_length(callee: &Value, argument: &Value) -> Option<Value> {
+        let (function, _) = native_callable(callee)?;
+        if !function.measures_length() {
+            return None;
+        }
+        length_of(argument).map(Value::Int)
     }
 
     /// The value native code calls as `callee`, as `CallPositional` calls
