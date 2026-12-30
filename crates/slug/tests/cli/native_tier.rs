@@ -1555,20 +1555,28 @@ fn a_length_taken_in_compiled_code_is_the_builtins_and_a_shadowing_len_is_called
                       println(select { await forked })\n\
                   }\n";
     let expected = "[5, 0, 3, 0, 2, 1, 2] 100 99\n[[5, 0, 3, 0, 2, 1, 2], [100, 99]]\n";
-    for mode in ["off", "all"] {
-        let path = fixture_path(&format!("native-length-{mode}"));
-        fs::write(&path, source).expect("write native tier fixture");
-        let output = slug()
-            .env("SLUG_NATIVE", mode)
-            .arg(&path)
-            .output()
-            .expect("run slug");
-        fs::remove_file(&path).expect("remove native tier fixture");
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            expected,
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    // A module's `len` that is a value, not a function it declares, is read
+    // and called as the builtin is, so compiled code must look at it.
+    let rebound = "val pick = fn(x:list<num>):num { 99 }\n\
+                   val len = pick\n\
+                   val size = fn(x:list<num>):num { len(x) }\n\
+                   println(size([1, 2]))\n";
+    for (source, expected) in [(source, expected), (rebound, "99\n")] {
+        for mode in ["off", "all"] {
+            let path = fixture_path(&format!("native-length-{mode}"));
+            fs::write(&path, source).expect("write native tier fixture");
+            let output = slug()
+                .env("SLUG_NATIVE", mode)
+                .arg(&path)
+                .output()
+                .expect("run slug");
+            fs::remove_file(&path).expect("remove native tier fixture");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                expected,
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 }
