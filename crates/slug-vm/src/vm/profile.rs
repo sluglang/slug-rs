@@ -615,10 +615,21 @@ mod timed {
             }
         }
 
+        /// Whether native code ran up to the sample about to be taken.
+        pub(in crate::vm) fn after_native(&self) -> bool {
+            self.native_exit.get()
+        }
+
+        /// Records that native code ran up to the sample about to be taken.
+        #[cfg(feature = "native-hooks")]
+        pub(in crate::vm) fn ran_native(&self) {
+            self.native_exit.set(true);
+        }
+
         /// Records that native code left to the interpreter to be sampled.
         #[cfg(feature = "native-hooks")]
         pub(in crate::vm) fn note_native_exit(&self) {
-            self.native_exit.set(true);
+            self.ran_native();
             self.data
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -1018,11 +1029,29 @@ mod timed {
             }
         }
 
-        /// Records that native code left to the interpreter to be sampled.
+        /// Attributes a sample that fell due while native code ran. Code
+        /// that left early left its frames to be sampled at the next safe
+        /// point. Code that returned reached no check, so the sample is taken
+        /// now: a later safe point would give the time to the interpreter,
+        /// and to whatever it was about to run. `callee` is the function that
+        /// ran, when it has no frame.
         #[cfg(feature = "native-hooks")]
-        pub(in crate::vm) fn note_native_exit(&self) {
-            if let Some(profile) = &self.profile {
+        pub(in crate::vm) fn attribute_native_sample(
+            &self,
+            returned: bool,
+            callee: Option<&crate::value::Closure>,
+        ) {
+            if !self.attention.sample_pending() {
+                return;
+            }
+            let Some(profile) = &self.profile else {
+                return;
+            };
+            if !returned {
                 profile.note_native_exit();
+            } else if self.attention.take_sample_request() {
+                profile.ran_native();
+                self.sample_profile_in(self.frames.len(), callee);
             }
         }
 
@@ -1031,6 +1060,54 @@ mod timed {
         #[cold]
         #[inline(never)]
         pub(in crate::vm) fn sample_profile(&self) {
+            self.sample_profile_in(self.frames.len(), None);
+        }
+
+        /// [`Self::attribute_native_sample`] for a frame entered natively,
+        /// which declined code did not run.
+        #[cfg(feature = "native-hooks")]
+        pub(in crate::vm) fn attribute_entry_outcome(&self, entry: &crate::vm::NativeEntry) {
+            use crate::vm::NativeEntry;
+            match entry {
+                NativeEntry::Declined => {}
+                NativeEntry::Exited => self.attribute_native_sample(false, None),
+                NativeEntry::Returned(_) => self.attribute_native_sample(true, None),
+            }
+        }
+
+        /// Before the innermost frame runs: a sample due now fell due in its
+        /// caller, so it is recorded without the frame, which has done
+        /// nothing yet. Not after native code, whose samples are placed by
+        /// [`Self::attribute_native_sample`].
+        pub(in crate::vm) fn attribute_entry_sample(&self) {
+            let Some(profile) = &self.profile else {
+                return;
+            };
+            let unstarted = self.frames.len() > 1
+                && self.frames.last().is_some_and(|frame| {
+                    frame.ip == 0
+                        || frame
+                            .program()
+                            .chunk(frame.closure.chunk)
+                            .is_some_and(|chunk| frame.ip == chunk.recur_entry)
+                });
+            if unstarted && !profile.after_native() && self.attention.take_sample_request() {
+                self.sample_profile_in(self.frames.len() - 1, None);
+            }
+        }
+
+        /// Records a sample due in the running frames.
+        #[cold]
+        #[inline(never)]
+        pub(in crate::vm) fn attribute_leaving_sample(&self) {
+            if self.profile.is_some() && self.attention.take_sample_request() {
+                self.sample_profile();
+            }
+        }
+
+        /// Records the outermost `frames` frames, with `callee` running
+        /// above them.
+        fn sample_profile_in(&self, frames: usize, callee: Option<&crate::value::Closure>) {
             let Some(profile) = &self.profile else {
                 return;
             };
@@ -1045,10 +1122,12 @@ mod timed {
                 };
                 Some(frame.program().span(instruction.span?)?.line)
             };
-            let depth = profile.config.max_depth.max(1);
-            let truncated = self.frames.len() > depth;
-            let stack: Vec<(&str, &str, Option<u32>)> = self.frames
-                [self.frames.len().saturating_sub(depth)..]
+            let max = profile.config.max_depth.max(1);
+            // `callee` takes one of the frames kept.
+            let depth = max - usize::from(callee.is_some());
+            let truncated = frames > depth;
+            let mut stack: Vec<(&str, &str, Option<u32>)> = self.frames
+                [frames.saturating_sub(depth)..frames]
                 .iter()
                 .map(|frame| {
                     let function = frame
@@ -1061,10 +1140,20 @@ mod timed {
             // A function is named by the line its code starts on, and the
             // innermost one's current line is kept apart, so that the time it
             // takes itself divides by line.
-            let current = self
-                .frames
+            let mut current = self.frames[..frames]
                 .last()
                 .and_then(|frame| line(frame, frame.ip.checked_sub(1)));
+            if let Some(closure) = callee
+                && let Some(chunk) = closure.program.chunk(closure.chunk)
+            {
+                let start = chunk
+                    .code
+                    .iter()
+                    .find_map(|instruction| instruction.span)
+                    .and_then(|span| Some(closure.program.span(span)?.line));
+                stack.push((closure.program.module_name(), chunk.name.as_str(), start));
+                current = None;
+            }
             profile.add(&stack, truncated, current);
         }
     }

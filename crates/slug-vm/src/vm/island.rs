@@ -786,6 +786,27 @@ impl Vm {
         Ok(())
     }
 
+    /// [`Self::check_attention`] where the innermost frame is about to run.
+    #[inline]
+    pub(super) fn check_attention_entering(&mut self) -> VmResult<()> {
+        if self.attention.needs_attention() {
+            self.attribute_entry_sample();
+            return self.attend();
+        }
+        Ok(())
+    }
+
+    /// Takes a sample that is due before control leaves what was running,
+    /// which the next safe point would not see: an interpreted function
+    /// returning, or calling compiled code. It serves nothing else, so a
+    /// cancellation is raised where it was before.
+    #[inline]
+    pub(super) fn sample_before_leaving(&mut self) {
+        if self.attention.needs_attention() {
+            self.attribute_leaving_sample();
+        }
+    }
+
     #[cold]
     #[inline(never)]
     fn attend(&mut self) -> VmResult<()> {

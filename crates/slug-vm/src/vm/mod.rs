@@ -1362,7 +1362,7 @@ impl Vm {
                 return Ok(ExecutionOutcome::Suspended);
             }
             #[cfg(all(feature = "threads", not(target_os = "none")))]
-            self.check_attention()?;
+            self.check_attention_entering()?;
             #[cfg(all(
                 feature = "concurrency",
                 not(all(feature = "threads", not(target_os = "none")))
@@ -1417,9 +1417,7 @@ impl Vm {
                     let entry = self.enter_native(native, recur_checked)?;
                     // An exit for a profile sample says nothing of the function.
                     let sampled = self.attention.sample_pending();
-                    if sampled && matches!(entry, NativeEntry::Exited) {
-                        self.note_native_exit();
-                    }
+                    self.attribute_entry_outcome(&entry);
                     chunk
                         .native
                         .record_entry(!matches!(entry, NativeEntry::Returned(_)) && !sampled);
@@ -2040,6 +2038,8 @@ impl Vm {
                 *ip = target;
             }
             PackedOpcode::Return => {
+                #[cfg(all(feature = "threads", not(target_os = "none")))]
+                self.sample_before_leaving();
                 let value = self.pop()?;
                 if let Err(value) = self.return_without_cleanup(value)
                     && let Some(value) = self.begin_return(value)?

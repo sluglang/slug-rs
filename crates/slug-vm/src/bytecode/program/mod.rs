@@ -483,6 +483,15 @@ impl Program {
             .sum()
     }
 
+    /// The line and column of instruction `ip` of chunk `chunk`, for the
+    /// native tier to say where what it refuses is written.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn instruction_position(&self, chunk: usize, ip: usize) -> Option<(u32, u32)> {
+        let span = self.span(self.chunk(chunk)?.code.get(ip)?.span?)?;
+        Some((span.line, span.column))
+    }
+
     pub(crate) fn span(&self, id: SpanId) -> Option<&SourceSpan> {
         self.spans.get(id.index())
     }

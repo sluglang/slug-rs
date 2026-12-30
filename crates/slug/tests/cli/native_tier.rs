@@ -1512,3 +1512,25 @@ fn a_call_that_leaves_out_defaults_binds_them_in_either_tier() {
         assert_eq!(stdout, "4525\n", "{stderr}");
     }
 }
+
+#[test]
+fn a_function_left_interpreted_is_told_what_refused_it_and_where() {
+    let source = "val greet = fn(name:str, loud:bool = false):str { name }\n\
+                  val named = fn(n:num):num {\n\
+                      greet(\"a\", loud = true)\n\
+                      n\n\
+                  }\n\
+                  val count = fn(n:num):nil {\n\
+                      if (n == 0) { nil } else {\n\
+                          named(n)\n\
+                          recur(n - 1)\n\
+                      }\n\
+                  }\n\
+                  println(count(50))\n";
+    let (stdout, stderr) = traced_run(source, "all", None);
+    assert_eq!(stdout, "nil\n", "{stderr}");
+    assert!(
+        stderr.contains("a call with named or spread arguments, at line 3 column "),
+        "{stderr}"
+    );
+}

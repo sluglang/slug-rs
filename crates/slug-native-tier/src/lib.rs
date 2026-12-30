@@ -284,10 +284,11 @@ impl Tier {
             eprint!("{function}");
         }
         let jit = self.jit.as_ref()?;
+        let place = |ip: usize| program.instruction_position(chunk, ip);
         // A bug in code generation leaves the chunk interpreted rather than
         // ending the program.
         let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            compile::compile(jit, &function, self.config.dump)
+            compile::compile(jit, &function, self.config.dump, &place)
         }))
         .unwrap_or_else(|_| Err("code generation panicked".into()));
         match compiled {

@@ -125,6 +125,31 @@ fn supported(op: &Op) -> bool {
 ///
 /// Returns the first thing the baseline tier does not compile yet.
 pub fn qualify(function: &Function) -> Result<(), String> {
+    qualify_at(function, &|_| None)
+}
+
+/// An instruction the tier does not compile, as the source that makes it.
+fn construct(op: &Op) -> Option<&'static str> {
+    Some(match op {
+        Op::CallSelected(_) | Op::PipelineCallSelected(_) => "a call to an overloaded function",
+        Op::Call(_) | Op::CallSpread(_) | Op::PipelineCall(_) => {
+            "a call with named or spread arguments"
+        }
+        Op::Import(_) => "an `import`",
+        Op::Spawn => "a `spawn`",
+        Op::Fork => "a `fork`",
+        Op::Nursery { .. } => "a `nursery`",
+        Op::Select(_) | Op::SelectApply => "a `select`",
+        _ => return None,
+    })
+}
+
+/// [`qualify`], with `place` giving the line and column of an instruction, to
+/// say where the one refused is written.
+fn qualify_at(
+    function: &Function,
+    place: &dyn Fn(usize) -> Option<(u32, u32)>,
+) -> Result<(), String> {
     if function.values.len() > MAX_VALUES {
         return Err(format!(
             "it has {} values, more than the {MAX_VALUES} a native frame holds",
@@ -155,10 +180,15 @@ pub fn qualify(function: &Function) -> Result<(), String> {
                     if *count == function.arity && function.exact_positional => {}
                 op if binary_operator(op).is_some() => {}
                 op => {
-                    return Err(format!(
-                        "instruction {}, {op:?}, is not compiled yet",
-                        inst.ip
-                    ));
+                    return Err(match (construct(op), place(inst.ip)) {
+                        (Some(construct), Some((line, column))) => format!(
+                            "{construct}, at line {line} column {column}, is not compiled yet"
+                        ),
+                        (Some(construct), None) => format!("{construct} is not compiled yet"),
+                        (None, _) => {
+                            format!("instruction {}, {op:?}, is not compiled yet", inst.ip)
+                        }
+                    });
                 }
             }
         }
@@ -234,8 +264,13 @@ static COMPILED: AtomicU32 = AtomicU32::new(0);
 
 /// Compiles a function that [`qualify`] accepts, printing its machine
 /// code on standard error if `dump`.
-pub(crate) fn compile(jit: &Jit, function: &Function, dump: bool) -> Result<Compiled, String> {
-    qualify(function)?;
+pub(crate) fn compile(
+    jit: &Jit,
+    function: &Function,
+    dump: bool,
+    place: &dyn Fn(usize) -> Option<(u32, u32)>,
+) -> Result<Compiled, String> {
+    qualify_at(function, place)?;
     let mut context = Context::new();
     context.set_disasm(dump);
     let pointer = jit.isa().pointer_type();

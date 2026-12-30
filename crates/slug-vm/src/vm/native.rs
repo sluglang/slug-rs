@@ -1021,15 +1021,16 @@ impl Vm {
         };
         let mut arguments_moved = core::mem::take(&mut self.native_arguments);
         arguments_moved.extend(self.stack.drain(arguments..));
+        // What is due fell due in the caller, not in the code about to run.
+        #[cfg(all(feature = "threads", not(target_os = "none")))]
+        self.sample_before_leaving();
         let outcome = native.run(self, &callee, &mut arguments_moved, past_checks);
         arguments_moved.clear();
         self.native_arguments = arguments_moved;
         // An exit for a profile sample says nothing of the function.
         let sampled = self.attention.sample_pending();
         let returned = matches!(outcome, crate::tiering::NativeOutcome::Return(_));
-        if sampled && !returned {
-            self.note_native_exit();
-        }
+        self.attribute_native_sample(returned, Some(closure));
         chunk.native.record_entry(!returned && !sampled);
         let local_count = chunk.locals;
         let Value::Closure(closure) = callee else {
