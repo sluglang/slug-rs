@@ -1,7 +1,7 @@
 # Profiling
 
-Any `slug` executable on a desktop samples where a Slug program spends its
-time; no special build is needed. `slug profile` runs a program and writes a
+Any `slug` executable on a desktop has a profiler, which samples where a Slug
+program spends its time; no special build is needed. `slug profile` runs a program and writes a
 pprof file, read by `go tool pprof` and the viewers that take it, and prints
 a short summary of where the time went, as the states it was in and the
 functions with the most of it, to standard error:
