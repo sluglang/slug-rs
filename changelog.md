@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `std.sort` takes a little over half the time, and about a sixth for a list
+  already in order, which it now checks with one comparison per element. It
+  stays stable; a comparator that counts or logs its calls sees different ones.
 - A call that leaves out a parameter's default no longer checks the arguments
   it does give as it runs. A list or record passed this way was walked on every
   call, so the call took time proportional to its size. Calls that name an
