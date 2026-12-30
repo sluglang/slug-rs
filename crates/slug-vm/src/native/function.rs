@@ -26,6 +26,8 @@ pub(super) struct NativeFunctionInner {
     pub(super) callback: for<'call> fn(&mut NativeCall<'call>) -> NativeStatus,
     /// Its clutch declares it safe to call from any thread, so a fork may.
     pub(super) thread_safe: crate::sync::Flag,
+    /// It only waits, so a profile counts its time as idle.
+    waits: crate::sync::Flag,
 }
 
 impl NativeFunction {
@@ -43,6 +45,7 @@ impl NativeFunction {
             member_key,
             callback,
             thread_safe: crate::sync::Flag::new(false),
+            waits: crate::sync::Flag::new(false),
         }))
     }
 
@@ -71,6 +74,16 @@ impl NativeFunction {
         }
         self.0.thread_safe.set(true);
         Ok(())
+    }
+
+    /// Declares that the function only waits, as its clutch's manifest
+    /// says: a profile counts the time in it as idle, not as work.
+    pub fn declare_waits(&self) {
+        self.0.waits.set(true);
+    }
+
+    pub(crate) fn waits(&self) -> bool {
+        self.0.waits.get()
     }
 
     #[must_use]

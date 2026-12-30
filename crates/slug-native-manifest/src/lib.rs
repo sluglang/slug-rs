@@ -51,6 +51,10 @@ pub struct Binding {
     /// `fork` may call it. It does not change the shim, so it is not part of
     /// the canonical signature.
     pub thread_safe: bool,
+    /// The clutch declares that the function only waits, as for the next
+    /// frame, so a profile counts its time as idle. It does not change the
+    /// shim either.
+    pub waits: bool,
 }
 
 impl Binding {
@@ -429,15 +433,17 @@ fn parse_function(
         .ok_or_else(|| ManifestError::new(location, "must be a table"))?;
     require_keys(
         entry,
-        &["symbol", "signature", "macro", "thread_safe"],
+        &["symbol", "signature", "macro", "thread_safe", "waits"],
         location,
     )?;
-    let thread_safe = match entry.get("thread_safe") {
-        None => false,
-        Some(value) => value.as_bool().ok_or_else(|| {
-            ManifestError::new(format!("{location}.thread_safe"), "must be a boolean")
-        })?,
+    let flag = |key: &str| match entry.get(key) {
+        None => Ok(false),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| ManifestError::new(format!("{location}.{key}"), "must be a boolean")),
     };
+    let thread_safe = flag("thread_safe")?;
+    let waits = flag("waits")?;
     let handles = resources
         .iter()
         .map(|resource| {
@@ -450,6 +456,7 @@ fn parse_function(
         .collect::<Vec<_>>();
     Ok(Binding {
         thread_safe,
+        waits,
         ..parse_binding(module, name, entry, &handles, location)?
     })
 }
@@ -488,6 +495,7 @@ fn parse_binding(
         signature,
         is_macro,
         thread_safe: false,
+        waits: false,
     })
 }
 

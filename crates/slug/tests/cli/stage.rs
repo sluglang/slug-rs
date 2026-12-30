@@ -352,3 +352,50 @@ fn stage_takes_only_clutch_directories_and_projects() {
     }
     fs::remove_dir_all(root).expect("remove scratch directory");
 }
+
+#[cfg(feature = "threads")]
+#[test]
+fn a_profile_counts_a_call_declared_to_only_wait_as_idle() {
+    let source = "#include \"demo.h\"\n\
+                  #ifdef _WIN32\n\
+                  #include <windows.h>\n\
+                  static void nap(void) { Sleep(200); }\n\
+                  #else\n\
+                  #include <time.h>\n\
+                  static void nap(void) { struct timespec t = {0, 200000000}; nanosleep(&t, 0); }\n\
+                  #endif\n\
+                  int64_t demo_answer(void) { nap(); return 41; }\n";
+    for (name, waits) in [("busy", false), ("waiting", true)] {
+        let root = scratch(&format!("stage-waits-{name}"));
+        let clutch = root.join("demo.clutch");
+        write_clutch(
+            &clutch,
+            "sources = [\"native/source/demo.c\"]\n",
+            &[("native/source/demo.c", source)],
+        );
+        if waits {
+            let manifest = clutch.join("clutch.toml");
+            let text = fs::read_to_string(&manifest).expect("read manifest");
+            let text = text.replace("\"() -> i64\" }", "\"() -> i64\", waits = true }");
+            fs::write(&manifest, text).expect("write manifest");
+        }
+        succeed(&root, &["stage", "demo.clutch"]);
+        let folded = root.join("out.folded");
+        let output = slug()
+            .current_dir(&root)
+            .env("SLUG_PROFILE", &folded)
+            .arg("demo.clutch")
+            .output()
+            .expect("run slug");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let folded = fs::read_to_string(folded).expect("read profile");
+        let named = folded.contains("answerRaw");
+        let idle = folded.lines().any(|line| line.starts_with("(idle) "));
+        assert_eq!((named, idle), (!waits, waits), "{folded}");
+        fs::remove_dir_all(root).expect("remove scratch directory");
+    }
+}
