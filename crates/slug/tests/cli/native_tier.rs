@@ -1534,3 +1534,41 @@ fn a_function_left_interpreted_is_told_what_refused_it_and_where() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_length_taken_in_compiled_code_is_the_builtins_and_a_shadowing_len_is_called() {
+    let source = "val xs:list<num> = [1, 2]\n\
+                  val sizes = fn():list<num> {\n\
+                      val given = len\n\
+                      [len(\"héllo\"), len(\"\"), len(0x\"0102ff\"), len([]), len(xs), len({a: 1}), given(xs)]\n\
+                  }\n\
+                  val grown = fn(n:num, out:list<num>):num {\n\
+                      if (n == 0) { len(out) } else { recur(n - 1, out + [len(out)]) }\n\
+                  }\n\
+                  val own = fn():num {\n\
+                      val len = fn(x:list<num>):num { 99 }\n\
+                      len(xs)\n\
+                  }\n\
+                  val main = fn() {\n\
+                      val forked = fork { [sizes(), [grown(100, []), own()]] }\n\
+                      println(sizes(), grown(100, []), own())\n\
+                      println(select { await forked })\n\
+                  }\n";
+    let expected = "[5, 0, 3, 0, 2, 1, 2] 100 99\n[[5, 0, 3, 0, 2, 1, 2], [100, 99]]\n";
+    for mode in ["off", "all"] {
+        let path = fixture_path(&format!("native-length-{mode}"));
+        fs::write(&path, source).expect("write native tier fixture");
+        let output = slug()
+            .env("SLUG_NATIVE", mode)
+            .arg(&path)
+            .output()
+            .expect("run slug");
+        fs::remove_file(&path).expect("remove native tier fixture");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

@@ -161,6 +161,9 @@ fn session_builtin_functions(output: SharedOutput) -> Vec<NativeFunction> {
             function
                 .declare_thread_safe()
                 .expect("interactive builtins have thread-safe state");
+            if name == "len" {
+                function.declare_measures_length();
+            }
             function
         })
         .collect()

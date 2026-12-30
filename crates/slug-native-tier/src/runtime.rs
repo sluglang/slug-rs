@@ -833,6 +833,24 @@ unsafe fn produce(out: *mut Value, value: Option<Value>) -> u32 {
     }
 }
 
+/// The length of `argument`, written to `out`, when `callee` is a function
+/// declared to measure it: 1, or 0 when the call must be made.
+pub(crate) extern "C" fn native_length(
+    callee: *const Value,
+    argument: *const Value,
+    out: *mut Value,
+) -> u32 {
+    // SAFETY: generated code passes two initialized values it keeps, and a
+    // slot holding no value that needs dropping.
+    unsafe {
+        let Some(length) = Vm::native_length(&*callee, &*argument) else {
+            return 0;
+        };
+        out.write(length);
+        1
+    }
+}
+
 /// Module-level name `name` as the running function reads it.
 pub(crate) extern "C" fn native_global(context: *mut Context, name: u32, out: *mut Value) -> u32 {
     // SAFETY: generated code passes its own context and a free slot.

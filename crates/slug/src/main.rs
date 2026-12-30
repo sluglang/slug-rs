@@ -172,9 +172,13 @@ fn builtin_functions() -> Vec<slug_vm::NativeFunction> {
                 native_println,
             )
             .expect("static builtin function is valid"),
-        builtins
-            .function("len", NativeArity::Exact(1), native_len)
-            .expect("static builtin function is valid"),
+        {
+            let len = builtins
+                .function("len", NativeArity::Exact(1), native_len)
+                .expect("static builtin function is valid");
+            len.declare_measures_length();
+            len
+        },
         builtins
             .function("keys", NativeArity::Exact(1), native_keys)
             .expect("static builtin function is valid"),
