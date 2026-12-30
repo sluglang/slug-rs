@@ -8,6 +8,9 @@
   argument, and those that leave out a default other than a number, string,
   boolean, `nil`, `[]` or `{}`, still check.
 
+- A comment line no longer ends an expression that the next line continues with
+  an operator, as `+`, `&&` or `/>`. It was `expected expression` at the
+  operator.
 - `slug pack` creates its output directory. It failed with "No such file or
   directory".
 
