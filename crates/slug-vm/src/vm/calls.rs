@@ -645,8 +645,8 @@ impl Vm {
             return Ok(Some(closure));
         }
         let frame_program = &closure.program;
-        // A proven call that gives every parameter starts past the entry
-        // checks, where the chunk marks they end, as a full `recur` does.
+        // A proven call starts past the entry checks, where the chunk marks
+        // they end, as a full `recur` does.
         let mut entry = 0;
         let local_count = {
             let chunk = frame_program.chunk(closure.chunk).ok_or_else(|| {
@@ -674,7 +674,9 @@ impl Vm {
             for slot in count..chunk.arity {
                 self.stack.push(chunk.plain_default(slot));
             }
-            if proven && count == chunk.arity {
+            // The parameters left out have their defaults by now, which the
+            // checker has proven of their types.
+            if proven {
                 entry = chunk.recur_entry;
                 // The interpreter counts an entry at the first instruction
                 // for the native tier; one past the checks counts here, and

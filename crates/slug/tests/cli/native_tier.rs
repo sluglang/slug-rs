@@ -1498,3 +1498,17 @@ fn a_function_that_throws_an_error_built_by_name_compiles() {
     );
     assert!(trace.contains("native: compiled half"), "{trace}");
 }
+
+#[test]
+fn a_call_that_leaves_out_defaults_binds_them_in_either_tier() {
+    let source = "val f = fn(a:num, b:list<num> = [], c:map<str, num> = {}, d:num = 4):num { a + len(b) + len(c) + d }\n\
+                  val count = fn(n:num, total:num):num {\n\
+                      if (n == 0) { total } else { recur(n - 1, total + f(n) + f(n, [1]) + f(n, [], {k: 1})) }\n\
+                  }\n\
+                  println(count(50, 0))\n";
+    for mode in ["on", "off"] {
+        let (stdout, stderr) = traced_run(source, mode, Some("1"));
+        // 3 * (1275 + 200), and one each for the given list and map.
+        assert_eq!(stdout, "4525\n", "{stderr}");
+    }
+}

@@ -197,6 +197,7 @@ pub struct CompiledChunk {
 pub(crate) enum PlainDefault {
     Constant(usize),
     EmptyList,
+    EmptyMap,
     Nil,
     True,
     False,
@@ -234,6 +235,7 @@ pub(crate) fn plain_defaults(
                     Some(PlainDefault::Constant(value.a as usize))
                 }
                 PackedOpcode::List if value.a == 0 => Some(PlainDefault::EmptyList),
+                PackedOpcode::Map if value.a == 0 => Some(PlainDefault::EmptyMap),
                 PackedOpcode::Nil => Some(PlainDefault::Nil),
                 PackedOpcode::True => Some(PlainDefault::True),
                 PackedOpcode::False => Some(PlainDefault::False),
@@ -279,6 +281,10 @@ impl CompiledChunk {
             PlainDefault::EmptyList => {
                 Value::List(crate::collections::List::from_values(Vec::new()))
             }
+            PlainDefault::EmptyMap => Value::Map(
+                crate::collections::Map::from_literal(Vec::new())
+                    .unwrap_or_else(|_| unreachable!("no entries repeat a key")),
+            ),
             PlainDefault::Nil => Value::Nil,
             PlainDefault::True => Value::Bool(true),
             PlainDefault::False => Value::Bool(false),

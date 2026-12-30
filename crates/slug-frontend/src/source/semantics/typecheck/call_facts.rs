@@ -212,14 +212,20 @@ pub(super) fn names_function(callee: &Expr, environment: &Environment) -> bool {
 
 /// Whether a call of `signature` with `arguments` may enter past the
 /// callee's entry checks, checking where it is the arguments the checker
-/// cannot prove: each parameter given, positionally. A generic callee,
-/// whose checks depend on its type arguments, is left to make them.
+/// cannot prove: each parameter given positionally, or left to its default.
+/// A generic callee, whose checks depend on its type arguments, is left to
+/// make them.
 pub(super) fn enters_past_checks(
     signature: &CallableSignature,
     arguments: &[CallArgument],
 ) -> bool {
     signature.generic_arity == 0
-        && arguments.len() == signature.parameters.len()
+        // A parameter left out takes its default, which is proven of its type
+        // where the function is written.
+        && signature
+            .parameters
+            .get(arguments.len()..)
+            .is_some_and(|omitted| omitted.iter().all(|parameter| parameter.has_default))
         && arguments
             .iter()
             .all(|argument| matches!(argument, CallArgument::Positional(_)))
