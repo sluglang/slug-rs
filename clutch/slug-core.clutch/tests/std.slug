@@ -85,6 +85,37 @@ val sortHandlesNilElements = fn() {
     assertEqual(ordered, [nil, nil, 1, 2])
 }
 
+// Every list of up to six ranks drawn from three, so ties fall on both sides
+// of each split, and across halves already in order.
+@test
+val sortIsStableForEveryArrangementOfTies = fn() {
+    val arrangements = fn(length:num, out:list<list<num>>):list<list<num>> {
+        if (length == 0) { return out }
+        recur(length - 1, reduce(out, [], fn(all, ranks) {
+            all + [ranks :+ 0, ranks :+ 1, ranks :+ 2]
+        }))
+    }
+    each(range(7), fn(length) {
+        each(arrangements(length, [[]]), fn(ranks) {
+            val input:list<Item> = map(range(length), fn(i) { {rank: ranks[i], id: i} })
+            val ids:list<num> = map(sort(input, fn(a, b) { a.rank < b.rank }), fn(item) { item.id })
+            val expected:list<num> = reduce([0, 1, 2], [], fn(out, rank) {
+                out + filter(range(length), fn(i) { ranks[i] == rank })
+            })
+            assertEqual(ids, expected)
+        })
+        nil
+    })
+}
+
+@test
+val sortComparesSortedInputOncePerElement = fn() {
+    var calls = 0
+    val ordered = sort(range(257), fn(a, b) { calls = calls + 1; a < b })
+    assertEqual(ordered, range(257))
+    assertEqual(calls, 256)
+}
+
 @test
 val sortSkipsUnnecessaryCallbacksAndPropagatesErrors = fn() {
     val fail = fn(a:num, b:num):never { throw Error(type = "test.sort", msg = "comparator failed") }

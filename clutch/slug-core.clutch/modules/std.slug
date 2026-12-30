@@ -146,16 +146,17 @@ export val contains = fn(xs:list<any|nil>, v:any|nil):bool {
 }
 
 // Take from the left on a tie so equivalent elements never cross. Indices
-// avoid slicing on each comparison, and merging recurs in tail position.
-val mergeSorted = fn<T>(left:list<T>, right:list<T>, less:fn(T, T):bool, i:num, j:num, out:list<T>):list<T> {
-    if (i == len(left)) {
+// avoid slicing on each comparison, the lengths are passed along as each call
+// of `len` costs a call, and merging recurs in tail position.
+val mergeSorted = fn<T>(left:list<T>, right:list<T>, less:fn(T, T):bool, i:num, j:num, m:num, n:num, out:list<T>):list<T> {
+    if (i == m) {
         out + right[j:]
-    } else if (j == len(right)) {
+    } else if (j == n) {
         out + left[i:]
     } else if (less(right[j], left[i])) {
-        recur(left, right, less, i, j + 1, out :+ right[j])
+        recur(left, right, less, i, j + 1, m, n, out :+ right[j])
     } else {
-        recur(left, right, less, i + 1, j, out :+ left[i])
+        recur(left, right, less, i + 1, j, m, n, out :+ left[i])
     }
 }
 
@@ -173,8 +174,14 @@ val mergeSorted = fn<T>(left:list<T>, right:list<T>, less:fn(T, T):bool, i:num, 
 export val sort = fn<T>(xs:list<T>, less:fn(T, T):bool):list<T> {
     val n = len(xs)
     if (n < 2) { return xs }
+    if (n == 2) { return if (less(xs[1], xs[0])) { [xs[1], xs[0]] } else { xs } }
     val middle = int(n / 2)
-    mergeSorted(sort(xs[:middle], less), sort(xs[middle:], less), less, 0, 0, [])
+    val left = sort(xs[:middle], less)
+    val right = sort(xs[middle:], less)
+    // Halves already in order need no merge, so a sorted list takes `n - 1`
+    // comparisons.
+    if (!less(right[0], left[middle - 1])) { return left + right }
+    mergeSorted(left, right, less, 0, 0, middle, n - middle, [])
 }
 
 /**
