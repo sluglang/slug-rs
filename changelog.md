@@ -5,6 +5,8 @@
 - A comment line no longer ends an expression that the next line continues with
   an operator, as `+`, `&&` or `/>`. It was `expected expression` at the
   operator.
+- `slug pack` creates its output directory. It failed with "No such file or
+  directory".
 
 ## 0.13.0 (2026-12-29)
 
