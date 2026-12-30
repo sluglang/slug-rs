@@ -103,6 +103,8 @@ struct Incoming {
 struct Lifter<'a> {
     chunk: &'a VerifiedChunk,
     function: Function,
+    /// The locals as the chunk's re-entry's block starts.
+    recur_locals: Option<Vec<Local>>,
     /// Which instructions start a block.
     leaders: BTreeSet<usize>,
     /// Pending edges into each block-starting instruction.
@@ -141,6 +143,7 @@ impl<'a> Lifter<'a> {
                 values: Vec::new(),
                 blocks: Vec::new(),
             },
+            recur_locals: None,
             leaders: BTreeSet::new(),
             incoming: (0..length).map(|_| Vec::new()).collect(),
             block_at: vec![None; length],
@@ -173,7 +176,13 @@ impl<'a> Lifter<'a> {
                         state,
                     });
                 }
-                state = Some(self.start_block(ip)?);
+                let started = self.start_block(ip)?;
+                // Read here, as a block that only returns a parameter has no
+                // instruction to hold them.
+                if self.chunk.recur_entry == Some(ip) {
+                    self.recur_locals = Some(started.locals.clone());
+                }
+                state = Some(started);
             }
             let current = state
                 .as_mut()
@@ -218,13 +227,12 @@ impl<'a> Lifter<'a> {
         if sets_local || !self.function.blocks[block.index()].params.is_empty() {
             return None;
         }
-        let first = self.function.blocks[block.index()].insts.first()?;
         // A captured parameter is a cell, filled from the arguments at entry
         // and afresh at each `recur`; its value is the entry block's.
         let arguments = &self.function.blocks[0].params;
-        let values = first
-            .snapshot
-            .locals
+        let values = self
+            .recur_locals
+            .as_ref()?
             .get(..self.chunk.arity)?
             .iter()
             .zip(arguments)

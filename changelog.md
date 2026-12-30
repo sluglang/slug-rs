@@ -7,6 +7,9 @@
   call, so the call took time proportional to its size. Calls that name an
   argument, and those that leave out a default other than a number, string,
   boolean, `nil`, `[]` or `{}`, still check.
+- With the native tier, a function whose body only returns a parameter or a
+  local, as `fn(big:Big, x:num):num { x }`, checked its arguments on every
+  call, those the caller had already proven among them.
 
 - A comment line no longer ends an expression that the next line continues with
   an operator, as `+`, `&&` or `/>`. It was `expected expression` at the

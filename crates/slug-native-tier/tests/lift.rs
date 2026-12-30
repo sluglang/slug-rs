@@ -358,3 +358,18 @@ fn a_call_through_a_function_value_is_proven_and_checks_no_result() {
         "main checks nothing"
     );
 }
+
+#[test]
+fn a_body_that_only_returns_a_parameter_keeps_its_re_entry() {
+    // Its block past the entry checks has no instruction, and a call proven
+    // to pass them still enters there.
+    let program = compile(
+        "type Big = {items: list<num>}\n\
+         val pick = fn(big:Big, x:num):num { x }\n\
+         val main = fn() { println(pick({items: [1]}, 2))\n nil }\n",
+    );
+    let functions = lift_all(&program);
+    let pick = find(&functions, 2, "MatchCase");
+    assert!(pick.recur_entry.is_some(), "{pick}");
+    assert_eq!(pick.recur_values.len(), 2, "{pick}");
+}
