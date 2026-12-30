@@ -304,6 +304,23 @@ fn pack(directory: &Path, output: &Path) -> (Option<i32>, String, String) {
 }
 
 #[test]
+fn pack_creates_the_output_directory_only_when_it_has_an_archive() {
+    let root = scratch("pack-output");
+    let clutch = root.join("demo.clutch");
+    write_directory(&clutch, &demo_files(&packable()));
+    let out = root.join("dist").join("release");
+    let (status, _, stderr) = pack(&clutch, &out);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(fs::read_dir(&out).expect("output directory").count(), 1);
+
+    let unused = root.join("unused");
+    let (status, _, _) = pack(&root.join("missing.clutch"), &unused);
+    assert_ne!(status, Some(0));
+    assert!(!unused.exists());
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
 fn a_manifest_that_sets_packed_with_is_refused() {
     let root = scratch("pack-packed-with");
     let clutch = root.join("demo.clutch");

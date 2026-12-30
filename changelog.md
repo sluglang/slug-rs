@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `slug pack` creates its output directory. It failed with "No such file or
+  directory".
+
 ## 0.13.0 (2026-12-29)
 
 - **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the
