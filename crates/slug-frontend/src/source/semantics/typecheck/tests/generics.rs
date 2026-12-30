@@ -960,3 +960,25 @@ fn a_function_taking_more_serves_where_its_parameter_is_built_from_a_known_type_
         "expected list<num>, got list<num|nil>",
     );
 }
+
+#[test]
+fn a_record_written_out_gives_way_to_a_callbacks_declared_result() {
+    let pick = "val pick = fn<A>(start:A, f:fn(A):A):A { f(start) }\ntype Target = {d:num}\n";
+    // The parameters have no annotation, so they take the declared result.
+    compiles(&format!(
+        "{pick}val t = pick({{d: 1}}, fn(best):Target {{ best }})\nprintln(t.d)\n"
+    ));
+    compiles(concat!(
+        "val fold = fn<T, A>(xs:list<T>, start:A, f:fn(A, T):A):A { f(start, xs[0]) }\n",
+        "type Target = {d:num, line:num}\n",
+        "val find = fn(limit:num):Target {\n",
+        "    fold([1], {d: limit, line: -1}, fn(best, i):Target { {d: i, line: best.line} })\n",
+        "}\n",
+        "println(find(3))\n",
+    ));
+    // A literal that does not meet the declared type is still refused.
+    refuses(
+        &format!("{pick}pick({{d: \"one\"}}, fn(best):Target {{ best }})\n"),
+        "field `d` is str, but must be num",
+    );
+}
