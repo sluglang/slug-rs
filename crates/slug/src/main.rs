@@ -1651,8 +1651,10 @@ fn pack(directory: &str, output: Option<&str>, json: bool) -> ExitCode {
         );
         return ExitCode::from(1);
     }
-    let path = Path::new(output.unwrap_or(".")).join(&packed.file_name);
-    if let Err(error) = fs::write(&path, &packed.bytes) {
+    // Made only now, so that a pack that fails leaves nothing behind.
+    let output = Path::new(output.unwrap_or("."));
+    let path = output.join(&packed.file_name);
+    if let Err(error) = fs::create_dir_all(output).and_then(|()| fs::write(&path, &packed.bytes)) {
         eprint_startup_error(
             "io",
             "pack",
