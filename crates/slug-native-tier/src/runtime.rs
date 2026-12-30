@@ -679,8 +679,9 @@ pub(crate) extern "C" fn native_call(
         } else {
             return declined(arguments_slice);
         };
-        // Only a call that gives every parameter starts past the checks.
-        let past_checks = past_checks != 0 && count == compiled.arity;
+        // A proven call starts past the checks: the defaults it left to
+        // this are of their parameters' types.
+        let past_checks = past_checks != 0;
         let outcome = compiled.enter(context.vm, &raw const closure, root, arguments, past_checks);
         match outcome {
             Ok(value) => {

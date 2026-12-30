@@ -212,3 +212,20 @@ fn a_call_through_a_function_value_trusts_its_result_and_checks_its_arguments() 
         ]
     );
 }
+
+#[test]
+fn a_call_that_leaves_out_defaults_checks_what_it_gives_where_it_is() {
+    // The call enters past `f`'s entry checks, as one that passes every
+    // argument does, so what it gives unproven is checked at the call. The
+    // defaults were proven where `f` is written.
+    let checks = recorded_checks(
+        "val dynamic = fn(x) { x }\n\
+         val f = fn(a:num, b:list<num> = [], c:map<str, num> = {}):num { a }\n\
+         val g = fn() { f(dynamic(1)) }\n",
+    );
+    let calls = checks
+        .iter()
+        .filter(|(line, ..)| *line == 3)
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 1, "{checks:?}");
+}

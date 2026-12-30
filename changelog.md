@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A call that leaves out a parameter's default no longer checks the arguments
+  it does give as it runs. A list or record passed this way was walked on every
+  call, so the call took time proportional to its size. Calls that name an
+  argument, and those that leave out a default other than a number, string,
+  boolean, `nil`, `[]` or `{}`, still check.
+
 - `slug pack` creates its output directory. It failed with "No such file or
   directory".
 
