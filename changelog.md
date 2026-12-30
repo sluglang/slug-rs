@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.13.1 (2026-12-30)
+
 - `std.contains` takes about a third of the time on a long list, and `std.any`
   and `std.all` about half.
 - `std.sort` takes a little over half the time, and about a sixth for a list
