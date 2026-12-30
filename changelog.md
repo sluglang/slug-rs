@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A comment line no longer ends an expression that the next line continues with
+  an operator, as `+`, `&&` or `/>`. It was `expected expression` at the
+  operator.
+
 ## 0.13.0 (2026-12-29)
 
 - **Breaking:** `slug -V` is removed. `slug -v` and `slug --version` print the

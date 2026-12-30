@@ -405,11 +405,41 @@ impl Lexer {
             ))
             || self.next_starts_infix()
     }
-    fn next_starts_infix(&self) -> bool {
-        let mut index = self.index;
-        while matches!(self.input.get(index), Some(' ' | '\t' | '\r')) {
-            index += 1;
+    /// Where the code of the line at `self.index` begins, past any lines that
+    /// hold only comments. A blank line is not passed: it ends the statement.
+    /// Nor is a documentation comment, which belongs to what follows it.
+    fn next_code(&self) -> usize {
+        let blanks = |mut index: usize| {
+            while matches!(self.input.get(index), Some(' ' | '\t' | '\r')) {
+                index += 1;
+            }
+            index
+        };
+        let mut index = blanks(self.index);
+        loop {
+            let ahead = |offset: usize| self.input.get(index + offset).copied();
+            let end = match (ahead(0), ahead(1), ahead(2)) {
+                (Some('#'), ..) | (Some('/'), Some('/'), _) => {
+                    let rest = &self.input[index..];
+                    index + rest.iter().take_while(|&&value| value != '\n').count()
+                }
+                (Some('/'), Some('*'), third) if third != Some('*') => {
+                    let body = &self.input[index + 2..];
+                    let Some(close) = body.windows(2).position(|pair| pair == ['*', '/']) else {
+                        return index;
+                    };
+                    index + 2 + close + 2
+                }
+                _ => return index,
+            };
+            index = blanks(end);
+            if self.input.get(index) == Some(&'\n') {
+                index = blanks(index + 1);
+            }
         }
+    }
+    fn next_starts_infix(&self) -> bool {
+        let index = self.next_code();
         if self.pinned_match_case_starts_at(index) {
             return false;
         }
@@ -432,10 +462,11 @@ impl Lexer {
             Some('!') => return self.input.get(index + 1) == Some(&'='),
             _ => {}
         }
+        // A documentation comment is the one comment `next_code` stops at.
         coalesce
             || !matches!(
                 (self.input.get(index), self.input.get(index + 1)),
-                (Some('/'), Some('/' | '*'))
+                (Some('/'), Some('*'))
             ) && matches!(
                 self.input.get(index),
                 Some(
@@ -1082,4 +1113,43 @@ fn in_type_position(tokens: &[Token]) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Lexer, TokenKind};
+
+    fn separators(source: &str) -> usize {
+        Lexer::new("test.slug", source)
+            .tokens()
+            .expect("lex")
+            .iter()
+            .filter(|token| matches!(token.kind, TokenKind::Sep | TokenKind::BlankSep))
+            .count()
+    }
+
+    #[test]
+    fn comment_lines_do_not_end_a_continued_expression() {
+        for comment in [
+            "// two",
+            "# two",
+            "/* two */",
+            "/* two\n   lines */",
+            "// two\n    // three",
+        ] {
+            for operator in ["+", "/>", "&&", "??", "- "] {
+                let source = format!("a\n    {comment}\n    {operator} b");
+                assert_eq!(separators(&source), 0, "{source}");
+            }
+            // What follows a comment may still be a statement of its own.
+            for line in ["b", "-b", "???"] {
+                let source = format!("a\n    {comment}\n    {line}");
+                assert!(separators(&source) > 0, "{source}");
+            }
+        }
+        // A block comment may share its line with the operator.
+        assert_eq!(separators("a\n    /* two */ + b"), 0);
+        // A blank line still ends the statement.
+        assert!(separators("a\n    // two\n\n    + b") > 0);
+    }
 }
