@@ -459,3 +459,103 @@ fn without_the_native_tier_the_summary_has_no_account_of_it() {
     assert!(!summary.contains("native tier:"), "{summary}");
     assert!(summary.contains("[interpreted]"), "{summary}");
 }
+
+/// A program whose `work` does `body`, which `run` calls 400 times. `body`
+/// has a `big` of `size` to join, work with no check inside it.
+fn joining(size: u32, calls: u32, tail: &str, work: &str) -> String {
+    format!(
+        "val {{range}} = import(\"slug.std\")\n\
+val big = range({size})\n\
+val named = fn(n:num, by:num = 0):num {{ n + by }}\n\
+val tail = {tail}\n\
+val work = {work}\n\
+val run = fn(i:num, total:num):num {{\n\
+    if (i == 0) {{ total }} else {{ recur(i - 1, total + work(i)) }}\n\
+}}\n\
+println(run({calls}, 0))\n"
+    )
+}
+
+/// The share, in percent, of the profile's time under `run` whose innermost
+/// function is `function`: making `big` is left out.
+fn own_percent(profile: &str, function: &str) -> u64 {
+    let name = format!(".{function}:");
+    let own = micros(profile, |line| {
+        // A stretch with no check is marked below the function that ran it.
+        line.replace(";(unattributed)", "")
+            .rsplit(';')
+            .next()
+            .is_some_and(|leaf| leaf.contains(&name))
+    });
+    own * 100 / micros(profile, |line| line.contains(".run:")).max(1)
+}
+
+/// The own time of `function` when `source` is profiled, checked by `holds`.
+fn assert_own_percent(
+    kind: &str,
+    source: &str,
+    native: &str,
+    function: &str,
+    holds: impl Fn(u64) -> bool,
+) {
+    let (output, profile) = run_profiled(kind, source, native);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let percent = own_percent(&profile, function);
+    assert!(holds(percent), "{function} has {percent}%: {profile}");
+}
+
+const HEAVY: &str = "fn(n:num):num {\n\
+    val a = big + big\n\
+    val b = a + a\n\
+    len(b) + n\n\
+}";
+
+#[test]
+fn a_function_that_only_returns_has_its_own_time() {
+    let source = joining(20000, 400, "fn(n:num):num { n }", HEAVY);
+    assert_own_percent("returns", &source, "off", "work", |percent| percent > 60);
+}
+
+/// Heavy work, then a call of `tail`, which does next to nothing.
+const HEAVY_THEN_CALL: &str = "fn(n:num):num {\n\
+    val a = big + big\n\
+    val b = a + a\n\
+    tail(len(b) + n)\n\
+}";
+
+#[test]
+fn a_function_about_to_run_is_not_given_its_callers_time() {
+    let source = joining(20000, 400, "fn(n:num):num { n }", HEAVY_THEN_CALL);
+    assert_own_percent("entering", &source, "off", "tail", |percent| percent < 30);
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn compiled_code_is_not_given_its_interpreted_callers_time() {
+    // The named argument keeps `work` interpreted, and its call comes before
+    // the work, so the call of `tail` is the first thing after it.
+    let work = "fn(n:num):num {\n\
+    val k = named(n, by = 1)\n\
+    val a = big + big\n\
+    val b = a + a\n\
+    tail(len(b) + k)\n\
+}";
+    let source = joining(1000, 8000, "fn(n:num):num { n }", work);
+    assert_own_percent("into-native", &source, "all", "tail", |percent| {
+        percent < 30
+    });
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn compiled_code_that_returns_keeps_its_own_time() {
+    let caller = "fn(n:num):num {\n    tail(named(n, by = 1))\n}";
+    let source = joining(1000, 8000, HEAVY, caller);
+    assert_own_percent("out-of-native", &source, "all", "tail", |percent| {
+        percent > 60
+    });
+}

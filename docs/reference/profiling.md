@@ -15,7 +15,9 @@ functions it compiled, how many entries to compiled code there were, how many
 of those left it early, of which some were made only to take a sample, and
 how many calls compiled code could not make for want of compiled code in the
 callee. Below that it lists the functions with the most own time that the
-tier left interpreted, each with the reason. A row of the own-time table ends
+tier left interpreted, each with the reason, such as `a call to an overloaded
+function, at line 12 column 5, is not compiled yet`, the line being one of the
+function's own module. A row of the own-time table ends
 `[native tier]` or `[interpreted]` for the tier that ran the function, or the
 share that was compiled when it ran in both. A sample taken in compiled code
 makes it leave, so a profile of a native-heavy program can differ from a run
@@ -29,7 +31,8 @@ and labels each with its `state`: `interpreted`, `native tier`, `host`,
 
 A lower-level output is folded stacks, which `SLUG_PROFILE` asks for. A timer
 asks the VM for a sample every millisecond (`SLUG_PROFILE_PERIOD_US` sets it),
-and the next call, `recur`, or loop back-edge takes it. At the end the run
+and the next call, `recur`, or loop back-edge takes it. A function about to
+start has run none of the time, so a sample taken there is its caller's. At the end the run
 writes one folded stack and its microseconds per line, the input of
 flame-graph tools such as `inferno-flamegraph`:
 

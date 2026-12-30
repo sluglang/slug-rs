@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `slug profile` says what kept a function interpreted as the source has it,
+  as `a call to an overloaded function, at line 1099 column 13`, in place of an
+  instruction number and name.
+- `slug profile` gave time to the wrong functions. A sample due in an
+  interpreted function, or as compiled code returned, was counted against
+  whatever was looked at next, often a function about to be called: `std.map`
+  appeared interpreted though compiled, the interpreted function's own share
+  read far too low, and one that returned without calling another could show
+  no time at all.
 ## 0.13.1 (2026-12-30)
 
 - `std.contains` takes about a third of the time on a long list, and `std.any`
