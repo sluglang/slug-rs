@@ -423,7 +423,8 @@ slug pack path/to/app.clutch [output-directory]
 ```
 
 writes the clutch directory as an archive, `<name>-<version>.clutch`, in the
-output directory or the working directory, and prints its path. The archive
+output directory or the working directory, and prints its path. An output
+directory that does not exist is created. The archive
 holds `clutch.toml`, each `[modules]` source and `[tests]` file, the root
 `slug.toml` if there is one, every file in `assets/`, and the
 [documentation](#documentation) in `docs/`; nothing else.

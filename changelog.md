@@ -6,6 +6,8 @@
   callback declares, as in `reduce(xs, {d: 0}, fn(best, x):Target {...})`. It
   was refused, `expected {| d: num |}, got {d: num}`, unless the callback's
   parameters were annotated or the start was declared as a `Target` first.
+- `slug pack` creates its output directory. It failed with "No such file or
+  directory".
 
 ## 0.13.0 (2026-12-29)
 
