@@ -14,8 +14,8 @@ use super::call_facts::{
 use super::declarations::expression_binding;
 use super::expectation::{as_expected_tuple, expect_down};
 use super::generics::{
-    ArgumentShape, InstantiatedCandidate, first_generic_parameter, infer, instantiate_candidate,
-    more_specific,
+    ArgumentShape, InstantiatedCandidate, first_generic_parameter, gives_way, infer,
+    instantiate_candidate, more_specific,
 };
 use super::interfaces::{check_interface_import, interface_import_arguments, names_written_out};
 use super::module::imported_modules;
@@ -25,7 +25,7 @@ use crate::source::{
     SourceError, SourceErrorCode,
     ast::{CallArgument, Expr, ExprKind},
     environment::{CallableSignature, CheckPlace, Environment, SemanticBinding},
-    semantic::{Type, holds_everything},
+    semantic::{Type, holds_everything, resolve_static_annotation},
 };
 
 /// The signature of a call through the polymorphic function type `poly`: its
@@ -202,6 +202,7 @@ fn check_invocation(
                     &actuals,
                     expected_result.as_ref(),
                     environment,
+                    type_parameters,
                 );
                 // A parameter's type known before inference reaches what
                 // makes the argument.
@@ -664,6 +665,7 @@ pub(super) fn expect_function_argument(
     earlier: &[Type],
     expected_result: Option<&Type>,
     environment: &Environment,
+    type_parameters: &[String],
 ) {
     let (value, parameter) = match argument {
         CallArgument::Positional(value) => (value, signature.parameters.get(position)),
@@ -676,7 +678,13 @@ pub(super) fn expect_function_argument(
         ),
         CallArgument::Spread(_) => return,
     };
-    let (ExprKind::Function { .. }, Some(parameter)) = (&value.kind, parameter) else {
+    let (
+        ExprKind::Function {
+            return_annotation, ..
+        },
+        Some(parameter),
+    ) = (&value.kind, parameter)
+    else {
         return;
     };
     if parameter.variadic {
@@ -696,6 +704,25 @@ pub(super) fn expect_function_argument(
             &mut substitutions,
             &value.span,
         );
+    }
+    // The result the literal declares, as `fn(best, x):Target`, is read before
+    // its parameters are typed, so that a record written out in an earlier
+    // argument gives way to it, as it does when the call is checked.
+    if let Some(annotation) = return_annotation
+        && let Type::Function(Some(types)) = &parameter.value_type
+        && let Some(result) = types.first()
+        && let Ok(declared) =
+            resolve_static_annotation(annotation, type_parameters, &value.span, environment)
+    {
+        let mut from_result = substitutions.clone();
+        let _ = infer(result, &declared, &mut from_result, &value.span);
+        for (index, known) in &mut substitutions {
+            if let Some(wider) = from_result.get(index)
+                && gives_way(known, wider)
+            {
+                *known = wider.clone();
+            }
+        }
     }
     let expected = crate::source::semantic::substitute(&parameter.value_type, &substitutions);
     if matches!(expected, Type::Poly { .. }) {
@@ -775,6 +802,7 @@ pub(super) fn accumulator_seed(
                 &actuals,
                 Some(seed),
                 &trial,
+                type_parameters,
             );
             let actual = check_argument(argument, &mut trial, type_parameters).ok()?;
             if let Some(Type::Function(Some(types))) = signature
