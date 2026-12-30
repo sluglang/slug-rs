@@ -356,7 +356,10 @@ fn stage_takes_only_clutch_directories_and_projects() {
 #[cfg(feature = "threads")]
 #[test]
 fn a_profile_counts_a_call_declared_to_only_wait_as_idle() {
-    let source = "#include \"demo.h\"\n\
+    // Linux declares `nanosleep` only when POSIX is asked for, before any
+    // header.
+    let source = "#define _POSIX_C_SOURCE 200809L\n\
+                  #include \"demo.h\"\n\
                   #ifdef _WIN32\n\
                   #include <windows.h>\n\
                   static void nap(void) { Sleep(200); }\n\
