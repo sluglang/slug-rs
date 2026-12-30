@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `std.contains` takes about a third of the time on a long list, and `std.any`
+  and `std.all` about half.
 - `std.sort` takes a little over half the time, and about a sixth for a list
   already in order, which it now checks with one comparison per element. It
   stays stable; a comparator that counts or logs its calls sees different ones.

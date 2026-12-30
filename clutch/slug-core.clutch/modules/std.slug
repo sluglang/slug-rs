@@ -139,8 +139,9 @@ export val find = fn<T>(xs:list<T>, f:fn(T):bool):T|nil match {
 	[[[1, 2]], [1, 2]], true
 )
 export val contains = fn(xs:list<any|nil>, v:any|nil):bool {
+	val n = len(xs)
 	val go = fn(i:num):bool {
-		if (i == len(xs)) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
+		if (i == n) { false } else if (xs[i] == v) { true } else { recur(i + 1) }
 	}
 	go(0)
 }
@@ -192,8 +193,9 @@ export val sort = fn<T>(xs:list<T>, less:fn(T, T):bool):list<T> {
  * Unlike `find(xs, f) != nil`, a passing `nil` element counts.
  */
 export val any = fn<T>(xs:list<T>, f:fn(T):bool):bool {
+	val n = len(xs)
 	val go = fn(i:num):bool {
-		if (i == len(xs)) { false } else if (f(xs[i])) { true } else { recur(i + 1) }
+		if (i == n) { false } else if (f(xs[i])) { true } else { recur(i + 1) }
 	}
 	go(0)
 }
@@ -204,8 +206,9 @@ export val any = fn<T>(xs:list<T>, f:fn(T):bool):bool {
  * list gives true.
  */
 export val all = fn<T>(xs:list<T>, f:fn(T):bool):bool {
+	val n = len(xs)
 	val go = fn(i:num):bool {
-		if (i == len(xs)) { true } else if (f(xs[i])) { recur(i + 1) } else { false }
+		if (i == n) { true } else if (f(xs[i])) { recur(i + 1) } else { false }
 	}
 	go(0)
 }
