@@ -378,7 +378,7 @@ pub(super) fn more_specific(left: &InstantiatedCandidate, right: &InstantiatedCa
 /// declared record type the literal meets, as a state that `load` writes out
 /// does to the `State` that `update` returns. Two literals are never joined,
 /// and a closed record type is kept.
-fn gives_way(literal: &Type, actual: &Type) -> bool {
+pub(super) fn gives_way(literal: &Type, actual: &Type) -> bool {
     matches!(literal, Type::Record { map: true, .. })
         && matches!(
             actual,

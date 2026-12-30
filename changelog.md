@@ -10,7 +10,10 @@
 - With the native tier, a function whose body only returns a parameter or a
   local, as `fn(big:Big, x:num):num { x }`, checked its arguments on every
   call, those the caller had already proven among them.
-
+- A record written out as a generic argument gives way to the result a
+  callback declares, as in `reduce(xs, {d: 0}, fn(best, x):Target {...})`. It
+  was refused, `expected {| d: num |}, got {d: num}`, unless the callback's
+  parameters were annotated or the start was declared as a `Target` first.
 - A comment line no longer ends an expression that the next line continues with
   an operator, as `+`, `&&` or `/>`. It was `expected expression` at the
   operator.
