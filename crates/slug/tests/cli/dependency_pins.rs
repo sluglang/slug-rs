@@ -48,6 +48,37 @@ fn fails(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+/// A block of a project's documentation runs in a child, in a directory of its
+/// own, and must still find what the project pins and what is forked.
+#[test]
+fn a_documentation_snippet_imports_a_dependency_or_its_fork() {
+    let root = scratch("pin-snippet");
+    let (archive, hash) = dependency(&root);
+    let app = root.join("app");
+    project(&app, &pin("base", &archive.display().to_string(), &hash));
+    write(&app.join("README.md"), &format!("```slug\n{MAIN}```\n"));
+    let store = root.join("store");
+    let output = run(&app, &store, &["test", "--verbose"]);
+    let output = succeeds(&output);
+    assert!(output.contains("  base\n"), "{output}");
+
+    write(
+        &root.join("forks/base.clutch/base.slug"),
+        "export val word = \"local\"\n",
+    );
+    write(
+        &root.join("forks/base.clutch/clutch.toml"),
+        "name = \"base\"\nversion = \"1.0.0\"\n[modules]\n\"lib.base\" = { source = \"base.slug\" }\n",
+    );
+    let output = succeeds(&run(
+        &app,
+        &store,
+        &["--fork", "base=../forks/base.clutch", "test", "--verbose"],
+    ));
+    assert!(output.contains("  local\n"), "{output}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
 #[test]
 fn an_added_archive_may_be_at_a_path_with_spaces() {
     let root = scratch("pin-spaces");

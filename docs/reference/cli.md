@@ -123,10 +123,11 @@ place of the second source, with the working directory's applied over it.
 
 ## Testing
 
-`slug test` runs the functions tagged `@test` or `@testWith`:
+`slug test` runs the functions tagged `@test` or `@testWith`, and checks the
+[`slug` blocks in the documentation](#documentation-snippets):
 
 ```text
-slug test [--filter text] [--verbose] [project | module.slug]
+slug test [--filter text] [--verbose] [project | module.slug | page.md]
 slug test [--filter text] [--verbose] name.clutch...
 ```
 
@@ -138,7 +139,8 @@ installed one; its modules and listed test files are run.
 
 Running it lets the program [inspect unexported declarations](../language/testing.md),
 so a test need not be exported. It exits 0 when every test passes, 1 when a
-test fails, a module cannot be loaded, or no test ran, and 2 when it cannot
+test or a snippet fails, a module cannot be loaded, or there is nothing to
+test, and 2 when it cannot
 run: bad arguments, no project, a clutch that is not installed, or a module
 name that `src/` and `tests/` both use when the `src/` one has tests.
 
@@ -150,10 +152,57 @@ slug --fork markdown=../markdown.clutch test
 ```
 
 `slug --watch test` runs the tests again after each change to what is tested: a
-project's sources, `tests/` among them, or the clutch directories named, and any
-fork's. It takes the same arguments, and waits where there are no tests yet.
+project's sources, `tests/` among them, or the clutch directories named, any
+fork's, and the Markdown pages with the files they quote when the watching
+starts. It takes the same arguments, and waits where there are no tests yet.
 
 A file or directory named `test` is run with `slug run test`.
+
+### Documentation snippets
+
+Every `slug` block in a project's `README.md`, `docs/` and `website/content/`,
+or a clutch's `README.md` and `docs/`, is checked after the tests. `slug-lang/`
+and hidden directories are left out. A word after `slug` on the fence changes
+what is done:
+
+| Fence | `slug test` does |
+|---|---|
+| `slug` or `slug run` | runs the block as a program |
+| `slug check` | compiles and type-checks it, without running it |
+| `slug ignore` | nothing |
+| `slug compile_fail` | passes if compiling is refused |
+| `slug throws` | passes if it compiles and then fails |
+| `slug from=path` | looks for the block's lines in that file |
+
+`compile_fail` and `throws` may name text that the error must hold, as in
+`slug compile_fail="not found"`. Without it any error passes.
+
+Each block is a whole program; blocks share nothing. It imports as a file in
+its page's folder would: the project's modules and its dependencies, `slug-core`
+among them only when the project declares it. It runs with no arguments or
+input, in an empty temporary directory, for at most 30 seconds. It runs with
+your authority, so mark `check` a block that reaches the network, starts
+another program, or opens a window.
+
+`from=` takes a path from the project's root. Lines are compared without their
+indentation and must be found whole, one after another. A line holding only
+`// ...` marks a gap, and a first line naming the file, `// path`, is left for
+the reader:
+
+````markdown
+```slug from=src/boss.slug
+// src/boss.slug
+val hit = fn(boss, damage) {
+// ...
+}
+```
+````
+
+With `from=` alone nothing is run. Add a mode to do both, as in
+`slug from=examples/bad.slug throws`; a block with a gap takes no mode.
+
+`slug test page.md` checks one page, `--filter` picks by `page.md:line`, and a
+module given as the target checks no pages.
 
 ## Dependencies
 

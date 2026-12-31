@@ -25,7 +25,7 @@ columns, as `SELECT`, `PRAGMA journal_mode = WAL`, or a `RETURNING` clause
 has: use `query` for those.
 Convert them to the row type you expect with `as`, which checks each row:
 
-```slug
+```slug ignore
 val rows = sqlite.query(db, "SELECT id, name FROM t") as list<{id: num, name: str}>
 val counts = sqlite.query(db, "SELECT count(*) AS n FROM t") as list<{n: num}>
 ```
@@ -33,7 +33,7 @@ val counts = sqlite.query(db, "SELECT count(*) AS n FROM t") as list<{n: num}>
 Name a row type that is used more than once. A callback over the rows then
 needs no annotation, since its parameter's type comes from the list:
 
-```slug
+```slug ignore
 val {map} = import("slug.std")
 
 type Guild = {id: str, name: str, created_at: num}
@@ -52,7 +52,7 @@ Write the row type closed, `{| ... |}`, to list every column: its values then
 are `Json` when its fields are (`num`, `str`, `bool`, `nil`, and lists and
 records of them, but not `bytes`), with no cast:
 
-```slug
+```slug ignore
 val json = import("slug.fmt.json")
 
 type Guild = {| id: str, name: str, created_at: num |}
@@ -77,7 +77,7 @@ fails until `data/` exists. Columns keep their SQL names in a row, so a row
 type spells them as the query does, as `created_at`; give a computed column a
 name with `AS`. To take the first row, or `nil` when there is none:
 
-```slug
+```slug ignore
 val first = match guilds {
     [guild, ..._] => guild
     _ => nil
@@ -89,7 +89,7 @@ val first = match guilds {
 There is no migration tool. SQLite's `user_version` can count the statements
 already applied, each in a transaction with the count:
 
-```slug
+```slug ignore
 val {transaction} = import("slug.db.sqlite.transaction")
 
 // In order. Add to the end; never change one that has shipped.

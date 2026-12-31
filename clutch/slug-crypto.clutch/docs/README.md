@@ -20,7 +20,7 @@ same 32-byte digest only when they are the same bytes. A hash can be fed
 in pieces, so a large upload is hashed as it is written, with no second
 pass over it.
 
-```slug
+```slug ignore
 val hash = import("slug.crypto.hash")
 
 hash.hex(hash.sha256Of("abc"))   // "ba7816bf…"
@@ -52,7 +52,7 @@ issuing a token a server can verify later. The tag is 32 bytes. A key may be any
 length (one over 64 bytes is hashed first, as in the RFC), and text is its UTF-8
 bytes.
 
-```slug
+```slug ignore
 val hmac = import("slug.crypto.hmac")
 
 val tag = hmac.sha256(secret, cookie)
@@ -90,7 +90,7 @@ Argon2id (RFC 9106), which costs memory as well as time to guess. `hash`
 returns the standard PHC string, which carries the salt and the parameters, so
 a stored value needs no other state.
 
-```slug
+```slug ignore
 val argon2 = import("slug.crypto.argon2")
 
 val stored = argon2.hash("hunter2")    // "$argon2id$v=19$m=65536,t=3,p=1$…$…"
@@ -146,7 +146,7 @@ is bitcoin-core's libsecp256k1, through the `secp256k1` crate, built into this
 clutch; it needs no files,
 network, or other capability.
 
-```slug
+```slug ignore
 val {verify} = import("slug.crypto.schnorr")
 
 if (verify(publicKey, message, signature)) { accept(message) }

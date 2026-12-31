@@ -78,9 +78,10 @@ export val filter = fn<T>(vs:list<T>, f:fn(T):bool, acc:list<T> = []):list<T> ma
  * folds `vs` left with `f`, starting from initial value `v`: `f` is given
  * the value so far and an element, and returns the next value.
  */
-export val reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A match {
-	[[], ...] => v
-	[[h, ...t], ...] => recur(t, f(v, h), f)
+export val reduce = fn<T, A>(vs:list<T>, v:A, f:fn(A, T):A):A {
+	val n = len(vs)
+	val go = fn(i:num, acc:A):A { if (i == n) { acc } else { recur(i + 1, f(acc, vs[i])) } }
+	go(0, v)
 }
 
 /**

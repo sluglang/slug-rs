@@ -81,6 +81,8 @@ mod profile;
 mod records_and_structs;
 #[path = "cli/report.rs"]
 mod report;
+#[path = "cli/snippets.rs"]
+mod snippets;
 #[path = "cli/stage.rs"]
 mod stage;
 #[path = "cli/stdin.rs"]

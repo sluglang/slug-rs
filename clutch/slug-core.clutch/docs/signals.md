@@ -4,7 +4,7 @@ The `slug.os.signal` module, from the core Clutch, turns the operating
 system's requests to stop into messages on a channel, so a program can stop
 the way it chooses.
 
-```slug
+```slug ignore
 val signal = import("slug.os.signal")
 val tcp = import("slug.net.tcp")
 
