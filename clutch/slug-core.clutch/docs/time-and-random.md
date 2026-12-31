@@ -17,7 +17,7 @@ reads a clock that never goes back, for measuring how long something took
 or whether a deadline has passed; the wall clock can jump when it is set,
 so a duration measured on it can come out wrong, even negative.
 
-```slug
+```slug ignore
 val time = import("slug.time")
 
 val start = time.monotonicMs()

@@ -158,7 +158,12 @@ fn passes_the_core_clutch_beside_one_without_tests() {
         stdout.starts_with("demo: no tests\nslug-core: Tests run: "),
         "{stdout}"
     );
-    assert!(stdout.ends_with(", Failures: 0, Errors: 0\n"), "{stdout}");
+    assert!(stdout.contains(", Failures: 0, Errors: 0\n"), "{stdout}");
+    // The core clutch's documentation is checked after its tests.
+    assert!(
+        stdout.contains("\nSnippets: ") && stdout.contains(", Failures: 0, Ignored: "),
+        "{stdout}"
+    );
 
     // With nothing to run at all, the command fails.
     let output = home.run(&["demo.clutch"]);

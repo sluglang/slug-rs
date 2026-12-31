@@ -5,7 +5,7 @@ For HTTP, the `slug.net.http` module serves HTTP/1.1 over it, with a router;
 see [slug-net-http](https://sluglang.org/clutches/slug-net-http/).
 A server accepts connections and serves each in its own task:
 
-```slug
+```slug check
 val tcp = import("slug.net.tcp")
 
 val listener = tcp.listen("127.0.0.1", 8080)
@@ -37,7 +37,7 @@ loop()
 
 A client connects, writes, and reads:
 
-```slug
+```slug check
 val tcp = import("slug.net.tcp")
 val {fromBytes} = import("slug.string")
 

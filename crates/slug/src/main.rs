@@ -432,6 +432,12 @@ fn main() -> ExitCode {
     }) else {
         return ExitCode::from(1);
     };
+    if remaining
+        .next_if(|word| word == slug::snippets::OPTION)
+        .is_some()
+    {
+        return snippet_command(&remaining.collect::<Vec<_>>(), json);
+    }
     let words = remaining.clone().collect::<Vec<_>>();
     if let Some(code) = answer_without_running(&executable, &words, run, json) {
         return code;
@@ -642,9 +648,13 @@ fn watched(
                 slug::testing::Tested::Project(root) => {
                     // Only sources, as a test may write a file beside itself.
                     sources.push(Source::Script(root.join("tests")));
+                    watch_pages(&mut sources, &root, false);
                     sources.push(Source::Project(root));
                 }
-                slug::testing::Tested::Clutch(path) => sources.push(Source::Clutch(path)),
+                slug::testing::Tested::Clutch(path) => {
+                    watch_pages(&mut sources, &path, true);
+                    sources.push(Source::Clutch(path));
+                }
             }
         }
     } else if let Some((clutch, _)) = clutch_target(target) {
@@ -680,6 +690,22 @@ fn watched(
         sources.extend(built.into_iter().map(Source::Ignored));
     }
     Ok(sources)
+}
+
+/// Adds what a test run checks a project's or a clutch's Markdown pages
+/// against: the pages, and the files they quote when the watching starts.
+fn watch_pages(sources: &mut Vec<watch::Source>, root: &Path, clutch: bool) {
+    if let Ok(pages) = slug::snippets::pages(root, clutch) {
+        sources.extend(
+            slug::snippets::sources(&pages)
+                .into_iter()
+                .map(watch::Source::File),
+        );
+    }
+    sources.push(watch::Source::Pages {
+        root: root.to_path_buf(),
+        clutch,
+    });
 }
 
 /// `slug run target [arguments...]`: what `slug target` runs, or a clutch
@@ -801,6 +827,15 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
     if CHECK_ONLY.load(Ordering::Relaxed) {
         return ExitCode::SUCCESS;
     }
+    let documented = match slug::testing::documented(arguments) {
+        Ok(documented) => documented,
+        Err(message) => return cannot(message),
+    };
+    // A project may have nothing to test but its pages.
+    let pages_only = documented
+        .snippets
+        .iter()
+        .any(|snippet| snippet.block.action != slug::snippets::Action::Ignore);
     let (layout, path, source, installed) = match plan {
         slug::testing::Plan::Run {
             layout,
@@ -809,8 +844,15 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
             installed,
         } => (layout, path, source, installed),
         slug::testing::Plan::Empty(message) => {
-            println!("{message}");
-            return ExitCode::from(1);
+            if !pages_only {
+                println!("{message}");
+                return ExitCode::from(1);
+            }
+            return match check_snippets(&documented, library.as_deref(), json) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::from(1),
+                Err(message) => cannot(message),
+            };
         }
     };
     if check_project(&layout, json).is_err() {
@@ -853,7 +895,7 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
             Err(error) => return cannot(format!("clutch `{clutch}` is not installed: {error}")),
         }
     }
-    execute(
+    let tests = execute(
         vm,
         &loader,
         &path.to_string_lossy(),
@@ -861,7 +903,81 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
         entry_module,
         json,
         true,
-    )
+    );
+    if documented.snippets.is_empty() {
+        return tests;
+    }
+    match check_snippets(&documented, library.as_deref(), json) {
+        Ok(true) => tests,
+        Ok(false) => ExitCode::from(1),
+        Err(message) => cannot(message),
+    }
+}
+
+/// Does the Markdown blocks of a test run, each in a child of its own.
+fn check_snippets(
+    documented: &slug::testing::Documented,
+    library: Option<&Path>,
+    json: bool,
+) -> Result<bool, String> {
+    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut options = slug::deps::forks()
+        .iter()
+        .map(|fork| format!("--fork={}={}", fork.name, fork.path.display()))
+        .collect::<Vec<_>>();
+    if json {
+        options.push("--diagnostic-format=json".into());
+    }
+    let runner = slug::snippets::Runner {
+        program: env::current_exe().map_err(|error| format!("cannot find slug: {error}"))?,
+        options,
+        home: env::var_os("SLUG_HOME")
+            .filter(|home| !home.is_empty())
+            .map(|home| absolute(Path::new(&home))),
+        library: library.map(absolute),
+        check: CHECK_OPTION,
+        limit: slug::snippets::LIMIT,
+    };
+    // What the tests printed goes before what this does.
+    io::stdout().flush().ok();
+    slug::snippets::check(&documented.snippets, &runner, documented.verbose)
+}
+
+/// The child of `slug test` that runs or compiles one Markdown block. The
+/// block imports as a file beside its page would.
+fn snippet_command(arguments: &[String], json: bool) -> ExitCode {
+    let cannot = |message: String| {
+        eprint_startup_error("host", "snippet", message, json);
+        ExitCode::from(slug::snippets::CANNOT_EXIT)
+    };
+    let [kind, directory, page, source, seconds] = arguments else {
+        return cannot(format!("{} is for `slug test`", slug::snippets::OPTION));
+    };
+    let Ok(seconds) = seconds.parse() else {
+        return cannot(format!("not a number of seconds: {seconds}"));
+    };
+    // A block that never ends must not outlive a `slug test` that was killed.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        std::process::exit(124);
+    });
+    let source = match fs::read_to_string(source) {
+        Ok(source) => source,
+        Err(error) => return cannot(format!("cannot read the block: {error}")),
+    };
+    let layout = match kind.as_str() {
+        "clutch" => ProgramLayout::module_root(directory),
+        _ => ProgramLayout::discover(Path::new(directory)),
+    };
+    if check_project(&layout, json).is_err() {
+        return ExitCode::from(slug::snippets::CANNOT_EXIT);
+    }
+    let slug_home = slug::slug_home();
+    let entry_module = "snippet";
+    match build_default_host_vm(&layout, slug_home.as_deref(), &[], entry_module) {
+        Ok((vm, loader)) => execute(vm, &loader, page, &source, entry_module, json, false),
+        Err(error) => cannot(error.to_string()),
+    }
 }
 
 /// Runs `compile source output`, checking its arguments.

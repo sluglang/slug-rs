@@ -42,7 +42,7 @@ A project imports only what it declares, so one that listens pins
 slug add slug-net-http slug-net-tcp
 ```
 
-```slug
+```slug check
 val tcp = import("slug.net.tcp")
 val http = import("slug.net.http")
 
@@ -58,7 +58,7 @@ http.serve(listener, http.router([
 `docker stop` sends, close it from a task that waits for
 [`slug.os.signal`](https://sluglang.org/clutches/slug-core/):
 
-```slug
+```slug check
 val signal = import("slug.os.signal")
 val tcp = import("slug.net.tcp")
 val http = import("slug.net.http")
@@ -88,7 +88,7 @@ A job that runs beside the server is a task that waits for whichever comes
 first, the interval or the word to stop. Here it goes inside the same
 `nursery`, and the task that waits for the signal also closes `haltSink`:
 
-```slug
+```slug ignore
 val [haltSink, halt] = chan<bool>()
 nursery {
     val every = fn():nil {

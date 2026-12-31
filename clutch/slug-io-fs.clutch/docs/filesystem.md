@@ -3,7 +3,7 @@
 The `slug.io.fs` module reads and writes files, as text lines or bytes, and
 inspects and changes directories:
 
-```slug
+```slug check
 val fs = import("slug.io.fs")
 
 val file:fs.File = fs.openRead("records.csv")

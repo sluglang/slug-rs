@@ -19,7 +19,10 @@ slug test
 ```
 
 It finds the tagged functions in every module under `src/` and `tests/`,
-exported or not, with no list to keep. It continues after failures and prints
+exported or not, with no list to keep. It also runs the `slug` blocks in the
+project's Markdown, so an example in the documentation is a test;
+[documentation snippets](../reference/cli.md#documentation-snippets) says how to
+mark those that are not whole programs. It continues after failures and prints
 separate pass, failure, and unexpected-error counts; each example counts as a
 test. Discovery and tag errors are reported without counting as executed
 tests, and a project with no tests fails. [`slug test`](../reference/cli.md#testing)

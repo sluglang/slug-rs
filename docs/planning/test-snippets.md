@@ -1,6 +1,6 @@
 # Testing documentation snippets with `slug test`
 
-Status: proposed 2026-12-31. Nothing is implemented.
+Status: agreed and implemented 2026-12-31.
 
 ## Problem
 
@@ -84,8 +84,8 @@ indentation removed from its block.
 Each block is a whole program. Blocks share nothing, so a page that builds up
 over several blocks marks the ones that do not stand alone `ignore`.
 
-- It imports as a module under `tests/` would: the project's modules, its
-  dependencies and `slug.*`. It sees only what they export, as a reader would.
+- It imports as a file in its page's folder would: the project's modules and
+  its dependencies. It sees only what they export, as a reader would.
 - It runs in its own process, in an empty temporary directory, with no
   arguments and no input. A block that reads the project's files is one to
   mark `check`.
@@ -145,17 +145,12 @@ naming the file and line, and the block runs.
 
 ## Stages
 
-1. Find the blocks; run them, with `check`, `ignore` and `from=`.
-2. `compile_fail` and `throws`. With stage 1, enough to replace Shardfield's
-   test, the `agent_docs` test and the fence part of the website script.
-3. `--watch`, clutch targets, and the CLI reference and testing pages.
+All of it ships in one release, so projects mark their pages once. It is enough
+to replace Shardfield's test. The `agent_docs` test and the website script stay:
+what they read is not under a project.
 
-Stages 1 and 2 ship in one release, so projects mark their pages once.
+## Decided
 
-## To decide
-
-1. Should a running block see the project's files? The proposal says no, so a
-   snippet cannot change them.
-2. Does a project need to leave some pages out, such as design notes under
-   `docs/` that show syntax not yet built? Marking each block `ignore` works
-   without a new setting.
+1. A running block does not see the project's files, so it cannot change them.
+2. No setting leaves pages out; a block that should not be checked is marked
+   `ignore`.

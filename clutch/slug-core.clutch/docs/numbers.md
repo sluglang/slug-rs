@@ -33,7 +33,7 @@ errors. See the source for each operation's range checks. Invalid operations thr
 Angles are in radians. A library that takes degrees, as `slug.arcade` does for
 rotation, needs `degrees` around the result:
 
-```slug
+```slug ignore
 val math = import("slug.math")
 
 val heading = math.degrees(math.atan2(targetY - y, targetX - x))
@@ -52,7 +52,7 @@ differ between platforms.
 integer for a whole result up to 2^53. `log` is the natural logarithm, with
 `log2` and `log10` beside it.
 
-```slug
+```slug ignore
 val math = import("slug.math")
 
 val column = math.floor(x / 16)

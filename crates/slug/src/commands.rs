@@ -70,9 +70,9 @@ impl Command {
             }
             Self::Stage => &["[--diagnostic-format=json] stage directory..."],
             Self::Test => &[
-                "test [--filter text] [--verbose] [project | module.slug]",
+                "test [--filter text] [--verbose] [project | module.slug | page.md]",
                 "test [--filter text] [--verbose] name.clutch...",
-                "--watch test [--filter text] [--verbose] [project | module.slug | name.clutch...]",
+                "--watch test [--filter text] [--verbose] [project | module.slug | page.md | name.clutch...]",
             ],
             Self::Init => &["init [directory] | --sync"],
             Self::Add => &[
