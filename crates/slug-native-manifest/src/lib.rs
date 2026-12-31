@@ -14,7 +14,9 @@ use std::{
     fmt,
 };
 
-pub use build::{build_dynamic, c_compiler, inputs, is_stale, libraries, stage, stage_if_stale};
+pub use build::{
+    build_dynamic, c_compiler, inputs, is_stale, libraries, stage, stage_if_stale, warnings,
+};
 pub use compat::check_foreign_declarations;
 pub use shim::{
     DYNAMIC_DEFINE, PRODUCER_HEADER, PRODUCER_HEADER_NAME, SHIM_C_FLAGS, check, generate,
@@ -110,6 +112,9 @@ pub struct NativeManifest {
     /// Platform name to the clutch that holds its library, for those the
     /// clutch links to.
     pub linked: BTreeMap<String, LinkedLibrary>,
+    /// Function settings this Slug does not know, each with the bindings that
+    /// set it: a later Slug's, or a misspelling. See [`Self::warnings`].
+    pub ignored: BTreeMap<String, Vec<String>>,
     /// Ordered by module, then resource name.
     pub resources: Vec<Resource>,
     /// Ordered by module, then function name.
@@ -288,13 +293,7 @@ impl NativeManifest {
                 resources.push(parse_resource(module, name, entry, &location)?);
             }
         }
-        let mut functions = Vec::new();
-        for (module, entries) in modules(native, "functions")? {
-            for (name, entry) in entries {
-                let location = format!("native.functions.\"{module}\".{name}");
-                functions.push(parse_function(module, name, entry, &resources, &location)?);
-            }
-        }
+        let (mut functions, ignored) = parse_functions(native, &resources)?;
         // TOML table order depends on crate features; shims must be deterministic.
         resources
             .sort_by(|left, right| (&left.module, &left.name).cmp(&(&right.module, &right.name)));
@@ -316,9 +315,27 @@ impl NativeManifest {
             link_args,
             libraries,
             linked,
+            ignored,
             resources,
             functions,
         })
+    }
+
+    /// One line for each unknown function setting, however many functions
+    /// set it.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        self.ignored
+            .iter()
+            .map(|(key, bindings)| {
+                let first = bindings.first().map_or("native.functions", String::as_str);
+                let rest = match bindings.len() {
+                    0 | 1 => String::new(),
+                    count => format!(" and {} more", count - 1),
+                };
+                format!("unknown setting `{key}` ignored, on {first}{rest}")
+            })
+            .collect()
     }
 
     /// Every binding a shim table contains: functions, then resource releases.
@@ -418,6 +435,36 @@ fn parse_resource(
     })
 }
 
+type Functions = (Vec<Binding>, BTreeMap<String, Vec<String>>);
+
+/// `[native.functions]`: the bindings, and the settings ignored in them.
+fn parse_functions(native: &Table, resources: &[Resource]) -> Result<Functions, ManifestError> {
+    let mut functions = Vec::new();
+    let mut ignored = BTreeMap::<String, Vec<String>>::new();
+    for (module, entries) in modules(native, "functions")? {
+        for (name, entry) in entries {
+            let location = format!("native.functions.\"{module}\".{name}");
+            functions.push(parse_function(module, name, entry, resources, &location)?);
+            for key in entry.as_table().into_iter().flat_map(Table::keys) {
+                if !FUNCTION_SETTINGS.contains(&key.as_str()) {
+                    ignored
+                        .entry(key.clone())
+                        .or_default()
+                        .push(location.clone());
+                }
+            }
+        }
+    }
+    for bindings in ignored.values_mut() {
+        bindings.sort();
+    }
+    Ok((functions, ignored))
+}
+
+/// The settings of a function binding. Any other is ignored, so that a clutch
+/// can use a later Slug's setting and still run on this one.
+const FUNCTION_SETTINGS: [&str; 5] = ["symbol", "signature", "macro", "thread_safe", "waits"];
+
 fn parse_function(
     module: &str,
     name: &str,
@@ -431,11 +478,6 @@ fn parse_function(
     let entry = entry
         .as_table()
         .ok_or_else(|| ManifestError::new(location, "must be a table"))?;
-    require_keys(
-        entry,
-        &["symbol", "signature", "macro", "thread_safe", "waits"],
-        location,
-    )?;
     let flag = |key: &str| match entry.get(key) {
         None => Ok(false),
         Some(value) => value

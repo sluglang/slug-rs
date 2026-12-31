@@ -179,6 +179,9 @@ fn load_provider(
     };
     let manifest =
         NativeManifest::from_clutch_source(&source).map_err(|error| invalid(error.to_string()))?;
+    for warning in manifest.warnings() {
+        eprintln!("slug: warning: {}: {warning}", manifest_path.display());
+    }
     let module_sources = clutch_module_sources(&source).map_err(&invalid)?;
     let required = match manifest.profile {
         Profile::Core => "core",

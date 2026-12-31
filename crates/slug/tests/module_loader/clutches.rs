@@ -718,6 +718,18 @@ fn clutch_manifest_rejects_invalid_identity_and_programs() {
             "which `programs` does not list",
         ),
         ("description = \"x\"", "", "unknown key `description`"),
+        // A later Slug's clutch says which Slug it needs, not what this one
+        // does not know in it.
+        (
+            "requires-slug = \"999.0\"\ndescription = \"x\"",
+            "",
+            "requires Slug 999.0.0 or later",
+        ),
+        (
+            "requires-slug = \"999.0\"",
+            "[native]\nfrobnicate = 1",
+            "requires Slug 999.0.0 or later",
+        ),
     ];
     for (top, tables, expected) in cases {
         let clutch = write_identity_clutch(&root, top, tables);

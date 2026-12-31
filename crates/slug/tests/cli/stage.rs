@@ -402,3 +402,68 @@ fn a_profile_counts_a_call_declared_to_only_wait_as_idle() {
         fs::remove_dir_all(root).expect("remove scratch directory");
     }
 }
+
+#[test]
+fn an_unknown_function_setting_is_warned_about_once_and_the_function_runs() {
+    let root = scratch("stage-unknown-setting");
+    let clutch = root.join("demo.clutch");
+    write_clutch(
+        &clutch,
+        "sources = [\"native/source/demo.c\"]\n",
+        &[(
+            "native/source/demo.c",
+            "#include \"demo.h\"\nint64_t demo_answer(void) { return 41; }\n",
+        )],
+    );
+    let manifest = clutch.join("clutch.toml");
+    let text = fs::read_to_string(&manifest).expect("read manifest");
+    let text = text.replace("\"() -> i64\" }", "\"() -> i64\", later = true }");
+    fs::write(&manifest, text).expect("write manifest");
+    for arguments in [&["stage", "demo.clutch"][..], &["demo.clutch"]] {
+        let output = slug()
+            .current_dir(&root)
+            .args(arguments)
+            .output()
+            .expect("run slug");
+        assert!(output.status.success(), "{arguments:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.matches("unknown setting `later` ignored").count(),
+            1,
+            "{stderr}"
+        );
+    }
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}
+
+#[test]
+fn a_clutch_that_needs_a_later_slug_is_not_built() {
+    let root = scratch("stage-later-slug");
+    let clutch = root.join("demo.clutch");
+    write_clutch(
+        &clutch,
+        "sources = [\"native/source/demo.c\"]\n",
+        &[(
+            "native/source/demo.c",
+            "#include \"demo.h\"\nint64_t demo_answer(void) { return 41; }\n",
+        )],
+    );
+    let manifest = clutch.join("clutch.toml");
+    let text = fs::read_to_string(&manifest).expect("read manifest");
+    let text = text.replace("\"() -> i64\" }", "\"() -> i64\", later = true }");
+    fs::write(&manifest, format!("requires-slug = \"999.0\"\n{text}")).expect("write manifest");
+    let output = slug()
+        .current_dir(&root)
+        .args(["stage", "demo.clutch"])
+        .output()
+        .expect("run slug");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("requires Slug 999.0.0 or later"),
+        "{stderr}"
+    );
+    let staged = String::from_utf8_lossy(&output.stdout);
+    assert!(!staged.contains("staged"), "{staged}");
+    fs::remove_dir_all(root).expect("remove scratch directory");
+}

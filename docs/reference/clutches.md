@@ -74,7 +74,8 @@ without `.clutch`; without it, the directory name is the clutch's name.
 `version` is `MAJOR.MINOR.PATCH`, decimal numbers without leading zeros and
 without pre-release or build suffixes. `requires-slug` is the lowest Slug
 version the clutch runs on, `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`; on an older
-Slug, indexing or loading the clutch is an error naming both versions. All
+Slug, indexing or loading the clutch is an error naming both versions, ahead
+of anything else in the manifest that the older Slug would reject. All
 three are optional. A standard clutch's version is that of
 the Slug release it last changed in.
 
@@ -202,6 +203,12 @@ waitRaw = { symbol = "demo_wait", signature = "() -> void", waits = true }
 [A profile](profiling.md) then counts the time in it as `(idle)`, not as work.
 Slug 0.13.1 and earlier reject the setting, so a project that uses it needs a
 later release.
+
+From Slug 0.13.2, a function setting Slug does not know is ignored, with a
+warning naming it when the library is staged or loaded, so a clutch can use a
+later setting and still run. A clutch that depends on what the setting does
+should say so with `requires-slug`. An unknown key anywhere else is still an
+error.
 
 A clutch under `clutch/` is still the place for native code that needs its own
 name, version, or dependencies, and for a second library.

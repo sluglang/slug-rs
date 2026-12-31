@@ -658,6 +658,14 @@ fn a_project_toml_is_checked_on_every_run() {
             "requires-slug = \"999.0\"\n",
             "requires Slug 999.0.0 or later",
         ),
+        (
+            "requires-slug = \"999.0\"\ncolour = \"red\"\n",
+            "requires Slug 999.0.0 or later",
+        ),
+        (
+            "requires-slug = \"999.0\"\n[native]\nfrobnicate = 1\n",
+            "requires Slug 999.0.0 or later",
+        ),
         ("[modules]\n", "`modules` is not a project key"),
         ("colour = \"red\"\n", "unknown key `colour` in project"),
         (

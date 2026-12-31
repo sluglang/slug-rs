@@ -215,6 +215,15 @@ fn read_manifest(root: &Path) -> Result<NativeManifest, ManifestError> {
     NativeManifest::from_clutch_source(&source)
 }
 
+/// The warnings of the manifest of the clutch or project at `root`.
+///
+/// # Errors
+///
+/// Returns a checked error when the manifest cannot be read or is invalid.
+pub fn warnings(root: &Path) -> Result<Vec<String>, ManifestError> {
+    Ok(read_manifest(root)?.warnings())
+}
+
 /// Runs `command`, whose output goes where this process's does.
 fn run(command: &mut Command, what: &str) -> Result<(), ManifestError> {
     let status = command.status().map_err(|error| {

@@ -239,9 +239,14 @@ fn rejects_invalid_manifests_with_their_location() {
             "invalid module name `bad module`",
         ),
         (
-            native("[native.functions.m.f]\nsymbol = \"f\"\nsignature = \"() -> void\"\nextra = 1\n"),
-            "native.functions.\"m\".f",
-            "unknown key `extra`",
+            with_resource("[native.resources.m.S]\ntype = \"s_t\"\nrelease = { symbol = \"s_free\", signature = \"(handle<S>) -> void\", waits = true }\n"),
+            "native.resources.\"m\".S.release",
+            "unknown key `waits`",
+        ),
+        (
+            native("[native.functions.m.f]\nsymbol = \"f\"\nsignature = \"() -> void\"\nwaits = \"yes\"\n"),
+            "native.functions.\"m\".f.waits",
+            "must be a boolean",
         ),
         (
             native("[native.functions.m.f]\nsymbol = \"not-c\"\nsignature = \"() -> void\"\n"),
@@ -619,4 +624,18 @@ fn reads_the_rust_crate_and_refuses_a_bad_one() {
         let error = NativeManifest::from_clutch_source(&manifest(rust)).expect_err(rust);
         assert!(error.location.starts_with(location), "{rust}: {error}");
     }
+}
+
+#[test]
+fn an_unknown_function_setting_is_ignored_with_one_warning() {
+    let source = "[native]\nprofile = \"core\"\nheaders = [\"h.h\"]\n\
+                  [native.functions.m]\n\
+                  g = { symbol = \"g\", signature = \"() -> void\", later = 1 }\n\
+                  f = { symbol = \"f\", signature = \"() -> void\", later = 2, waits = true }\n";
+    let manifest = NativeManifest::from_clutch_source(source).expect("manifest");
+    assert!(manifest.functions.iter().any(|binding| binding.waits));
+    assert_eq!(
+        manifest.warnings(),
+        ["unknown setting `later` ignored, on native.functions.\"m\".f and 1 more"]
+    );
 }
