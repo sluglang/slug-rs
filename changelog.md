@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** `??`, `&&` and `||` whose right side never completes, as in
+  `find(x) ?? throw "no"`, were typed `never`. A `never` value passed every
+  check, and inside a function nothing after it was checked at all. The value
+  now has its real type and the code after it is checked, so a program with a
+  type error there no longer compiles.
 - The catalogue pins `slug-arcade` 0.13.0, whose wait for the next frame a
   profile counts as idle. It needs Slug 0.13.2 or later.
 

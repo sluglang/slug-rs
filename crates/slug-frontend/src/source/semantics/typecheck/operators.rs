@@ -33,7 +33,10 @@ pub(super) fn binary_result(
     right: &Type,
     span: &SourceSpan,
 ) -> Result<Type, SourceError> {
-    if matches!(left, Type::Never) || matches!(right, Type::Never) {
+    // `??`, `&&` and `||` do not always run their right side, so one that
+    // never completes, as `x ?? throw "no"`, does not end what they are in.
+    let short_circuits = matches!(operator, Binary::And | Binary::Or | Binary::Coalesce);
+    if matches!(left, Type::Never) || (!short_circuits && matches!(right, Type::Never)) {
         return Ok(Type::Never);
     }
     if matches!(operator, Binary::Coalesce) {
