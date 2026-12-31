@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The catalogue pins `slug-arcade` 0.13.0, whose wait for the next frame a
+  profile counts as idle. It needs Slug 0.13.2 or later.
+
 ## 0.13.2 (2026-12-30)
 
 - A setting of a native function that Slug does not know is warned about and
