@@ -24,7 +24,7 @@ writer, at a time.
 
 ## Reading
 
-```slug
+```slug check
 val zip = import("slug.archive.zip")
 val {map} = import("slug.std")
 
@@ -37,7 +37,7 @@ println(zip.read(archive, "manifest.json"))
 `open` reads the directory and none of the data. `extract` writes every entry
 below a directory:
 
-```slug
+```slug ignore
 zip.extract(archive, "restored", {maxSize: 1073741824})
 ```
 
@@ -64,7 +64,7 @@ files macOS's `ditto` writes.
 entry, up to `maxSize`, 64 MiB unless given. For more, take it a chunk at a
 time, which holds little in memory whatever its size:
 
-```slug
+```slug ignore
 val fs = import("slug.io.fs")
 
 val save = fn(archive:zip.Archive, entry:zip.Entry, path:str) {
@@ -101,7 +101,7 @@ throws when more than one entry has the name.
 
 ## Writing
 
-```slug
+```slug ignore
 val input = fs.openRead("video.mov")
 defer fs.close(input)
 
@@ -126,7 +126,7 @@ bits, `0x1a4` (`rw-r--r--`) unless given, or `0x1ed` for a directory.
 To change an archive, write another and keep what is unchanged with
 `addFrom`, which copies an entry without decompressing it:
 
-```slug
+```slug ignore
 val old = zip.open("app.zip")
 defer zip.close(old)
 val new = zip.create("app.zip")

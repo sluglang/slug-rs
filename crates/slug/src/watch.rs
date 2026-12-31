@@ -35,6 +35,9 @@ pub enum Source {
     Clutch(PathBuf),
     /// The folder of a script: its `.slug` files and settings.
     Script(PathBuf),
+    /// The Markdown pages that `slug test` checks: a project's, or a
+    /// clutch's.
+    Pages { root: PathBuf, clutch: bool },
     /// One file, which need not exist.
     File(PathBuf),
     /// What a clutch directory or project builds its native code from.
@@ -50,6 +53,8 @@ enum Matching {
     Clutch,
     /// Slug sources and settings.
     Script,
+    /// Markdown pages.
+    Pages,
     /// Every file, as of an `assets/` folder.
     All,
 }
@@ -60,6 +65,7 @@ impl Matching {
         let extension = path.extension().and_then(|extension| extension.to_str());
         match self {
             Self::All => true,
+            Self::Pages => extension == Some("md"),
             Self::Script => extension == Some("slug") || name == Some("slug.toml"),
             Self::Clutch => {
                 matches!(extension, Some("slug" | "so" | "dylib" | "dll"))
@@ -129,6 +135,13 @@ impl Scan {
     fn source(&mut self, source: &Source) -> Result<(), String> {
         match source {
             Source::File(path) => self.file(path.clone()),
+            Source::Pages { root, clutch } => {
+                self.file(root.join("README.md"));
+                self.walk(&root.join("docs"), Matching::Pages, 0)?;
+                if !clutch {
+                    self.walk(&root.join("website/content"), Matching::Pages, 0)?;
+                }
+            }
             Source::Inputs(root) => {
                 for path in slug_native_manifest::inputs(root) {
                     self.file(path);

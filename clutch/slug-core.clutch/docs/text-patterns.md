@@ -25,7 +25,7 @@ Compile a pattern once and reuse it.
 val regex = import("slug.text.regex")
 
 val version = regex.compile('(?<major>\d+)\.(?<minor>\d+)')
-val m = "slug 0.11.0" /> regex.find(version)
+val m:regex.Match = regex.find("slug 0.11.0", version) ?? throw "no version"
 m.text               // "0.11"
 m.named["major"]     // "0"
 m.start              // 5, in characters

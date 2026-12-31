@@ -7,7 +7,7 @@ not a new language construct or a polling service.
 
 ## API
 
-```slug
+```slug check
 val fs = import("slug.io.fs")
 
 val main = fn() {

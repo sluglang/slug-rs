@@ -11,7 +11,7 @@ type Output = {status: num, signal: str|nil, stdout: bytes, stderr: bytes}
 enum RunError { NotFound, Failed, TimedOut, TooLarge }
 ```
 
-```slug
+```slug check
 val process = import("slug.os.process")
 val {Result} = import("slug.std")
 val {fromBytes} = import("slug.string")

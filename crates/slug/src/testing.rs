@@ -12,10 +12,9 @@ use std::{
 
 use slug_frontend::{TaggedTest, tagged_tests};
 
-use crate::{PROJECT_MARKER, ProgramLayout};
+use crate::{PROJECT_MARKER, ProgramLayout, snippets};
 
-const USAGE: &str =
-    "usage: slug test [--filter text] [--verbose] [project | module.slug | name.clutch ...]";
+const USAGE: &str = "usage: slug test [--filter text] [--verbose] [project | module.slug | page.md | name.clutch ...]";
 
 /// The file name of the generated entry, which is not written anywhere.
 const ENTRY: &str = "__slug_test__.slug";
@@ -62,6 +61,50 @@ pub fn tested(arguments: &[String]) -> Result<Vec<Tested>, String> {
     }
     let (_, root) = project(arguments.targets.first().map(Path::new))?;
     Ok(vec![Tested::Project(root)])
+}
+
+/// The snippets a run has to do, and how it was asked to report them.
+pub struct Documented {
+    pub snippets: Vec<snippets::Snippet>,
+    pub verbose: bool,
+}
+
+/// The Markdown blocks that `slug test arguments...` checks: a project's or
+/// each clutch's, one page of a project when that is named, and none when a
+/// module is.
+///
+/// # Errors
+///
+/// Returns why the run cannot start: bad arguments, no project, or a page
+/// that cannot be read.
+pub fn documented(arguments: &[String]) -> Result<Documented, String> {
+    let arguments = parse_arguments(arguments)?;
+    let mut pages = Vec::new();
+    if arguments.targets.iter().any(|target| is_clutch(target)) {
+        for target in arguments.targets.iter().filter(|target| is_clutch(target)) {
+            pages.push(snippets::pages(Path::new(target), true)?);
+        }
+    } else {
+        let target = arguments.targets.first().map(Path::new);
+        let (_, root) = project(target)?;
+        match target.filter(|path| path.is_file()) {
+            None => pages.push(snippets::pages(&root, false)?),
+            Some(page) if page.extension().is_some_and(|ext| ext == "md") => {
+                let page = fs::canonicalize(page)
+                    .map_err(|error| format!("cannot read {}: {error}", page.display()))?;
+                pages.push(snippets::Pages {
+                    root,
+                    clutch: false,
+                    files: vec![page],
+                });
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(Documented {
+        snippets: snippets::select(&pages, &arguments.filter)?,
+        verbose: arguments.verbose,
+    })
 }
 
 /// A module of a clutch that is to be tested, and the clutch's directory.
@@ -257,6 +300,9 @@ fn nothing(arguments: &Arguments, root: &Path) -> String {
         .first()
         .filter(|path| Path::new(path).is_file())
     {
+        if Path::new(target).extension().is_some_and(|ext| ext == "md") {
+            return format!("no tests: {target} has no `slug` block to check");
+        }
         return format!(
             "no tests: {target} has no function tagged @test or @testWith under src/ or tests/"
         );
@@ -387,7 +433,9 @@ fn plan_clutches(arguments: &Arguments, library: &Path) -> Result<Plan, String> 
         .iter()
         .flat_map(|suite| &suite.modules)
         .any(Module::selected);
-    if !any {
+    // With only pages to check, the run is still made: it refuses a clutch
+    // that is not the installed one, whose pages would be checked against it.
+    if !any && !has_blocks(arguments)? {
         let message = if arguments.filter.is_empty() {
             "no tests: nothing in these clutches is tagged @test or @testWith".to_owned()
         } else {
@@ -401,6 +449,16 @@ fn plan_clutches(arguments: &Arguments, library: &Path) -> Result<Plan, String> 
         source: entry(&suites, arguments),
         installed,
     })
+}
+
+/// Whether the clutches named have a block of documentation to do.
+fn has_blocks(arguments: &Arguments) -> Result<bool, String> {
+    let pages = arguments
+        .targets
+        .iter()
+        .map(|target| snippets::pages(Path::new(target), true))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(snippets::any(&pages, &arguments.filter))
 }
 
 /// The suite of the clutch directory at `root`: the modules it provides and

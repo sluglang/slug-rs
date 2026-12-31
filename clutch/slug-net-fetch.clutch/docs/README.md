@@ -14,7 +14,7 @@ type Response = {| status: num, headers: map<str, list<str>>, body: bytes |}
 enum FetchError { NoCurl, Protocol, Status, TimedOut, Failed, TooLarge }
 ```
 
-```slug
+```slug check
 val fetch = import("slug.net.fetch")
 val {Result} = import("slug.std")
 
@@ -29,7 +29,7 @@ The methods, `get` to `patch`, give the whole `Response`, whatever its status,
 so a caller can read an error's body, `ETag` and `Last-Modified` for caching,
 and `Retry-After`. They pipe, with the address first:
 
-```slug
+```slug check
 val fetch = import("slug.net.fetch")
 val {Result} = import("slug.std")
 

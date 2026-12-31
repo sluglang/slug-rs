@@ -158,7 +158,12 @@ fn passes_the_core_clutch_beside_one_without_tests() {
         stdout.starts_with("demo: no tests\nslug-core: Tests run: "),
         "{stdout}"
     );
-    assert!(stdout.ends_with(", Failures: 0, Errors: 0\n"), "{stdout}");
+    assert!(stdout.contains(", Failures: 0, Errors: 0\n"), "{stdout}");
+    // The core clutch's documentation is checked after its tests.
+    assert!(
+        stdout.contains("\nSnippets: ") && stdout.contains(", Failures: 0, Ignored: "),
+        "{stdout}"
+    );
 
     // With nothing to run at all, the command fails.
     let output = home.run(&["demo.clutch"]);
@@ -242,6 +247,37 @@ fn project() -> Home {
         "@test\nval holds = fn() { 1 + 1 == 2 }\n@test\nval fails = fn() { false }\n",
     );
     home
+}
+
+#[test]
+fn a_test_or_a_snippet_that_fails_fails_the_run() {
+    let home = project();
+    home.write("app/README.md", "```slug\nval a = 1\n```\n");
+    let output = home.slug("app", &[]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("Failures: 1, Errors: 0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("Snippets: 1, Passed: 1, Failures: 0, Ignored: 0\n"),
+        "{stdout}"
+    );
+
+    home.write(
+        "app/tests/deep/sums.slug",
+        "@test\nval holds = fn() { true }\n",
+    );
+    let output = home.slug("app", &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+
+    home.write("app/README.md", "```slug throws\nval a = 1\n```\n");
+    let output = home.slug("app", &[]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("Failures: 0, Errors: 0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("Snippets: 1, Passed: 0, Failures: 1, Ignored: 0\n"),
+        "{stdout}"
+    );
 }
 
 #[test]

@@ -18,6 +18,7 @@ pub mod init;
 pub mod profile;
 mod report;
 mod server;
+pub mod snippets;
 pub mod testing;
 
 pub use configuration::{Configuration, ConfigurationValue};
