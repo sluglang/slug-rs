@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A setting of a native function that Slug does not know is warned about and
+  ignored, where it was an error. A clutch or project whose `requires-slug` is
+  later than this Slug now says so, not that it holds an unknown key.
 - `len` is much cheaper in compiled code, which takes the length itself and
   makes no call.
 - A native function may declare `waits = true` in `[native.functions]`, and

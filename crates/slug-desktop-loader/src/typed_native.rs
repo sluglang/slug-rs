@@ -3,15 +3,39 @@
 //!
 //! See `docs/decisions/2026-10-11-typed-native-manifest-bindings.md`.
 
-use std::path::Path;
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
+};
 
 use slug_native_adapter::{ExpectedBinding, Installed, abi::GetTable};
 use slug_native_manifest::{Binding, NativeManifest};
 
 use crate::dynamic_library::open_library;
 
+/// Says which settings of `manifest` were ignored, once a library: every VM
+/// that imports it loads it again. It is printed here, not queued with the
+/// VM's warnings, since a misspelled setting may be why the run then fails.
+fn warn_once(library: &Path, manifest: &NativeManifest) {
+    static WARNED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let warnings = manifest.warnings();
+    if warnings.is_empty()
+        || !WARNED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(library.to_path_buf())
+    {
+        return;
+    }
+    for warning in warnings {
+        eprintln!("slug: warning: {}: {warning}", library.display());
+    }
+}
+
 /// Loads a typed clutch's library and returns its Slug-visible functions.
 pub(crate) fn load(library: &Path, manifest: &NativeManifest) -> Result<Installed, String> {
+    warn_once(library, manifest);
     let library = open_library(library).map_err(|error| error.to_string())?;
     // SAFETY: a dynamic shim exports `slug_shim_get_table` with this type.
     let get_table: GetTable =

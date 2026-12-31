@@ -922,7 +922,12 @@ fn stage_command(directories: &[String], json: bool) -> ExitCode {
             );
         }
         match slug_native_manifest::stage(path, platform) {
-            Ok(library) => println!("staged {}", library.display()),
+            Ok(library) => {
+                for warning in slug_native_manifest::warnings(path).unwrap_or_default() {
+                    eprintln!("slug: warning: {directory}: {warning}");
+                }
+                println!("staged {}", library.display());
+            }
             Err(error) => return fail("artifact", format!("{directory}: {error}")),
         }
     }
