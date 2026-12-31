@@ -754,6 +754,8 @@ fn a_right_side_that_only_sometimes_runs_does_not_end_its_block() {
         "val g = fn(t:bool) {\n val a = t || die()\n val n:num = a\n }\n",
         "val g = fn(t:bool) {\n val a = t && die()\n val n:num = a\n }\n",
         "val g = fn(x:str) { f(x) ?? throw \"no\" }\nval n:num = g(\"x\")\n",
+        "val g = fn(n:num) { n == 0 || g(n - 1) }\nval n:num = g(3)\n",
+        "val g = fn(n:num) { f(\"x\") ?? g(n - 1) }\nval n:num = g(3)\n",
     ];
     for (index, body) in wrong.iter().enumerate() {
         let path = fixture_path(&format!("short-circuit-never-{index}"));
