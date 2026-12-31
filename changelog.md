@@ -7,6 +7,8 @@
   `docs/`, running each as a program. Mark fragments `slug ignore`, and blocks
   that should not run `slug check`. A fence may also say `compile_fail`,
   `throws` or `from=path`, which looks for the block's lines in that file.
+- `std.reduce` walks its list by index, which is faster per element, as are
+  `std.flatMap` and whatever else folds with it.
 - The catalogue pins `slug-arcade` 0.13.0, whose wait for the next frame a
   profile counts as idle. It needs Slug 0.13.2 or later.
 
