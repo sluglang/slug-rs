@@ -496,6 +496,8 @@ fn build_forks(forks: &[slug::deps::Fork]) -> Result<(), String> {
                 announce_build(&fork.name);
             }
         };
+        slug_desktop_loader::check_root_requires_slug(&fork.path)
+            .map_err(|error| format!("--fork-native {}: {error}", fork.name))?;
         slug_native_manifest::stage_if_stale(&unprefixed(&fork.path), platform, building)
             .map_err(|error| format!("--fork-native {}: {error}", fork.name))?;
     }
@@ -920,6 +922,9 @@ fn stage_command(directories: &[String], json: bool) -> ExitCode {
                 "usage",
                 format!("{directory} is not a clutch directory or a project"),
             );
+        }
+        if let Err(error) = slug_desktop_loader::check_root_requires_slug(path) {
+            return fail("artifact", format!("{directory}: {error}"));
         }
         match slug_native_manifest::stage(path, platform) {
             Ok(library) => {

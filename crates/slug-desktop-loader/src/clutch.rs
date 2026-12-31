@@ -1024,6 +1024,7 @@ pub struct ProjectInfo {
 /// does not take, or requires a later Slug.
 pub fn read_project_identity(root: &Path) -> Result<ProjectInfo, String> {
     let table = read_project_table(root)?;
+    check_project_requires_slug(root, &table)?;
     let (name, version, requires_slug) =
         parse_identity(&table).map_err(|message| project_error(root, &message))?;
     Ok(ProjectInfo {
@@ -1218,7 +1219,14 @@ fn read_project_table(root: &Path) -> Result<toml::Table, String> {
     let table = source
         .parse::<toml::Table>()
         .map_err(|error| format!("invalid TOML in {}: {error}", path.display()))?;
-    check_requires_slug(&table, "", &root.display().to_string())?;
+    if let Err(message) = check_project_keys(root, &table) {
+        check_project_requires_slug(root, &table)?;
+        return Err(message);
+    }
+    Ok(table)
+}
+
+fn check_project_keys(root: &Path, table: &toml::Table) -> Result<(), String> {
     for (key, reason) in [
         (
             "modules",
@@ -1234,7 +1242,7 @@ fn read_project_table(root: &Path) -> Result<toml::Table, String> {
         }
     }
     require_keys(
-        &table,
+        table,
         &[
             "name",
             "version",
@@ -1246,8 +1254,11 @@ fn read_project_table(root: &Path) -> Result<toml::Table, String> {
         ],
         "project",
     )
-    .map_err(|message| project_error(root, &message))?;
-    Ok(table)
+    .map_err(|message| project_error(root, &message))
+}
+
+fn check_project_requires_slug(root: &Path, table: &toml::Table) -> Result<(), String> {
+    check_requires_slug(table, "", &root.display().to_string())
 }
 
 fn project_error(root: &Path, message: &str) -> String {
@@ -1804,6 +1815,29 @@ fn parse_manifest(source: &str) -> Result<ClutchManifest, String> {
         default_program,
         dependencies,
     })
+}
+
+/// Checks only that this Slug meets the `requires-slug` of the clutch or
+/// project at `root`, for a command that builds its native code.
+///
+/// # Errors
+///
+/// Returns a message naming both versions when it does not. A manifest that
+/// cannot be read or parsed is left to the reader that needs it.
+pub fn check_root_requires_slug(root: &Path) -> Result<(), String> {
+    let clutch = root.join("clutch.toml");
+    let (file, kind) = if !clutch.is_file() && root.join(PROJECT_FILE).is_file() {
+        (root.join(PROJECT_FILE), "")
+    } else {
+        (clutch, "clutch ")
+    };
+    let table = fs::read_to_string(file)
+        .ok()
+        .and_then(|source| source.parse::<toml::Table>().ok());
+    match table {
+        Some(table) => check_requires_slug(&table, kind, &root.display().to_string()),
+        None => Ok(()),
+    }
 }
 
 /// Checks that this Slug meets the `requires-slug` of the manifest `table`,
