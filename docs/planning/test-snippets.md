@@ -14,6 +14,26 @@ home-made checkers exist:
 
 A project that wants either kind of check has to write its own.
 
+## Other tools
+
+| Tool | What it does |
+|---|---|
+| Rust: rustdoc, `mdbook test` | Runs fenced blocks by default; `ignore`, `no_run`, `compile_fail` and `should_panic` on the fence change that. Lines starting `#` are compiled and not shown. |
+| Deno: `deno test --doc` | Type-checks or runs blocks in doc comments and Markdown; `ignore` opts out. |
+| Python `doctest`, Elixir `doctest` | Run interactive-style examples and compare what they print. |
+| Go examples | The example is a function in a test file, with its expected output in a comment, and the documentation shows it from there. |
+| mdBook `{{#include}}`, Sphinx `literalinclude` | Put source into the page when it is built, by line range or named marker, so it cannot go stale. |
+
+So marking a fence is the usual approach to running snippets. Rust and Deno
+check every block unless told not to; this design is opt-in because Slug's
+existing pages were not written for that. Expected failure (`compile_fail`) is
+common elsewhere and is left for later here.
+
+For code taken from source, inclusion at build time is the more common answer
+than `from=`, which quotes and verifies. Inclusion needs no upkeep, but the
+page no longer holds the code: GitHub and an agent reading the Markdown see
+only a directive, and SSG would have to expand it.
+
 ## Proposal
 
 `slug test` checks the snippets that ask for it, by a word after `slug` on the
