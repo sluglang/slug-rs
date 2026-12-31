@@ -45,9 +45,16 @@ after `slug` on the code fence changes how:
 | `slug ignore` | nothing |
 | `slug compile_fail` | compiles it, and passes if that is refused |
 | `slug throws` | compiles and runs it, and passes if it compiles and then fails |
+| `slug run` | runs it, the same as `slug`; for use with `from=` |
 | `slug from=path` | finds the block's lines in that file, and does not run it |
 
-A block has one of these. The Markdown clutch and SSG both take the first word
+A block has at most one of `run`, `check`, `ignore`, `compile_fail` and
+`throws`. `from=` can be added to any of them but `ignore`, and both checks
+must pass: `slug from=examples/bad.slug throws` quotes a file and expects it
+to fail. With `from=` alone nothing is run, as an excerpt is seldom a whole
+program. A block with a `// ...` gap is not a whole program either, so it may
+not be combined: it would fail to compile, and `compile_fail` would pass for
+the wrong reason. The Markdown clutch and SSG both take the first word
 of a fence as its language, so highlighting does not change, and GitHub does
 the same.
 
