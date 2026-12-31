@@ -649,6 +649,7 @@ fn watched(
                     // Only sources, as a test may write a file beside itself.
                     sources.push(Source::Script(root.join("tests")));
                     watch_pages(&mut sources, &root, false);
+                    watch_named_pages(&mut sources, arguments);
                     sources.push(Source::Project(root));
                 }
                 slug::testing::Tested::Clutch(path) => {
@@ -690,6 +691,24 @@ fn watched(
         sources.extend(built.into_iter().map(Source::Ignored));
     }
     Ok(sources)
+}
+
+/// Adds a page named as the target, which may be outside the folders that are
+/// watched, and what it quotes.
+fn watch_named_pages(sources: &mut Vec<watch::Source>, arguments: &[String]) {
+    for page in arguments.iter().filter(|argument| {
+        Path::new(argument)
+            .extension()
+            .is_some_and(|ext| ext == "md")
+    }) {
+        if let Ok(documented) = slug::testing::documented(std::slice::from_ref(page)) {
+            sources.push(watch::Source::File(PathBuf::from(page)));
+            sources.extend(documented.snippets.iter().filter_map(|snippet| {
+                let from = snippet.block.from.as_ref()?;
+                Some(watch::Source::File(snippet.root.join(from)))
+            }));
+        }
+    }
 }
 
 /// Adds what a test run checks a project's or a clutch's Markdown pages

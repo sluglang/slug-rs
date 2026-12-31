@@ -123,7 +123,7 @@ or an intentional exit status; do not accidentally return a numeric total.
 
 Application tests can be ordinary programs importing `slug.test` and the
 application modules. A failed assertion throws and makes the run fail. Keep
-many assertions in one process. `slug test` runs a project's tagged tests and the `slug` blocks in its Markdown.
+many assertions in one process. `slug test` runs a project's tagged tests and the `slug` blocks in its Markdown;\nmark a fragment's fence `slug ignore`, or `slug check` to compile it only.
 
 ### Test functions with `@test`
 

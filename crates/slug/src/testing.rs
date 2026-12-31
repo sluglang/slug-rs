@@ -433,7 +433,9 @@ fn plan_clutches(arguments: &Arguments, library: &Path) -> Result<Plan, String> 
         .iter()
         .flat_map(|suite| &suite.modules)
         .any(Module::selected);
-    if !any {
+    // With only pages to check, the run is still made: it refuses a clutch
+    // that is not the installed one, whose pages would be checked against it.
+    if !any && !has_blocks(arguments)? {
         let message = if arguments.filter.is_empty() {
             "no tests: nothing in these clutches is tagged @test or @testWith".to_owned()
         } else {
@@ -447,6 +449,16 @@ fn plan_clutches(arguments: &Arguments, library: &Path) -> Result<Plan, String> 
         source: entry(&suites, arguments),
         installed,
     })
+}
+
+/// Whether the clutches named have a block of documentation to do.
+fn has_blocks(arguments: &Arguments) -> Result<bool, String> {
+    let pages = arguments
+        .targets
+        .iter()
+        .map(|target| snippets::pages(Path::new(target), true))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(snippets::any(&pages, &arguments.filter))
 }
 
 /// The suite of the clutch directory at `root`: the modules it provides and

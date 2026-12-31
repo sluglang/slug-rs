@@ -137,7 +137,7 @@ x
 
 #[test]
 fn a_page_or_a_filter_picks_the_blocks_and_a_module_has_none() {
-    let tests = "val {assertTrue} = import(\"slug.test\")\n@test\nval holds = fn() { assertTrue(false, \"no\") }\n";
+    let tests = "@test\nval holds = fn() { false }\n";
     let root = project(
         "pick",
         &[
@@ -156,12 +156,9 @@ fn a_page_or_a_filter_picks_the_blocks_and_a_module_has_none() {
         said.contains("Snippets: 1, Passed: 0, Failures: 1"),
         "{said}"
     );
-    // A tagged test that fails fails the run, whatever the pages do.
-    let (code, said) = test(&root, &["--filter", "a"]);
-    assert_eq!(code, 0, "{said}");
     let (code, said) = test(&root, &["tests/checks.slug"]);
-    assert_eq!(code, 1, "{said}");
     assert!(!said.contains("Snippets"), "{said}");
+    assert_eq!(code, 1, "{said}");
     fs::remove_dir_all(root).expect("remove the project");
 }
 

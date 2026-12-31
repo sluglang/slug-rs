@@ -250,6 +250,37 @@ fn project() -> Home {
 }
 
 #[test]
+fn a_test_or_a_snippet_that_fails_fails_the_run() {
+    let home = project();
+    home.write("app/README.md", "```slug\nval a = 1\n```\n");
+    let output = home.slug("app", &[]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("Failures: 1, Errors: 0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("Snippets: 1, Passed: 1, Failures: 0, Ignored: 0\n"),
+        "{stdout}"
+    );
+
+    home.write(
+        "app/tests/deep/sums.slug",
+        "@test\nval holds = fn() { true }\n",
+    );
+    let output = home.slug("app", &[]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+
+    home.write("app/README.md", "```slug throws\nval a = 1\n```\n");
+    let output = home.slug("app", &[]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{stdout}");
+    assert!(stdout.contains("Failures: 0, Errors: 0\n"), "{stdout}");
+    assert!(
+        stdout.ends_with("Snippets: 1, Passed: 0, Failures: 1, Ignored: 0\n"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn finds_a_projects_tests_without_a_list_of_them() {
     let home = project();
     let output = home.slug("app/src", &["--verbose"]);

@@ -358,6 +358,30 @@ impl Snippet {
     }
 }
 
+/// Whether `pages` have a block that would be done.
+#[must_use]
+pub fn any(pages: &[Pages], filter: &str) -> bool {
+    pages.iter().flat_map(|set| &set.files).any(|page| {
+        let shown = shown(page);
+        fs::read_to_string(page).is_ok_and(|text| {
+            parse(&text).iter().any(|block| {
+                block.action != Action::Ignore && format!("{shown}:{}", block.line).contains(filter)
+            })
+        })
+    })
+}
+
+/// `page` as a reader in the current directory would name it.
+fn shown(page: &Path) -> String {
+    let here = env::current_dir().and_then(fs::canonicalize).ok();
+    here.as_deref()
+        .and_then(|here| page.strip_prefix(here).ok())
+        .unwrap_or(page)
+        .display()
+        .to_string()
+        .replace('\\', "/")
+}
+
 /// The blocks of `pages` whose label holds `filter`, warning of the words on
 /// their fences that mean nothing.
 ///
@@ -365,19 +389,12 @@ impl Snippet {
 ///
 /// Returns why a page cannot be read.
 pub fn select(pages: &[Pages], filter: &str) -> Result<Vec<Snippet>, String> {
-    let here = env::current_dir().and_then(fs::canonicalize).ok();
     let mut snippets = Vec::new();
     for set in pages {
         for page in &set.files {
             let text = fs::read_to_string(page)
                 .map_err(|error| format!("cannot read {}: {error}", page.display()))?;
-            let shown = here
-                .as_deref()
-                .and_then(|here| page.strip_prefix(here).ok())
-                .unwrap_or(page)
-                .display()
-                .to_string()
-                .replace('\\', "/");
+            let shown = shown(page);
             for block in parse(&text) {
                 let snippet = Snippet {
                     root: set.root.clone(),
