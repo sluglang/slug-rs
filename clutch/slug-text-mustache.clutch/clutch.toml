@@ -1,5 +1,5 @@
 name = "slug-text-mustache"
-version = "0.13.1"
+version = "0.13.2"
 
 [modules]
 "slug.text.mustache" = { source = "modules/mustache.slug" }

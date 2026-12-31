@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.13.2 (2026-12-30)
+
 - A setting of a native function that Slug does not know is warned about and
   ignored, where it was an error. A clutch or project whose `requires-slug` is
   later than this Slug now says so, not that it holds an unknown key.
@@ -19,6 +21,7 @@
   appeared interpreted though compiled, the interpreted function's own share
   read far too low, and one that returned without calling another could show
   no time at all.
+
 ## 0.13.1 (2026-12-30)
 
 - `std.contains` takes about a third of the time on a long list, and `std.any`
