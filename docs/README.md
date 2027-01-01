@@ -80,6 +80,7 @@ packed with it. This directory holds what belongs to Slug itself.
 | [numeric-representation-decision.md](planning/numeric-representation-decision.md) | Outstanding numeric semantics, representation, and VM-performance decision plan. |
 | [agent-facing-direction.md](planning/agent-facing-direction.md) | Product direction for agent-written, human-reviewed code, with ordered work and measures. |
 | [fork-tasks.md](planning/fork-tasks.md) | `fork` and `task var`: cooperative semantics done, worker threads and embedded multi-core in progress. |
+| [bytes-building.md](planning/bytes-building.md) | Proposed: putting numbers into bytes, comparing a typed template with a `pack` function. |
 | [vm-optimization.md](planning/vm-optimization.md) | Staged private VM and bytecode optimization plan (paused at diminishing returns). |
 | [native-tier.md](planning/native-tier.md) | Scoping a desktop native-code tier: measured bound, constraints, gated phases. |
 
