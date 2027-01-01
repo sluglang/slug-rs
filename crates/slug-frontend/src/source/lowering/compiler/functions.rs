@@ -120,7 +120,9 @@ pub(super) fn pattern_contains_scoped_defer(pattern: &Pattern) -> bool {
         Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
             pattern_contains_scoped_defer(pattern)
         }
-        Pattern::List { items, .. } => items.iter().any(pattern_contains_scoped_defer),
+        Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
+            items.iter().any(pattern_contains_scoped_defer)
+        }
         Pattern::Map { entries, .. } => entries.iter().any(|(key, pattern)| {
             matches!(key, MapPatternKey::Computed(key) if contains_scoped_defer(key))
                 || pattern_contains_scoped_defer(pattern)

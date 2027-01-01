@@ -24,7 +24,7 @@ pub use op::{
     BinaryOperator, CallArgumentKind, DeferMode, GlobalUpdate, Instruction, Op, ReadSource,
 };
 pub use pack::PackLayout;
-pub(crate) use pack::{PackFailure, pack, pack_fields};
+pub(crate) use pack::{PackFailure, Unpacked, pack, pack_fields, pattern_fields, unpack};
 pub use program::{BytecodeLayoutMetrics, Program, ProgramBuilder};
 
 #[doc(hidden)]

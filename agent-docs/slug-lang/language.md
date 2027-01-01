@@ -30,7 +30,13 @@ line.
 Bytes are written in hexadecimal, `0x"0102"`. To put numbers into bytes, write
 fields with a type: `0x"${x:u16le}00${y:i32be}"`. The types are `u8`, `i8`, and
 `u16`, `i16`, `u24`, `i24`, `u32`, `i32` or `i64` followed by `le` or `be`.
-There is no `u64`. A value that does not fit is an error.
+There is no `u64`. Floats are `f32` and `f64` with `le` or `be`, and `bytes`
+places a bytes value. A value that does not fit is an error.
+
+The same form is a pattern: `0x"cafe${size:u16le}${body:bytes}"` binds `size`
+and `body`. A `bytes` field must be last, and a match needs a `_` case. To read
+many records, match a slice, `data[at:at + 3]`, not the rest of the bytes,
+which is copied each time.
 
 ## Types and narrowing
 

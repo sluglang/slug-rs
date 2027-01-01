@@ -1692,3 +1692,19 @@ fn a_compiled_bytes_template_fails_as_the_interpreter_does() {
          val main = fn() { println(step(0)) }\n",
     );
 }
+
+#[test]
+fn compiled_bytes_patterns_match_the_interpreter() {
+    let trace = same_with_and_without_native_code(
+        "bytes-patterns",
+        "val sum = fn(data:bytes, at:num, total:num):num {\n\
+             match data[at:at + 3] {\n\
+                 0x\"${kind:u8}${value:i16le}\" => recur(data, at + 3, total + kind + value)\n\
+                 _ => total\n\
+             }\n\
+         }\n\
+         val build = fn(out:bytes, i:num):bytes { if (i == 3000) { out } else { recur(out + 0x\"${i & 255:u8}${-i:i16le}\", i + 1) } }\n\
+         val main = fn() { println(sum(build(0x\"\", 0), 0, 0)) }\n",
+    );
+    assert!(trace.contains("native: compiled sum"), "{trace}");
+}

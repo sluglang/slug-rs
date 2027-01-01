@@ -199,7 +199,7 @@ pub(super) fn validate_pattern(
         Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
             validate_pattern(pattern, type_parameters)
         }
-        Pattern::List { items, .. } => {
+        Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
             for item in items {
                 validate_pattern(item, type_parameters)?;
             }

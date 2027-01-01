@@ -1677,3 +1677,39 @@ fn rejects_a_pack_instruction_without_a_layout_for_its_values() {
         assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode, "{layout}");
     }
 }
+
+fn match_program(pattern: slug_vm::MatchPattern, subject: Value) -> Program {
+    let mut program = Program::new();
+    let pattern = program.push_match_pattern(pattern);
+    let mut main = Chunk::new("main", 0);
+    let subject = main.constant(subject);
+    main.emit(Op::Constant(subject))
+        .emit(Op::TryMatch {
+            pattern,
+            bindings: 0,
+            operands: 0,
+        })
+        .emit(Op::Return);
+    program_with(program, main)
+}
+
+#[test]
+fn rejects_a_bytes_pattern_without_a_layout_for_its_fields() {
+    for (layout, fields) in [
+        // One field, no pattern.
+        (vec![0x81], 0),
+        // A `bytes` field that is not last.
+        (vec![0x80, 0x81], 2),
+        // A type no name has.
+        (vec![0x85], 1),
+    ] {
+        let pattern = slug_vm::MatchPattern::Bytes {
+            layout: layout.clone(),
+            fields: vec![slug_vm::MatchPattern::Wildcard; fields],
+        };
+        let error = Vm::new()
+            .run(&match_program(pattern, Value::Nil), 0)
+            .unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode, "{layout:?}");
+    }
+}

@@ -1,11 +1,11 @@
 //! `match` expressions and patterns: cases, their patterns and guards, and
 //! list, map, and rest patterns.
 
-use slug_vm::{SourceSpan, Value};
+use slug_vm::{PackLayout, SourceSpan, Value};
 
 use super::super::ast::{
-    CasePattern, Expr, ExprKind, MapPatternKey, MatchCase, Pattern, RestPattern, StringPart, Token,
-    TokenKind,
+    BytesPart, CasePattern, Expr, ExprKind, MapPatternKey, MatchCase, Pattern, RestPattern,
+    StringPart, Token, TokenKind,
 };
 use super::super::{SourceEdit, SourceError, SourceErrorCode, SourcePosition, SourceRange};
 use super::Parser;
@@ -110,6 +110,7 @@ impl Parser {
                 TokenKind::Int(value) => Ok(Pattern::Literal(Value::Int(value))),
                 TokenKind::Float(value) => Ok(Pattern::Literal(Value::Float(value))),
                 TokenKind::Bytes(value) => Ok(Pattern::Literal(Value::Bytes(value.into()))),
+                TokenKind::BytesTemplate(parts) => self.bytes_pattern(parts, &token.span),
                 TokenKind::Interpolated(parts) => {
                     let [StringPart::Text(value)] = parts.as_slice() else {
                         return Err(SourceError::at(
@@ -171,6 +172,72 @@ impl Parser {
                 TokenKind::LExactMap => self.exact_map_pattern(&token.span),
                 _ => Err(Self::expected_name(&token, "expected match pattern")),
             }
+        })
+    }
+
+    /// A bytes literal with fields, as a pattern: each `${pattern:type}`.
+    fn bytes_pattern(
+        &mut self,
+        parts: Vec<BytesPart>,
+        span: &SourceSpan,
+    ) -> Result<Pattern, SourceError> {
+        super::super::stack::grow(|| {
+            self.enter_nesting(span.clone())?;
+            let mut layout = PackLayout::default();
+            let mut fields = Vec::new();
+            let mut rest = false;
+            for part in parts {
+                if rest {
+                    return Err(SourceError::at(
+                        SourceErrorCode::InvalidPattern,
+                        "a `bytes` field takes what is left, so it must be last in a pattern",
+                        span.clone(),
+                    ));
+                }
+                let tokens = match part {
+                    BytesPart::Literal(bytes) => {
+                        layout.literal(&bytes);
+                        continue;
+                    }
+                    BytesPart::Field(tokens) => tokens,
+                };
+                let tokens = super::typed_field(&mut layout, tokens, span)?;
+                let first = tokens[0].clone();
+                let mut parser = Parser::new(tokens);
+                parser.interpolations = self.interpolations;
+                parser.nesting = self.nesting;
+                parser.chain = self.chain;
+                parser.separators();
+                let pattern = parser.pattern()?;
+                parser.separators();
+                if !parser.matches(&TokenKind::End) {
+                    return Err(SourceError::at_token(
+                        SourceErrorCode::InvalidPattern,
+                        "expected `:` and a type after the field's pattern",
+                        parser.peek(),
+                    ));
+                }
+                self.interpolations = parser.interpolations;
+                let bytes = layout.ends_in_bytes_field();
+                if !field_pattern(&pattern, bytes) {
+                    return Err(SourceError::at_token(
+                        SourceErrorCode::InvalidPattern,
+                        if bytes {
+                            "a `bytes` field's pattern is a name, `_`, `^name`, or a pattern of bytes"
+                        } else {
+                            "a number field's pattern is a name, `_`, `^name`, or a number"
+                        },
+                        &first,
+                    ));
+                }
+                rest = bytes;
+                fields.push(pattern);
+            }
+            self.leave_nesting();
+            Ok(Pattern::Bytes {
+                layout: layout.into_bytes(),
+                fields,
+            })
         })
     }
 
@@ -468,5 +535,21 @@ impl Parser {
             "replace each `|` with `,`"
         };
         error.with_fix_edits(fix, edits)
+    }
+}
+
+/// Whether `pattern` may stand in a field of a bytes pattern, which holds
+/// `bytes` or else a number.
+fn field_pattern(pattern: &Pattern, bytes: bool) -> bool {
+    match pattern {
+        Pattern::Wildcard | Pattern::Binding(_) | Pattern::Pinned(_) => true,
+        Pattern::At { pattern, .. } => field_pattern(pattern, bytes),
+        Pattern::Literal(value) => match value {
+            Value::Int(_) | Value::Float(_) => !bytes,
+            Value::Bytes(_) => bytes,
+            _ => false,
+        },
+        Pattern::List { .. } | Pattern::Bytes { .. } => bytes,
+        _ => false,
     }
 }

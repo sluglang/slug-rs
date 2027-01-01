@@ -145,61 +145,14 @@ impl Parser {
         let mut block = Vec::new();
         let mut values = Vec::new();
         for part in parts {
-            let mut tokens = match part {
+            let tokens = match part {
                 BytesPart::Literal(bytes) => {
                     layout.literal(&bytes);
                     continue;
                 }
                 BytesPart::Field(tokens) => tokens,
             };
-            // The type follows the last `:` outside any bracket.
-            let mut depth = 0_usize;
-            let mut colon = None;
-            for (index, token) in tokens.iter().enumerate() {
-                match token.kind {
-                    TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
-                    TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
-                        depth = depth.saturating_sub(1);
-                    }
-                    TokenKind::Colon if depth == 0 => colon = Some(index),
-                    _ => {}
-                }
-            }
-            let Some(colon) = colon else {
-                return Err(SourceError::at(
-                    SourceErrorCode::InvalidByteLiteral,
-                    "a field in a byte literal needs a type, such as `${x:u8}`",
-                    span.clone(),
-                ));
-            };
-            let mut after = tokens.split_off(colon);
-            let colon = after.remove(0);
-            let mut words = after.iter().filter(|token| {
-                !matches!(
-                    token.kind,
-                    TokenKind::Sep | TokenKind::BlankSep | TokenKind::End
-                )
-            });
-            let named = match (words.next(), words.next()) {
-                (Some(token), None) => match &token.kind {
-                    TokenKind::Name(name) => layout.field(name),
-                    _ => false,
-                },
-                _ => false,
-            };
-            if !named {
-                let types = PackLayout::field_types().collect::<Vec<_>>().join(", ");
-                return Err(SourceError::at_token(
-                    SourceErrorCode::InvalidByteLiteral,
-                    format!("expected a field type after `:`, one of {types}"),
-                    &colon,
-                ));
-            }
-            // The expression ends where the `:` was.
-            tokens.push(Token {
-                kind: TokenKind::End,
-                ..colon
-            });
+            let tokens = typed_field(&mut layout, tokens, span)?;
             values.push(self.bind(tokens, &mut block)?);
         }
         block.push(Expr::new(
@@ -1313,4 +1266,64 @@ impl Parser {
             ))
         })
     }
+}
+
+/// Adds the field of the `${...}` holding `tokens` to `layout`, and returns
+/// the tokens before its type.
+fn typed_field(
+    layout: &mut PackLayout,
+    mut tokens: Vec<Token>,
+    span: &SourceSpan,
+) -> Result<Vec<Token>, SourceError> {
+    // The type follows the last `:` outside any bracket.
+    let mut depth = 0_usize;
+    let mut colon = None;
+    for (index, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace | TokenKind::LExactMap => {
+                depth += 1;
+            }
+            TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace | TokenKind::RExactMap => {
+                depth = depth.saturating_sub(1);
+            }
+            TokenKind::Colon if depth == 0 => colon = Some(index),
+            _ => (),
+        }
+    }
+    let Some(colon) = colon else {
+        return Err(SourceError::at(
+            SourceErrorCode::InvalidByteLiteral,
+            "a field in a byte literal needs a type, such as `${x:u8}`",
+            span.clone(),
+        ));
+    };
+    let mut after = tokens.split_off(colon);
+    let colon = after.remove(0);
+    let mut words = after.iter().filter(|token| {
+        !matches!(
+            token.kind,
+            TokenKind::Sep | TokenKind::BlankSep | TokenKind::End
+        )
+    });
+    let named = match (words.next(), words.next()) {
+        (Some(token), None) => match &token.kind {
+            TokenKind::Name(name) => layout.field(name),
+            _ => false,
+        },
+        _ => false,
+    };
+    if !named {
+        let types = PackLayout::field_types().collect::<Vec<_>>().join(", ");
+        return Err(SourceError::at_token(
+            SourceErrorCode::InvalidByteLiteral,
+            format!("expected a field type after `:`, one of {types}"),
+            &colon,
+        ));
+    }
+    // What is before the type ends where the `:` was.
+    tokens.push(Token {
+        kind: TokenKind::End,
+        ..colon
+    });
+    Ok(tokens)
 }

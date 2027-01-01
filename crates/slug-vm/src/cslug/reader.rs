@@ -284,6 +284,16 @@ impl<'a> Reader<'a> {
                 pattern: Box::new(self.match_pattern(depth + 1)?),
                 constraint: self.match_type(depth + 1)?,
             }),
+            10 => {
+                let length = self.usize("match bytes layout length")?;
+                let layout = self.bytes(length, "match bytes layout")?.to_vec();
+                let count = self.count("match bytes field count")?;
+                let mut fields = Vec::with_capacity(count);
+                for _ in 0..count {
+                    fields.push(self.match_pattern(depth + 1)?);
+                }
+                Ok(MatchPattern::Bytes { layout, fields })
+            }
             _ => Err(Error::InvalidStructure("match pattern kind".into())),
         }
     }

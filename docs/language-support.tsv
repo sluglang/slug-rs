@@ -5,6 +5,7 @@ Top-level `{*}` map selection declarations|implemented|`crates/slug/tests/cli.rs
 Decimal integer literals with `_` separators|implemented|`crates/slug/tests/cli.rs` and `crates/slug-vm/tests/vm.rs`
 Floating-point, hexadecimal, and byte literals|implemented|`crates/slug/tests/cli.rs`
 Bytes templates (`0x"${x:u16le}"`)|implemented|`crates/slug/tests/cli.rs`
+Bytes patterns (`0x"${x:u16le}${rest:bytes}"`)|implemented|`crates/slug/tests/cli.rs` and `crates/slug-vm/tests/vm.rs`
 Double-quoted strings with basic escapes, Unicode-scalar indexing, and slicing|implemented|`crates/slug/tests/cli.rs` and `crates/slug-vm/tests/vm.rs`
 Raw and triple-quoted strings with basic escapes|implemented|`crates/slug/tests/cli.rs`
 One-to-three-digit octal escapes|implemented|`crates/slug/tests/cli.rs`

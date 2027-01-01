@@ -580,6 +580,11 @@ pub(super) enum Pattern {
         rest: Option<RestPattern>,
         exact: bool,
     },
+    /// A bytes literal with fields: their layout, and a pattern for each.
+    Bytes {
+        layout: Vec<u8>,
+        fields: Vec<Pattern>,
+    },
     /// Binds every string key of a map into a top-level declaration scope.
     MapAll,
     EnumCase {
@@ -593,7 +598,9 @@ impl Pattern {
     pub(super) fn depth(&self) -> u32 {
         let nested = match self {
             Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => pattern.depth(),
-            Pattern::List { items, .. } => items.iter().map(Pattern::depth).max().unwrap_or(0),
+            Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
+                items.iter().map(Pattern::depth).max().unwrap_or(0)
+            }
             Pattern::Map { entries, .. } => entries
                 .iter()
                 .map(|(key, pattern)| {
@@ -751,7 +758,9 @@ impl Pattern {
             // A typed binding's check may need the operands a match takes.
             Self::Pinned(_) | Self::Typed { .. } => false,
             Self::At { pattern, .. } => pattern.is_static(),
-            Self::List { items, .. } => items.iter().all(Self::is_static),
+            Self::List { items, .. } | Self::Bytes { fields: items, .. } => {
+                items.iter().all(Self::is_static)
+            }
             Self::Map { entries, .. } => entries
                 .iter()
                 .all(|(key, value)| matches!(key, MapPatternKey::String(_)) && value.is_static()),

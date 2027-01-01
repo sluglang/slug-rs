@@ -1,5 +1,7 @@
 //! Lexical forms: number, byte, and string literals, map literals, separators, and statement ends.
 
+use std::fmt::Write as _;
+
 use super::*;
 
 #[test]
@@ -338,7 +340,8 @@ fn a_bytes_template_runs_from_a_compiled_program() {
     let compiled = source.with_extension("cslug");
     fs::write(
         &source,
-        "val x = 0x1234\nprintln(0x\"${x:u16be}00${-1:i32le}\")\n",
+        "val x = 0x1234\nprintln(0x\"${x:u16be}00${-1:i32le}\")\n\
+         println(match 0x\"0102\" { 0x\"${a:u8}${rest:bytes}\" => [a, rest]; _ => [] })\n",
     )
     .expect("write template source");
     let output = slug()
@@ -360,7 +363,7 @@ fn a_bytes_template_runs_from_a_compiled_program() {
     fs::remove_file(&compiled).expect("remove compiled template");
     assert_eq!(
         String::from_utf8(output.stdout).expect("stdout is UTF-8"),
-        "0x\"123400ffffffff\"\n",
+        "0x\"123400ffffffff\"\n[1, 0x\"02\"]\n",
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -385,10 +388,6 @@ fn a_badly_written_bytes_template_is_refused_before_it_runs() {
             "val f = fn(v:num|nil) { 0x\"${v:u8}\" }",
             "expected num, got num|nil",
         ),
-        (
-            "println(match 0x\"00\" { 0x\"${x:u8}\" => 1, _ => 2 })",
-            "expected match pattern",
-        ),
     ] {
         let (ok, stdout, stderr) = run_template(
             "bytes-template-syntax",
@@ -397,5 +396,161 @@ fn a_badly_written_bytes_template_is_refused_before_it_runs() {
         assert!(!ok, "{source}");
         assert_eq!(stdout, "", "{source}");
         assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}
+
+#[test]
+fn every_field_type_reads_back_what_it_wrote() {
+    let mut source = String::new();
+    let mut expected = String::new();
+    for (kind, values) in [
+        ("u8", vec!["0", "255"]),
+        ("i8", vec!["-128", "127"]),
+        ("u16", vec!["0", "65535"]),
+        ("i16", vec!["-32768", "32767"]),
+        ("u24", vec!["0", "16777215"]),
+        ("i24", vec!["-8388608", "8388607"]),
+        ("u32", vec!["0", "4294967295"]),
+        ("i32", vec!["-2147483648", "2147483647"]),
+        ("i64", vec!["-9223372036854775807", "9223372036854775807"]),
+        ("f32", vec!["-1.5", "0.25"]),
+        ("f64", vec!["-1e300", "0.1"]),
+    ] {
+        let orders: &[&str] = if kind.ends_with('8') {
+            &[""]
+        } else {
+            &["le", "be"]
+        };
+        for order in orders {
+            for value in &values {
+                writeln!(
+                    source,
+                    "println(match 0x\"${{{value}:{kind}{order}}}\" {{ 0x\"${{x:{kind}{order}}}\" => x == {value}; _ => false }})"
+                )
+                .expect("write to a string");
+                expected.push_str("true\n");
+            }
+        }
+    }
+    let (ok, stdout, stderr) = run_template("bytes-round-trip", &source);
+    assert!(ok, "{stderr}");
+    assert_eq!(stdout, expected);
+}
+
+#[test]
+fn a_bytes_pattern_matches_the_layout_it_writes() {
+    let (ok, stdout, stderr) = run_template(
+        "bytes-pattern",
+        "val magic = 0xbeef\n\
+         val describe = fn(data:bytes):str {\n\
+             match data {\n\
+                 0x\"cafe${version:u8}${size:u16le}${body:bytes}\" if size == len(body) => \"v$version $body\"\n\
+                 0x\"cafe${_:u8}${_:u16le}${_:bytes}\" => \"bad length\"\n\
+                 0x\"${^magic:u16be}\" => \"magic\"\n\
+                 0x\"01${7:u8}\" => \"seven\"\n\
+                 0x\"${n @ 2:u8}ff\" => \"two $n\"\n\
+                 0x\"${a:i16le}${b:i16be}\" => \"pair $a $b\"\n\
+                 0x\"${[h, ...t]:bytes}\" => \"other $h $t\"\n\
+                 _ => \"empty\"\n\
+             }\n\
+         }\n\
+         println(describe(0x\"cafe020300616263\"), describe(0x\"cafe02090061\"))\n\
+         println(describe(0x\"beef\"), describe(0x\"0107\"), describe(0x\"02ff\"))\n\
+         println(describe(0x\"feff0102\"), describe(0x\"aabbcc\"), describe(0x\"\"))\n\
+         val nested = match [1, 0x\"0007\"] { [tag, 0x\"${x:u16be}\"] => tag + x; _ => 0 }\n\
+         val 0x\"${w:u16le}${rest:bytes}\" = 0x\"0500686921\"\n\
+         println(nested, w, rest)\n\
+         val unknown:any|nil = cfg(\"missing\", 0x\"07\")\n\
+         println(match unknown { 0x\"${x:u8}\" => len(unknown) + x; _ => 0 })\n\
+         val float = fn(data:bytes) { match data { 0x\"${x:f32be}\" => x; _ => \"no\" } }\n\
+         val wide = fn(data:bytes) { match data { 0x\"${x:f64le}\" => x; _ => \"no\" } }\n\
+         println(float(0x\"7fc00000\"), float(0x\"ff800000\"), wide(0x\"000000000000f07f\"))\n\
+         println(match 0x\"7fc00000\" { 0x\"${_:f32be}\" => \"skipped\"; _ => \"no\" })\n",
+    );
+    assert!(ok, "{stderr}");
+    assert_eq!(
+        stdout,
+        "v2 0x\"616263\" bad length\n\
+         magic seven two 2\n\
+         pair -2 258 other 170 0x\"bbcc\" empty\n\
+         8 5 0x\"686921\"\n\
+         8\n\
+         no no no\n\
+         skipped\n"
+    );
+}
+
+#[test]
+fn a_badly_written_bytes_pattern_is_refused_before_it_runs() {
+    for (pattern, message) in [
+        ("0x\"${r:bytes}00\"", "it must be last in a pattern"),
+        ("0x\"${r:bytes}${x:u8}\"", "it must be last in a pattern"),
+        (
+            "0x\"${x:u8}\", 0x\"00\"",
+            "match alternatives cannot introduce bindings",
+        ),
+        ("0x\"${x:u8}${x:u8}\"", "duplicate match binding `x`"),
+        ("0x\"${[a]:u8}\"", "a number field's pattern is"),
+        ("0x\"${7:bytes}\"", "a `bytes` field's pattern is"),
+        ("0x\"${x y:u8}\"", "expected `:` and a type"),
+        ("0x\"${x}\"", "a field in a byte literal needs a type"),
+    ] {
+        let (ok, stdout, stderr) = run_template(
+            "bytes-pattern-syntax",
+            &format!(
+                "println(\"started\")\nprintln(match 0x\"00\" {{ {pattern} => 1; _ => 2 }})\n"
+            ),
+        );
+        assert!(!ok, "{pattern}");
+        assert_eq!(stdout, "", "{pattern}");
+        assert!(stderr.contains(message), "{pattern}: {stderr}");
+    }
+    let (ok, _, stderr) = run_template(
+        "bytes-pattern-coverage",
+        "println(match 0x\"00\" { 0x\"${x:u8}\" => x })\n",
+    );
+    assert!(!ok);
+    assert!(stderr.contains("non-exhaustive match"), "{stderr}");
+}
+
+#[test]
+fn a_bytes_template_places_floats_and_bytes() {
+    let (ok, stdout, stderr) = run_template(
+        "bytes-template-floats",
+        "val name = 0x\"414243\"\n\
+         println(0x\"${0.1:f32be}\", 0x\"${3:f32le}\", 0x\"00${name:bytes}${name[1:]:bytes}ff\")\n",
+    );
+    assert!(ok, "{stderr}");
+    assert_eq!(
+        stdout,
+        "0x\"3dcccccd\" 0x\"00004040\" 0x\"004142434243ff\"\n"
+    );
+    for (field, message) in [
+        ("1e300:f32le", "does not fit a f32le field"),
+        ("\"a\":bytes", "expected bytes, got str"),
+        ("1:bytes", "expected bytes, got num"),
+    ] {
+        let (ok, _, stderr) = run_template(
+            "bytes-template-float-refused",
+            &format!("println(0x\"${{{field}}}\")\n"),
+        );
+        assert!(!ok, "{field}");
+        assert!(stderr.contains(message), "{field}: {stderr}");
+    }
+}
+
+#[test]
+fn a_case_narrows_its_subject_only_when_every_alternative_does() {
+    for alternatives in ["0x\"${_:u8}\", _", "1, _"] {
+        let (ok, stdout, stderr) = run_template(
+            "alternative-narrowing",
+            &format!(
+                "println(\"started\")\n\
+                 val d:any|nil = cfg(\"k\", 5)\n\
+                 match d {{ {alternatives} => println(d + 1) }}\n"
+            ),
+        );
+        assert!(!ok, "{alternatives}: {stdout}");
+        assert_eq!(stdout, "", "{alternatives}: {stderr}");
     }
 }

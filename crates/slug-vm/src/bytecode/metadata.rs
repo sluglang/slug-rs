@@ -343,6 +343,11 @@ pub enum MatchPattern {
         pattern: Box<MatchPattern>,
         constraint: MatchType,
     },
+    /// Bytes laid out as `layout` says, with a pattern for each field.
+    Bytes {
+        layout: Vec<u8>,
+        fields: Vec<MatchPattern>,
+    },
 }
 
 /// Private runtime-checkable type form used by source match patterns.

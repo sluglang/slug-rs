@@ -372,6 +372,53 @@ fn byte_collection_element(value: &Value, operator: &str) -> Result<u8, String> 
     }
 }
 
+/// Whether `data` is laid out as `layout` says, with each field matching its
+/// pattern. Kept out of `matches_pattern`, whose frame every pattern pays for.
+#[inline(never)]
+fn matches_bytes(
+    layout: &[u8],
+    fields: &[MatchPattern],
+    data: &[u8],
+    operands: &[Value],
+    bindings: &mut Vec<Value>,
+    list_views_created: &mut usize,
+    read: crate::value::BindingReader<'_>,
+) -> Result<bool, (RuntimeErrorKind, String)> {
+    let binding_start = bindings.len();
+    let mut fields = fields.iter();
+    let matched = crate::bytecode::unpack(layout, data, |part| {
+        let pattern = fields.next().ok_or_else(|| {
+            (
+                RuntimeErrorKind::InvalidBytecode,
+                "match pattern has no field for its bytes layout".into(),
+            )
+        })?;
+        // A discarded field is not read or copied.
+        if matches!(pattern, MatchPattern::Wildcard) {
+            return Ok(true);
+        }
+        let value = match part {
+            crate::bytecode::Unpacked::Number(number) => match number.read() {
+                Some(value) => value,
+                None => return Ok(false),
+            },
+            crate::bytecode::Unpacked::Rest(rest) => Value::Bytes(rest.to_vec().into()),
+        };
+        matches_pattern(
+            pattern,
+            &value,
+            operands,
+            bindings,
+            list_views_created,
+            read,
+        )
+    })?;
+    if !matched {
+        bindings.truncate(binding_start);
+    }
+    Ok(matched)
+}
+
 #[allow(clippy::too_many_lines)]
 /// Whether `value` matches `pattern`, binding what it captures, and reading
 /// any module binding it compares through `read`, as `==` does.
@@ -490,6 +537,18 @@ pub(super) fn matches_pattern(
                 }
                 Ok(true)
             }
+            _ => Ok(false),
+        },
+        MatchPattern::Bytes { layout, fields } => match value {
+            Value::Bytes(data) => matches_bytes(
+                layout,
+                fields,
+                data,
+                operands,
+                bindings,
+                list_views_created,
+                read,
+            ),
             _ => Ok(false),
         },
         MatchPattern::Map {
