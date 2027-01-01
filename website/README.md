@@ -1,10 +1,10 @@
 # The Slug website
 
 The source of [sluglang.org](https://sluglang.org/), built with the
-[Slug Site Generator](https://github.com/sluglang/ssg) (SSG) 0.3.0.
+[Slug Site Generator](https://github.com/sluglang/ssg) (SSG) 0.5.3.
 
 ```sh
-ssg=ssg-0.3.0.clutch   # from the SSG releases
+ssg=ssg-0.5.3.clutch   # from the SSG releases
 slug "$ssg" check --project website
 slug "$ssg" serve --project website --port 8000
 slug "$ssg" build --project website   # writes website/dist
