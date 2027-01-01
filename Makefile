@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch test-process-clutches test-sqlite-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check website-check deny check check-rust check-programs ci
+.PHONY: fuzz-checker fmt fmt-check lint test slim cooperative test-vm test-cli test-frontend test-loader test-nil-loader test-desktop-loader test-slug test-modules test-server test-repl test-native test-native-tier test-native-on test-native-all test-native-all-suite test-native-all-programs test-clutches test-crawl-archive bench-native-scalar stage-native-clutches test-filesystem-clutch test-process-clutches test-sqlite-clutch bench-vm bench-source bench-ab release-pgo measure-vm-memory docs-generate docs-check website-check deny check check-rust check-programs ci
 
 fmt:
 	cargo fmt --all
@@ -184,6 +184,12 @@ deny:
 website-check:
 	cargo build -p slug --bin slug
 	python3 scripts/check-website-samples.py target/debug/slug
+
+# Random programs the checker accepts must not fail with a type error. Not part
+# of CI: run it after a change to the type checker.
+fuzz-checker:
+	cargo build --release -p slug --bin slug
+	python3 scripts/fuzz-checker.py
 
 check-rust: fmt-check lint test slim cooperative test-native-tier test-native-on test-native-all-suite docs-check website-check
 
