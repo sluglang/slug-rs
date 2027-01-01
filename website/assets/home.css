@@ -23,6 +23,10 @@
 .output b{color:#ff9a8a}
 
 .band{padding-block:5rem}
+.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 2rem;margin:3.5rem 0 0}
+.tools div{border-top:1px solid var(--line);padding:1.1rem 0}
+.tools dt{font-weight:700;margin-bottom:.35rem}
+.tools dd{margin:0;color:var(--muted);font-size:.93rem}
 .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.2rem;margin-top:2.2rem}
 .cards article{display:flex;flex-direction:column;border:1px solid var(--line);border-top:3px solid #9fd04a;border-radius:var(--radius);padding:1.3rem;background:var(--wash)}
 .cards h3{margin:.1rem 0 .4rem}
@@ -41,8 +45,8 @@
 .cta{text-align:center;padding-block:4rem 5rem;border-top:1px solid var(--line)}
 .cta .actions{justify-content:center}
 
-@media(max-width:1000px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-inner,.split{grid-template-columns:minmax(0,1fr);gap:2.5rem}}
-@media(max-width:560px){.cards{grid-template-columns:minmax(0,1fr)}.terminal-bar span+span{display:none}}
+@media(max-width:1000px){.cards,.tools{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-inner,.split{grid-template-columns:minmax(0,1fr);gap:2.5rem}}
+@media(max-width:560px){.cards,.tools{grid-template-columns:minmax(0,1fr)}.terminal-bar span+span{display:none}}
 
 .home-page .eyebrow{font-size:.76rem;font-weight:750;text-transform:uppercase;letter-spacing:.12em;margin:0 0 .8rem}
 .band .eyebrow{color:#4f7f1f}

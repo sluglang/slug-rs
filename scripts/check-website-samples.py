@@ -5,7 +5,9 @@ check that the site orders the language documents as their README does.
 On the homepage, `<pre data-sample="name.slug">` is a program, which must run,
 printing `data-prints` when that is set. A program with a
 `<pre data-error-of="name.slug">` must instead fail, and each line shown there
-must appear, in order, in what `slug` reports. Every `slug` fence on the Get
+must appear, in order, in what `slug` reports. A `<pre data-test="name.slug">`
+is a module of a project, which `slug test` runs; it too may be shown failing.
+Every `slug` fence on the Get
 started page and in the README's first program must run.
 """
 
@@ -45,6 +47,18 @@ def run(slug, name, source):
         )
 
 
+def test(slug, name, source):
+    """`slug test` on a project holding `source` as its module `name`."""
+    with tempfile.TemporaryDirectory() as directory:
+        pathlib.Path(directory, "project.toml").write_text('name = "sample"\nversion = "0.1.0"\n[dependencies.slug-core]\n')
+        pathlib.Path(directory, "src").mkdir()
+        pathlib.Path(directory, "src", name).write_text(source)
+        return subprocess.run(
+            [slug, "test"], cwd=directory, capture_output=True, text=True, timeout=60,
+            env={**os.environ, "SLUG_HOME": str(ROOT)},
+        )
+
+
 def in_order(expected, actual):
     remaining = iter(line.rstrip() for line in actual.splitlines())
     return all(line.rstrip() in remaining for line in expected.splitlines() if line.strip())
@@ -63,6 +77,7 @@ def main():
     home = (ROOT / "website/templates/home.mustache").read_text()
     errors = {name: body for name, _, body in blocks(home, "data-error-of")}
     samples = blocks(home, "data-sample")
+    tested = blocks(home, "data-test")
     pages = [
         (ROOT / "website/content/get-started/index.md", None),
         (ROOT / "README.md", "A first Slug program"),
@@ -82,6 +97,16 @@ def main():
             ok = result.returncode == 0 and (not prints or result.stdout.strip() == prints[1])
         if not ok:
             failures.append(f"website/templates/home.mustache: {name}\n{report}")
+    for name, _, source in tested:
+        count += 1
+        result = test(slug, name, source)
+        report = result.stdout + result.stderr
+        if name in errors:
+            ok = result.returncode != 0 and in_order(errors[name], report)
+        else:
+            ok = result.returncode == 0
+        if not ok:
+            failures.append(f"website/templates/home.mustache: {name}\n{report}")
     for path, heading in pages:
         found = fences(path, heading)
         if not found:
@@ -91,7 +116,7 @@ def main():
             result = run(slug, "sample.slug", source)
             if result.returncode != 0:
                 failures.append(f"{path.relative_to(ROOT)}\n{result.stdout}{result.stderr}")
-    if len(samples) < 2 or set(errors) - {name for name, _, _ in samples}:
+    if len(samples) < 2 or set(errors) - {name for name, _, _ in samples + tested}:
         failures.append("website/templates/home.mustache: sample markers are missing")
     if failures:
         print("\n".join(failures), file=sys.stderr)

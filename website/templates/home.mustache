@@ -30,13 +30,47 @@
         </div>
     </section>
 
+    <section class="shell band" aria-labelledby="toolchain">
+        <div class="split">
+            <div>
+                <p class="eyebrow">Developer experience</p>
+                <h2 id="toolchain">One command for the whole job.</h2>
+                <p>No test framework to choose and no build to configure. <code>slug init</code> starts a project, and the same <code>slug</code> runs it, tests it, profiles it, documents it, and packs it to ship.</p>
+                <p>Tag a function with its examples and <code>slug test</code> finds it. It runs the <code>slug</code> examples in your README and docs too, so they cannot quietly go stale.</p>
+                <p class="actions"><a class="button" href="{{site.base_path}}/docs/reference/cli/">All the commands</a><a class="button" href="{{site.base_path}}/docs/language/testing/">Testing a program</a></p>
+            </div>
+            <div class="terminal">
+                <div class="terminal-bar"><span>src/price.slug</span><span>slug test</span></div>
+<pre data-test="price.slug"><code>@testWith([<span class="tok-number">2</span>, <span class="tok-number">5</span>], <span class="tok-number">10</span>, [<span class="tok-number">10</span>, <span class="tok-number">5</span>], <span class="tok-number">45</span>)
+<span class="tok-keyword">export</span> <span class="tok-keyword">val</span> total = <span class="tok-keyword">fn</span>(count:num, each:num):num {
+    <span class="tok-keyword">val</span> sum = count * each
+    <span class="tok-keyword">if</span> (count &gt; <span class="tok-number">10</span>) { sum - sum / <span class="tok-number">10</span> } <span class="tok-keyword">else</span> { sum }
+}</code></pre>
+<pre class="output" data-error-of="price.slug"><code><b>FAIL</b> price.total, example 2: wrong result
+  arguments: [10, 5]
+  expected:  45
+  actual:    50
+  at src/price.slug:2
+Tests run: 2, Passed: 1, Failures: 1, Errors: 0</code></pre>
+            </div>
+        </div>
+        <dl class="tools">
+            <div><dt><code>slug --watch</code></dt><dd>Restarts your program, or reruns your tests, each time you save.</dd></div>
+            <div><dt>Errors that point</dt><dd>The line, the column, and a stable code, and a suggested fix when there is one. Type errors are caught before anything runs.</dd></div>
+            <div><dt><code>slug profile</code></dt><dd>Shows where the time went, and why a function was not compiled to native code.</dd></div>
+            <div><dt><code>slug docs</code></dt><dd>Serves your project's site with the docs of Slug and of every dependency, searchable. macOS and Linux.</dd></div>
+            <div><dt><code>slug add</code></dt><dd>Adds a dependency pinned by its hash. <code>--fork</code> runs against your local checkout of it instead.</dd></div>
+            <div><dt><code>slug pack</code></dt><dd>Makes one file of your project that Slug runs, even from a URL. Native code runs where you built it.</dd></div>
+        </dl>
+    </section>
+
     <section class="shell band" aria-labelledby="features">
         <p class="eyebrow">Why Slug</p>
         <h2 id="features">A few ideas, carried all the way through.</h2>
         <div class="cards">
             <article><h3>Strict types, little ceremony</h3><p>Every value has a static type, inferred where you leave it out. Matches must cover their cases, and unknown names fail before the program runs.</p><a href="{{site.base_path}}/docs/language/annotation-checks/">How annotations are checked</a></article>
             <article><h3>Concurrency with an owner</h3><p>Every task belongs to a nursery that waits for it. Channels and <code>select</code> connect tasks, and <code>fork</code> can run work on another core from a snapshot.</p><a href="{{site.base_path}}/docs/language/language-specification/#concurrency-channels-and-select">Tasks, channels, and select</a></article>
-            <article><h3>Clutches</h3><p>Libraries and apps ship as clutches, with hash-pinned dependencies. Pack a project into one file that runs on any machine with Slug.</p><a href="{{site.base_path}}/docs/reference/clutches/">About clutches</a></article>
+            <article><h3>Clutches</h3><p>Libraries and apps ship as clutches, with hash-pinned dependencies. Pack a project into one file that runs with Slug, its native code on the platforms you built.</p><a href="{{site.base_path}}/docs/reference/clutches/">About clutches</a></article>
             <article><h3>Desktop to microcontroller</h3><p>One checked bytecode VM runs from the command line and the REPL, embeds in a host program, and builds into ESP32-S3 firmware.</p><a href="{{site.base_path}}/docs/reference/compiled-artifacts/">Compiled artifacts</a></article>
         </div>
     </section>
@@ -91,6 +125,7 @@
         </div>
         <ul class="ticks">
             <li><code>slug init</code> gives each project the language docs and instructions for agents.</li>
+            <li><code>slug docs mcp</code> lets an agent search your project's documentation and its dependencies'.</li>
             <li><a href="{{site.base_path}}/docs/reference/diagnostics/">JSON diagnostics</a> carry stable codes and source ranges.</li>
             <li><a href="{{site.base_path}}/docs/reference/capability-report/"><code>slug report</code></a> lists what a program can touch, without running it.</li>
         </ul>
