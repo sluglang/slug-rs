@@ -203,13 +203,16 @@ pub(super) fn check_match(
         }) = subject
             && !subject_changed
         {
+            // Only when every alternative says what it matches: one that
+            // does not may match anything.
             let narrowed = case
                 .patterns
                 .iter()
                 .zip(&constraints)
-                .filter_map(|(pattern, constraint)| {
+                .map(|(pattern, constraint)| {
                     constraint.clone().or_else(|| match &pattern.pattern {
                         Pattern::Literal(value) => Some(value_type(value)),
+                        Pattern::Bytes { .. } => Some(Type::Bytes),
                         Pattern::Wildcard
                         | Pattern::Binding(_)
                         | Pattern::At { .. }
@@ -221,8 +224,8 @@ pub(super) fn check_match(
                         | Pattern::EnumCase { .. } => None,
                     })
                 })
-                .collect::<Vec<_>>();
-            if !narrowed.is_empty() {
+                .collect::<Option<Vec<_>>>();
+            if let Some(narrowed) = narrowed.filter(|types| !types.is_empty()) {
                 let narrowed = Type::union(narrowed);
                 apply_flow_facts(
                     &mut scoped,

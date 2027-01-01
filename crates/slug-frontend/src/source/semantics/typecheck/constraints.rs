@@ -731,7 +731,7 @@ impl ParameterConstraints {
             Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
                 self.collect_pattern(pattern)
             }
-            Pattern::List { items, .. } => {
+            Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
                 for item in items {
                     self.collect_pattern(item)?;
                 }

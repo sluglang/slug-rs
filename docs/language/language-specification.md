@@ -157,16 +157,61 @@ val x = 0x1234
 0x"${-2:i16le}" == 0x"feff"
 ```
 
-The types are `u8` and `i8`, and `u16`, `i16`, `u24`, `i24`, `u32`, `i32` and
-`i64`, each followed by `le` (little-endian) or `be` (big-endian). A field
-wider than a byte must name its byte order. Signed fields are two's
-complement. The type follows the last `:` outside any brackets in the field.
+The integer types are `u8` and `i8`, and `u16`, `i16`, `u24`, `i24`, `u32`,
+`i32` and `i64`, each followed by `le` (little-endian) or `be` (big-endian).
+A field wider than a byte must name its byte order. Signed fields are two's
+complement. The float types are `f32` and `f64`, also followed by `le` or
+`be`. A `bytes` field places a bytes value of any length. The type follows the last `:` outside any brackets in the field.
 
-A field's expression is a `num`, checked when the program is compiled. A value
-that is not an integer, or does not fit its type, is an error of type `type`;
-nothing is cut off. A program that wants a number's low bits masks it, as in
-`0x"${n & 0xffff:u16le}"`. A template is not a pattern, and a bytes literal
-takes no spaces.
+A field's expression is a `num`, or `bytes` for a `bytes` field, checked when
+the program is compiled. A value an integer field is given that is not an
+integer, or does not fit its type, is an error of type `type`; nothing is cut
+off. A program that wants a number's low bits masks it, as in
+`0x"${n & 0xffff:u16le}"`. A float field takes any number; `f32` rounds to the
+nearest value it has, and a number too large for it is an error. A bytes
+literal takes no spaces.
+
+### Bytes patterns
+
+The same form is a pattern, where each field is `${pattern:type}` and reads the
+value its type would have written.
+
+```slug
+val read = fn(data:bytes):str {
+    match data {
+        0x"cafe${v:u8}${n:u16le}${body:bytes}" if n == len(body) => "v$v $body"
+        _ => "unknown"
+    }
+}
+read(0x"cafe02010041") == "v2 0x\"41\""
+```
+
+A number field's pattern is a name, `_`, `^name`, a number, or `name @` one of
+these. A pattern has no negative numbers, so match one with `^name` or a guard,
+and an `f32` field reads the rounded value, which a literal such as `0.1` does
+not equal. A `bytes` field must be last, takes what is left, and may also be a list
+or bytes pattern. Without one, the pattern matches only bytes of exactly its
+length. The hexadecimal pairs must be equal. A float field whose bits are
+infinite or not a number does not match, unless its pattern is `_`.
+
+A value that is not bytes, is the wrong length, or differs is an ordinary
+failed match. A bytes pattern never covers `bytes` for exhaustiveness, so a
+match ends with `_` or a binding. It may also declare, as in
+`val 0x"${width:u16le}${rest:bytes}" = data`.
+
+Binding a `bytes` field copies what is left, so a loop that recurses on the
+rest takes time in proportion to the square of the data's length. Read records
+from a slice instead:
+
+```slug
+val sum = fn(data:bytes, at:num, total:num):num {
+    match data[at:at + 3] {
+        0x"${kind:u8}${value:u16le}" => recur(data, at + 3, total + kind * value)
+        _ => total
+    }
+}
+sum(0x"020100030200", 0, 0) == 8
+```
 
 Numbers may contain underscore separators. An integer literal without a
 fraction or exponent must be at most 9223372036854775807; a larger one is an

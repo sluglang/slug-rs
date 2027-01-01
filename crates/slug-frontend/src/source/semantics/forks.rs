@@ -126,7 +126,7 @@ impl Analysis {
             Pattern::At { pattern, .. } | Pattern::Typed { pattern, .. } => {
                 self.walk_pattern(pattern)
             }
-            Pattern::List { items, .. } => {
+            Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
                 items.iter().try_for_each(|item| self.walk_pattern(item))
             }
             Pattern::Map { entries, .. } => entries.iter().try_for_each(|(key, value)| {
@@ -274,6 +274,11 @@ fn pattern_names<'a>(pattern: &'a Pattern, names: &mut Vec<&'a str>) {
             pattern_names(pattern, names);
         }
         Pattern::Typed { pattern, .. } => pattern_names(pattern, names),
+        Pattern::Bytes { fields, .. } => {
+            for field in fields {
+                pattern_names(field, names);
+            }
+        }
         Pattern::List { items, rest } => {
             for item in items {
                 pattern_names(item, names);

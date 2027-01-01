@@ -73,6 +73,9 @@ The target language pattern forms are:
 - an identifier to bind the matched value;
 - `^name` to compare with an existing enclosing binding;
 - `name @ pattern` to bind a value as well as require a nested pattern;
+- bytes patterns, `0x"${width:u16le}${rest:bytes}"`, which read typed fields
+  from bytes, as the [Language Specification](language-specification.md#bytes-patterns)
+  describes;
 - list patterns, which also match bytes as a sequence of numeric bytes, with a
   final spread pattern such as `[head, ...tail]`;
 - map patterns, with `{}` matching only an empty map and a final spread entry

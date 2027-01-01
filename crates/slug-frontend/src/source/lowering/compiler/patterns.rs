@@ -59,6 +59,13 @@ pub(super) fn lower_pattern(
                     .collect::<Result<_, _>>()?,
                 rest: lower_rest_pattern(rest.as_ref()),
             },
+            Pattern::Bytes { layout, fields } => MatchPattern::Bytes {
+                layout: layout.clone(),
+                fields: fields
+                    .iter()
+                    .map(|pattern| lower_pattern(pattern, constraints, operands))
+                    .collect::<Result<_, _>>()?,
+            },
             Pattern::Map {
                 entries,
                 rest,
@@ -353,6 +360,11 @@ pub(super) fn pattern_bindings(
                 collect(pattern, names);
             }
             Pattern::Typed { pattern, .. } => collect(pattern, names),
+            Pattern::Bytes { fields, .. } => {
+                for field in fields {
+                    collect(field, names);
+                }
+            }
             Pattern::List { items, rest } => {
                 for item in items {
                     collect(item, names);

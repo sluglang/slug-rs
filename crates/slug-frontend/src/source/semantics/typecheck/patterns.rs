@@ -1,7 +1,7 @@
 //! Patterns: binding what a pattern names, checking a pattern against its
 //! subject, and the cases of enums and tagged unions a match may cover.
 
-use slug_vm::{SourceSpan, Value};
+use slug_vm::{PackLayout, SourceSpan, Value};
 
 use super::check_expression;
 use super::declarations::known_struct_schema;
@@ -19,7 +19,7 @@ pub(super) fn pattern_binding_names<'a>(pattern: &'a Pattern, names: &mut Vec<&'
     crate::source::stack::grow(|| match pattern {
         Pattern::Binding(name) | Pattern::At { name, .. } => names.push(name),
         Pattern::Typed { pattern, .. } => pattern_binding_names(pattern, names),
-        Pattern::List { items, .. } => {
+        Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
             for item in items {
                 pattern_binding_names(item, names);
             }
@@ -328,6 +328,7 @@ pub(super) fn is_irrefutable_pattern(pattern: &Pattern) -> bool {
         // A typed binding's type may reject a value.
         Pattern::Typed { .. }
         | Pattern::List { .. }
+        | Pattern::Bytes { .. }
         | Pattern::Map { .. }
         | Pattern::Literal(_)
         | Pattern::Pinned(_)
@@ -410,7 +411,7 @@ pub(super) fn bind_semantic_pattern(
         }
         // A destructured list binds its items as a match case does: a
         // tuple's in order, a list's by its element type.
-        Pattern::List { .. } | Pattern::Typed { .. } => {
+        Pattern::List { .. } | Pattern::Bytes { .. } | Pattern::Typed { .. } => {
             bind_case_pattern(pattern, &binding.value_type, environment);
         }
         Pattern::Literal(_) | Pattern::Wildcard | Pattern::Pinned(_) | Pattern::EnumCase { .. } => {
@@ -442,7 +443,7 @@ pub(super) fn check_pattern(
             environment.record_pattern_constraint(span.as_ref().clone(), constraint);
             check_pattern(pattern, environment, type_parameters)
         }
-        Pattern::List { items, .. } => {
+        Pattern::List { items, .. } | Pattern::Bytes { fields: items, .. } => {
             for item in items {
                 check_pattern(item, environment, type_parameters)?;
             }
@@ -750,6 +751,15 @@ pub(super) fn shared_record_field(value_type: &Type, name: &str) -> Option<Type>
         .map(Type::union)
 }
 
+/// Binds what a bytes pattern's fields name: a number, or the bytes left.
+#[inline(never)]
+fn bind_bytes_fields(layout: &[u8], fields: &[Pattern], environment: &mut Environment) {
+    for (field, bytes) in fields.iter().zip(PackLayout::bytes_fields(layout)) {
+        let value_type = if bytes { Type::Bytes } else { Type::Num };
+        bind_case_pattern(field, &value_type, environment);
+    }
+}
+
 pub(super) fn bind_case_pattern(
     pattern: &Pattern,
     value_type: &Type,
@@ -820,6 +830,9 @@ pub(super) fn bind_case_pattern(
                     };
                     environment.declare(name.clone(), SemanticBinding::value(rest_type));
                 }
+            }
+            Pattern::Bytes { layout, fields } => {
+                bind_bytes_fields(layout, fields, environment);
             }
             Pattern::Map { entries, rest, .. } => {
                 let as_map = value_type.as_map();

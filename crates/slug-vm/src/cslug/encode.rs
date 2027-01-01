@@ -422,6 +422,15 @@ pub(super) fn encode_match_pattern(
             encode_match_pattern(pattern, depth + 1, output)?;
             encode_match_type(constraint, depth + 1, output)?;
         }
+        MatchPattern::Bytes { layout, fields } => {
+            output.push(10);
+            uleb(layout.len(), output);
+            output.extend(layout);
+            uleb(fields.len(), output);
+            for field in fields {
+                encode_match_pattern(field, depth + 1, output)?;
+            }
+        }
     }
     Ok(())
 }

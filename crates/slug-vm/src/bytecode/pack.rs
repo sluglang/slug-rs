@@ -1,9 +1,10 @@
-//! Bytes templates: the layout a `Pack` instruction reads from a `bytes`
-//! constant, and the packing itself.
+//! Bytes templates and bytes patterns: the layout both read from a `bytes`
+//! value, packing a template's values into it, and reading a pattern's back.
 //!
 //! A layout is a run of items. A byte with its top bit set is a field:
-//! signed (64), little-endian (32), and its width in bytes (1 to 8). Any
-//! other byte, 1 to 127, is the length of the literal bytes after it.
+//! signed (64), little-endian (32), a float (16), and its width in bytes (1
+//! to 8), with a width of 0 for a field of `bytes`, of any length. Any other
+//! byte, 1 to 127, is the length of the literal bytes after it.
 
 use alloc::{format, string::String, vec::Vec};
 
@@ -12,11 +13,13 @@ use crate::Value;
 const FIELD: u8 = 0x80;
 const SIGNED: u8 = 0x40;
 const LITTLE: u8 = 0x20;
+const FLOAT: u8 = 0x10;
 const WIDTH: u8 = 0x0f;
+const BYTES: u8 = FIELD;
 const LONGEST_LITERAL: usize = 0x7f;
 
 /// The names a field's type may have, with the item byte each writes.
-const FIELDS: [(&str, u8); 16] = [
+const FIELDS: [(&str, u8); 21] = [
     ("u8", FIELD | 1),
     ("i8", FIELD | SIGNED | 1),
     ("u16be", FIELD | 2),
@@ -33,9 +36,15 @@ const FIELDS: [(&str, u8); 16] = [
     ("i32le", FIELD | SIGNED | LITTLE | 4),
     ("i64be", FIELD | SIGNED | 8),
     ("i64le", FIELD | SIGNED | LITTLE | 8),
+    ("f32be", FIELD | FLOAT | 4),
+    ("f32le", FIELD | FLOAT | LITTLE | 4),
+    ("f64be", FIELD | FLOAT | 8),
+    ("f64le", FIELD | FLOAT | LITTLE | 8),
+    ("bytes", BYTES),
 ];
 
-/// Builds the layout of a template, literal bytes and fields in order.
+/// Builds the layout of a template or pattern, literal bytes and fields in
+/// order.
 #[derive(Debug, Default)]
 pub struct PackLayout {
     items: Vec<u8>,
@@ -65,9 +74,24 @@ impl PackLayout {
         true
     }
 
-    /// The field types a template may name.
+    /// The field types a template or pattern may name.
     pub fn field_types() -> impl Iterator<Item = &'static str> {
         FIELDS.iter().map(|(name, _)| *name)
+    }
+
+    /// Whether each field of `layout`, in order, holds `bytes` rather than a
+    /// number.
+    pub fn bytes_fields(layout: &[u8]) -> impl Iterator<Item = bool> + '_ {
+        PackItems(layout).filter_map(|item| match item {
+            Some(PackItem::Literal(_)) | None => None,
+            Some(PackItem::Field(item)) => Some(item == BYTES),
+        })
+    }
+
+    /// Whether the field just added holds `bytes`.
+    #[must_use]
+    pub fn ends_in_bytes_field(&self) -> bool {
+        self.items.last() == Some(&BYTES)
     }
 
     #[must_use]
@@ -81,19 +105,55 @@ impl PackLayout {
     }
 }
 
-/// The number of fields in `layout`, or `None` when it is not a layout.
-pub(crate) fn pack_fields(mut layout: &[u8]) -> Option<usize> {
-    let mut fields = 0;
-    while let Some((&item, rest)) = layout.split_first() {
-        if item & FIELD == 0 {
-            layout = rest.get(usize::from(item)..).filter(|_| item > 0)?;
-        } else {
-            if !FIELDS.iter().any(|(_, known)| *known == item) {
-                return None;
-            }
-            fields += 1;
-            layout = rest;
+#[derive(Clone, Copy)]
+enum PackItem<'a> {
+    Literal(&'a [u8]),
+    Field(u8),
+}
+
+/// The items of a layout; `None` where a literal run does not fit. Whether a
+/// field's byte is one a type name writes is checked only by [`pack_fields`],
+/// which verifies a layout before anything runs it.
+struct PackItems<'a>(&'a [u8]);
+
+impl<'a> Iterator for PackItems<'a> {
+    type Item = Option<PackItem<'a>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (&item, rest) = self.0.split_first()?;
+        self.0 = rest;
+        if item & FIELD != 0 {
+            return Some(Some(PackItem::Field(item)));
         }
+        let length = usize::from(item);
+        if length == 0 || length > rest.len() {
+            self.0 = &[];
+            return Some(None);
+        }
+        let (run, rest) = rest.split_at(length);
+        self.0 = rest;
+        Some(Some(PackItem::Literal(run)))
+    }
+}
+
+/// The number of fields in `layout`, or `None` when it is not a layout.
+pub(crate) fn pack_fields(layout: &[u8]) -> Option<usize> {
+    PackItems(layout).try_fold(0, |fields, item| match item? {
+        PackItem::Literal(_) => Some(fields),
+        PackItem::Field(item) => FIELDS
+            .iter()
+            .any(|(_, known)| *known == item)
+            .then_some(fields + 1),
+    })
+}
+
+/// The number of fields in the layout of a pattern, where a `bytes` field
+/// takes what is left and so must be last.
+pub(crate) fn pattern_fields(layout: &[u8]) -> Option<usize> {
+    let fields = pack_fields(layout)?;
+    let mut items = PackItems(layout);
+    if items.any(|item| matches!(item, Some(PackItem::Field(BYTES)))) && items.next().is_some() {
+        return None;
     }
     Some(fields)
 }
@@ -107,47 +167,170 @@ pub(crate) enum PackFailure {
 }
 
 /// The bytes `layout` makes of `values`.
-pub(crate) fn pack(mut layout: &[u8], values: &[Value]) -> Result<Vec<u8>, PackFailure> {
+pub(crate) fn pack(layout: &[u8], values: &[Value]) -> Result<Vec<u8>, PackFailure> {
     let mut values = values.iter();
     let mut output = Vec::with_capacity(layout.len() * 2);
-    while let Some((&item, rest)) = layout.split_first() {
-        if item & FIELD == 0 {
-            let run = rest.get(..usize::from(item)).ok_or(PackFailure::Layout)?;
-            output.extend_from_slice(run);
-            layout = &rest[run.len()..];
-            continue;
-        }
-        layout = rest;
-        let width = usize::from(item & WIDTH);
-        let value = match values.next() {
-            Some(Value::Int(value)) => *value,
-            Some(Value::Float(value)) => {
-                return Err(PackFailure::Value(format!(
-                    "a {} field needs an integer, got the float {value:?}; `int` makes one",
-                    name(item)
-                )));
+    for item in PackItems(layout) {
+        match item.ok_or(PackFailure::Layout)? {
+            PackItem::Literal(run) => output.extend_from_slice(run),
+            PackItem::Field(item) => {
+                let value = values.next().ok_or(PackFailure::Layout)?;
+                write(&mut output, item, value)?;
             }
-            Some(other) => {
-                return Err(PackFailure::Value(format!(
-                    "a {} field needs an integer, got {other}",
-                    name(item)
-                )));
-            }
-            None => return Err(PackFailure::Layout),
-        };
-        if !fits(value, width, item & SIGNED != 0) {
-            return Err(PackFailure::Value(format!(
-                "{value} does not fit a {} field",
-                name(item)
-            )));
-        }
-        if item & LITTLE != 0 {
-            output.extend_from_slice(&value.to_le_bytes()[..width]);
-        } else {
-            output.extend_from_slice(&value.to_be_bytes()[8 - width..]);
         }
     }
     Ok(output)
+}
+
+fn write(output: &mut Vec<u8>, item: u8, value: &Value) -> Result<(), PackFailure> {
+    let refused = |what: String| Err(PackFailure::Value(format!("a {} field {what}", name(item))));
+    let width = usize::from(item & WIDTH);
+    let bytes = if item == BYTES {
+        let Value::Bytes(bytes) = value else {
+            return refused(format!("needs bytes, got {value}"));
+        };
+        output.extend_from_slice(bytes);
+        return Ok(());
+    } else if item & FLOAT != 0 {
+        let number = match value {
+            // The nearest float, as arithmetic on the two would use.
+            #[allow(clippy::cast_precision_loss)]
+            Value::Int(value) => *value as f64,
+            Value::Float(value) => *value,
+            other => return refused(format!("needs a number, got {other}")),
+        };
+        if width == 4 {
+            // Rounds to the nearest `f32`.
+            #[allow(clippy::cast_possible_truncation)]
+            let narrow = number as f32;
+            if !narrow.is_finite() {
+                return Err(PackFailure::Value(format!(
+                    "{number:?} does not fit a {} field",
+                    name(item)
+                )));
+            }
+            let mut bytes = [0; 8];
+            bytes[4..].copy_from_slice(&narrow.to_be_bytes());
+            bytes
+        } else {
+            number.to_be_bytes()
+        }
+    } else {
+        let number = match value {
+            Value::Int(value) => *value,
+            Value::Float(value) => {
+                return refused(format!(
+                    "needs an integer, got the float {value:?}; `int` makes one"
+                ));
+            }
+            other => return refused(format!("needs an integer, got {other}")),
+        };
+        if !fits(number, width, item & SIGNED != 0) {
+            return Err(PackFailure::Value(format!(
+                "{number} does not fit a {} field",
+                name(item)
+            )));
+        }
+        number.to_be_bytes()
+    };
+    let start = output.len();
+    output.extend_from_slice(&bytes[8 - width..]);
+    if item & LITTLE != 0 {
+        output[start..].reverse();
+    }
+    Ok(())
+}
+
+/// A part of bytes that a pattern's layout picked out.
+pub(crate) enum Unpacked<'a> {
+    /// A number field's value.
+    Number(UnpackedNumber<'a>),
+    /// What is left, for a `bytes` field.
+    Rest(&'a [u8]),
+}
+
+/// A number field not yet read, so that one a pattern discards costs
+/// nothing.
+pub(crate) struct UnpackedNumber<'a> {
+    item: u8,
+    bytes: &'a [u8],
+}
+
+impl UnpackedNumber<'_> {
+    /// The number, or `None` for a float that is infinite or not a number,
+    /// which no Slug value is.
+    pub(crate) fn read(&self) -> Option<Value> {
+        let mut bytes = [0; 8];
+        let start = 8 - self.bytes.len();
+        bytes[start..].copy_from_slice(self.bytes);
+        if self.item & LITTLE != 0 {
+            bytes[start..].reverse();
+        }
+        if self.item & FLOAT != 0 {
+            let number = if self.bytes.len() == 4 {
+                f64::from(f32::from_bits(
+                    u32::try_from(u64::from_be_bytes(bytes)).ok()?,
+                ))
+            } else {
+                f64::from_be_bytes(bytes)
+            };
+            return number.is_finite().then_some(Value::Float(number));
+        }
+        if self.item & SIGNED != 0 && start > 0 && bytes[start] & 0x80 != 0 {
+            bytes[..start].fill(0xff);
+        }
+        Some(Value::Int(i64::from_be_bytes(bytes)))
+    }
+}
+
+/// Splits `data` as `layout` says, giving each field to `field` in order.
+/// False when `data` is not so long, or its literal bytes differ, or `field`
+/// returns false.
+pub(crate) fn unpack<'a, E>(
+    layout: &[u8],
+    data: &'a [u8],
+    mut field: impl FnMut(Unpacked<'a>) -> Result<bool, E>,
+) -> Result<bool, E> {
+    let mut fixed = 0;
+    let mut rest = false;
+    for item in PackItems(layout) {
+        match item {
+            Some(PackItem::Literal(run)) => fixed += run.len(),
+            Some(PackItem::Field(item)) => {
+                fixed += usize::from(item & WIDTH);
+                rest |= item == BYTES;
+            }
+            None => return Ok(false),
+        }
+    }
+    if data.len() < fixed || (!rest && data.len() != fixed) {
+        return Ok(false);
+    }
+    let mut data = data;
+    for item in PackItems(layout).flatten() {
+        match item {
+            PackItem::Literal(run) => {
+                let Some(after) = data.strip_prefix(run) else {
+                    return Ok(false);
+                };
+                data = after;
+            }
+            PackItem::Field(BYTES) => {
+                if !field(Unpacked::Rest(data))? {
+                    return Ok(false);
+                }
+                data = &[];
+            }
+            PackItem::Field(item) => {
+                let (bytes, after) = data.split_at(usize::from(item & WIDTH));
+                data = after;
+                if !field(Unpacked::Number(UnpackedNumber { item, bytes }))? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
 }
 
 fn name(item: u8) -> &'static str {

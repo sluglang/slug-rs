@@ -440,6 +440,14 @@ impl Program {
                 Self::validate_pattern(pattern, operands)?;
                 Self::validate_match_type(constraint, operands)
             }
+            MatchPattern::Bytes { layout, fields } => {
+                if crate::bytecode::pattern_fields(layout) != Some(fields.len()) {
+                    return Err("match pattern has no bytes layout for its fields".into());
+                }
+                fields
+                    .iter()
+                    .try_for_each(|pattern| Self::validate_pattern(pattern, operands))
+            }
         }
     }
 
@@ -512,6 +520,11 @@ impl Program {
                 |count, (_, pattern)| count.checked_add(Self::pattern_bindings(pattern)?),
             ),
             MatchPattern::Constrained { pattern, .. } => Self::pattern_bindings(pattern),
+            MatchPattern::Bytes { fields, .. } => {
+                fields.iter().try_fold(0_usize, |count, field| {
+                    count.checked_add(Self::pattern_bindings(field)?)
+                })
+            }
         }
     }
 

@@ -1,8 +1,9 @@
 # Building bytes from numbers
 
-Status: the template is implemented (2027-01-01). The rule is in the
-[language specification](../language/language-specification.md); the `pack`
-function was not built.
+Status: implemented (2027-01-01): the template, then the pattern, `f32` and
+`f64`, and `bytes` fields. The rules are in the
+[language specification](../language/language-specification.md#bytes-templates);
+the `pack` function was not built.
 
 ## Problem
 
@@ -151,6 +152,7 @@ signed 64-bit one. `i64` is in the first version, for completeness.
 
 ## Later
 
-- The same form as a `match` pattern, for reading: `0x"${x:i16le}${rest:bytes}"`.
-- `f32` and `f64`.
-- `${data:bytes}` to place bytes inside a template; `+` does it today.
+- A `bytes` field of a given size in a pattern, such as a name of eight bytes
+  or a body whose length an earlier field gives. Today the pattern takes the
+  rest and a guard or a slice checks it.
+- Binding the rest without copying it.

@@ -4,7 +4,13 @@
 
 - A bytes literal can hold typed fields: `0x"${x:u16le}00${y:i32be}"` packs
   numbers into bytes, refusing a value that does not fit its field. It is much
-  quicker than appending a byte at a time with `:+`.
+  quicker than appending a byte at a time with `:+`. Fields may also be floats
+  (`f32le`, `f64be`) or whole `bytes`.
+- The same form is a pattern, reading bytes back:
+  `0x"cafe${size:u16le}${body:bytes}"`, in a `match` or a declaration.
+- A `match` case with alternatives, such as `1, _`, no longer narrows the
+  subject to the type of some of them. The checker accepted code that then
+  failed when it ran.
 - Compiled code stays compiled inside a `fork`. Writing a `var` the fork
   declared, or calling a function made outside the fork that captures only
   values, sent the function and all its callers back to the interpreter.

@@ -401,7 +401,7 @@ fn specialize<'a>(
                 | Pattern::EnumCase { .. },
                 Ctor::Opaque,
             ) if may => Some(Vec::new()),
-            (Pattern::Pinned(_) | Pattern::MapAll, _) if may => wild(),
+            (Pattern::Pinned(_) | Pattern::Bytes { .. } | Pattern::MapAll, _) if may => wild(),
             _ => None,
         },
     }

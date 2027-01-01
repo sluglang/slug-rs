@@ -39,7 +39,7 @@ use self::structs::check_struct_init;
 
 use std::collections::HashMap;
 
-use slug_vm::{SourceSpan, Value, ValueKind};
+use slug_vm::{PackLayout, SourceSpan, Value, ValueKind};
 
 use super::{
     SourceError, SourceErrorCode,
@@ -242,23 +242,26 @@ fn check_expression(
     })
 }
 
-/// A bytes template: each field's value is a number. Kept out of the
-/// recursive dispatch, whose frame every nested expression pays for.
+/// A bytes template: each field's value is a number, or `bytes` for a
+/// `bytes` field. Kept out of the recursive dispatch, whose frame every nested
+/// expression pays for.
 #[inline(never)]
 fn check_pack(
+    layout: &[u8],
     values: &[String],
     expression: &Expr,
     environment: &mut Environment,
     type_parameters: &[String],
 ) -> Result<Type, SourceError> {
-    for name in values {
+    for (name, bytes) in values.iter().zip(PackLayout::bytes_fields(layout)) {
         let name = Expr::new(
             ExprKind::Name(name.clone()),
             expression.span.clone(),
             expression.end,
         );
         let value = check_expression(&name, environment, type_parameters)?;
-        require_operation_operand(&Type::Num, &value, &expression.span)?;
+        let expected = if bytes { Type::Bytes } else { Type::Num };
+        require_operation_operand(&expected, &value, &expression.span)?;
     }
     Ok(Type::Bytes)
 }
@@ -616,8 +619,8 @@ fn check_expression_inner(
                 slice_result(&collection, &expression.span)
             }
             ExprKind::Interpolate(_) => Ok(Type::Str),
-            ExprKind::Pack { values, .. } => {
-                check_pack(values, expression, environment, type_parameters)
+            ExprKind::Pack { layout, values } => {
+                check_pack(layout, values, expression, environment, type_parameters)
             }
             ExprKind::Resource { .. }
             | ExprKind::Enum { .. }
