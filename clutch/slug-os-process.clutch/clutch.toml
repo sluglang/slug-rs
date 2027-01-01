@@ -2,7 +2,7 @@
 # by a native thread that replies through a channel, so only the task that
 # waits for it parks.
 name = "slug-os-process"
-version = "0.13.2"
+version = "0.14.0"
 
 [modules]
 "slug.os.process" = { source = "modules/process.slug" }
