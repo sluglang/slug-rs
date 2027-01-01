@@ -370,3 +370,16 @@ fn a_match_on_a_recursive_union_whose_members_share_fields_ends() {
         compiles(&source);
     }
 }
+
+#[test]
+fn a_value_that_can_only_be_nil_stays_nil_where_it_is_tested_to_be_something() {
+    // The branch a test rules out is still checked, with the value as `nil`.
+    for body in [
+        "val x = nil\nval y = if (x == nil) { \"s\" } else { x }\nval out:num = y\n",
+        "val x = nil\nval y = if (x != nil) { x } else { \"s\" }\nval out:num = y\n",
+        "val f = fn(x:nil):num { if (x != nil) { x - 1 } else { 0 } }\n",
+        "val f = fn(r:{a: nil}):num { if (r.a != nil) { r.a } else { 0 } }\n",
+    ] {
+        compile_with_builtins(body).expect_err(body);
+    }
+}
