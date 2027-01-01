@@ -348,10 +348,22 @@ pub(super) fn bind_semantic_pattern(
             environment.declare(name.clone(), binding.clone());
             bind_semantic_pattern(pattern, binding, environment);
         }
-        Pattern::Map { entries, .. } => {
+        Pattern::Map { entries, rest, .. } => {
             let schema = known_struct_schema(&binding.value_type, environment);
-            for (key, pattern) in entries {
-                let MapPatternKey::String(key) = key else {
+            // What a module or an unavailable one gives is not read from
+            // its value's type.
+            let typed = !binding.module_binding && binding.unavailable_module.is_none();
+            if let Some(crate::source::ast::RestPattern::Binding(name)) = rest
+                && typed
+            {
+                let rest_type = map_pattern_rest(&binding.value_type);
+                environment.declare(name.clone(), SemanticBinding::value(rest_type));
+            }
+            for (map_key, pattern) in entries {
+                let MapPatternKey::String(key) = map_key else {
+                    if typed {
+                        bind_computed_entry(map_key, pattern, &binding.value_type, environment);
+                    }
                     continue;
                 };
                 // Naming a module's type, as `val {Result} = import(...)`,
@@ -372,17 +384,19 @@ pub(super) fn bind_semantic_pattern(
                             .cloned()
                     })
                     .or_else(|| {
-                        binding
-                            .value_type
-                            .record_field(key)
-                            .cloned()
-                            .map(SemanticBinding::value)
-                    })
-                    .or_else(|| {
                         binding.unavailable_module.as_ref().map(|module| {
                             let mut member = SemanticBinding::value(Type::Unknown);
                             member.unavailable_module = Some(module.clone());
                             member
+                        })
+                    })
+                    .or_else(|| {
+                        typed.then(|| {
+                            SemanticBinding::value(map_pattern_field(
+                                &binding.value_type,
+                                map_key,
+                                environment,
+                            ))
                         })
                     })
                 {
@@ -417,6 +431,18 @@ pub(super) fn bind_semantic_pattern(
         Pattern::Literal(_) | Pattern::Wildcard | Pattern::Pinned(_) | Pattern::EnumCase { .. } => {
         }
     });
+}
+
+/// Binds what a declaration's entry with a computed key names.
+#[inline(never)]
+fn bind_computed_entry(
+    key: &MapPatternKey,
+    pattern: &Pattern,
+    value_type: &Type,
+    environment: &mut Environment,
+) {
+    let value = map_pattern_field(value_type, key, environment);
+    bind_semantic_pattern(pattern, &SemanticBinding::value(value), environment);
 }
 
 pub(super) fn check_pattern(
@@ -491,17 +517,6 @@ pub(super) fn check_case_pattern(
         check_pattern(&pattern.pattern, environment, type_parameters)?;
         Ok(constraint)
     })
-}
-
-/// A match constraint as a test of its value's kind where it names a bare
-/// collection: under strict typing `list` resolves to `list<any|nil>` as an
-/// annotation, but as a constraint it tests that the value is a list, and
-/// the case binds what of the subject is one.
-/// Whether what a list or map pattern matches of a value of `value_type`
-/// holds values of any type: as it does of an `any|nil`, such as what an
-/// `onerror` handler catches.
-pub(super) fn matched_from_any(value_type: &Type) -> bool {
-    value_type.contains_part(&|part| matches!(part, Type::Any))
 }
 
 /// What branches of these types give together. Under strict typing a bare
@@ -614,6 +629,10 @@ pub(super) fn strict_kind(kind: Type) -> Type {
     }
 }
 
+/// A match constraint as a test of its value's kind where it names a bare
+/// collection: under strict typing `list` resolves to `list<any|nil>` as an
+/// annotation, but as a constraint it tests that the value is a list, and
+/// the case binds what of the subject is one.
 pub(super) fn kind_test(constraint: Type) -> Type {
     let universal = Type::universal();
     match constraint {
@@ -631,9 +650,10 @@ pub(super) fn kind_test(constraint: Type) -> Type {
 /// `pattern`, a list or map pattern with string literals among its items or
 /// values, may match, when that is fewer than all.
 pub(super) fn pattern_members(pattern: &Pattern, value_type: &Type) -> Option<Type> {
-    let Type::Union(members) = value_type.unfolded() else {
+    let members = alternatives(value_type);
+    if members.len() < 2 {
         return None;
-    };
+    }
     let matching = members
         .iter()
         .filter(|member| pattern_may_match(pattern, member))
@@ -714,41 +734,202 @@ pub(super) fn pattern_may_match(pattern: &Pattern, member: &Type) -> bool {
     }
 }
 
-/// The type a map pattern's `key` binds of a `value_type`: its record field,
-/// the field every record of its union lists, its schema's member, or a map's
-/// value.
-pub(super) fn map_pattern_field(
-    value_type: &Type,
-    key: &MapPatternKey,
-    schema: Option<&SemanticBinding>,
-    map_value: &Type,
-) -> Type {
-    let MapPatternKey::String(name) = key else {
-        return map_value.clone();
-    };
-    if let Some(field) = value_type.record_field(name) {
-        return field.clone();
+/// The members of `value_type`: of a union, each of them, and otherwise
+/// itself. A recursive type, alone or as a member, is unfolded.
+fn alternatives(value_type: &Type) -> Vec<Type> {
+    match value_type.unfolded() {
+        Type::Union(members) => members
+            .iter()
+            .flat_map(|member| match member.unfolded() {
+                Type::Union(inner) => inner.clone(),
+                member => vec![member],
+            })
+            .collect(),
+        other => vec![other],
     }
-    if let Some(shared) = shared_record_field(value_type, name) {
-        return shared;
-    }
-    schema
-        .and_then(|schema| schema.members.get::<str>(name))
-        .map_or(map_value, |member| &member.value_type)
-        .clone()
 }
 
-/// The type of field `name` of a union of records that each list it: any of
-/// theirs.
-pub(super) fn shared_record_field(value_type: &Type, name: &str) -> Option<Type> {
-    let Type::Union(members) = value_type.unfolded() else {
-        return None;
+/// What the members a pattern may match give one name: what any of them
+/// gives it. Where none says, it is unknown if the value's type is, and
+/// otherwise a value of any type, which has to be narrowed to be used.
+#[derive(Default)]
+struct Part {
+    types: Vec<Type>,
+    unknown: bool,
+}
+
+impl Part {
+    fn add(&mut self, value_type: Option<Type>) {
+        match value_type {
+            Some(Type::Unknown) | None => self.unknown = true,
+            Some(value_type) => self.types.push(value_type),
+        }
+    }
+
+    fn finish(self) -> Type {
+        match (self.types.is_empty(), self.unknown) {
+            (true, true) => Type::Unknown,
+            (true, false) => Type::universal(),
+            (false, _) => Type::union(self.types),
+        }
+    }
+}
+
+/// Whether a value of `member` is never a list or bytes.
+fn is_no_list(member: &Type) -> bool {
+    matches!(
+        member,
+        Type::Never
+            | Type::Nil
+            | Type::Bool
+            | Type::Num
+            | Type::Number(_)
+            | Type::Str
+            | Type::Text(_)
+            | Type::Map(_)
+            | Type::Record { .. }
+            | Type::Struct(..)
+            | Type::Function(_)
+            | Type::Poly { .. }
+            | Type::Task(_)
+            | Type::Sink(_)
+            | Type::Source(_)
+    )
+}
+
+/// The types a list pattern of `count` items, and a rest after them if
+/// `has_rest`, binds of a `value_type`: each item's, and the rest's.
+#[inline(never)]
+fn list_pattern_types(value_type: &Type, count: usize, has_rest: bool) -> (Vec<Type>, Type) {
+    let members = alternatives(value_type);
+    let mut items = (0..count).map(|_| Part::default()).collect::<Vec<_>>();
+    let mut rest = Part::default();
+    for member in &members {
+        let (element, tail) = match member {
+            // A tuple's items bind its elements in order, and a rest the
+            // ones after them.
+            Type::Tuple(elements)
+                if elements.len() == count || (has_rest && elements.len() > count) =>
+            {
+                for (item, element) in items.iter_mut().zip(elements.iter()) {
+                    item.add(Some(element.clone()));
+                }
+                rest.add(Some(Type::Tuple(elements[count..].to_vec())));
+                continue;
+            }
+            // Beside other members, a tuple of another length is not matched.
+            Type::Tuple(_) if members.len() > 1 => continue,
+            Type::Tuple(_) => match member.as_list() {
+                Type::List(Some(element)) => (Some(*element), None),
+                _ => (None, None),
+            },
+            Type::List(Some(element)) => (Some((**element).clone()), None),
+            Type::Bytes => (Some(Type::Num), Some(Type::Bytes)),
+            Type::Unknown | Type::List(None) => (None, None),
+            member if is_no_list(member) => continue,
+            _ => (Some(Type::universal()), None),
+        };
+        for item in &mut items {
+            item.add(element.clone());
+        }
+        rest.add(Some(tail.unwrap_or_else(|| {
+            Type::List(Some(Box::new(element.unwrap_or(Type::Unknown))))
+        })));
+    }
+    (items.into_iter().map(Part::finish).collect(), rest.finish())
+}
+
+/// The type a map pattern's `key` binds of a value of `member`, which is no
+/// union: `Never` if the member is not matched, and none if it says nothing.
+/// `alone` says whether the value's type has no other member.
+fn member_field(
+    member: &Type,
+    key: &MapPatternKey,
+    alone: bool,
+    environment: &Environment,
+) -> Option<Type> {
+    let name = match key {
+        MapPatternKey::String(name) => Some(name.as_str()),
+        MapPatternKey::Computed(_) => None,
     };
-    members
-        .iter()
-        .map(|member| member.unfolded().record_field(name).cloned())
-        .collect::<Option<Vec<_>>>()
-        .map(Type::union)
+    match member {
+        Type::Record { .. } => {
+            if let Some(field) = name.and_then(|name| member.record_field(name)) {
+                return Some(field.clone());
+            }
+            match member.as_map() {
+                // A record with exactly its fields does not match a key it
+                // lacks, where another member may.
+                Type::Map(Some(_)) if name.is_some() && !alone => Some(Type::Never),
+                Type::Map(Some((_, value))) => Some(*value),
+                _ => Some(Type::universal()),
+            }
+        }
+        Type::Map(Some((_, value))) => Some((**value).clone()),
+        Type::Unknown | Type::Map(None) => None,
+        Type::Struct(..) => Some(
+            known_struct_schema(member, environment)
+                .zip(name)
+                .and_then(|(schema, name)| schema.members.get::<str>(name).cloned())
+                .map_or_else(Type::universal, |field| field.value_type),
+        ),
+        // A bounded type parameter's value has the fields its bound lists.
+        Type::Generic(index) => Some(
+            crate::source::semantic::type_parameter_bound(*index)
+                .zip(name)
+                .and_then(|(bound, name)| bound.unfolded().record_field(name).cloned())
+                .unwrap_or_else(Type::universal),
+        ),
+        Type::Never
+        | Type::Nil
+        | Type::Bool
+        | Type::Num
+        | Type::Number(_)
+        | Type::Str
+        | Type::Text(_)
+        | Type::Bytes
+        | Type::List(_)
+        | Type::Tuple(_)
+        | Type::Function(_)
+        | Type::Poly { .. }
+        | Type::Task(_)
+        | Type::Sink(_)
+        | Type::Source(_) => Some(Type::Never),
+        _ => Some(Type::universal()),
+    }
+}
+
+/// The type a map pattern's `key` binds of a `value_type`.
+#[inline(never)]
+fn map_pattern_field(value_type: &Type, key: &MapPatternKey, environment: &Environment) -> Type {
+    let members = alternatives(value_type);
+    let mut part = Part::default();
+    for member in &members {
+        match member_field(member, key, members.len() == 1, environment) {
+            Some(Type::Never) => {}
+            field => part.add(field),
+        }
+    }
+    part.finish()
+}
+
+/// The type of the map a map pattern's rest binds of a `value_type`.
+#[inline(never)]
+fn map_pattern_rest(value_type: &Type) -> Type {
+    let mut keys = Part::default();
+    let mut values = Part::default();
+    for member in alternatives(value_type) {
+        let (key, value) = match member.as_map() {
+            Type::Map(Some((key, value))) => (Some(*key), Some(*value)),
+            Type::Unknown | Type::Map(None) => (None, None),
+            Type::Record { .. } | Type::Struct(..) => (Some(Type::Str), Some(Type::universal())),
+            Type::Any | Type::Generic(_) => (Some(Type::Any), Some(Type::universal())),
+            _ => continue,
+        };
+        keys.add(key);
+        values.add(value);
+    }
+    Type::Map(Some((Box::new(keys.finish()), Box::new(values.finish()))))
 }
 
 /// Binds what a bytes pattern's fields name: a number, or the bytes left.
@@ -791,43 +972,12 @@ pub(super) fn bind_case_pattern(
                 bind_case_pattern(pattern, &narrowed, environment);
             }
             Pattern::List { items, rest } => {
-                // A tuple's items bind its elements in order, and a rest the
-                // ones after them.
-                if let Type::Tuple(elements) = value_type
-                    && (if rest.is_none() {
-                        elements.len() == items.len()
-                    } else {
-                        elements.len() >= items.len()
-                    })
-                {
-                    for (item, element) in items.iter().zip(elements) {
-                        bind_case_pattern(item, element, environment);
-                    }
-                    if let Some(crate::source::ast::RestPattern::Binding(name)) = rest {
-                        environment.declare(
-                            name.clone(),
-                            SemanticBinding::value(Type::Tuple(elements[items.len()..].to_vec())),
-                        );
-                    }
-                    return;
-                }
-                let widened = value_type.as_list();
-                let universal = Type::universal();
-                let element = match &widened {
-                    Type::List(Some(element)) => element.as_ref(),
-                    Type::Bytes => &Type::Num,
-                    _ if matched_from_any(value_type) => &universal,
-                    _ => &Type::Unknown,
-                };
-                for item in items {
+                let (types, rest_type) =
+                    list_pattern_types(value_type, items.len(), rest.is_some());
+                for (item, element) in items.iter().zip(&types) {
                     bind_case_pattern(item, element, environment);
                 }
                 if let Some(crate::source::ast::RestPattern::Binding(name)) = rest {
-                    let rest_type = if matches!(value_type, Type::Bytes) {
-                        Type::Bytes
-                    } else {
-                        Type::List(Some(Box::new(element.clone())))
-                    };
                     environment.declare(name.clone(), SemanticBinding::value(rest_type));
                 }
             }
@@ -835,26 +985,13 @@ pub(super) fn bind_case_pattern(
                 bind_bytes_fields(layout, fields, environment);
             }
             Pattern::Map { entries, rest, .. } => {
-                let as_map = value_type.as_map();
-                let universal = Type::universal();
-                let (key, map_value) = match &as_map {
-                    Type::Map(Some((key, value))) => (key.as_ref(), value.as_ref()),
-                    _ if matched_from_any(value_type) => (&Type::Any, &universal),
-                    _ => (&Type::Unknown, &Type::Unknown),
-                };
-                let schema = known_struct_schema(value_type, environment);
                 for (map_key, pattern) in entries {
-                    let value = map_pattern_field(value_type, map_key, schema.as_ref(), map_value);
+                    let value = map_pattern_field(value_type, map_key, environment);
                     bind_case_pattern(pattern, &value, environment);
                 }
                 if let Some(crate::source::ast::RestPattern::Binding(name)) = rest {
-                    environment.declare(
-                        name.clone(),
-                        SemanticBinding::value(Type::Map(Some((
-                            Box::new(key.clone()),
-                            Box::new(map_value.clone()),
-                        )))),
-                    );
+                    let rest_type = map_pattern_rest(value_type);
+                    environment.declare(name.clone(), SemanticBinding::value(rest_type));
                 }
             }
             Pattern::Literal(_)

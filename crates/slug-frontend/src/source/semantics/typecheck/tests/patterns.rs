@@ -370,3 +370,63 @@ fn a_match_on_a_recursive_union_whose_members_share_fields_ends() {
         compiles(&source);
     }
 }
+
+#[test]
+fn a_name_bound_against_a_union_is_of_what_any_member_it_matches_gives() {
+    const TYPES: &str = "type Act = [\"n\", num]|[\"s\", str]\n";
+    let compiles = |body: &str| compile_with_builtins(&format!("{TYPES}{body}"));
+    // Each binds what may be a `str`, where a `num` is needed.
+    for body in [
+        "val f = fn(a:Act):num { val [_, v] = a\n v - 1 }\n",
+        "val f = fn(a:Act):num { match a { [_, v] => v - 1 } }\n",
+        "val f = fn(a:[num, num]|[str, str]):num { val [_, ...r] = a\n r[0] - 1 }\n",
+        "val f = fn(a:[num]|[str, str]):num { match a { [v, ..._] => v - 1 } }\n",
+        "val f = fn(a:list<num>|list<str>):num { match a { [v, ..._] => v - 1\n _ => 0 } }\n",
+        "val f = fn(r:{v: num}|{v: str}):num { val {v} = r\n v - 1 }\n",
+        "val f = fn(m:map<str, num>|map<str, str>):num { match m { {k} => k - 1\n _ => 0 } }\n",
+        "val f = fn(m:map<str, str>):num { val {k} = m\n k - 1 }\n",
+        // A field a record does not list may hold any value.
+        "val f = fn(r:{a: num}):num { match r { {b} => b - 1\n _ => 0 } }\n",
+        "val f = fn(r:{a: num}):num { val {b} = r\n b - 1 }\n",
+        // As may an item of a value of a type parameter.
+        "val f = fn<T>(x:T):num { match x { [v, ..._] => v - 1\n _ => 0 } }\n",
+        "val f = fn<T:{a: str}>(x:T):num { val {a} = x\n a - 1 }\n",
+        "val f = fn(m:map<str, str>):map<str, num> { val {k, ...r} = m\n r }\n",
+        "val f = fn(m:map<str, str>, key:str):num { val {[key]: v} = m\n v - 1 }\n",
+        // A recursive member of a union gives its values too.
+        "type Node = {v: num, next: Node|nil}\n\
+         val f = fn(x:Node|map<str, num>):map<str, num>|nil { match x { {v, ...r} => r\n _ => nil } }\n",
+    ] {
+        compiles(body).expect_err(body);
+    }
+    // A tag narrows the union, and members that agree give their type.
+    for body in [
+        "val f = fn(a:Act):num { match a { [\"n\", v] => v - 1\n [\"s\", _] => 0 } }\n",
+        "val f = fn(a:[num, num]|[num, num, num]):num { match a { [x, y, ..._] => x - y } }\n",
+        "val f = fn(a:list<num>|nil):num { match a { [v, ..._] => v - 1\n _ => 0 } }\n",
+        "val f = fn(r:{a: num, b: str}|{a: num}):num { val {a} = r\n a - 1 }\n",
+        "val f = fn(r:{a: num}|nil):num { match r { {a} => a - 1\n _ => 0 } }\n",
+        "val f = fn<T:{a: num}>(x:T):num { val {a} = x\n a - 1 }\n",
+        "type Node = {v: num, next: Node|nil}\n\
+         val f = fn(x:Node|{v: num}):num { match x { {v} => v + 1 } }\n",
+        "val g = fn(m:map<str|num, num>):num { 1 }\n\
+         val f = fn(m:map<str|num, num>):num { match m { {k, ...r} => g(r)\n _ => 0 } }\n",
+    ] {
+        compiles(body).unwrap_or_else(|error| panic!("{body}: {}", error.message));
+    }
+}
+
+#[test]
+fn a_bytes_template_field_of_any_type_is_narrowed_first() {
+    let error = compile_with_builtins("val f = fn(v:any|nil):bytes { 0x\"${v:u8}\" }\n")
+        .expect_err("an `any` field");
+    assert!(
+        error.message.contains("must be narrowed first"),
+        "{}",
+        error.message
+    );
+    compile_with_builtins(
+        "val f = fn(v:any|nil):bytes|nil { match v { n: num => 0x\"${n:u8}\"\n _ => nil } }\n",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+}
