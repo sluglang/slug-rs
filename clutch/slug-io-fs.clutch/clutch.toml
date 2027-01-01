@@ -1,5 +1,5 @@
 name = "slug-io-fs"
-version = "0.11.2"
+version = "0.14.0"
 
 [modules]
 "slug.io.fs" = { source = "modules/fs.slug" }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.14.0 (2026-12-31)
+
 - **Breaking:** `??`, `&&` and `||` whose right side never completes, as in
   `find(x) ?? throw "no"`, were typed `never`. A `never` value passed every
   check, and inside a function nothing after it was checked at all. The value
