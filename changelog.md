@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compiled code stays compiled inside a `fork`. Writing a `var` the fork
+  declared, or calling a function made outside the fork that captures only
+  values, sent the function and all its callers back to the interpreter.
 - The guide to testing a program covers documentation snippets, which were
   described only under the developer commands, and Get started links to it.
 

@@ -1580,3 +1580,75 @@ fn a_length_taken_in_compiled_code_is_the_builtins_and_a_shadowing_len_is_called
         }
     }
 }
+
+#[test]
+fn a_fork_stays_native_through_its_own_writes_and_calls_made_outside_it() {
+    // A fork may write a `var` it declares, and call a function made outside
+    // it that captures only values. Neither may send native code back to the
+    // interpreter, which would take every caller with it.
+    let source = "val std = import(\"slug.std\")\n\
+         val walk = fn(columns:num, k:num, sum:num, f:fn(num):num):num {\n\
+             if (k == columns) { sum } else { recur(columns, k + 1, sum + f(k), f) }\n\
+         }\n\
+         val scaled = fn(by:num):fn(num):num { fn(v:num):num { v * by } }\n\
+         val task = fn(rounds:num, outside:fn(num):num):list<num> {\n\
+             var seen = 0\n\
+             var items:list<num> = []\n\
+             var last = 0\n\
+             std.each(std.range(rounds), fn(r) {\n\
+                 walk(1000, 0, 0, fn(v) { seen = seen + 1; last = outside(v); v })\n\
+                 items = items :+ r\n\
+             })\n\
+             [seen, len(items), last]\n\
+         }\n\
+         val main = fn() {\n\
+             val double = scaled(2)\n\
+             val t = fork { task(1000, double) }\n\
+             println(select { await t })\n\
+         }\n";
+    same_with_and_without_native_code("fork-writes", source);
+    let (stdout, trace) = traced_run(source, "on", None);
+    assert_eq!(stdout, "[1000000, 1000, 1998]\n");
+    let entries: u64 = trace
+        .split(" entries, ")
+        .next()
+        .and_then(|before| before.rsplit(' ').next())
+        .and_then(|count| count.parse().ok())
+        .expect("the trace's summary");
+    // A million calls; interpreted callers would enter native code for each.
+    assert!(entries < 100_000, "{trace}");
+}
+
+#[test]
+fn native_code_in_a_fork_still_refuses_a_call_the_interpreter_refuses() {
+    // A function from outside the fork that captures a `var` is not entered
+    // natively either, even once it is compiled.
+    let path = fixture_path("fork-frozen-call");
+    fs::write(
+        &path,
+        "val main = fn() {\n\
+             var count = 0\n\
+             val read = fn():num { count }\n\
+             val loop = fn(k:num, f:fn():num):num { if (k > 0) { f(); recur(k - 1, f) } else { f() } }\n\
+             println(loop(5000, read))\n\
+             val t = fork { loop(5000, read) }\n\
+             println(select { await t })\n\
+         }\n",
+    )
+    .expect("write native tier fixture");
+    for mode in ["off", "all"] {
+        let output = slug()
+            .env("SLUG_NATIVE", mode)
+            .env_remove("SLUG_NATIVE_THRESHOLD")
+            .arg(&path)
+            .output()
+            .expect("run slug");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{mode}: {stderr}");
+        assert!(
+            stderr.contains("a fork cannot call a function made outside it"),
+            "{mode}: {stderr}"
+        );
+    }
+    fs::remove_file(path).expect("remove native tier fixture");
+}

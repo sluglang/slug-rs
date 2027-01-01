@@ -290,6 +290,16 @@ impl Vm {
         bit_not(&value.resolve_in(self).ok()?).ok()
     }
 
+    /// Whether `cell` is a capture a fork's snapshot made, which the fork
+    /// cannot change, as `SetCapture` and `UpdateCapture` check.
+    #[cfg(feature = "concurrency")]
+    fn frozen_by_fork(&self, cell: &crate::value::BindingCell) -> bool {
+        self.view
+            .as_ref()
+            .and_then(|view| view.fork.as_ref())
+            .is_some_and(|fork| fork.is_frozen(cell))
+    }
+
     /// `not value`, as `Not` computes it.
     #[doc(hidden)]
     #[must_use]
@@ -298,22 +308,21 @@ impl Vm {
     }
 
     /// Sets capture `index` of `caller` to a clone of `value`, as
-    /// `SetCapture` does, and returns whether it did. It does not when the
-    /// task has its own view of the variables, which decides whether the
-    /// write is allowed.
+    /// `SetCapture` does, and returns whether it did. It does not when a
+    /// fork froze the capture, for the interpreter to refuse the write.
     #[doc(hidden)]
     #[must_use]
     pub fn native_set_capture(&self, caller: &Value, index: usize, value: &Value) -> bool {
-        #[cfg(feature = "concurrency")]
-        if self.view.is_some() {
-            return false;
-        }
         let Value::Closure(closure) = caller else {
             return false;
         };
         let Some(capture) = closure.captures.get(index) else {
             return false;
         };
+        #[cfg(feature = "concurrency")]
+        if self.frozen_by_fork(capture) {
+            return false;
+        }
         *capture.borrow_mut() = value.clone();
         true
     }
@@ -489,13 +498,13 @@ impl Vm {
                 Ok(value)
             }
             Op::UpdateCapture { slot, operator } => {
-                #[cfg(feature = "concurrency")]
-                if self.view.is_some() {
-                    return Err(operands);
-                }
                 let Some(cell) = closure.captures.get(*slot).cloned() else {
                     return Err(operands);
                 };
+                #[cfg(feature = "concurrency")]
+                if self.frozen_by_fork(&cell) {
+                    return Err(operands);
+                }
                 self.native_update(&cell, *operator, operands)
             }
             Op::UpdateGlobal { .. } | Op::CopyGlobalUpdate { .. } => {
@@ -1321,7 +1330,8 @@ impl Vm {
             return None;
         };
         #[cfg(feature = "concurrency")]
-        if closure.domain != self.domain && !closure.captures.is_empty() {
+        if closure.domain != self.domain && self.refuses_fork_call(&closure) {
+            // The interpreter makes the call, and fails it.
             return None;
         }
         let chunk = closure.program.chunk(closure.chunk)?;
