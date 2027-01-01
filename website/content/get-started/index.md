@@ -91,6 +91,8 @@ val main = fn() {
 
 - [The language specification](../docs/language/language-specification.md)
   defines what Slug programs mean.
+- [Testing a program](../docs/language/testing.md) covers `@test`, `@testWith`
+  and checking the examples in your documentation.
 - [Developer commands](../docs/reference/cli.md) covers running, testing,
   dependencies, and packing.
 - [Clutches](../docs/reference/clutches.md) explains libraries and packaged

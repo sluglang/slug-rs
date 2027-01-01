@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The guide to testing a program covers documentation snippets, which were
+  described only under the developer commands, and Get started links to it.
+
 ## 0.14.0 (2027-01-01)
 
 - **Breaking:** `??`, `&&` and `||` whose right side never completes, as in
