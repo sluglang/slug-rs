@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** `??`, `&&` and `||` whose right side never completes, as in
+  `find(x) ?? throw "no"`, were typed `never`. A `never` value passed every
+  check, and inside a function nothing after it was checked at all. The value
+  now has its real type and the code after it is checked, so a program with a
+  type error there no longer compiles.
 - **Breaking:** `slug test` now checks the `slug` blocks in a project's
   `README.md`, `docs/` and `website/content/`, and a clutch's `README.md` and
   `docs/`, running each as a program. Mark fragments `slug ignore`, and blocks

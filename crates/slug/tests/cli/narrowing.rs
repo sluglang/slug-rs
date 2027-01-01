@@ -740,3 +740,49 @@ fn a_test_of_a_var_stops_holding_when_the_var_may_change() {
     }
     fs::remove_dir_all(directory).expect("remove fixtures");
 }
+
+#[test]
+fn a_right_side_that_only_sometimes_runs_does_not_end_its_block() {
+    let prelude = "val f = fn(x:str):str|nil { x }\n\
+                   val die = fn() { throw \"no\" }\n";
+    let wrong = [
+        "val a = f(\"x\") ?? throw \"no\"\nval n:num = a\n",
+        "val g = fn() {\n val a = f(\"x\") ?? throw \"no\"\n val n:num = a\n }\n",
+        "val g = fn() {\n val a = f(\"x\") ?? throw \"no\"\n val n:num = \"later\"\n }\n",
+        "val g = fn() {\n val a = f(\"x\") ?? return 0\n val n:num = a\n 1\n }\n",
+        "val g = fn() {\n val a = f(\"x\") ?? die()\n val n:num = a\n }\n",
+        "val g = fn(t:bool) {\n val a = t || die()\n val n:num = a\n }\n",
+        "val g = fn(t:bool) {\n val a = t && die()\n val n:num = a\n }\n",
+        "val g = fn(x:str) { f(x) ?? throw \"no\" }\nval n:num = g(\"x\")\n",
+        "val g = fn(n:num) { n == 0 || g(n - 1) }\nval n:num = g(3)\n",
+        "val g = fn(n:num) { f(\"x\") ?? g(n - 1) }\nval n:num = g(3)\n",
+    ];
+    for (index, body) in wrong.iter().enumerate() {
+        let path = fixture_path(&format!("short-circuit-never-{index}"));
+        fs::write(&path, format!("{prelude}{body}")).expect("write source");
+        let output = slug().arg(&path).output().expect("run source");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "accepted: {body}");
+        assert!(error.contains("expected num"), "{body}: {error}");
+    }
+
+    let path = fixture_path("short-circuit-never-used");
+    fs::write(
+        &path,
+        format!(
+            "{prelude}\
+             val a:str = f(\"a\") ?? throw \"no\"\n\
+             val b = f(\"b\") ?? die()\n\
+             val g = fn(x:str|nil):str {{ val c = x ?? return \"none\"\n c }}\n\
+             println(a, b, g(nil), g(\"c\"))\n"
+        ),
+    )
+    .expect("write source");
+    let output = slug().arg(&path).output().expect("run source");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "a b none c\n");
+}
