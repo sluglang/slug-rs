@@ -13,9 +13,9 @@ use slug_vm::VmProgress;
 use slug_vm::{
     CallArgumentKind, CallableIdentity, Capture, CaptureListId, Chunk, EmptyVmConfiguration,
     GlobalNameId, MatchMapKey, MatchPatternId, MatchRest, NativeArity, NativeCall, NativeError,
-    NativeModule, NativeOwnedValue, NativeResourceType, NativeStatus, Op, Program, ProgramBuilder,
-    RuntimeErrorKind, SchemaField, SchemaFields, SchemaFieldsId, SourceSpan, SpanId,
-    StructFieldsId, Value, Vm,
+    NativeModule, NativeOwnedValue, NativeResourceType, NativeStatus, Op, PackLayout, Program,
+    ProgramBuilder, RuntimeErrorKind, SchemaField, SchemaFields, SchemaFieldsId, SourceSpan,
+    SpanId, StructFieldsId, Value, Vm,
 };
 
 #[cfg(feature = "metrics")]

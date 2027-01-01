@@ -9,6 +9,7 @@ mod listed;
 mod liveness;
 mod metadata;
 mod op;
+mod pack;
 mod program;
 
 pub use chunk::Chunk;
@@ -22,6 +23,8 @@ pub use metadata::{
 pub use op::{
     BinaryOperator, CallArgumentKind, DeferMode, GlobalUpdate, Instruction, Op, ReadSource,
 };
+pub use pack::PackLayout;
+pub(crate) use pack::{PackFailure, pack, pack_fields};
 pub use program::{BytecodeLayoutMetrics, Program, ProgramBuilder};
 
 #[doc(hidden)]

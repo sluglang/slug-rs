@@ -1541,6 +1541,7 @@ impl Vm {
             PackedOpcode::Interpolate => {
                 self.interpolate(program, InterpolationId::new(instruction.a))?;
             }
+            PackedOpcode::Pack => self.pack(program, operand, instruction.b as usize)?,
             PackedOpcode::Nil => self.stack.push(Value::Nil),
             PackedOpcode::True => self.stack.push(Value::Bool(true)),
             PackedOpcode::False => self.stack.push(Value::Bool(false)),
@@ -2233,6 +2234,33 @@ impl Vm {
         }
         self.stack.push(Value::string(output));
         Ok(())
+    }
+
+    fn pack(&mut self, program: &Program, layout: usize, count: usize) -> VmResult<()> {
+        let values = self.pop_values(count)?;
+        let chunk = self.frames.last().expect("active frame").closure.chunk;
+        let Some(crate::Constant::Value(Value::Bytes(layout))) = program
+            .chunk(chunk)
+            .and_then(|chunk| chunk.constants.get(layout))
+        else {
+            return Err(self.error_at(
+                RuntimeErrorKind::InvalidBytecode,
+                "bytes layout constant does not exist".into(),
+            ));
+        };
+        match crate::bytecode::pack(layout, &values) {
+            Ok(bytes) => {
+                self.stack.push(Value::Bytes(bytes.into()));
+                Ok(())
+            }
+            Err(crate::bytecode::PackFailure::Value(message)) => {
+                Err(self.error_at(RuntimeErrorKind::Type, message))
+            }
+            Err(crate::bytecode::PackFailure::Layout) => Err(self.error_at(
+                RuntimeErrorKind::InvalidBytecode,
+                "bytes layout does not fit its values".into(),
+            )),
+        }
     }
 
     #[cold]

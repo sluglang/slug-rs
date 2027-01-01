@@ -242,6 +242,27 @@ fn check_expression(
     })
 }
 
+/// A bytes template: each field's value is a number. Kept out of the
+/// recursive dispatch, whose frame every nested expression pays for.
+#[inline(never)]
+fn check_pack(
+    values: &[String],
+    expression: &Expr,
+    environment: &mut Environment,
+    type_parameters: &[String],
+) -> Result<Type, SourceError> {
+    for name in values {
+        let name = Expr::new(
+            ExprKind::Name(name.clone()),
+            expression.span.clone(),
+            expression.end,
+        );
+        let value = check_expression(&name, environment, type_parameters)?;
+        require_operation_operand(&Type::Num, &value, &expression.span)?;
+    }
+    Ok(Type::Bytes)
+}
+
 /// A declared function named where a function type is expected, as `ident`
 /// in `val h: fn(num):num = ident`, has that type when one of its
 /// signatures fits it: instantiated, its trailing defaults left out.
@@ -595,6 +616,9 @@ fn check_expression_inner(
                 slice_result(&collection, &expression.span)
             }
             ExprKind::Interpolate(_) => Ok(Type::Str),
+            ExprKind::Pack { values, .. } => {
+                check_pack(values, expression, environment, type_parameters)
+            }
             ExprKind::Resource { .. }
             | ExprKind::Enum { .. }
             | ExprKind::TypeAlias { .. }

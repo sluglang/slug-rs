@@ -31,6 +31,12 @@ impl Instruction {
 pub enum Op {
     Constant(usize),
     Interpolate(InterpolationId),
+    /// Packs the `count` values on the stack into the bytes the layout in
+    /// constant `layout` describes, as a bytes template does.
+    Pack {
+        layout: usize,
+        count: usize,
+    },
     Nil,
     True,
     False,

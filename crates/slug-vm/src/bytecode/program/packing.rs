@@ -21,6 +21,9 @@ impl Program {
         let (opcode, a, b, c) = match &instruction.op {
             Op::Constant(v) => (PackedOpcode::Constant, operand(*v), 0, 0),
             Op::Interpolate(v) => (PackedOpcode::Interpolate, v.0, 0, 0),
+            Op::Pack { layout, count } => {
+                (PackedOpcode::Pack, operand(*layout), operand(*count), 0)
+            }
             Op::Nil => (PackedOpcode::Nil, 0, 0, 0),
             Op::True => (PackedOpcode::True, 0, 0, 0),
             Op::False => (PackedOpcode::False, 0, 0, 0),
@@ -243,6 +246,10 @@ impl Program {
         let op = match instruction.opcode {
             PackedOpcode::Constant => Op::Constant(n(instruction.a)),
             PackedOpcode::Interpolate => Op::Interpolate(InterpolationId(instruction.a)),
+            PackedOpcode::Pack => Op::Pack {
+                layout: n(instruction.a),
+                count: n(instruction.b),
+            },
             PackedOpcode::Nil => Op::Nil,
             PackedOpcode::True => Op::True,
             PackedOpcode::False => Op::False,
@@ -470,7 +477,7 @@ mod tests {
     Return GetIndexConstant JumpIfFalsePop LocalConstantBinary MatchCase \
     CallGlobal ConstantBinary MatchLocals UpdateGlobal CopyGlobal \
     CopyGlobalUpdate Fork UpdateCapture ReadIndex ReadIndexConstant \
-    CheckFailed CheckKinds";
+    CheckFailed CheckKinds Pack";
         assert_eq!(names, tagged.split_whitespace().collect::<Vec<_>>());
     }
 

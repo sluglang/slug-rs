@@ -1,7 +1,7 @@
 # Language Support Matrix
 
 What the current Rust implementation supports of the
-[language documents](../language/README.md): 77 features are implemented,
+[language documents](../language/README.md): 78 features are implemented,
 10 partially, and 2 are specified only.
 
 ## Partially implemented
@@ -33,6 +33,7 @@ What the current Rust implementation supports of the
 - Top-level `{*}` map selection declarations
 - Decimal integer literals with `_` separators
 - Floating-point, hexadecimal, and byte literals
+- Bytes templates (`0x"${x:u16le}"`)
 - Double-quoted strings with basic escapes, Unicode-scalar indexing, and slicing
 - Raw and triple-quoted strings with basic escapes
 - One-to-three-digit octal escapes

@@ -42,14 +42,15 @@ mod value;
 mod variables;
 mod vm;
 
-#[doc(hidden)]
-pub use bytecode::PackedOpcode;
 /// Experimental in-process bytecode construction and inspection types.
 ///
 /// These types are public so Rust hosts and integration tests can construct
 /// programs for checked execution. Their layouts, variants, constructors, and
 /// semantics may change in any pre-release version; do not serialize them or
 /// treat them as a stable Rust API. `.cslug` is the future portable contract.
+pub use bytecode::PackLayout;
+#[doc(hidden)]
+pub use bytecode::PackedOpcode;
 pub use bytecode::{
     BinaryOperator, BytecodeLayoutMetrics, CallArgumentKind, CallableIdentity, Capture,
     CaptureDetail, CaptureListId, Chunk, Constant, DeferMode, Entrypoint, EntrypointArguments,

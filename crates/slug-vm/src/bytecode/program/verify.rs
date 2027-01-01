@@ -167,6 +167,18 @@ impl Program {
                 "{} references missing constant {index}",
                 location()
             )),
+            Op::Pack { layout, count }
+                if !matches!(
+                    chunk.constants.get(*layout),
+                    Some(Constant::Value(crate::Value::Bytes(bytes)))
+                        if crate::bytecode::pack_fields(bytes) == Some(*count)
+                ) =>
+            {
+                Err(format!(
+                    "{} references missing bytes layout constant {layout}",
+                    location()
+                ))
+            }
             Op::CheckFailed(index) | Op::CheckKinds { message: index, .. }
                 if !matches!(
                     chunk.constants.get(*index),
@@ -759,7 +771,7 @@ impl Program {
             | Op::Return => (1, 0),
             Op::Duplicate => (1, 2),
             Op::RecordModuleTag { arguments, .. } => (*arguments, 0),
-            Op::List(count) | Op::CallGlobal { count, .. } => (*count, 1),
+            Op::List(count) | Op::CallGlobal { count, .. } | Op::Pack { count, .. } => (*count, 1),
             Op::ListSpread(id) => (
                 self.list_spread(*id)
                     .expect("validated list spread metadata")

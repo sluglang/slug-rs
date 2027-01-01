@@ -111,6 +111,7 @@ listed_enum! {
         ReadIndexConstant,
         CheckFailed,
         CheckKinds,
+        Pack,
     }
 }
 
