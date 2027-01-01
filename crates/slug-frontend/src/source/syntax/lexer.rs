@@ -8,7 +8,7 @@ use slug_vm::SourceSpan;
 
 use super::{
     SourceEdit, SourceError, SourceErrorCode, SourcePosition, SourceRange,
-    ast::{StringPart, Token, TokenKind},
+    ast::{BytesPart, StringPart, Token, TokenKind},
 };
 
 pub(super) struct Lexer {
@@ -150,6 +150,76 @@ impl Lexer {
             parts.push(StringPart::Text(text));
         }
         Ok(parts)
+    }
+
+    /// A bytes literal, the `0x"` already read: its bytes, or, with
+    /// `${expression:type}` fields among them, a template.
+    fn bytes_literal(&mut self, span: &SourceSpan) -> Result<TokenKind, SourceError> {
+        let mut parts = Vec::new();
+        let mut digits = String::new();
+        loop {
+            match self.next() {
+                Some('"') => break,
+                Some(value) if value.is_ascii_hexdigit() => digits.push(value),
+                Some('$') if self.peek() == Some('{') => {
+                    if !digits.is_empty() {
+                        parts.push(BytesPart::Literal(self.hex_pairs(&digits, span)?));
+                        digits.clear();
+                    }
+                    parts.push(BytesPart::Field(self.interpolation(span)?));
+                }
+                Some('$') => {
+                    return Err(SourceError::at(
+                        SourceErrorCode::InvalidByteLiteral,
+                        "a field in a byte literal is written `${value:type}`, such as `${x:u8}`",
+                        span.clone(),
+                    )
+                    .with_end(self.position()));
+                }
+                Some(_) => {
+                    return Err(SourceError::at(
+                        SourceErrorCode::InvalidByteLiteral,
+                        "invalid hexadecimal digit in byte literal",
+                        span.clone(),
+                    )
+                    .with_end(self.position()));
+                }
+                None => {
+                    return Err(SourceError::at(
+                        SourceErrorCode::UnterminatedLiteral,
+                        "unterminated byte literal",
+                        span.clone(),
+                    )
+                    .with_end(self.position()));
+                }
+            }
+        }
+        let rest = self.hex_pairs(&digits, span)?;
+        if parts.is_empty() {
+            return Ok(TokenKind::Bytes(rest));
+        }
+        if !rest.is_empty() {
+            parts.push(BytesPart::Literal(rest));
+        }
+        Ok(TokenKind::BytesTemplate(parts))
+    }
+
+    /// The bytes a run of hexadecimal `digits` writes.
+    fn hex_pairs(&self, digits: &str, span: &SourceSpan) -> Result<Vec<u8>, SourceError> {
+        let invalid = |message: &str| {
+            SourceError::at(SourceErrorCode::InvalidByteLiteral, message, span.clone())
+                .with_end(self.position())
+        };
+        if !digits.len().is_multiple_of(2) {
+            return Err(invalid(
+                "byte literal must contain complete hexadecimal byte pairs",
+            ));
+        }
+        (0..digits.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&digits[index..index + 2], 16))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| invalid("invalid byte literal"))
     }
 
     /// The escape after a backslash in a double-quoted string, added to
@@ -845,50 +915,8 @@ impl Lexer {
                         self.next();
                         if self.peek() == Some('"') {
                             self.next();
-                            let mut digits = String::new();
-                            loop {
-                                match self.next() {
-                                    Some('"') => break,
-                                    Some(value) if value.is_ascii_hexdigit() => digits.push(value),
-                                    Some(_) => {
-                                        return Err(SourceError::at(
-                                            SourceErrorCode::InvalidByteLiteral,
-                                            "invalid hexadecimal digit in byte literal",
-                                            span,
-                                        )
-                                        .with_end(self.position()));
-                                    }
-                                    None => {
-                                        return Err(SourceError::at(
-                                            SourceErrorCode::UnterminatedLiteral,
-                                            "unterminated byte literal",
-                                            span,
-                                        )
-                                        .with_end(self.position()));
-                                    }
-                                }
-                            }
-                            if !digits.len().is_multiple_of(2) {
-                                return Err(SourceError::at(
-                                    SourceErrorCode::InvalidByteLiteral,
-                                    "byte literal must contain complete hexadecimal byte pairs",
-                                    span,
-                                )
-                                .with_end(self.position()));
-                            }
-                            let bytes = (0..digits.len())
-                                .step_by(2)
-                                .map(|index| u8::from_str_radix(&digits[index..index + 2], 16))
-                                .collect::<Result<Vec<_>, _>>()
-                                .map_err(|_| {
-                                    SourceError::at(
-                                        SourceErrorCode::InvalidByteLiteral,
-                                        "invalid byte literal",
-                                        span.clone(),
-                                    )
-                                    .with_end(self.position())
-                                })?;
-                            self.push(&mut result, TokenKind::Bytes(bytes), span);
+                            let kind = self.bytes_literal(&span)?;
+                            self.push(&mut result, kind, span);
                             continue;
                         }
 

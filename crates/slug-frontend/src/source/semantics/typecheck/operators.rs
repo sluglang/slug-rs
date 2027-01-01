@@ -132,6 +132,7 @@ pub(super) fn literal_family(expression: &Expr) -> Option<Type> {
     crate::source::stack::grow(|| match &expression.kind {
         ExprKind::Value(Value::Int(_) | Value::Float(_)) => Some(Type::Num),
         ExprKind::Value(Value::Str(_)) | ExprKind::Interpolate(_) => Some(Type::Str),
+        ExprKind::Pack { .. } => Some(Type::Bytes),
         ExprKind::Prefix { operators, value }
             if operators
                 .iter()

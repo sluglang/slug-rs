@@ -1623,3 +1623,57 @@ fn orders_strings_by_utf8_bytes_and_rejects_mixed_operands() {
         Value::Bool(false)
     );
 }
+
+fn pack_program(layout: Value, count: usize, values: &[Value]) -> Program {
+    let mut main = Chunk::new("main", 0);
+    let layout = main.constant(layout);
+    for value in values {
+        let value = main.constant(value.clone());
+        main.emit(Op::Constant(value));
+    }
+    main.emit(Op::Pack { layout, count }).emit(Op::Return);
+    program_with_main(main)
+}
+
+#[test]
+fn packs_values_into_the_layout_of_a_bytes_template() {
+    let mut layout = PackLayout::default();
+    layout.literal(&[0xaa; 130]);
+    assert!(layout.field("u16le"));
+    assert!(layout.field("i8"));
+    assert!(!layout.field("u64le"));
+    assert_eq!(layout.fields(), 2);
+    let program = pack_program(
+        Value::Bytes(layout.into_bytes().into()),
+        2,
+        &[Value::Int(0x1234), Value::Int(-1)],
+    );
+    let mut expected = vec![0xaa; 130];
+    expected.extend([0x34, 0x12, 0xff]);
+
+    assert_eq!(
+        Vm::new().run(&program, 0).unwrap(),
+        Value::Bytes(expected.into())
+    );
+}
+
+#[test]
+fn rejects_a_pack_instruction_without_a_layout_for_its_values() {
+    let bytes = |layout: &[u8]| Value::Bytes(layout.to_vec().into());
+    for (layout, count) in [
+        // One field, not two.
+        (bytes(&[0x81]), 2),
+        // A five-byte field, which no type names.
+        (bytes(&[0x85]), 1),
+        // A literal run cut short, and an empty one.
+        (bytes(&[3, 0xaa]), 0),
+        (bytes(&[0]), 0),
+        (Value::Int(0x81), 1),
+    ] {
+        let values = vec![Value::Int(1); count];
+        let error = Vm::new()
+            .run(&pack_program(layout.clone(), count, &values), 0)
+            .unwrap_err();
+        assert_eq!(error.kind, RuntimeErrorKind::InvalidBytecode, "{layout}");
+    }
+}

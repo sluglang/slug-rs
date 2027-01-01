@@ -1,6 +1,8 @@
 # Building bytes from numbers
 
-Status: proposed 2027-01-01. Nothing here is implemented.
+Status: the template is implemented (2027-01-01). The rule is in the
+[language specification](../language/language-specification.md); the `pack`
+function was not built.
 
 ## Problem
 

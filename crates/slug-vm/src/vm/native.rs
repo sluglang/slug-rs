@@ -137,6 +137,7 @@ impl Vm {
                 | Op::GetSlice { .. }
                 | Op::Map(_)
                 | Op::Interpolate(_)
+                | Op::Pack { .. }
                 | Op::Struct(_)
                 | Op::StructCopy(_)
                 | Op::CopyGlobal { .. }
@@ -455,6 +456,22 @@ impl Vm {
             } => self.native_slice([*has_start, *has_end, *has_step], operands),
             Op::Map(count) => self.native_map(*count, operands),
             Op::Interpolate(id) => native_interpolate(program.interpolation(*id), operands),
+            Op::Pack { layout, .. } => {
+                // A failure leaves to the interpreter, which reports it.
+                let packed = match program
+                    .chunk(closure.chunk)
+                    .and_then(|chunk| chunk.constants.get(*layout))
+                {
+                    Some(Constant::Value(Value::Bytes(layout))) => {
+                        crate::bytecode::pack(layout, &operands).ok()
+                    }
+                    _ => None,
+                };
+                match packed {
+                    Some(bytes) => Ok(Value::Bytes(bytes.into())),
+                    None => Err(operands),
+                }
+            }
             Op::Struct(id) => {
                 let names = fields(*id);
                 let Some(names) = names else {

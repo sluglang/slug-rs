@@ -144,6 +144,30 @@ bytes[1:] == 0x"0304"
 0x"0102" + 0x"0304" == 0x"01020304"
 ```
 
+### Bytes templates
+
+A bytes literal with `${expression:type}` fields among its hexadecimal pairs is
+a template. It evaluates each expression once, left to right, and writes the
+value as the field's type says. The pairs between fields are written as they
+are, and there must be a whole number of them.
+
+```slug
+val x = 0x1234
+0x"${x:u16be}00${x:u16le}" == 0x"1234003412"
+0x"${-2:i16le}" == 0x"feff"
+```
+
+The types are `u8` and `i8`, and `u16`, `i16`, `u24`, `i24`, `u32`, `i32` and
+`i64`, each followed by `le` (little-endian) or `be` (big-endian). A field
+wider than a byte must name its byte order. Signed fields are two's
+complement. The type follows the last `:` outside any brackets in the field.
+
+A field's expression is a `num`, checked when the program is compiled. A value
+that is not an integer, or does not fit its type, is an error of type `type`;
+nothing is cut off. A program that wants a number's low bits masks it, as in
+`0x"${n & 0xffff:u16le}"`. A template is not a pattern, and a bytes literal
+takes no spaces.
+
 Numbers may contain underscore separators. An integer literal without a
 fraction or exponent must be at most 9223372036854775807; a larger one is an
 `invalid_number` error, and written with a fraction (`.0`) it is a float.

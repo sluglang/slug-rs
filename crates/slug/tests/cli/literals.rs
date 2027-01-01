@@ -270,3 +270,132 @@ fn double_quoted_strings_escape_backspace_and_form_feed() {
         "true true 5 true\n"
     );
 }
+
+fn run_template(name: &str, source: &str) -> (bool, String, String) {
+    let path = fixture_path(name);
+    fs::write(&path, source).expect("write template source");
+    let output = slug().arg(&path).output().expect("run template source");
+    fs::remove_file(&path).expect("remove template source");
+    (
+        output.status.success(),
+        String::from_utf8(output.stdout).expect("stdout is UTF-8"),
+        String::from_utf8(output.stderr).expect("stderr is UTF-8"),
+    )
+}
+
+#[test]
+fn a_bytes_template_packs_its_fields_in_the_order_and_byte_order_written() {
+    let (ok, stdout, stderr) = run_template(
+        "bytes-template",
+        "val x = 0x1234\n\
+         println(0x\"${x:u16be}${x:u16le}00${-2:i16le}ff${255:u8}\")\n\
+         println(0x\"${-1:i64be}${1:u32be}${0x010203:u24le}\")\n\
+         println(0x\"${127:i8}${-128:i8}${4294967295:u32le}${-8388608:i24be}\")\n\
+         println(\"in a string: ${0x\"${x + 1:u16be}\"}\")\n\
+         val put = fn(n:num, m:num) { 0x\"${n:u8}${[m, 2][1:][0]:u8}${{\"a\": m}[\"a\"]:u8}\" }\n\
+         println(put(7, 9))\n\
+         var seen = 0\n\
+         val next = fn() { seen = seen + 1\n seen }\n\
+         println(0x\"${next():u8}${next():u8}\", seen)\n",
+    );
+    assert!(ok, "{stderr}");
+    assert_eq!(
+        stdout,
+        "0x\"1234341200feffffff\"\n\
+         0x\"ffffffffffffffff00000001030201\"\n\
+         0x\"7f80ffffffff800000\"\n\
+         in a string: 0x\"1235\"\n\
+         0x\"070209\"\n\
+         0x\"0102\" 2\n"
+    );
+}
+
+#[test]
+fn a_bytes_template_refuses_a_value_its_field_cannot_hold() {
+    for (value, message) in [
+        ("300:u8", "300 does not fit a u8 field"),
+        ("-1:u16be", "-1 does not fit a u16be field"),
+        ("128:i8", "128 does not fit a i8 field"),
+        ("4294967296:u32le", "does not fit a u32le field"),
+        ("1.5:u8", "a u8 field needs an integer, got the float 1.5"),
+        (
+            "2.0:u8",
+            "a u8 field needs an integer, got the float 2.0; `int` makes one",
+        ),
+    ] {
+        let (ok, stdout, stderr) = run_template(
+            "bytes-template-range",
+            &format!("println(0x\"${{{value}}}\")\n"),
+        );
+        assert!(!ok, "{value}: {stdout}");
+        assert!(stderr.contains(message), "{value}: {stderr}");
+    }
+}
+
+#[test]
+fn a_bytes_template_runs_from_a_compiled_program() {
+    let source = fixture_path("bytes-template-compiled");
+    let compiled = source.with_extension("cslug");
+    fs::write(
+        &source,
+        "val x = 0x1234\nprintln(0x\"${x:u16be}00${-1:i32le}\")\n",
+    )
+    .expect("write template source");
+    let output = slug()
+        .arg("compile")
+        .arg(&source)
+        .arg(&compiled)
+        .output()
+        .expect("compile template source");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = slug()
+        .arg(&compiled)
+        .output()
+        .expect("run compiled template");
+    fs::remove_file(&source).expect("remove template source");
+    fs::remove_file(&compiled).expect("remove compiled template");
+    assert_eq!(
+        String::from_utf8(output.stdout).expect("stdout is UTF-8"),
+        "0x\"123400ffffffff\"\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn a_badly_written_bytes_template_is_refused_before_it_runs() {
+    for (source, message) in [
+        (
+            "println(0x\"${1}\")",
+            "a field in a byte literal needs a type",
+        ),
+        ("println(0x\"${1:u16}\")", "expected a field type after `:`"),
+        ("println(0x\"$x\")", "is written `${value:type}`"),
+        (
+            "println(0x\"0${1:u8}0\")",
+            "complete hexadecimal byte pairs",
+        ),
+        ("println(0x\"${:u8}\")", "slug: parse error"),
+        ("println(0x\"${\"a\":u8}\")", "expected num, got str"),
+        (
+            "val f = fn(v:num|nil) { 0x\"${v:u8}\" }",
+            "expected num, got num|nil",
+        ),
+        (
+            "println(match 0x\"00\" { 0x\"${x:u8}\" => 1, _ => 2 })",
+            "expected match pattern",
+        ),
+    ] {
+        let (ok, stdout, stderr) = run_template(
+            "bytes-template-syntax",
+            &format!("println(\"started\")\n{source}\n"),
+        );
+        assert!(!ok, "{source}");
+        assert_eq!(stdout, "", "{source}");
+        assert!(stderr.contains(message), "{source}: {stderr}");
+    }
+}

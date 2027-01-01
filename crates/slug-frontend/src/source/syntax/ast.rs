@@ -287,6 +287,7 @@ impl Expr {
             | ExprKind::TypeAlias { .. }
             | ExprKind::Value(_)
             | ExprKind::Interpolate(_)
+            | ExprKind::Pack { .. }
             | ExprKind::Documentation(_)
             | ExprKind::NotImplemented
             | ExprKind::Name(_) => {}
@@ -298,6 +299,12 @@ impl Expr {
 pub(super) enum ExprKind {
     Value(Value),
     Interpolate(Vec<StringPart>),
+    /// A bytes template: its layout, and the names the parser bound its
+    /// field values to, in order.
+    Pack {
+        layout: Vec<u8>,
+        values: Vec<String>,
+    },
     Documentation(String),
     NotImplemented,
     Name(String),
@@ -437,6 +444,13 @@ pub(super) enum SelectCaseKind {
     Await(Expr),
     Default,
 }
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum BytesPart {
+    Literal(Vec<u8>),
+    /// `${expression:type}`: its tokens, which the parser splits and reads.
+    Field(Vec<Token>),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum StringPart {
     Text(String),
@@ -646,6 +660,8 @@ pub(super) enum TokenKind {
     Float(f64),
     Bytes(Vec<u8>),
     Interpolated(Vec<StringPart>),
+    /// A bytes literal with fields.
+    BytesTemplate(Vec<BytesPart>),
     Documentation(String),
     NotImplemented,
     Name(String),
@@ -794,6 +810,7 @@ impl TokenKind {
             Self::Int(_) | Self::Float(_) => "number".into(),
             Self::Bytes(_) => "byte literal".into(),
             Self::Interpolated(_) => "string".into(),
+            Self::BytesTemplate(_) => "byte template".into(),
             Self::Documentation(_) => "documentation block".into(),
             Self::Name(name) => format!("name `{name}`"),
             Self::Export => "`export`".into(),

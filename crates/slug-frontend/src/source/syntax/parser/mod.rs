@@ -7,11 +7,11 @@
 //! - `patterns`: `match` and its patterns.
 //! - `types`: type annotations.
 
-use slug_vm::{SourceSpan, Value};
+use slug_vm::{PackLayout, SourceSpan, Value};
 
 use super::ast::{
-    Binary, CallArgument, Expr, ExprKind, ListElement, Parameter, Pattern, Prefix, SelectCase,
-    SelectCaseKind, StringPart, Token, TokenKind,
+    Binary, BytesPart, CallArgument, Expr, ExprKind, ListElement, Parameter, Pattern, Prefix,
+    SelectCase, SelectCaseKind, StringPart, Token, TokenKind,
 };
 use super::{SourceEdit, SourceError, SourceErrorCode, SourcePosition, SourceRange};
 
@@ -87,43 +87,129 @@ impl Parser {
                 named.push(part);
                 continue;
             };
-            let mut parser = Self::new(tokens);
-            parser.interpolations = self.interpolations;
-            // The expression is part of this one, so the limits run on into
-            // it rather than starting again.
-            parser.nesting = self.nesting;
-            parser.chain = self.chain;
-            parser.separators();
-            let value = parser.expression()?;
-            parser.separators();
-            if !parser.matches(&TokenKind::End) {
-                return Err(SourceError::at_token(
-                    SourceErrorCode::ExpectedSyntax,
-                    "expected `}` after the interpolated expression",
-                    parser.peek(),
-                ));
-            }
-            self.interpolations = parser.interpolations;
-            let name = format!("#{}", self.interpolations);
-            self.interpolations += 1;
-            let (value_span, value_end) = (value.span.clone(), value.end);
-            block.push(Expr::new(
-                ExprKind::Declare {
-                    mutable: false,
-                    task: false,
-                    exported: false,
-                    pattern: Pattern::Binding(name.clone()),
-                    documentation: None,
-                    tags: Vec::new(),
-                    annotation: None,
-                    value: Box::new(value),
-                },
-                value_span,
-                value_end,
-            ));
+            let name = self.bind(tokens, &mut block)?;
             named.push(StringPart::Name(name));
         }
         block.push(Expr::new(ExprKind::Interpolate(named), span.clone(), end));
+        Ok(ExprKind::Block(block))
+    }
+
+    /// Reads the expression of `tokens`, a `${...}`, and declares its value
+    /// in `block` under a name no source can write.
+    fn bind(&mut self, tokens: Vec<Token>, block: &mut Vec<Expr>) -> Result<String, SourceError> {
+        let mut parser = Self::new(tokens);
+        parser.interpolations = self.interpolations;
+        // The expression is part of this one, so the limits run on into
+        // it rather than starting again.
+        parser.nesting = self.nesting;
+        parser.chain = self.chain;
+        parser.separators();
+        let value = parser.expression()?;
+        parser.separators();
+        if !parser.matches(&TokenKind::End) {
+            return Err(SourceError::at_token(
+                SourceErrorCode::ExpectedSyntax,
+                "expected `}` after the interpolated expression",
+                parser.peek(),
+            ));
+        }
+        self.interpolations = parser.interpolations;
+        let name = format!("#{}", self.interpolations);
+        self.interpolations += 1;
+        let (value_span, value_end) = (value.span.clone(), value.end);
+        block.push(Expr::new(
+            ExprKind::Declare {
+                mutable: false,
+                task: false,
+                exported: false,
+                pattern: Pattern::Binding(name.clone()),
+                documentation: None,
+                tags: Vec::new(),
+                annotation: None,
+                value: Box::new(value),
+            },
+            value_span,
+            value_end,
+        ));
+        Ok(name)
+    }
+
+    /// A bytes template, its field values bound as an interpolation's are.
+    fn bytes_template(
+        &mut self,
+        parts: Vec<BytesPart>,
+        span: &SourceSpan,
+        end: SourcePosition,
+    ) -> Result<ExprKind, SourceError> {
+        let mut layout = PackLayout::default();
+        let mut block = Vec::new();
+        let mut values = Vec::new();
+        for part in parts {
+            let mut tokens = match part {
+                BytesPart::Literal(bytes) => {
+                    layout.literal(&bytes);
+                    continue;
+                }
+                BytesPart::Field(tokens) => tokens,
+            };
+            // The type follows the last `:` outside any bracket.
+            let mut depth = 0_usize;
+            let mut colon = None;
+            for (index, token) in tokens.iter().enumerate() {
+                match token.kind {
+                    TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+                    TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                        depth = depth.saturating_sub(1);
+                    }
+                    TokenKind::Colon if depth == 0 => colon = Some(index),
+                    _ => {}
+                }
+            }
+            let Some(colon) = colon else {
+                return Err(SourceError::at(
+                    SourceErrorCode::InvalidByteLiteral,
+                    "a field in a byte literal needs a type, such as `${x:u8}`",
+                    span.clone(),
+                ));
+            };
+            let mut after = tokens.split_off(colon);
+            let colon = after.remove(0);
+            let mut words = after.iter().filter(|token| {
+                !matches!(
+                    token.kind,
+                    TokenKind::Sep | TokenKind::BlankSep | TokenKind::End
+                )
+            });
+            let named = match (words.next(), words.next()) {
+                (Some(token), None) => match &token.kind {
+                    TokenKind::Name(name) => layout.field(name),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !named {
+                let types = PackLayout::field_types().collect::<Vec<_>>().join(", ");
+                return Err(SourceError::at_token(
+                    SourceErrorCode::InvalidByteLiteral,
+                    format!("expected a field type after `:`, one of {types}"),
+                    &colon,
+                ));
+            }
+            // The expression ends where the `:` was.
+            tokens.push(Token {
+                kind: TokenKind::End,
+                ..colon
+            });
+            values.push(self.bind(tokens, &mut block)?);
+        }
+        block.push(Expr::new(
+            ExprKind::Pack {
+                layout: layout.into_bytes(),
+                values,
+            },
+            span.clone(),
+            end,
+        ));
         Ok(ExprKind::Block(block))
     }
 
@@ -632,6 +718,7 @@ impl Parser {
                 | TokenKind::RBrace
                 | TokenKind::Colon
                 | TokenKind::Interpolated(_)
+                | TokenKind::BytesTemplate(_)
                 | TokenKind::Int(_)
                 | TokenKind::Minus
                 | TokenKind::Fn
@@ -752,6 +839,7 @@ impl Parser {
                 TokenKind::Float(value) => ExprKind::Value(Value::Float(value)),
                 TokenKind::Bytes(value) => ExprKind::Value(Value::Bytes(value.into())),
                 TokenKind::Interpolated(parts) => self.interpolated(parts, &span, token.end)?,
+                TokenKind::BytesTemplate(parts) => self.bytes_template(parts, &span, token.end)?,
                 TokenKind::True => ExprKind::Value(Value::Bool(true)),
                 TokenKind::False => ExprKind::Value(Value::Bool(false)),
                 TokenKind::Nil => ExprKind::Value(Value::Nil),

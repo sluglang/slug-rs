@@ -27,6 +27,11 @@ Single quotes are raw strings. `//` begins a line comment. Documentation blocks
 use `/** ... */`: one line, or with `*` at the start of each non-empty content
 line.
 
+Bytes are written in hexadecimal, `0x"0102"`. To put numbers into bytes, write
+fields with a type: `0x"${x:u16le}00${y:i32be}"`. The types are `u8`, `i8`, and
+`u16`, `i16`, `u24`, `i24`, `u32`, `i32` or `i64` followed by `le` or `be`.
+There is no `u64`. A value that does not fit is an error.
+
 ## Types and narrowing
 
 Common annotations are `num`, `str`, `bool`, `bytes`, `nil`, `list<T>`,

@@ -39,7 +39,10 @@ pub(super) fn negated_condition(condition: &Expr) -> bool {
 /// name.
 pub(super) fn runs_no_code(expression: &Expr) -> bool {
     match &expression.kind {
-        ExprKind::Value(_) | ExprKind::Name(_) | ExprKind::Interpolate(_) => true,
+        ExprKind::Value(_)
+        | ExprKind::Name(_)
+        | ExprKind::Interpolate(_)
+        | ExprKind::Pack { .. } => true,
         ExprKind::Prefix { value, .. } => runs_no_code(value),
         ExprKind::Binary {
             left,

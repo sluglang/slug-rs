@@ -1652,3 +1652,43 @@ fn native_code_in_a_fork_still_refuses_a_call_the_interpreter_refuses() {
     }
     fs::remove_file(path).expect("remove native tier fixture");
 }
+
+#[test]
+fn compiled_bytes_templates_match_the_interpreter() {
+    let trace = same_with_and_without_native_code(
+        "bytes-templates",
+        "val step = fn(out:bytes, i:num, end:num):bytes {\n\
+             if (i == end) { out } else { recur(out + 0x\"${i:u16le}ab${-i:i32be}\", i + 1, end) }\n\
+         }\n\
+         val main = fn() {\n\
+             println(step(0x\"\", 0, 3), len(step(0x\"\", 0, 5000)))\n\
+         }\n",
+    );
+    assert!(trace.contains("native: compiled step"), "{trace}");
+}
+
+#[test]
+fn a_bytes_template_may_read_the_bytes_it_appends_to() {
+    let trace = same_with_and_without_native_code(
+        "bytes-template-self",
+        "val step = fn(out:bytes, end:num):bytes {\n\
+             if (len(out) == end) { out } else { recur(out + 0x\"${len(out):u8}\", end) }\n\
+         }\n\
+         val main = fn() {\n\
+             var kept = 0x\"\"\n\
+             val grow = fn(i:num):nil { if (i < 5) { kept = kept + 0x\"${len(kept):u8}\"\n recur(i + 1) } }\n\
+             grow(0)\n\
+             println(step(0x\"\", 6), kept)\n\
+         }\n",
+    );
+    assert!(trace.contains("native: compiled step"), "{trace}");
+}
+
+#[test]
+fn a_compiled_bytes_template_fails_as_the_interpreter_does() {
+    same_with_and_without_native_code(
+        "bytes-template-failure",
+        "val step = fn(i:num):num { if (i == 400) { i } else { val b = 0x\"${i:u8}\"\n recur(i + len(b)) } }\n\
+         val main = fn() { println(step(0)) }\n",
+    );
+}

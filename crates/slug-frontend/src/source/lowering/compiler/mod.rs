@@ -555,6 +555,34 @@ impl Compiler {
         .map_err(|error: SourceError| error.claimed_by(expression))
     }
 
+    /// A bytes template, kept out of the recursive dispatch.
+    #[inline(never)]
+    fn pack(
+        &mut self,
+        state: &mut State,
+        layout: &[u8],
+        values: &[String],
+        expression: &Expr,
+    ) -> Result<(), SourceError> {
+        for name in values {
+            let name = Expr::new(
+                ExprKind::Name(name.clone()),
+                expression.span.clone(),
+                expression.end,
+            );
+            self.expression(state, &name)?;
+        }
+        let layout = state.constant(Value::Bytes(layout.to_vec().into()));
+        state.emit(
+            Op::Pack {
+                layout,
+                count: values.len(),
+            },
+            &expression.span,
+        );
+        Ok(())
+    }
+
     fn expression(&mut self, state: &mut State, expression: &Expr) -> Result<(), SourceError> {
         super::stack::grow(|| {
             self.expression_inner(state, expression)
@@ -588,6 +616,9 @@ impl Compiler {
                 ExprKind::Value(value) => {
                     let constant = state.constant(value.clone());
                     state.emit(Op::Constant(constant), &expression.span);
+                }
+                ExprKind::Pack { layout, values } => {
+                    self.pack(state, layout, values, expression)?;
                 }
                 ExprKind::Interpolate(parts) => {
                     let mut text = vec![String::new()];

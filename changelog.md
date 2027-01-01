@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A bytes literal can hold typed fields: `0x"${x:u16le}00${y:i32be}"` packs
+  numbers into bytes, refusing a value that does not fit its field. It is much
+  quicker than appending a byte at a time with `:+`.
 - Compiled code stays compiled inside a `fork`. Writing a `var` the fork
   declared, or calling a function made outside the fork that captures only
   values, sent the function and all its callers back to the interpreter.

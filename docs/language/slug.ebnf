@@ -101,6 +101,7 @@ dot_suffix = "." , identifier ;
 struct_init = "{" , { NEWLINE } , [ struct_init_fields ] , "}" ;
 
 primary = literal
+        | bytes_template
         | identifier
         | grouped
         | if_expr
@@ -305,6 +306,13 @@ decimal = DIGIT , { DIGIT | "_" } ,
 hex = "0" , "x" , [ "_" ] , HEXDIGIT , { HEXDIGIT | "_" } ;
 
 bytes = "0x" , '"' , [ HEXDIGIT , { HEXDIGIT } ] , '"' ;
+
+(* A bytes template: an expression only, not a pattern or a map key. The
+   hexadecimal digits between fields make whole pairs. *)
+bytes_template = "0x" , '"' , { HEXDIGIT } , bytes_field , { bytes_field | HEXDIGIT } , '"' ;
+bytes_field = "$" , "{" , expression , ":" , field_type , "}" ;
+field_type = "u8" | "i8"
+           | ( "u16" | "i16" | "u24" | "i24" | "u32" | "i32" | "i64" ) , ( "le" | "be" ) ;
 
 string = double_string | raw_string | triple_string | triple_raw_string | interpolated_string ;
 

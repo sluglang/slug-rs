@@ -300,6 +300,11 @@ impl<'a> Analysis<'a> {
     fn walk(&mut self, expression: &'a Expr) {
         super::stack::grow(|| match &expression.kind {
             ExprKind::Name(name) => self.read(name, &expression.span),
+            ExprKind::Pack { values, .. } => {
+                for name in values {
+                    self.read(name, &expression.span);
+                }
+            }
             ExprKind::Interpolate(parts) => {
                 for part in parts {
                     if let StringPart::Name(name) = part {
