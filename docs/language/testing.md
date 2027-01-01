@@ -21,8 +21,8 @@ slug test
 It finds the tagged functions in every module under `src/` and `tests/`,
 exported or not, with no list to keep. It also runs the `slug` blocks in the
 project's Markdown, so an example in the documentation is a test;
-[documentation snippets](../reference/cli.md#documentation-snippets) says how to
-mark those that are not whole programs. It continues after failures and prints
+[documentation snippets](#documentation-snippets) says how to mark those that
+are not whole programs. It continues after failures and prints
 separate pass, failure, and unexpected-error counts; each example counts as a
 test. Discovery and tag errors are reported without counting as executed
 tests, and a project with no tests fails. [`slug test`](../reference/cli.md#testing)
@@ -53,6 +53,52 @@ A program can also call the runner itself, `slug.test.runner`, with its own
 list of modules; [the builtins reference](../reference/builtins.md)
 describes it. The manual patterns below explain how assertions and custom
 runners work.
+
+## Documentation snippets
+
+The blocks checked are every `slug` block in a project's `README.md`, `docs/`
+and `website/content/`, or a clutch's `README.md` and `docs/`, after the tests.
+`slug-lang/` and hidden directories are left out. A word after `slug` on the
+fence changes what is done:
+
+| Fence | `slug test` does |
+|---|---|
+| `slug` or `slug run` | runs the block as a program |
+| `slug check` | compiles and type-checks it, without running it |
+| `slug ignore` | nothing |
+| `slug compile_fail` | passes if compiling is refused |
+| `slug throws` | passes if it compiles and then fails |
+| `slug from=path` | looks for the block's lines in that file |
+
+`compile_fail` and `throws` may name text that the error must hold, as in
+`slug compile_fail="not found"`. Without it any error passes.
+
+Each block is a whole program; blocks share nothing. It imports as a file in
+its page's folder would: the project's modules and its dependencies, `slug-core`
+among them only when the project declares it. It runs with no arguments or
+input, in an empty temporary directory, for at most 30 seconds. It runs with
+your authority, so mark `check` a block that reaches the network, starts
+another program, or opens a window.
+
+`from=` takes a path from the project's root. Lines are compared without their
+indentation and must be found whole, one after another. A line holding only
+`// ...` marks a gap, and a first line naming the file, `// path`, is left for
+the reader:
+
+````markdown
+```slug from=src/boss.slug
+// src/boss.slug
+val hit = fn(boss, damage) {
+// ...
+}
+```
+````
+
+With `from=` alone nothing is run. Add a mode to do both, as in
+`slug from=examples/bad.slug throws`; a block with a gap takes no mode.
+
+`slug test page.md` checks one page, `--filter` picks by `page.md:line`, and a
+module given as the target checks no pages.
 
 ## Keep the logic in a module
 
@@ -178,7 +224,7 @@ FAIL moves change the position and count: values differ
 FAIL walls stop the robot: a bump is not a move
   expected: 9
   actual:   8
-slug: runtime error: uncaught throw: struct {"type": "test.failure", "msg": "2 of 3 tests failed", ...}
+slug: runtime error: uncaught throw: {"type": "test.failure", "msg": "2 of 3 tests failed", ...}
 ```
 
 A test that crashes, here with an index past the end of a list, is listed
