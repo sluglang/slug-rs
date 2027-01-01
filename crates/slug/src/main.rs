@@ -892,6 +892,9 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
         Ok(host) => host,
         Err(error) => return cannot(error.to_string()),
     };
+    if let Err(message) = runner_modules(&loader, layout.project().is_some()) {
+        return cannot(message);
+    }
     for slug::testing::Installed {
         clutch,
         module,
@@ -931,6 +934,28 @@ fn test_command(arguments: &[String], json: bool) -> ExitCode {
         Ok(false) => ExitCode::from(1),
         Err(message) => cannot(message),
     }
+}
+
+/// Checks that the modules the test runner imports from `slug-core` are there,
+/// which is clearer than the runner failing to compile without them.
+fn runner_modules(loader: &DesktopLoader, project: bool) -> Result<(), String> {
+    for module in ["slug.test", "slug.std", "slug.string"] {
+        match loader.resolve_module(module) {
+            Ok(_) => {}
+            Err(slug_loader::ModuleLoadError::NotFound { .. }) => {
+                let remedy = if project {
+                    "which this project does not depend on: add it with `slug add slug-core`"
+                } else {
+                    "which is not installed"
+                };
+                return Err(format!(
+                    "`slug test` runs tests with `{module}` from slug-core, {remedy}"
+                ));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Ok(())
 }
 
 /// Does the Markdown blocks of a test run, each in a child of its own.
