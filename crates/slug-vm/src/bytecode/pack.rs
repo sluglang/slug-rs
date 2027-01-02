@@ -177,38 +177,40 @@ pub(crate) fn pack(layout: &[u8], values: &mut [Value]) -> Result<Shared<Vec<u8>
     if matches!(items.next(), Some(Some(PackItem::Field(BYTES))))
         && let Some((first, rest)) = values.split_first_mut()
         && let Value::Bytes(buffer) = first
-        && Shared::get_mut(buffer).is_some()
+        && let Some(output) = Shared::get_mut(buffer)
     {
-        let tail = pack_items(items, rest, Vec::new())?;
-        let Value::Bytes(mut buffer) = core::mem::replace(first, Value::Nil) else {
+        let start = output.len();
+        if let Err(failure) = pack_items(items, rest, output) {
+            output.truncate(start);
+            return Err(failure);
+        }
+        let Value::Bytes(buffer) = core::mem::replace(first, Value::Nil) else {
             return Err(PackFailure::Layout);
         };
-        Shared::get_mut(&mut buffer)
-            .ok_or(PackFailure::Layout)?
-            .extend_from_slice(&tail);
         return Ok(buffer);
     }
-    let output = Vec::with_capacity(layout.len() * 2);
-    pack_items(PackItems(layout), values, output).map(Shared::new)
+    let mut output = Vec::with_capacity(layout.len() * 2);
+    pack_items(PackItems(layout), values, &mut output)?;
+    Ok(Shared::new(output))
 }
 
 /// Appends what `items` make of `values` to `output`.
 fn pack_items(
     items: PackItems<'_>,
     values: &[Value],
-    mut output: Vec<u8>,
-) -> Result<Vec<u8>, PackFailure> {
+    output: &mut Vec<u8>,
+) -> Result<(), PackFailure> {
     let mut values = values.iter();
     for item in items {
         match item.ok_or(PackFailure::Layout)? {
             PackItem::Literal(run) => output.extend_from_slice(run),
             PackItem::Field(item) => {
                 let value = values.next().ok_or(PackFailure::Layout)?;
-                write(&mut output, item, value)?;
+                write(output, item, value)?;
             }
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 fn write(output: &mut Vec<u8>, item: u8, value: &Value) -> Result<(), PackFailure> {
@@ -419,9 +421,16 @@ mod tests {
 
     #[test]
     fn a_template_that_cannot_be_packed_leaves_its_values() {
-        // Compiled code leaves to the interpreter with the same values.
-        let mut refused = values(&Shared::new(alloc::vec![1]), 256);
-        assert!(pack(&layout(), &mut refused).is_err());
+        // Compiled code leaves to the interpreter with the same values, so a
+        // field written before the refused one is taken back off the buffer.
+        let mut layout = PackLayout::default();
+        assert!(layout.field("bytes") && layout.field("u8") && layout.field("u8"));
+        let mut refused = [
+            Value::Bytes(Shared::new(alloc::vec![1])),
+            Value::Int(2),
+            Value::Int(256),
+        ];
+        assert!(pack(&layout.into_bytes(), &mut refused).is_err());
         assert!(matches!(&refused[0], Value::Bytes(bytes) if **bytes == [1]));
     }
 }
