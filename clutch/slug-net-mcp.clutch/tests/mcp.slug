@@ -1,0 +1,317 @@
+val mcp = import("slug.net.mcp")
+val json = import("slug.fmt.json")
+val strings = import("slug.string")
+val {map, each, hasKey} = import("slug.std")
+val {assertEqual, assertTrue, assertThrows, fail} = import("slug.test")
+
+val shared = {type: "string", description: "An id."}
+
+// What `onError` was told, most recent last.
+var reported:list<str> = []
+
+val tools:list<mcp.Tool> = [
+    mcp.tool({
+        name: "get_project",
+        title: "Get a project",
+        description: "One project, by its id.",
+        input: {type: "object", properties: {project: shared}, required: ["project"]},
+        readOnly: true,
+        openWorld: false,
+        run: fn(args) { mcp.structured({id: args.project, quests: 2}) },
+    }),
+    mcp.tool({
+        name: "search",
+        description: "Search.",
+        input: {
+            type: "object",
+            properties: {
+                limit: {type: "integer", minimum: 1, maximum: 5},
+                status: {type: "string", enum: ["open", "done"]},
+                tags: {type: "array", items: {type: "string"}},
+                filter: {type: "object", properties: {deep: {type: "boolean"}}},
+                // A property may be named as a keyword is.
+                type: {type: "string"},
+                any: {},
+            },
+        },
+        run: fn(args) { mcp.text("found ${len(keys(args))}") },
+    }),
+    mcp.tool({name: "listed", description: "A list.", input: {type: "object"}, run: fn(args) { mcp.structured([1, 2]) }}),
+    mcp.tool({name: "refuses", description: "No.", input: {type: "object"}, run: fn(args) { mcp.refuse("not today") }}),
+    mcp.tool({name: "throws", description: "Boom.", input: {type: "object"}, run: fn(args) { throw "a secret" }}),
+    mcp.tool({name: "crashes", description: "Bang.", input: {type: "object"}, run: fn(args) { mcp.text([""][3]) }}),
+]
+
+val server = mcp.server({
+    name: "demo",
+    title: "Demo",
+    version: "1.2.3",
+    instructions: "Start with search.",
+    tools: tools,
+    onError: fn(name:str, error:any|nil) { reported = reported :+ "${name}: ${error}" },
+})
+
+val newMeta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+
+val message = fn(method:str, params:map<str, any|nil>):str {
+    json.stringify({jsonrpc: "2.0", id: 7, method: method, params: params})
+}
+
+val send = fn(line:str):{status:num, body:map<str, any|nil>} {
+    val answer = mcp.handle(server, line)
+    match answer.reply {
+        reply:str => {
+            assertTrue(!strings.contains(reply, "\n"), "a reply is one line")
+            {status: answer.status, body: json.parse(reply) as map<str, any|nil>}
+        }
+        _ => fail("expected a reply to ${line}")
+    }
+}
+
+// The same request as an older client and as a newer one makes it.
+val old = fn(method:str, params:map<str, any|nil> = {}) { send(message(method, params)) }
+val new = fn(method:str, params:map<str, any|nil> = {}) { send(message(method, params + {_meta: newMeta})) }
+
+val resultOf = fn(sent:{status:num, body:map<str, any|nil>}):map<str, any|nil> {
+    sent.body["result"] as map<str, any|nil>
+}
+
+val codeOf = fn(sent:{status:num, body:map<str, any|nil>}):num {
+    (sent.body["error"] as {code:num}).code
+}
+
+val textOf = fn(result:map<str, any|nil>):str {
+    (result["content"] as list<{type:str, text:str}>)[0].text
+}
+
+val call = fn(name:str, arguments:any|nil):map<str, any|nil> {
+    resultOf(old("tools/call", {name: name, arguments: arguments}))
+}
+
+@test
+val initializeAnswersWithAVersionItServes = fn() {
+    each(["2025-11-25", "2025-06-18", "2024-11-05"], fn(version:str) {
+        assertEqual(resultOf(old("initialize", {protocolVersion: version}))["protocolVersion"], version)
+    })
+    // 2025-03-26 requires batches, and 2026-07-28 has no `initialize`.
+    each(["2025-03-26", "2026-07-28", "1900-01-01"], fn(version:str) {
+        assertEqual(resultOf(old("initialize", {protocolVersion: version}))["protocolVersion"], "2025-11-25")
+    })
+    val result = resultOf(old("initialize", {protocolVersion: "2025-06-18"}))
+    assertEqual(result["serverInfo"], {name: "demo", title: "Demo", version: "1.2.3"})
+    assertEqual(result["instructions"], "Start with search.")
+    assertEqual(result["capabilities"], {tools: {}})
+    assertTrue(!hasKey(result, "resultType"))
+}
+
+@test
+val discoverIsForTheNewerVersions = fn() {
+    val result = resultOf(new("server/discover"))
+    assertEqual(result["supportedVersions"], ["2026-07-28", "2025-11-25", "2025-06-18", "2024-11-05"])
+    assertEqual(result["resultType"], "complete")
+    assertEqual(result["ttlMs"], 0)
+    assertEqual(result["cacheScope"], "private")
+    assertEqual(result["instructions"], "Start with search.")
+    assertEqual(result["_meta"], {"io.modelcontextprotocol/serverInfo": {name: "demo", title: "Demo", version: "1.2.3"}})
+    assertEqual(codeOf(old("server/discover")), -32601)
+}
+
+@test
+val eachGenerationHasItsOwnMethods = fn() {
+    assertEqual(resultOf(old("ping")), {})
+    each(["ping", "initialize"], fn(method:str) {
+        val sent = new(method)
+        assertEqual(codeOf(sent), -32601)
+        assertEqual(sent.status, 404)
+    })
+    val unknown = old("resources/list")
+    assertEqual(codeOf(unknown), -32601)
+    assertEqual(unknown.status, 200)
+}
+
+@test
+val toolsAreListedAsTheyAreChecked = fn() {
+    val listed = resultOf(old("tools/list"))["tools"] as list<map<str, any|nil>>
+    assertEqual(len(listed), len(tools))
+    assertEqual(listed[0], {
+        name: "get_project",
+        title: "Get a project",
+        description: "One project, by its id.",
+        inputSchema: {
+            type: "object",
+            properties: {project: {type: "string", description: "An id."}},
+            required: ["project"],
+            additionalProperties: false,
+        },
+        annotations: {title: "Get a project", readOnlyHint: true, openWorldHint: false},
+    })
+    // An object inside another is closed too.
+    val search = listed[1]["inputSchema"] as {properties: {filter: {additionalProperties: bool}}}
+    assertEqual(search.properties.filter.additionalProperties, false)
+    assertTrue(!hasKey(resultOf(old("tools/list")), "ttlMs"))
+    assertEqual(resultOf(new("tools/list"))["ttlMs"], 0)
+}
+
+@test
+val aToolGivesTextAndData = fn() {
+    val result = call("get_project", {project: "p"})
+    assertEqual(json.parse(textOf(result)), {id: "p", quests: 2})
+    assertEqual(result["structuredContent"], {id: "p", quests: 2})
+    assertEqual(result["isError"], false)
+    assertEqual(textOf(call("search", nil)), "found 0")
+    // The older versions take only an object as structured content.
+    assertTrue(!hasKey(call("listed", {}), "structuredContent"))
+    // A record is an object, whatever its type.
+    val typed:{id:str} = {id: "p"}
+    val records = mcp.server({name: "r", version: "1", tools: [
+        mcp.tool({name: "one", description: "d", input: {type: "object"}, run: fn(args) { mcp.structured(typed) }}),
+    ]})
+    val reply = mcp.handle(records, message("tools/call", {name: "one"})).reply
+    assertTrue(strings.contains(reply ?? "", "\"structuredContent\":{\"id\":\"p\"}"))
+    val newer = resultOf(new("tools/call", {name: "listed"}))
+    assertEqual(newer["structuredContent"], [1, 2])
+    assertEqual(newer["resultType"], "complete")
+}
+
+@test
+val argumentsAreCheckedAgainstTheSchema = fn() {
+    val refused = fn(name:str, arguments:map<str, any|nil>, why:str) {
+        val result = call(name, arguments)
+        assertEqual(result["isError"], true)
+        assertEqual(textOf(result), why)
+    }
+    refused("get_project", {}, "project is required")
+    refused("get_project", {project: 1}, "project must be a string")
+    refused("get_project", {project: nil}, "project must be a string")
+    refused("get_project", {project: "p", extra: 1}, "extra is not an argument this tool takes")
+    refused("search", {limit: 1.5}, "limit must be a whole number")
+    refused("search", {limit: "1"}, "limit must be a whole number")
+    refused("search", {limit: 0}, "limit must be at least 1")
+    refused("search", {limit: 6}, "limit must be at most 5")
+    refused("search", {status: "late"}, "status must be one of \"open\", \"done\"")
+    refused("search", {tags: ["a", 2]}, "tags[1] must be a string")
+    refused("search", {filter: {deep: "yes"}}, "filter.deep must be true or false")
+    refused("search", {filter: {other: 1}}, "filter.other is not an argument this tool takes")
+    refused("search", {type: 1}, "type must be a string")
+    assertEqual(textOf(call("search", {limit: 5, status: "open", tags: [], filter: {}, type: "x", any: [nil]})), "found 6")
+}
+
+@test
+val whatAToolThrowsStaysWithTheServer = fn() {
+    val refusal = call("refuses", {})
+    assertEqual(refusal["isError"], true)
+    assertEqual(textOf(refusal), "not today")
+
+    reported = []
+    each(["throws", "crashes"], fn(name:str) {
+        val sent = old("tools/call", {name: name})
+        assertEqual(sent.body["error"], {code: -32603, message: "internal error"})
+    })
+    assertEqual(len(reported), 2)
+    assertEqual(reported[0], "throws: a secret")
+    assertTrue(strings.startsWith(reported[1], "crashes: "))
+}
+
+@test
+val aReportThatFailsDoesNotEndTheCall = fn() {
+    val broken = mcp.server({name: "b", version: "1", tools: tools, onError: fn(name:str, error:any|nil) { throw "also broken" }})
+    val reply = mcp.handle(broken, message("tools/call", {name: "throws"})).reply
+    assertTrue(strings.contains(reply ?? "", "-32603"))
+}
+
+@test
+val messagesThatCannotBeAnsweredAreRefused = fn() {
+    val refused = fn(line:str, code:num, status:num) {
+        val sent = send(line)
+        assertEqual(codeOf(sent), code)
+        assertEqual(sent.status, status)
+    }
+    refused("{", -32700, 400)
+    refused("{\"jsonrpc\": \"2.0\", \"id\": 1, \"id\": 2, \"method\": \"ping\"}", -32700, 400)
+    refused("1", -32600, 400)
+    refused("[{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"ping\"}]", -32600, 400)
+    refused("{\"id\": 1, \"method\": \"ping\"}", -32600, 400)
+    refused("{\"jsonrpc\": \"2.0\", \"id\": 1}", -32600, 400)
+    refused("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": 2}", -32600, 400)
+    refused("{\"jsonrpc\": \"2.0\", \"id\": null, \"method\": \"ping\"}", -32600, 400)
+    refused("{\"jsonrpc\": \"2.0\", \"id\": true, \"method\": \"ping\"}", -32600, 400)
+    var padding = " "
+    val double = fn():nil {
+        if (len(padding) <= mcp.maxMessage) {
+            padding = padding + padding
+            recur()
+        }
+    }
+    double()
+    refused(message("ping", {}) + padding, -32600, 413)
+    assertEqual(codeOf(send("{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"ping\", \"params\": []}")), -32602)
+    assertEqual(codeOf(old("tools/call", {name: "missing"})), -32602)
+    assertEqual(codeOf(old("tools/call", {})), -32602)
+    assertEqual(codeOf(old("tools/call", {name: "search", arguments: []})), -32602)
+}
+
+@test
+val notificationsAndRepliesGetNothing = fn() {
+    each([
+        "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}",
+        "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"params\": {\"name\": \"throws\"}}",
+        "{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {}}",
+    ], fn(line:str) { assertEqual(mcp.handle(server, line), {reply: nil, status: 202}) })
+}
+
+@test
+val aNewerRequestSaysWhatItIs = fn() {
+    val unsupported = old("tools/list", {_meta: {
+        "io.modelcontextprotocol/protocolVersion": "1900-01-01",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }})
+    assertEqual(unsupported.status, 400)
+    assertEqual(unsupported.body["error"], {
+        code: -32022,
+        message: "unsupported protocol version",
+        data: {supported: mcp.versions, requested: "1900-01-01"},
+    })
+    val bare = old("tools/list", {_meta: {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}})
+    assertEqual(codeOf(bare), -32602)
+    assertEqual(bare.status, 400)
+    // An older client's `_meta` says nothing about its version.
+    assertTrue(!hasKey(resultOf(old("tools/list", {_meta: {progressToken: 1}})), "resultType"))
+}
+
+@test
+val aMessageCanBeReadBeforeItIsAnswered = fn() {
+    val read = mcp.read(message("tools/call", {name: "search", _meta: newMeta}))
+    assertEqual([read.method, read.name, read.version, read.id], ["tools/call", "search", "2026-07-28", 7])
+    assertEqual(read.done, nil)
+}
+
+@test
+val aServerThatCouldNotBeHeldToItsWordIsRefused = fn() {
+    val built = fn(name:str, input:map<str, json.Json>):fn():any|nil {
+        fn() {
+            mcp.server({name: "s", version: "1", tools: [
+                mcp.tool({name: name, description: "d", input: input, run: fn(args) { mcp.text("") }}),
+            ]})
+        }
+    }
+    assertThrows(built("has space", {type: "object"}), "mcp.server")
+    built("admin.tools.list", {type: "object"})()
+    assertThrows(fn() { mcp.server({name: "s", version: "1", tools: [tools[0], tools[0]]}) }, "mcp.server")
+    each([
+        {type: "string"},
+        {},
+        {type: "object", pattern: "x"},
+        {type: ["object", "null"]},
+        {type: "object", properties: {a: {type: "text"}}},
+        {type: "object", properties: {a: {type: "string", minimum: 1}}},
+        {type: "object", properties: {a: {properties: {}}}},
+        {type: "object", properties: {a: {type: "string", enum: []}}},
+        {type: "object", additionalProperties: {type: "string"}},
+        {type: "object", required: ["a"]},
+    ] as list<map<str, json.Json>>, fn(input:map<str, json.Json>) {
+        assertThrows(built("t", input), "mcp.schema")
+    })
+}

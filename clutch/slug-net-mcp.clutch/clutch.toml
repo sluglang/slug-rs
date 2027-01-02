@@ -1,0 +1,12 @@
+# A Model Context Protocol server: tools, over standard input and output. It
+# has no native code of its own.
+name = "slug-net-mcp"
+version = "0.15.0"
+
+[modules]
+"slug.net.mcp" = { source = "modules/mcp.slug" }
+
+[tests]
+files = ["tests/mcp.slug"]
+
+[dependencies.slug-core]

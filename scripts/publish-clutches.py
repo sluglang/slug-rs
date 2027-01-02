@@ -70,6 +70,7 @@ CLUTCHES = {
     "slug-random-secure": ["slug-core"],
     "slug-crypto": ["slug-core", "slug-random-secure"],
     "slug-net-http": ["slug-core", "slug-net-tcp"],
+    "slug-net-mcp": ["slug-core"],
     "slug-text-markdown": ["slug-core"],
     "slug-text-mustache": ["slug-core"],
 }
