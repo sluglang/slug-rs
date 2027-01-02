@@ -208,6 +208,10 @@ pub(super) struct SemanticBinding {
     /// For a `var`, what ended what was known of it, so that a later mismatch
     /// can name it. An assignment forgets it.
     pub(super) ended: Option<Box<Ended>>,
+    /// Bound by a pattern to a value, rather than declared as a function. A
+    /// function declared under the name cannot join what it holds as an
+    /// overload: the declaration would replace it when it runs.
+    pub(super) held: bool,
 }
 
 /// A call or a wait that may assign a `var`.
@@ -299,6 +303,7 @@ impl SemanticBinding {
             schema_arity: 0,
             selection: None,
             ended: None,
+            held: false,
         }
     }
 
@@ -325,6 +330,7 @@ impl SemanticBinding {
             schema_arity: 0,
             selection: None,
             ended: None,
+            held: false,
         }
     }
 
@@ -359,6 +365,7 @@ impl SemanticBinding {
             schema_arity: 0,
             selection: None,
             ended: None,
+            held: false,
         }
     }
 
@@ -1041,6 +1048,17 @@ impl Environment {
         if existing.callables.is_empty() || existing.implicit {
             *existing = SemanticBinding::callable(signature);
             return Ok(());
+        }
+        if existing.held {
+            return Err(super::SourceError::semantic(
+                super::SourceErrorCode::DuplicateName,
+                format!(
+                    "`{name}` is both declared as a function and bound to a function value: \
+                     the two do not join as overloads, since one replaces the other when \
+                     it runs, so rename one of them"
+                ),
+                span.clone(),
+            ));
         }
         if existing
             .callables

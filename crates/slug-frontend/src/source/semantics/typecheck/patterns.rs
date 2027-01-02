@@ -343,9 +343,9 @@ pub(super) fn bind_semantic_pattern(
     environment: &mut Environment,
 ) {
     crate::source::stack::grow(|| match pattern {
-        Pattern::Binding(name) => environment.declare(name.clone(), binding.clone()),
+        Pattern::Binding(name) => environment.declare(name.clone(), held(binding.clone())),
         Pattern::At { name, pattern } => {
-            environment.declare(name.clone(), binding.clone());
+            environment.declare(name.clone(), held(binding.clone()));
             bind_semantic_pattern(pattern, binding, environment);
         }
         Pattern::Map { entries, rest, .. } => {
@@ -417,7 +417,7 @@ pub(super) fn bind_semantic_pattern(
                 environment.deferred_glob = Some(module.clone());
             }
             for (name, member) in members {
-                environment.declare(name, member);
+                environment.declare(name, held(member));
             }
             for (name, member) in &binding.type_members {
                 environment.declare_type(name.clone(), member.clone());
@@ -431,6 +431,12 @@ pub(super) fn bind_semantic_pattern(
         Pattern::Literal(_) | Pattern::Wildcard | Pattern::Pinned(_) | Pattern::EnumCase { .. } => {
         }
     });
+}
+
+/// `binding`, as a pattern binds it to a name.
+fn held(mut binding: SemanticBinding) -> SemanticBinding {
+    binding.held = true;
+    binding
 }
 
 /// Binds what a declaration's entry with a computed key names.
