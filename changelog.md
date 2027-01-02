@@ -6,6 +6,12 @@
   type in the branch that cannot run, so any use of it was accepted:
   `val y = if (x == nil) { "s" } else { x }` could then be passed as a `num`.
   It stays `nil`.
+- **Breaking:** a name bound by a pattern against a union had no type, so any
+  use of it was accepted: `val [_, v] = pair` on `["n", num]|["s", str]`, then
+  `v - 1`. It now has the types of the members the pattern can match, here
+  `num|str`. Match the tag, as `["n", v]`, to get one of them. A field a record
+  type does not list, and an item of a value of a type parameter, are now
+  `any|nil`, to be narrowed before use.
 - `slug test` in a project that does not depend on `slug-core` says so, and how
   to add it. It reported a type error inside its own runner.
 - A bytes literal can hold typed fields: `0x"${x:u16le}00${y:i32be}"` packs
