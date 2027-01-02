@@ -50,7 +50,8 @@ it from the match case block: `match (Marker {}) { _ => true }`.
 Dot access and string-key bracket access read a field; an unknown field is a
 compile error where the case is known, and a runtime error otherwise. Two
 payload values are equal when they are of the same case and their field values
-are equal in declaration order. A payload value is not a map, so it conforms to
+are equal in declaration order. It prints as its case and fields, as
+`Account.User {"name": "Slug", "active": true}`. A payload value is not a map, so it conforms to
 an open [record type](record-types.md) but not to a closed one, and it may be a
 map key when its fields are valid keys.
 

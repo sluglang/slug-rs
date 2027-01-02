@@ -218,7 +218,7 @@ fn a_record_merge_sets_listed_fields_of_a_map_or_a_struct() {
          println(bump({n: 1, name: \"map\"}), bump(PKind.P { n: 1, name: \"struct\", extra: true }))\n");
     assert_eq!(
         stdout,
-        "{\"n\": 2, \"name\": \"map\"} struct {\"n\": 2, \"name\": \"struct\", \"extra\": true}\n",
+        "{\"n\": 2, \"name\": \"map\"} PKind.P {\"n\": 2, \"name\": \"struct\", \"extra\": true}\n",
         "{stderr}"
     );
     // A key the type does not list could be a field a struct lacks.
@@ -256,7 +256,7 @@ fn a_struct_merge_sets_fields_as_a_copy_does() {
          println(f(p), f(p) == PKind.P {{ n: 1, name: \"b\" }})\n"
     ));
     assert_eq!(
-        stdout, "struct {\"n\": 1, \"name\": \"b\"} true\n",
+        stdout, "PKind.P {\"n\": 1, \"name\": \"b\"} true\n",
         "{stderr}"
     );
 
@@ -276,7 +276,7 @@ fn a_struct_merge_sets_fields_as_a_copy_does() {
          println(p + {{[k]: 5}}, p + m)\n"
     ));
     assert_eq!(
-        stdout, "struct {\"n\": 5, \"name\": \"a\"} struct {\"n\": 9, \"name\": \"a\"}\n",
+        stdout, "PKind.P {\"n\": 5, \"name\": \"a\"} PKind.P {\"n\": 9, \"name\": \"a\"}\n",
         "{stderr}"
     );
     let (_, stderr) = run(&format!(

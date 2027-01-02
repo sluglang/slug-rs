@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking:** an enum case with a payload prints as its case and fields, as
+  `Result.Ok {"value": 1}`, where it printed as `struct {"value": 1}`.
 - A fork in a compiled `.cslug` program could not call `len`, `println` or any
   other builtin.
 - `slug.io.stderr`, in `slug-core`, writes to standard error with `print` and

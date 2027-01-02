@@ -204,7 +204,7 @@ fn enum_cases_and_struct_fields_separate_with_commas_or_newlines() {
     assert_eq!(
         stdout,
         "Lines.green Commas.blue Mixed.blue\n\
-         struct {\"x\": 1, \"y\": 2} struct {\"left\": 1, \"right\": 2}\n"
+         PointKind.Point {\"x\": 1, \"y\": 2} PairKind.Pair {\"left\": 1, \"right\": 2}\n"
     );
 
     for (source, message) in [

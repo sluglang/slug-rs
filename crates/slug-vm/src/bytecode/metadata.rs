@@ -242,7 +242,8 @@ pub enum MatchMapKey {
     Operand(usize),
 }
 
-/// A schema's fields, and for an enum's payload case, the case's name.
+/// A schema's fields, and for an enum's payload case, the name its values
+/// print as, `Enum.Case`.
 #[derive(Clone, Debug, Default)]
 pub struct SchemaFields {
     pub case: Option<String>,
