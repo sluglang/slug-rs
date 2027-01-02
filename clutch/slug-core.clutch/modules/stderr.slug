@@ -1,0 +1,37 @@
+/**
+ * slug.io.stderr — write to standard error
+ *
+ * `print` and `println` as the builtins are, writing to standard error: for
+ * diagnostics and logging that must not mix with a program's output, as where
+ * standard output carries a protocol. Import the module under a name, as
+ * `val err = import("slug.io.stderr")`.
+ */
+val {join} = import("slug.string")
+val {map} = import("slug.std")
+
+// Typed native binding, declared in this clutch's manifest. It writes the whole
+// of `text`, and gives 0, or 1 when it cannot.
+foreign writeRaw = fn(text:str):num
+
+val write = fn(values:list<any|nil>, end:str):nil {
+    val text = join(map(values, fn(value:any|nil) { "${value}" }), " ") + end
+    if (writeRaw(text) != 0) { throw Error(type = "native.io", msg = "cannot write standard error") }
+}
+
+/**
+ * Writes `values` to standard error, separated by spaces.
+ *
+ * Throws `native.io` when standard error cannot be written, as when what read
+ * it has gone.
+ */
+export val print = fn(...values:any|nil):nil {
+    write(values, "")
+}
+
+/**
+ * Writes `values` to standard error, separated by spaces and followed by a
+ * newline.
+ */
+export val println = fn(...values:any|nil):nil {
+    write(values, "\n")
+}

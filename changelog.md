@@ -4,6 +4,10 @@
 
 - **Breaking:** an enum case with a payload prints as its case and fields, as
   `Result.Ok {"value": 1}`, where it printed as `struct {"value": 1}`.
+- A fork in a compiled `.cslug` program could not call `len`, `println` or any
+  other builtin.
+- `slug.io.stderr`, in `slug-core`, writes to standard error with `print` and
+  `println`, as `val err = import("slug.io.stderr")`.
 - **Breaking:** a module declares each name at its top level once: a second
   `val`, `var` or `import` of a name, one bound by `{*}` included, is a
   `duplicate_name` error. Functions still overload one another, a function may
