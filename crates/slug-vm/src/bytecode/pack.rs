@@ -8,7 +8,7 @@
 
 use alloc::{format, string::String, vec::Vec};
 
-use crate::Value;
+use crate::{Shared, Value};
 
 const FIELD: u8 = 0x80;
 const SIGNED: u8 = 0x40;
@@ -167,10 +167,39 @@ pub(crate) enum PackFailure {
 }
 
 /// The bytes `layout` makes of `values`.
-pub(crate) fn pack(layout: &[u8], values: &[Value]) -> Result<Vec<u8>, PackFailure> {
+///
+/// A template that begins with a `bytes` field appends the rest to that
+/// value's buffer where nothing else holds it, as `+` does, so that a loop
+/// building bytes up does not copy them each time. The value is taken only
+/// once the rest is packed, so on an error `values` are as they were.
+pub(crate) fn pack(layout: &[u8], values: &mut [Value]) -> Result<Shared<Vec<u8>>, PackFailure> {
+    let mut items = PackItems(layout);
+    if matches!(items.next(), Some(Some(PackItem::Field(BYTES))))
+        && let Some((first, rest)) = values.split_first_mut()
+        && let Value::Bytes(buffer) = first
+        && Shared::get_mut(buffer).is_some()
+    {
+        let tail = pack_items(items, rest, Vec::new())?;
+        let Value::Bytes(mut buffer) = core::mem::replace(first, Value::Nil) else {
+            return Err(PackFailure::Layout);
+        };
+        Shared::get_mut(&mut buffer)
+            .ok_or(PackFailure::Layout)?
+            .extend_from_slice(&tail);
+        return Ok(buffer);
+    }
+    let output = Vec::with_capacity(layout.len() * 2);
+    pack_items(PackItems(layout), values, output).map(Shared::new)
+}
+
+/// Appends what `items` make of `values` to `output`.
+fn pack_items(
+    items: PackItems<'_>,
+    values: &[Value],
+    mut output: Vec<u8>,
+) -> Result<Vec<u8>, PackFailure> {
     let mut values = values.iter();
-    let mut output = Vec::with_capacity(layout.len() * 2);
-    for item in PackItems(layout) {
+    for item in items {
         match item.ok_or(PackFailure::Layout)? {
             PackItem::Literal(run) => output.extend_from_slice(run),
             PackItem::Field(item) => {
@@ -349,5 +378,50 @@ fn fits(value: i64, width: usize, signed: bool) -> bool {
         (-(1_i64 << (bits - 1))..1_i64 << (bits - 1)).contains(&value)
     } else {
         (0..1_i64 << bits).contains(&value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `${buffer:bytes}${n:u8}`.
+    fn layout() -> Vec<u8> {
+        let mut layout = PackLayout::default();
+        assert!(layout.field("bytes") && layout.field("u8"));
+        layout.into_bytes()
+    }
+
+    fn values(buffer: &Shared<Vec<u8>>, n: i64) -> [Value; 2] {
+        [Value::Bytes(buffer.clone()), Value::Int(n)]
+    }
+
+    #[test]
+    fn a_leading_bytes_field_is_appended_to_only_where_nothing_else_holds_it() {
+        let mut alone = values(&Shared::new(alloc::vec![1]), 2);
+        let Value::Bytes(buffer) = &alone[0] else {
+            unreachable!()
+        };
+        let held = Shared::as_ptr(buffer);
+        let Ok(packed) = pack(&layout(), &mut alone) else {
+            panic!("packs");
+        };
+        assert_eq!(*packed, [1, 2]);
+        assert_eq!(Shared::as_ptr(&packed), held);
+
+        let kept = Shared::new(alloc::vec![1]);
+        let Ok(packed) = pack(&layout(), &mut values(&kept, 2)) else {
+            panic!("packs");
+        };
+        assert_eq!(*packed, [1, 2]);
+        assert_eq!(*kept, [1]);
+    }
+
+    #[test]
+    fn a_template_that_cannot_be_packed_leaves_its_values() {
+        // Compiled code leaves to the interpreter with the same values.
+        let mut refused = values(&Shared::new(alloc::vec![1]), 256);
+        assert!(pack(&layout(), &mut refused).is_err());
+        assert!(matches!(&refused[0], Value::Bytes(bytes) if **bytes == [1]));
     }
 }

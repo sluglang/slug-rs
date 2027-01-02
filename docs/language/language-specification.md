@@ -163,6 +163,11 @@ A field wider than a byte must name its byte order. Signed fields are two's
 complement. The float types are `f32` and `f64`, also followed by `le` or
 `be`. A `bytes` field places a bytes value of any length. The type follows the last `:` outside any brackets in the field.
 
+A template that begins with a `bytes` field appends the rest to that value
+where the program does not use it again, as `+` does, so a loop may build
+bytes up either way. A `var` a function captures is copied by a template; add
+to one with `+`, as `out = out + 0x"${n:u8}"`.
+
 A field's expression is a `num`, or `bytes` for a `bytes` field, checked when
 the program is compiled; a value of type `any` is narrowed or converted first. A value an integer field is given that is not an
 integer, or does not fit its type, is an error of type `type`; nothing is cut
