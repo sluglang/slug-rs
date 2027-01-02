@@ -1,0 +1,19 @@
+# The HTTP transport of slug-net-mcp: a handler for slug.net.http. It has no
+# native code of its own.
+name = "slug-net-mcp-http"
+version = "0.15.0"
+
+[modules]
+"slug.net.mcp.http" = { source = "modules/http.slug" }
+
+[tests]
+files = ["tests/http.slug"]
+
+[dependencies.slug-core]
+
+[dependencies.slug-net-http]
+
+# Only the tests import it.
+[dependencies.slug-net-tcp]
+
+[dependencies.slug-net-mcp]

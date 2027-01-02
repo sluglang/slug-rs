@@ -48,6 +48,7 @@ mounts = [
     { path = "../clutch/slug-archive-zip.clutch/docs", prefix = "clutches/slug-archive-zip", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-net-http.clutch/docs", prefix = "clutches/slug-net-http", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-net-mcp.clutch/docs", prefix = "clutches/slug-net-mcp", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
+    { path = "../clutch/slug-net-mcp-http.clutch/docs", prefix = "clutches/slug-net-mcp-http", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-net-tcp.clutch/docs", prefix = "clutches/slug-net-tcp", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-random-secure.clutch/docs", prefix = "clutches/slug-random-secure", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },
     { path = "../clutch/slug-text-markdown.clutch/docs", prefix = "clutches/slug-text-markdown", source_root = "..", source_url = "https://github.com/sluglang/slug-rs/blob/master/" },

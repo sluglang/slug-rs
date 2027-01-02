@@ -25,7 +25,7 @@ implement `server/discover`. A change like this is better made once.
 ## Decision
 
 Two clutches in this repository, written in Slug, with no native code.
-`slug-net-mcp` is built; `slug-net-mcp-http` is not yet.
+Both are built.
 
 | Clutch | Module | Depends on | Holds |
 |---|---|---|---|
@@ -137,6 +137,13 @@ Each waits for a project that needs it.
   delete their protocol code without hooks made for them.
 
 ## Settled while building
+
+- Over HTTP a request of an older version may omit `MCP-Protocol-Version`, as
+  clients before 2025-06-18 send none. The old HTTP and SSE transport of
+  2024-11-05 is not served.
+- Scratch ports of SSG and Engineering Adventure onto the clutches pass their
+  MCP tests with no hooks, but for what each asserted about its own list of
+  versions and capabilities.
 
 - Tool names may hold a dot, as the specification allows.
 

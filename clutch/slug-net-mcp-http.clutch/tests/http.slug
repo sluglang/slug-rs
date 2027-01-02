@@ -1,0 +1,194 @@
+val mcp = import("slug.net.mcp")
+val mcpHttp = import("slug.net.mcp.http")
+val http = import("slug.net.http")
+val tcp = import("slug.net.tcp")
+val json = import("slug.fmt.json")
+val strings = import("slug.string")
+val {await} = import("slug.channel")
+val {each} = import("slug.std")
+val {assertEqual, assertTrue, fail} = import("slug.test")
+
+val server = mcp.server({name: "demo", version: "1", tools: [
+    mcp.tool({name: "echo", description: "Echoes.", input: {type: "object", properties: {said: {type: "string"}}}, run: fn(args) { mcp.text("said ${args.said}") }}),
+]})
+
+var asked = 0
+
+val handle = mcpHttp.handler(server, {
+    authorize: fn(request) {
+        asked = asked + 1
+        request.headers["authorization"] == "Bearer open"
+    },
+    origins: ["http://localhost:5173"],
+    maxBody: 600,
+})
+
+val meta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+
+val message = fn(method:str, params:map<str, any|nil> = {}):str {
+    json.stringify({jsonrpc: "2.0", id: 1, method: method, params: params})
+}
+
+val call = message("tools/call", {name: "echo", arguments: {said: "hi"}, _meta: meta})
+
+val sent = {"authorization": "Bearer open"}
+val modern = sent + {"mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "echo"}
+
+val ask = fn(body:str|bytes, headers:map<str, str>, method:str = "POST"):http.Answer {
+    val bytes:bytes = match body {
+        text:str => strings.toBytes(text)
+        raw:bytes => raw
+    }
+    match handle({method: method, path: "/mcp", query: {}, headers: headers, body: bytes, params: {}}) {
+        text:str => fail("expected a status and headers: ${text}")
+        answer => answer
+    }
+}
+
+val codeOf = fn(answer:http.Answer):num {
+    val body = json.parse(answer.body as str) as {error:{code:num}}
+    body.error.code
+}
+
+@test
+val aRequestIsAnsweredWithOneJsonBody = fn() {
+    val answer = ask(call, modern)
+    assertEqual(answer.status, 200)
+    assertEqual((answer.headers as map<str, str>)["content-type"], "application/json")
+    assertEqual((answer.headers as map<str, str>)["cache-control"], "no-store")
+    assertTrue(strings.contains(answer.body as str, "said hi"))
+}
+
+@test
+val onlyAListedOriginIsAccepted = fn() {
+    val before = asked
+    assertEqual(ask(call, modern + {origin: "http://evil.example"}).status, 403)
+    assertEqual(asked, before)
+    assertEqual(ask(call, modern + {origin: "http://localhost:5173"}).status, 200)
+}
+
+@test
+val onlyPostIsServed = fn() {
+    each(["GET", "DELETE", "PUT"], fn(method:str) {
+        val answer = ask("", sent, method)
+        assertEqual(answer.status, 405)
+        assertEqual((answer.headers as map<str, str>)["allow"], "POST")
+    })
+}
+
+@test
+val aRequestThatIsNotLetInIsNotRead = fn() {
+    // Too long, and refused for who sent it before its length is looked at.
+    var long = "x"
+    val grow = fn():nil {
+        if (len(long) <= 600) {
+            long = long + long
+            recur()
+        }
+    }
+    grow()
+    val refused = ask(long, {})
+    assertEqual(refused.status, 401)
+    assertEqual((refused.headers as map<str, str>)["www-authenticate"], "Bearer")
+    assertEqual(ask(long, sent).status, 413)
+}
+
+@test
+val whatCannotBeReadIsRefused = fn() {
+    val refused = fn(body:str|bytes, code:num) {
+        val answer = ask(body, sent)
+        assertEqual(codeOf(answer), code)
+        assertEqual(answer.status, 400)
+    }
+    refused("{", -32700)
+    refused(0x"FF", -32700)
+    refused("[]", -32600)
+}
+
+@test
+val aNotificationIsAcceptedWithoutABody = fn() {
+    val answer = ask("{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}", sent)
+    assertEqual(answer.status, 202)
+    assertEqual(answer.body, "")
+}
+
+@test
+val theHeadersOfANewerRequestMatchItsBody = fn() {
+    each([
+        modern + {"mcp-protocol-version": "2025-11-25"},
+        modern + {"mcp-method": "tools/list"},
+        modern + {"mcp-name": "Echo"},
+        modern + {"mcp-name": "=?base64?bm90LWVjaG8=?="},
+        modern + {"mcp-name": "=?base64?!!?="},
+        sent + {"mcp-method": "tools/call", "mcp-name": "echo"},
+        sent + {"mcp-protocol-version": "2026-07-28", "mcp-name": "echo"},
+        sent + {"mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call"},
+    ], fn(headers:map<str, str>) {
+        val answer = ask(call, headers)
+        assertEqual(codeOf(answer), -32020)
+        assertEqual(answer.status, 400)
+    })
+    // `echo` in base64, with and without its padding.
+    each(["=?base64?ZWNobw==?=", "=?base64?ZWNobw?="], fn(name:str) {
+        assertEqual(ask(call, modern + {"mcp-name": name}).status, 200)
+    })
+    // Only a call names a tool.
+    val listed = ask(message("tools/list", {_meta: meta}), sent + {"mcp-protocol-version": "2026-07-28", "mcp-method": "tools/list"})
+    assertEqual(listed.status, 200)
+}
+
+@test
+val aVersionThatIsNotServedIsAnsweredWithThoseThatAre = fn() {
+    val future = message("tools/list", {_meta: meta + {"io.modelcontextprotocol/protocolVersion": "2030-01-01"}})
+    val answer = ask(future, sent + {"mcp-protocol-version": "2030-01-01"})
+    assertEqual(codeOf(answer), -32022)
+    assertEqual(answer.status, 400)
+    assertTrue(strings.contains(answer.body as str, "2026-07-28"))
+}
+
+@test
+val anOlderRequestNeedsNoHeader = fn() {
+    val list = message("tools/list")
+    assertEqual(ask(list, sent).status, 200)
+    each(mcp.legacy, fn(version:str) {
+        assertEqual(ask(list, sent + {"mcp-protocol-version": version}).status, 200)
+    })
+    val unknown = ask(list, sent + {"mcp-protocol-version": "2025-03-26"})
+    assertEqual(codeOf(unknown), -32022)
+    assertEqual(unknown.status, 400)
+    assertEqual(codeOf(ask(list, sent + {"mcp-protocol-version": "2026-07-28"})), -32020)
+    // `initialize` is where the version is agreed.
+    assertEqual(ask(message("initialize", {protocolVersion: "2030-01-01"}), sent + {"mcp-protocol-version": "2030-01-01"}).status, 200)
+}
+
+// Sends `body` to a served handler and returns everything it answers before
+// it closes the connection.
+val exchange = fn(headers:str, body:str):str {
+    val listener = tcp.listen("127.0.0.1", 0)
+    val serving = spawn { http.serve(listener, handle, {idleTimeout: 1000}) }
+    val client = tcp.connect("127.0.0.1", tcp.localPort(listener))
+    tcp.write(client, "POST /mcp HTTP/1.1\r\nHost: x\r\nConnection: close\r\n${headers}Content-Length: ${len(strings.toBytes(body))}\r\n\r\n${body}")
+    val collect = fn(received:bytes):bytes {
+        match tcp.read(client, timeout = 5000) {
+            nil => received
+            data => recur(received + data)
+        }
+    }
+    val answer = strings.fromBytes(collect(0x""))
+    tcp.close(client)
+    tcp.close(listener)
+    await(serving)
+    answer
+}
+
+@test
+val aServedRequestIsAnswered = fn() {
+    val answer = exchange("Authorization: Bearer open\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: echo\r\n", call)
+    assertTrue(strings.startsWith(answer, "HTTP/1.1 200"), answer)
+    assertTrue(strings.contains(answer, "said hi"), answer)
+    val long = exchange("Authorization: Bearer open\r\n", strings.join(["x", "x"], message("ping", {pad: call + call + call})))
+    assertTrue(strings.startsWith(long, "HTTP/1.1 413"), long)
+}

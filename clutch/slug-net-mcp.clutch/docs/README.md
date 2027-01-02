@@ -119,4 +119,5 @@ assertEqual(mcp.handle(server, line), {reply: nil, status: 202})
 client that asks for it is answered with 2025-11-25.
 
 Only tools are offered: no resources, prompts, completion, streamed replies or
-sessions. There is no HTTP transport yet.
+sessions. To serve over HTTP, use
+[`slug-net-mcp-http`](../slug-net-mcp-http/README.md).
