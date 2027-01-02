@@ -4,6 +4,7 @@
 
 val json = import("slug.fmt.json")
 val {assertEqual, assertThrows} = import("slug.test")
+val time = import("slug.time")
 
 // An integer fits exactly however it is written, so `7.2057594037927933e16`
 // is 72057594037927933; anything else is the nearest binary64 value, and a
@@ -41,6 +42,48 @@ val {assertEqual, assertThrows} = import("slug.test")
     ["100000000000000000000000000000e-30"], 0.1
 )
 val readsHardNumbers = fn(text:str) { json.parse(text) }
+
+// Past 800 significant digits only whether the rest are zero matters. The
+// first two are halfway between 1 and the next number up, the second pushed
+// above it by a digit far beyond that.
+val HALF = "1.00000000000000011102230246251565404236316680908203125"
+
+@test
+val longNumbersRoundAsTheirExactValue = fn() {
+    val zeros = "0" * 2000
+    assertEqual(json.parse(HALF + zeros), 1.0)
+    assertEqual(json.parse("-" + HALF + zeros), -1.0)
+    assertEqual(json.parse(HALF + zeros + "1"), 1.0000000000000002)
+    assertEqual(json.parse("-" + HALF + zeros + "1"), -1.0000000000000002)
+    assertEqual(json.parse("0." + ("1" * 65000)), 0.1111111111111111)
+    assertEqual(json.parse("1" * 309 + ("0" * 700) + "e-701"), 1.1111111111111111e+307)
+    assertEqual(json.parse("0." + ("0" * 323) + "2470328229206232720882843964341106861825" + zeros), 0)
+}
+
+val parseNs = fn(number:str):num {
+    val text = "[" + ((number + ",") * 1999) + number + "]"
+    val start = time.monotonicNs()
+    json.parse(text)
+    time.monotonicNs() - start
+}
+
+// A number with a large exponent once cost hundreds of times an ordinary one,
+// so a small document could hold up a program for seconds. The two timings
+// are compared with each other, so that a slow machine does not fail this.
+@test
+val aLargeExponentCostsAboutAsMuchAsAnOrdinaryNumber = fn() {
+    parseNs("1.5")
+    parseNs("1e-300")
+    val ordinary = parseNs("1.5")
+    val large = parseNs("1e-300")
+    assertEqual(large < ordinary * 50, true)
+}
+
+@test
+val numbersTooLargeForBinary64AreRefused = fn() {
+    assertThrows(fn() { json.parse("1.8e308") })
+    assertThrows(fn() { json.parse("1" * 400) })
+}
 
 @test
 val rejectsNumbersTooLargeForBinary64 = fn() {

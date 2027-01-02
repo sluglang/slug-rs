@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `slug.fmt.json` read some numbers, long fractions and large exponents, slowly
+  enough for one small document to stall a program for seconds.
 - `slug-net-mcp`, a new clutch: a Model Context Protocol server that offers
   tools, over standard input and output, as `val mcp = import("slug.net.mcp")`.
 - `slug-net-mcp-http`, a new clutch: the same server over HTTP, as a

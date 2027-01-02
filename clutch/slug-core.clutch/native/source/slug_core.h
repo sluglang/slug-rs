@@ -63,6 +63,12 @@ double slug_core_log(double value);
 double slug_core_log2(double value);
 double slug_core_log10(double value);
 
+/* Sets `result` to the binary64 value nearest to `text`, which is decimal
+ * digits, `e`, and an exponent, and returns true; or sets it to 0 and returns
+ * false when that value is not finite or `text` is longer than any the caller
+ * writes. */
+bool slug_core_parse_float(const char *text, size_t length, double *result);
+
 /* Returns the Unicode scalar value of the first character of `text`, which is
  * valid UTF-8, or -1 when `length` is 0. */
 int64_t slug_core_ord(const char *text, size_t length);

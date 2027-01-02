@@ -184,6 +184,19 @@ bool slug_core_pow(double base, double exponent, double *result) {
   *result = finite ? power : 0;
   return finite;
 }
+bool slug_core_parse_float(const char *text, size_t length, double *result) {
+  /* `text` is not terminated. It has no decimal point, so no locale changes
+   * how strtod reads it. */
+  char terminated[1024];
+  *result = 0;
+  if (length >= sizeof terminated) return false;
+  memcpy(terminated, text, length);
+  terminated[length] = '\0';
+  const double value = strtod(terminated, NULL);
+  if (!isfinite(value)) return false;
+  *result = value;
+  return true;
+}
 double slug_core_exp(double value) { return exp(value); }
 double slug_core_log(double value) { return log(value); }
 double slug_core_log2(double value) { return log2(value); }
