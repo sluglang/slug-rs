@@ -11,9 +11,9 @@ val regex = import("slug.text.regex")
 val {map, each, filter, find, contains, hasKey} = import("slug.std")
 
 /** The versions that say which they are on every request. */
-val modern = ["2026-07-28"]
+export val modern:list<str> = ["2026-07-28"]
 /** The versions that start with `initialize`, newest first. */
-val legacy = ["2025-11-25", "2025-06-18", "2024-11-05"]
+export val legacy:list<str> = ["2025-11-25", "2025-06-18", "2024-11-05"]
 
 /** Every protocol version served, newest first. */
 export val versions:list<str> = modern + legacy
@@ -331,7 +331,8 @@ val encoded = fn(id:any|nil, field:str, value:any|nil, status:num):Answer {
     {reply: json.stringify({jsonrpc: "2.0", id: id, [field]: value}), status: status}
 }
 
-val failure = fn(id:any|nil, code:num, message:str, status:num = 200, data:any|nil = nil):Answer {
+/** A protocol error, for a transport to answer with. */
+export val failure = fn(id:any|nil, code:num, message:str, status:num = 200, data:any|nil = nil):Answer {
     val error:map<str, any|nil> = {code: code, message: message}
     encoded(id, "error", if (data == nil) { error } else { error + {data: data} }, status)
 }

@@ -25,12 +25,12 @@ implement `server/discover`. A change like this is better made once.
 ## Decision
 
 Two clutches in this repository, written in Slug, with no native code.
-`slug-net-mcp` is built; `slug-net-mcp-http` is not yet.
+Both are built.
 
 | Clutch | Module | Depends on | Holds |
 |---|---|---|---|
 | `slug-net-mcp` | `slug.net.mcp` | `slug-core` | the protocol, tools, and stdio |
-| `slug-net-mcp-http` | `slug.net.mcp.http` | `slug-net-mcp`, `slug-net-http`, `slug-net-tcp` | the HTTP transport |
+| `slug-net-mcp-http` | `slug.net.mcp.http` | `slug-core`, `slug-net-mcp`, `slug-net-http`, `slug-net-tcp` | the HTTP transport |
 
 They are separate because a project pins every clutch it loads, and a stdio
 server has no use for the HTTP ones.
@@ -137,6 +137,15 @@ Each waits for a project that needs it.
   delete their protocol code without hooks made for them.
 
 ## Settled while building
+
+- Over HTTP a request of an older version may omit `MCP-Protocol-Version`, as
+  clients before 2025-06-18 send none. The old HTTP and SSE transport of
+  2024-11-05 is not served.
+- Scratch ports of SSG and Engineering Adventure onto the clutches pass their
+  MCP tests with no hooks. One assertion each was dropped, SSG's of
+  `listChanged: false` and Engineering Adventure's that discovery lists only
+  2026-07-28, as was SSG's unit test of a site that does not build, which its
+  end-to-end script covers.
 
 - Tool names may hold a dot, as the specification allows.
 

@@ -1,0 +1,136 @@
+/**
+ * The Model Context Protocol over HTTP: a handler for `slug.net.http` that
+ * answers each `POST` with one JSON body. It keeps no sessions and opens no
+ * streams. The server it serves is made with `slug.net.mcp`.
+ */
+val mcp = import("slug.net.mcp")
+val http = import("slug.net.http")
+val strings = import("slug.string")
+val {contains, map, range} = import("slug.std")
+
+/** The longest body read, in bytes, unless `maxBody` says otherwise. */
+export val defaultMaxBody:num = 65536
+
+/**
+ * `authorize` says whether a request may be answered, and is asked before its
+ * body is read. `origins` lists the `Origin` headers accepted, none unless
+ * given. `maxBody` is the longest body read.
+ */
+export type Options = {
+    authorize:fn(http.Request):bool,
+    origins:list<str>|nil,
+    maxBody:num|nil,
+}
+
+val headers:map<str, str> = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
+
+val empty = fn(status:num, extra:map<str, str> = {}):http.Answer {
+    {status: status, headers: headers + extra, body: ""}
+}
+
+val send = fn(answer:mcp.Answer):http.Answer {
+    match answer.reply {
+        reply:str => {status: answer.status, headers: headers + {"content-type": "application/json"}, body: reply}
+        _ => empty(answer.status)
+    }
+}
+
+val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// The base64 of `data`, without padding.
+val base64 = fn(data:bytes):str {
+    val digits = map(range(0, int((len(data) * 4 + 2) / 3)), fn(index:num):str {
+        // The three bytes that hold this digit, as one number.
+        val start = int(index / 4) * 3
+        val at = fn(offset:num):num { if (start + offset < len(data)) { data[start + offset] } else { 0 } }
+        val group = at(0) * 65536 + at(1) * 256 + at(2)
+        val shift = [262144, 4096, 64, 1][index % 4]
+        val digit = int(group / shift) % 64
+        alphabet[digit:digit + 1]
+    })
+    strings.join(digits, "")
+}
+
+// Whether the `Mcp-Name` header names `name`, as it is or in base64, which a
+// client uses for a name a header cannot hold.
+val named = fn(header:str, name:str):bool {
+    if (strings.startsWith(header, "=?base64?") && strings.endsWith(header, "?=")) {
+        var encoded = header[9:len(header) - 2]
+        val strip = fn():nil {
+            if (strings.endsWith(encoded, "=")) {
+                encoded = encoded[0:len(encoded) - 1]
+                recur()
+            }
+        }
+        strip()
+        encoded == base64(strings.toBytes(name))
+    } else { header == name }
+}
+
+// Why the headers of `request` do not agree with `message`, or nil when they
+// do and it may be answered.
+val mismatch = fn(request:http.Request, message:mcp.Message):mcp.Answer|nil {
+    val given = request.headers["mcp-protocol-version"]
+    val differs = fn(header:str):mcp.Answer {
+        mcp.failure(message.id, -32020, "the `${header}` header does not match the request", 400)
+    }
+    val version = message.version
+    if (version == nil) {
+        // `initialize` is where a version is agreed, and older clients than
+        // 2025-06-18 send no header at all.
+        if (given == nil || message.method == "initialize" || contains(mcp.legacy, given)) { return nil }
+        if (contains(mcp.modern, given)) { return differs("MCP-Protocol-Version") }
+        return mcp.failure(message.id, -32022, "unsupported protocol version", 400, {supported: mcp.versions, requested: given})
+    }
+    if (given != version) { return differs("MCP-Protocol-Version") }
+    // A version that is not served is answered with those that are, whatever
+    // its other headers.
+    if (!contains(mcp.modern, version)) { return nil }
+    if (request.headers["mcp-method"] != message.method) { return differs("Mcp-Method") }
+    match message.name {
+        name:str => match request.headers["mcp-name"] {
+            header:str => if (named(header, name)) { nil } else { differs("Mcp-Name") }
+            _ => differs("Mcp-Name")
+        }
+        _ => nil
+    }
+}
+
+val textOf = fn(body:bytes):str|nil {
+    defer onerror(error) { return nil }
+    strings.fromBytes(body)
+}
+
+val respond = fn(server:mcp.Server, body:bytes, request:http.Request):http.Answer {
+    val line = textOf(body)
+    if (line == nil) { return send(mcp.failure(nil, -32700, "parse error", 400)) }
+    val message = mcp.read(line as str)
+    if (message.done != nil) { return send(message.done as mcp.Answer) }
+    match mismatch(request, message) {
+        nil => send(mcp.answer(server, message))
+        wrong => send(wrong)
+    }
+}
+
+/**
+ * A handler that serves `server` to requests `options` lets in. Route `POST`
+ * to it, or give it to `http.serve` by itself. Binding the address and
+ * terminating TLS are the application's.
+ */
+export val handler = fn(server:mcp.Server, options:Options):http.Handler {
+    val limit = options.maxBody ?? defaultMaxBody
+    val origins:list<str> = options.origins ?? []
+    fn(request:http.Request):http.Response {
+        // A browser page says where it is from: refusing it keeps a page
+        // elsewhere from reaching a server on this machine.
+        val origin = request.headers["origin"]
+        if (origin != nil && !contains(origins, origin)) { return empty(403) }
+        if (request.method != "POST") { return empty(405, {"allow": "POST"}) }
+        if (!options.authorize(request)) { return empty(401, {"www-authenticate": "Bearer"}) }
+        // A served request too long throws here, which `http.serve` answers
+        // with 413.
+        val body = http.body(request, limit)
+        if (len(body) > limit) { return empty(413) }
+        respond(server, body, request)
+    }
+}
