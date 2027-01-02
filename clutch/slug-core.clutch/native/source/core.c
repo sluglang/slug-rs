@@ -28,6 +28,43 @@
 
 static atomic_bool reader_started = false;
 
+/* Writes the whole text in one call, so that forks' lines do not run into one
+ * another. The C stream is not used on Windows, where it would write each
+ * newline as two bytes, and a console takes UTF-16. */
+int32_t slug_core_write_stderr(const char *text, size_t length) {
+#if defined(_WIN32)
+  HANDLE handle = GetStdHandle(STD_ERROR_HANDLE);
+  DWORD mode = 0;
+  DWORD written = 0;
+  if (length == 0) return 0;
+  if (length > INT32_MAX || handle == NULL || handle == INVALID_HANDLE_VALUE)
+    return 1;
+  if (GetConsoleMode(handle, &mode)) {
+    int size = MultiByteToWideChar(CP_UTF8, 0, text, (int)length, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof *wide) : NULL;
+    if (wide == NULL) return 1;
+    MultiByteToWideChar(CP_UTF8, 0, text, (int)length, wide, size);
+    BOOL ok = WriteConsoleW(handle, wide, (DWORD)size, &written, NULL);
+    free(wide);
+    return ok ? 0 : 1;
+  }
+  while (length > 0) {
+    if (!WriteFile(handle, text, (DWORD)length, &written, NULL) || written == 0)
+      return 1;
+    text += written;
+    length -= written;
+  }
+  return 0;
+#else
+  if (length == 0) return 0;
+  if (fwrite(text, 1, length, stderr) != length || fflush(stderr) != 0) {
+    clearerr(stderr);
+    return 1;
+  }
+  return 0;
+#endif
+}
+
 static void pause_briefly(void) {
 #if defined(_WIN32)
   Sleep(1);

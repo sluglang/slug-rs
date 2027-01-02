@@ -85,6 +85,8 @@ mod report;
 mod snippets;
 #[path = "cli/stage.rs"]
 mod stage;
+#[path = "cli/stderr.rs"]
+mod stderr;
 #[path = "cli/stdin.rs"]
 mod stdin;
 #[path = "cli/type_aliases.rs"]

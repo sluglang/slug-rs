@@ -198,12 +198,18 @@ fn builtin_functions() -> Vec<slug_vm::NativeFunction> {
     ]
 }
 
-fn register_native_modules(vm: &mut Vm) {
-    for function in builtin_functions() {
-        // Printing, lengths, keys, and channels are safe from any thread.
+/// The builtins, which forks may call: printing, lengths, keys, and channels
+/// are safe from any thread.
+fn forkable_builtin_functions() -> impl Iterator<Item = slug_vm::NativeFunction> {
+    builtin_functions().into_iter().inspect(|function| {
         function
             .declare_thread_safe()
             .expect("builtins have no state to share");
+    })
+}
+
+fn register_native_modules(vm: &mut Vm) {
+    for function in forkable_builtin_functions() {
         vm.define_builtin(function)
             .expect("static builtin binding is unique");
     }
@@ -1528,7 +1534,7 @@ fn run_artifact(path: &str, program_arguments: &[String], json: bool) -> ExitCod
             return ExitCode::from(1);
         }
     };
-    for function in builtin_functions() {
+    for function in forkable_builtin_functions() {
         if let Err(error) = host.register_builtin(function) {
             eprint_startup_error("host", "builtin", error.to_string(), json);
             return ExitCode::from(1);
