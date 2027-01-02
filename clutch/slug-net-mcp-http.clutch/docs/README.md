@@ -1,7 +1,7 @@
 # slug-net-mcp-http
 
-Serves a [`slug.net.mcp`](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-net-mcp.clutch/docs/README.md) server over HTTP: one
-`POST`, one JSON answer. It keeps no sessions and opens no streams.
+Serves a `slug.net.mcp` server over HTTP: one `POST`, one JSON answer. It
+keeps no sessions and opens no streams.
 
 [Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-net-mcp-http.clutch/modules/http.slug).
 
