@@ -1598,7 +1598,7 @@ fn a_module_variable_updated_in_place_keeps_value_semantics() {
         );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            "[{\"a\": 1}, [1], struct {\"x\": 1, \"y\": 2}, {\"hp\": 3}]\n{\"c\": 3, \"b\": 2} [1, 2, 3] xy5 struct {\"x\": 1, \"y\": 9} {\"hp\": 2}\nstruct has no field 'z'\nboom\nboom\n{\"c\": 3, \"b\": 2} [1, 2, 3] struct {\"x\": 1, \"y\": 9} {\"hp\": 2}\n"
+            "[{\"a\": 1}, [1], SKind.S {\"x\": 1, \"y\": 2}, {\"hp\": 3}]\n{\"c\": 3, \"b\": 2} [1, 2, 3] xy5 SKind.S {\"x\": 1, \"y\": 9} {\"hp\": 2}\nstruct has no field 'z'\nboom\nboom\n{\"c\": 3, \"b\": 2} [1, 2, 3] SKind.S {\"x\": 1, \"y\": 9} {\"hp\": 2}\n"
         );
     }
     fs::remove_dir_all(root).expect("remove update fixture");
@@ -1656,7 +1656,7 @@ fn a_module_variable_field_updated_in_place_keeps_value_semantics() {
         );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            "struct {\"name\": \"a\", \"memory\": {\"k1\": 1}, \"log\": []} {\"k1\": 1} struct {\"name\": \"b\", \"memory\": {\"k1\": 1, \"k2\": 2}, \"log\": [\"x\", \"y\"]}\n{\"players\": {\"a\": true}, \"levels\": {}, \"n\": 1} {\"players\": {\"a\": true}, \"levels\": {\"0,0\": 1}, \"n\": 1}\nboom\nboom\nboom\nstruct {\"name\": \"c\", \"memory\": {\"k1\": 1, \"k2\": 2, \"k4\": 4}, \"log\": []} {\"players\": {\"a\": true}, \"levels\": {\"0,0\": 1}, \"n\": 1}\n"
+            "PKind.P {\"name\": \"a\", \"memory\": {\"k1\": 1}, \"log\": []} {\"k1\": 1} PKind.P {\"name\": \"b\", \"memory\": {\"k1\": 1, \"k2\": 2}, \"log\": [\"x\", \"y\"]}\n{\"players\": {\"a\": true}, \"levels\": {}, \"n\": 1} {\"players\": {\"a\": true}, \"levels\": {\"0,0\": 1}, \"n\": 1}\nboom\nboom\nboom\nPKind.P {\"name\": \"c\", \"memory\": {\"k1\": 1, \"k2\": 2, \"k4\": 4}, \"log\": []} {\"players\": {\"a\": true}, \"levels\": {\"0,0\": 1}, \"n\": 1}\n"
         );
     }
     fs::remove_dir_all(root).expect("remove update fixture");

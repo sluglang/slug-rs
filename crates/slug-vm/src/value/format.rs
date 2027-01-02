@@ -33,7 +33,7 @@ pub(super) enum Formatting<'a> {
 pub(super) const FORMAT_RECURSION: u32 = 64;
 
 impl fmt::Debug for Value {
-    /// Writes `[a, b]`, `{key: value}`, and `struct {"field": value}`. The
+    /// Writes `[a, b]`, `{key: value}`, and `Enum.Case {"field": value}`. The
     /// first [`FORMAT_RECURSION`] levels recurse, which needs no allocation;
     /// deeper parts are written with a stack of their own, so a value nested
     /// deeper than the native stack can hold is written in full rather than
@@ -74,7 +74,7 @@ impl Value {
                 f.write_str("}")
             }
             Self::Struct(value) => {
-                f.write_str("struct {")?;
+                value.schema.open(f)?;
                 for (index, (field, value)) in
                     value.schema.fields.iter().zip(&value.values).enumerate()
                 {
@@ -113,7 +113,7 @@ impl Value {
                         });
                     }
                     Self::Struct(value) => {
-                        f.write_str("struct {")?;
+                        value.schema.open(f)?;
                         open.push(Formatting::Struct {
                             fields: value.schema.fields.iter().zip(value.values.iter()),
                             first: true,

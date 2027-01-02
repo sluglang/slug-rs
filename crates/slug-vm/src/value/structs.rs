@@ -54,12 +54,25 @@ pub struct StructSchema {
     /// source position, which an annotation check of `struct<S>` compares,
     /// as the checker identifies a schema by its declaration.
     pub(crate) declared_at: Option<crate::SourceSpan>,
-    /// For an enum's payload case, its name: the enum's cases share where
-    /// they were declared.
+    /// For an enum's payload case, the enum's name and its own, as
+    /// `Result.Ok`, which its values print as.
     pub(crate) case: Option<Rc<str>>,
 }
 
 impl StructSchema {
+    /// Which case of its enum this is: the enum's cases share where they
+    /// were declared.
+    pub(crate) fn case_name(&self) -> Option<&str> {
+        let label = self.case.as_deref()?;
+        Some(label.rsplit_once('.').map_or(label, |(_, case)| case))
+    }
+
+    /// Writes what comes before a value's fields: its case and a brace.
+    pub(crate) fn open(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let label = self.case.as_deref().unwrap_or("struct");
+        write!(f, "{label} {{")
+    }
+
     /// Whether two schemas are the same type: the same value.
     pub(crate) fn same(a: &Rc<Self>, b: &Rc<Self>) -> bool {
         Rc::ptr_eq(a, b)

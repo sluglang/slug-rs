@@ -242,7 +242,8 @@ impl Compiler {
             // A payload case is a schema, which constructs its
             // values as a struct's does.
             if let Some((_, fields)) = payloads.iter().find(|(payload, _)| payload == case) {
-                self.struct_schema(state, fields, expression, Some(case))?;
+                let label = format!("{name}.{case}");
+                self.struct_schema(state, fields, expression, Some(&label))?;
                 continue;
             }
             let value = state.constant(Value::Enum(slug_vm::Shared::new(EnumValue {

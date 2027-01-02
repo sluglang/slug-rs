@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking:** an enum case with a payload prints as its case and fields, as
+  `Result.Ok {"value": 1}`, where it printed as `struct {"value": 1}`.
 - **Breaking:** declaring a function under a name also bound to a function
   value, as `val {find} = std` and then `val find = fn..`, is a
   `duplicate_name` error. One replaced the other when it ran, where the checker

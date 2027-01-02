@@ -270,3 +270,38 @@ fn enum_values_are_map_keys() {
         "#f00 nil [Color.Red, Color.Blue] green 100\n"
     );
 }
+
+#[test]
+fn a_payload_case_prints_as_the_case_it_is() {
+    let path = fixture_path("enum-print");
+    let compiled = path.with_extension("cslug");
+    fs::write(
+        &path,
+        "enum E { A, B{n:num} }\n\
+         val x = E.B{n: 1}\n\
+         val is = fn(v:E):bool { match v { _:E.B => true; E.A => false } }\n\
+         println(x, E.A, [x + {n: 2}], is(x), is(E.A))\n",
+    )
+    .expect("write enum source");
+    let source = slug().arg(&path).output().expect("run enum source");
+    let compile = slug()
+        .arg("compile")
+        .arg(&path)
+        .arg(&compiled)
+        .output()
+        .expect("compile enum source");
+    assert!(compile.status.success());
+    let artifact = slug()
+        .arg("run")
+        .arg(&compiled)
+        .output()
+        .expect("run enum artifact");
+    fs::remove_file(path).expect("remove enum source");
+    fs::remove_file(compiled).expect("remove enum artifact");
+    for output in [source, artifact] {
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "E.B {\"n\": 1} E.A [E.B {\"n\": 2}] true false\n"
+        );
+    }
+}
