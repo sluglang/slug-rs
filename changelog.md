@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Breaking:** a value that can only be `nil`, tested with `!= nil`, had no
+  type in the branch that cannot run, so any use of it was accepted:
+  `val y = if (x == nil) { "s" } else { x }` could then be passed as a `num`.
+  It stays `nil`.
 - **Breaking:** a name bound by a pattern against a union had no type, so any
   use of it was accepted: `val [_, v] = pair` on `["n", num]|["s", str]`, then
   `v - 1`. It now has the types of the members the pattern can match, here

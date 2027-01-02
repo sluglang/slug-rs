@@ -1065,7 +1065,6 @@ impl Type {
             return self.unfolded().without_nil();
         }
         match self {
-            Self::Nil => Self::Unknown,
             Self::Union(members) => Self::union(
                 members
                     .iter()
