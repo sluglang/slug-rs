@@ -164,7 +164,7 @@ complement. The float types are `f32` and `f64`, also followed by `le` or
 `be`. A `bytes` field places a bytes value of any length. The type follows the last `:` outside any brackets in the field.
 
 A field's expression is a `num`, or `bytes` for a `bytes` field, checked when
-the program is compiled. A value an integer field is given that is not an
+the program is compiled; a value of type `any` is narrowed or converted first. A value an integer field is given that is not an
 integer, or does not fit its type, is an error of type `type`; nothing is cut
 off. A program that wants a number's low bits masks it, as in
 `0x"${n & 0xffff:u16le}"`. A float field takes any number; `f32` rounds to the
@@ -716,6 +716,23 @@ task, sink, or source payload types, tuple types, and generic parameters are not
 runtime-checkable and are source errors in a case constraint. The focused
 The [Match and Destructuring](match-and-destructuring.md) supplement defines
 the complete rule.
+
+A name a list or map pattern binds has the type the subject gives that place.
+Against a union it is the union of what each member the pattern can match gives
+there, so `[_, v]` on `["n", num]|["s", str]` binds `v` as `num|str`; match the
+tag, as `["n", v]`, to get one member's type. A field a record type does not
+list, and an item of a value of a type parameter, may hold any value, so the
+name is `any|nil` and is narrowed before use. A destructuring declaration binds
+the same types.
+
+```slug check
+val read = fn(entry:["n", num]|["s", str]):str {
+    match entry {
+        ["n", n] => "number ${n + 1}"
+        ["s", s] => s
+    }
+}
+```
 
 During compilation, a match whose subject is a closed union of direct runtime
 categories or exact enum payload cases receives conservative coverage

@@ -261,9 +261,30 @@ fn check_pack(
         );
         let value = check_expression(&name, environment, type_parameters)?;
         let expected = if bytes { Type::Bytes } else { Type::Num };
+        refuse_any_field(&expected, &value, &expression.span)?;
         require_operation_operand(&expected, &value, &expression.span)?;
     }
     Ok(Type::Bytes)
+}
+
+/// A field of a value of any type is narrowed first, as an operand is.
+fn refuse_any_field(expected: &Type, value: &Type, span: &SourceSpan) -> Result<(), SourceError> {
+    let any = match value {
+        Type::Any => true,
+        Type::Union(members) => members.contains(&Type::Any),
+        _ => false,
+    };
+    if !any {
+        return Ok(());
+    }
+    Err(SourceError::semantic(
+        SourceErrorCode::UnnarrowedAny,
+        format!(
+            "this bytes template has a field of type {value}, which must be narrowed first: \
+             match it by its type, or convert it with `as`, as `value as {expected}`"
+        ),
+        span.clone(),
+    ))
 }
 
 /// A declared function named where a function type is expected, as `ident`
