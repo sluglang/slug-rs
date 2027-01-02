@@ -147,6 +147,12 @@ fn a_page_or_a_filter_picks_the_blocks_and_a_module_has_none() {
             ("website/content/b.md", "```slug\nnot slug at all\n```\n"),
         ],
     );
+    // Running a `@test` takes the core modules.
+    write(
+        &root,
+        "project.toml",
+        "name = \"pages\"\nversion = \"0.1.0\"\n[dependencies.slug-core]\n",
+    );
     let (code, said) = test(&root, &["docs/a.md"]);
     assert_eq!(code, 0, "{said}");
     assert!(said.contains("Snippets: 1, Passed: 1"), "{said}");
@@ -158,6 +164,7 @@ fn a_page_or_a_filter_picks_the_blocks_and_a_module_has_none() {
     );
     let (code, said) = test(&root, &["tests/checks.slug"]);
     assert!(!said.contains("Snippets"), "{said}");
+    assert!(said.contains("Failures: 1, Errors: 0"), "{said}");
     assert_eq!(code, 1, "{said}");
     fs::remove_dir_all(root).expect("remove the project");
 }
