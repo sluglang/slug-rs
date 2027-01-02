@@ -604,11 +604,9 @@ fn check_expression_inner(
                 if let Some(limit) = limit {
                     check_expression(limit, environment, type_parameters)?;
                 }
-                let narrowed = environment.narrowed_vars();
                 let result = check_expression(body, environment, type_parameters)?;
                 // Leaving it waits for its tasks.
                 environment.forget_after_wait(&expression.span);
-                environment.name_wait(&narrowed, &expression.span);
                 Ok(result)
             }
             ExprKind::Recur(arguments) => {

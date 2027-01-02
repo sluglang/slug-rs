@@ -342,10 +342,12 @@ pub(super) fn explain_ended_narrowing(
 ) -> SourceError {
     if !matches!(error.code, SourceErrorCode::TypeMismatch)
         || error.span.as_ref() != Some(&expression.span)
+        // Expressions at one place may each be asked.
+        || error.message.contains(ENDED)
     {
         return error;
     }
-    let Some((name, ended)) = ended_var(expression, &error.message, environment) else {
+    let Some((name, ended)) = ended_var(expression, &error, environment) else {
         return error;
     };
     let SourceSpan { line, column, .. } = ended.at;
@@ -355,33 +357,55 @@ pub(super) fn explain_ended_narrowing(
         format!("the call at {line}:{column} may assign it")
     };
     error.message = format!(
-        "{}: what was known of `{name}` no longer holds, since {cause}; test it again afterwards, or bind it to a `val` first",
+        "{}: what was known of `{name}` {ENDED}, since {cause}; test it again afterwards, or bind it to a `val` first",
         error.message
     );
     error
 }
 
-/// A `var` read by `expression`, of the type `message` complains of, whose
-/// narrowing a call or a wait ended.
+const ENDED: &str = "no longer holds";
+
+/// The `var` that `expression` itself reads, as an operand or an argument,
+/// whose narrowing a call or a wait ended and whose type `error` refuses.
+/// `None` where another such read is of the same type, since either may be
+/// the one refused.
 fn ended_var(
     expression: &Expr,
-    message: &str,
+    error: &SourceError,
     environment: &Environment,
 ) -> Option<(String, Ended)> {
-    crate::source::stack::grow(|| {
+    let mut names = Vec::new();
+    let mut read = |expression: &Expr| {
         if let ExprKind::Name(name) = &expression.kind {
-            let binding = environment.lookup(name)?;
-            let declared = binding.declared.as_ref()?;
-            let ended = binding.ended.as_ref()?;
-            return (binding.value_type == *declared && message.contains(&declared.to_string()))
-                .then(|| (name.clone(), (**ended).clone()));
+            names.push(name.clone());
         }
-        let mut found = None;
-        expression.for_each_child(|child| {
-            if found.is_none() {
-                found = ended_var(child, message, environment);
-            }
-        });
-        found
+    };
+    match &expression.kind {
+        // What is wrong in one of these is reported where it is.
+        ExprKind::Block(_)
+        | ExprKind::Function { .. }
+        | ExprKind::If { .. }
+        | ExprKind::Match { .. } => {}
+        ExprKind::Name(_) => read(expression),
+        _ => expression.for_each_child(&mut read),
+    }
+    let found = |name: &str| {
+        let binding = environment.lookup(name)?;
+        Some((binding, binding.value_type.to_string()))
+    };
+    names.iter().find_map(|name| {
+        let (binding, value_type) = found(name)?;
+        let ended = binding.ended.as_deref()?;
+        let refused = match &error.actual {
+            Some(actual) => **actual == *value_type,
+            None => error.message.contains(&value_type),
+        };
+        let alone = names
+            .iter()
+            .filter(|other| found(other).is_some_and(|(_, other)| other == value_type))
+            .count()
+            == 1;
+        (binding.declared.as_ref() == Some(&binding.value_type) && refused && alone)
+            .then(|| (name.clone(), ended.clone()))
     })
 }

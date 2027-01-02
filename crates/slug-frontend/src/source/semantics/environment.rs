@@ -1146,33 +1146,6 @@ impl Environment {
         });
     }
 
-    /// The names of the `var`s more is known of than their declared types.
-    pub(super) fn narrowed_vars(&self) -> Vec<String> {
-        self.var_names()
-            .into_iter()
-            .filter(|name| {
-                self.lookup(name)
-                    .is_some_and(|binding| binding.declared.as_ref() != Some(&binding.value_type))
-            })
-            .collect()
-    }
-
-    /// Says that the wait at `wait` ended what was known of each of `names`
-    /// that is back to its declared type with no cause yet given.
-    pub(super) fn name_wait(&mut self, names: &[String], wait: &SourceSpan) {
-        for name in names {
-            if let Some(binding) = self.lookup_mut(name)
-                && binding.declared.as_ref() == Some(&binding.value_type)
-                && binding.ended.is_none()
-            {
-                binding.ended = Some(Box::new(Ended {
-                    at: wait.clone(),
-                    waited: true,
-                }));
-            }
-        }
-    }
-
     /// Forgets what is known of the `var` `name`.
     pub(super) fn forget_var(&mut self, name: &str) {
         if let Some(binding) = self.lookup_mut(name)
@@ -1207,8 +1180,7 @@ impl Environment {
                 .filter(|(_, binding)| binding.declared.is_some())
                 .filter_map(|(name, binding)| {
                     let other = other.get(name)?;
-                    let newly_ended = binding.ended.is_none() && other.ended.is_some();
-                    (other.value_type != binding.value_type || newly_ended).then(|| {
+                    (other.value_type != binding.value_type).then(|| {
                         let joined =
                             Type::union([binding.value_type.clone(), other.value_type.clone()]);
                         (name.clone(), joined, other.ended.clone())
@@ -1426,6 +1398,8 @@ impl Environment {
     /// either may have run. A binding a branch assigned is not left at its
     /// type from before the branch, which that assignment may have changed.
     pub(super) fn merge_compatible_types(&mut self, left: &Self, right: &Self) {
+        // A block, or the only branch that continues.
+        let one_path = core::ptr::eq(left, right);
         for (index, scope) in self.scopes.iter_mut().enumerate() {
             let (Some(left_scope), Some(right_scope)) =
                 (left.scopes.get(index), right.scopes.get(index))
@@ -1461,7 +1435,15 @@ impl Environment {
                         })
                         .map(|(key, value_type)| (key.clone(), value_type.clone()))
                         .collect::<HashMap<_, _>>();
-                    let ended = right.ended.clone().or_else(|| left.ended.clone());
+                    // Where two branches rejoin, a test made inside one is
+                    // over anyway, so what ended it there explains nothing
+                    // after them.
+                    let carries = one_path
+                        || binding.ended.is_some()
+                        || binding.declared.as_ref() != Some(&binding.value_type);
+                    let ended = carries
+                        .then(|| right.ended.clone().or_else(|| left.ended.clone()))
+                        .flatten();
                     let newly_ended = binding.ended.is_none() && ended.is_some();
                     (binding.value_type != value_type
                         || binding.member_facts != member_facts
