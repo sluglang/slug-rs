@@ -120,4 +120,4 @@ client that asks for it is answered with 2025-11-25.
 
 Only tools are offered: no resources, prompts, completion, streamed replies or
 sessions. To serve over HTTP, use
-[`slug-net-mcp-http`](../slug-net-mcp-http/README.md).
+[`slug-net-mcp-http`](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-net-mcp-http.clutch/docs/README.md).

@@ -1,6 +1,6 @@
 # slug-net-mcp-http
 
-Serves a [`slug.net.mcp`](../slug-net-mcp/README.md) server over HTTP: one
+Serves a [`slug.net.mcp`](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-net-mcp.clutch/docs/README.md) server over HTTP: one
 `POST`, one JSON answer. It keeps no sessions and opens no streams.
 
 [Source](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-net-mcp-http.clutch/modules/http.slug).
@@ -74,7 +74,7 @@ A 2026-07-28 request names its version, method and tool in the
 its body. An older request may send no version header.
 
 The tools are those of `slug.net.mcp`, whose
-[README](../slug-net-mcp/README.md) says how they are written. Unlike over
+[README](https://github.com/sluglang/slug-rs/blob/master/clutch/slug-net-mcp.clutch/docs/README.md) says how they are written. Unlike over
 standard input, calls are served at the same time, so a tool that changes
 something must allow for that. The `x-mcp-header` schema keyword is not
 supported.
