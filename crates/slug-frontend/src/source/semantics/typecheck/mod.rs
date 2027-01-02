@@ -169,6 +169,12 @@ pub(super) fn analyze_with_imports_and_session(
     analyze_expressions(expressions, imports, session, None, false)
 }
 
+/// Refuses a second declaration of a name among `expressions`, which are one
+/// unit of source though each is checked alone, as a session's submission.
+pub(super) fn reject_redeclared_names(expressions: &[Expr]) -> Result<(), SourceError> {
+    module::reject_redeclared(expressions, &std::collections::HashMap::new())
+}
+
 pub(super) fn static_import_names(expressions: &[Expr]) -> Vec<String> {
     import_scan(expressions).names
 }
