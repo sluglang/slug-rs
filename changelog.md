@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.0 (2027-01-01)
+
 - **Breaking:** a value that can only be `nil`, tested with `!= nil`, had no
   type in the branch that cannot run, so any use of it was accepted:
   `val y = if (x == nil) { "s" } else { x }` could then be passed as a `num`.
