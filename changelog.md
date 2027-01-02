@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `slug-net-mcp`, a new clutch: a Model Context Protocol server that offers
+  tools, over standard input and output, as `val mcp = import("slug.net.mcp")`.
 - **Breaking:** an enum case with a payload prints as its case and fields, as
   `Result.Ok {"value": 1}`, where it printed as `struct {"value": 1}`.
 - A fork in a compiled `.cslug` program could not call `len`, `println` or any

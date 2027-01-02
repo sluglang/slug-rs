@@ -15,6 +15,7 @@ To make your own, read [writing and publishing clutches](guide.md).
 - [slug-db-sqlite](slug-db-sqlite/README.md): SQLite databases, prepared statements, and transactions. It needs the system's SQLite.
 - [slug-io-fs](slug-io-fs/README.md): Files and directories, and watching a directory for changes.
 - [slug-net-http](slug-net-http/README.md): An HTTP/1.1 server with a router, on TCP. It is not an HTTP client.
+- [slug-net-mcp](slug-net-mcp/README.md): A Model Context Protocol server, offering tools to an AI agent.
 - [slug-net-tcp](slug-net-tcp/README.md): TCP servers and clients over IPv4 and IPv6. Waiting parks only the calling task.
 - [slug-random-secure](slug-random-secure/README.md): Unpredictable random numbers and tokens from the operating system.
 - [slug-text-markdown](slug-text-markdown/README.md): Markdown to safe HTML, and a typed document tree.

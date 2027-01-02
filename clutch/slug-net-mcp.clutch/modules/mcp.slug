@@ -1,0 +1,505 @@
+/**
+ * A Model Context Protocol server that offers tools. One message goes in, and
+ * a reply comes out, so a server can be tested without a process; `serve`
+ * runs one over standard input and output.
+ */
+val json = import("slug.fmt.json")
+val err = import("slug.io.stderr")
+val stdin = import("slug.io.stdin")
+val strings = import("slug.string")
+val regex = import("slug.text.regex")
+val {map, each, filter, find, contains, hasKey} = import("slug.std")
+
+/** The versions that say which they are on every request. */
+val modern = ["2026-07-28"]
+/** The versions that start with `initialize`, newest first. */
+val legacy = ["2025-11-25", "2025-06-18", "2024-11-05"]
+
+/** Every protocol version served, newest first. */
+export val versions:list<str> = modern + legacy
+
+/** The longest message read, in characters. */
+export val maxMessage:num = 1048576
+
+val maxDepth = 64
+val versionKey = "io.modelcontextprotocol/protocolVersion"
+val capabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
+val serverInfoKey = "io.modelcontextprotocol/serverInfo"
+val toolName = regex.compile("^[A-Za-z0-9_.-]{1,128}$")
+
+/** What a tool's function gives back: made with `text` or `structured`. */
+export type Result = {text:str, structured:bool, value:any|nil}
+
+/**
+ * One tool. `input` is the JSON Schema of its arguments, which are checked
+ * against it before `run` is called.
+ */
+export type Tool = {
+    name:str,
+    title:str|nil,
+    description:str,
+    input:map<str, json.Json>,
+    readOnly:bool|nil,
+    destructive:bool|nil,
+    openWorld:bool|nil,
+    run:fn(map<str, json.Json>):Result,
+}
+
+/** A tool, written where its `run` is given the type of its parameter. */
+export val tool = fn(spec:Tool):Tool { spec }
+
+/** What is told of a tool that threw: its name and what it threw. */
+export type Report = fn(str, any|nil):any|nil
+
+export type Options = {
+    name:str,
+    version:str,
+    title:str|nil,
+    instructions:str|nil,
+    tools:list<Tool>,
+    onError:Report|nil,
+}
+
+/** A server, made with `server`. */
+export type Server = {
+    info:map<str, any|nil>,
+    instructions:str|nil,
+    tools:list<Tool>,
+    listed:list<map<str, any|nil>>,
+    schemas:map<str, map<str, any|nil>>,
+    onError:Report|nil,
+}
+
+/**
+ * What to send back: `reply` is one line of JSON, or nil when nothing is sent,
+ * and `status` is the HTTP status it would take.
+ */
+export type Answer = {reply:str|nil, status:num}
+
+/**
+ * A message that has been read. `done` is set when it needs no server to be
+ * answered, as one that is not JSON. `version` is nil for the versions that
+ * start with `initialize`, which do not say theirs. `name` is the tool a
+ * `tools/call` names.
+ */
+export type Message = {
+    done:Answer|nil,
+    id:any|nil,
+    method:str,
+    name:str|nil,
+    version:str|nil,
+    params:map<str, any|nil>,
+}
+
+/** A result of text. */
+export val text = fn(value:str):Result { {text: value, structured: false, value: nil} }
+
+/**
+ * A result of data, sent as JSON text and, where the protocol version allows
+ * the value, as structured content.
+ */
+export val structured = fn(value:any|nil):Result { {text: json.stringify(value), structured: true, value: value} }
+
+/**
+ * Ends a tool call with a message the caller can read and correct. Anything
+ * else a tool throws is reported to the server and not to the client.
+ */
+export val refuse = fn(message:str):never { throw Error(type = "mcp.refuse", msg = message) }
+
+// Schemas
+
+val kinds = ["object", "array", "string", "number", "integer", "boolean", "null"]
+val keywords = ["type", "properties", "required", "additionalProperties", "items", "enum", "minimum", "maximum", "description", "default"]
+
+val badSchema = fn(where:str, why:str):never {
+    throw Error(type = "mcp.schema", msg = "${where}: ${why}")
+}
+
+val asMap = fn(value:any|nil):map<str, any|nil>|nil {
+    match value {
+        found:map => found as map<str, any|nil>
+        _ => nil
+    }
+}
+
+// The schema as it is advertised and checked: every keyword understood, and
+// an object closed unless it says otherwise.
+val prepare = fn(value:any|nil, where:str):map<str, any|nil> {
+    val schema = asMap(value) ?? badSchema(where, "a schema is a map")
+    each(keys(schema), fn(key:str) {
+        if (!contains(keywords, key)) { badSchema(where, "`${key}` is not a keyword this library checks") }
+    })
+    var kind:str|nil = nil
+    if (hasKey(schema, "type")) {
+        match schema["type"] {
+            given:str => if (contains(kinds, given)) { kind = given } else { badSchema(where, "no type is called `${given}`") }
+            _ => badSchema(where, "`type` is one name")
+        }
+    }
+    val only = fn(keyword:str, allowed:list<str>) {
+        if (hasKey(schema, keyword) && (kind == nil || !contains(allowed, kind ?? ""))) {
+            badSchema(where, "`${keyword}` needs the type ${strings.join(allowed, " or ")}")
+        }
+    }
+    only("properties", ["object"])
+    only("required", ["object"])
+    only("additionalProperties", ["object"])
+    only("items", ["array"])
+    only("minimum", ["number", "integer"])
+    only("maximum", ["number", "integer"])
+    each(["minimum", "maximum"], fn(keyword:str) {
+        if (hasKey(schema, keyword)) {
+            match schema[keyword] {
+                _:num => nil
+                _ => badSchema(where, "`${keyword}` is a number")
+            }
+        }
+    })
+    if (hasKey(schema, "enum")) {
+        match schema["enum"] {
+            [_, ..._] => nil
+            _ => badSchema(where, "`enum` is a list of at least one value")
+        }
+    }
+    if (hasKey(schema, "items")) {
+        return schema + {items: prepare(schema["items"], "${where}.items")}
+    }
+    if (kind != "object") { return schema }
+    val given = if (hasKey(schema, "properties")) {
+        asMap(schema["properties"]) ?? badSchema(where, "`properties` is a map")
+    } else { {} as map<str, any|nil> }
+    var properties:map<str, any|nil> = {}
+    each(keys(given), fn(name:str) {
+        properties = properties + {[name]: prepare(given[name], "${where}.properties.${name}")}
+    })
+    val open:bool = if (hasKey(schema, "additionalProperties")) {
+        match schema["additionalProperties"] {
+            flag:bool => flag
+            _ => badSchema(where, "`additionalProperties` is true or false")
+        }
+    } else { false }
+    if (hasKey(schema, "required")) {
+        match schema["required"] {
+            names:list => each(names as list<any|nil>, fn(name:any|nil) {
+                match name {
+                    required:str => if (!open && !hasKey(properties, required)) {
+                        badSchema(where, "`${required}` is required and is not one of the properties")
+                    }
+                    _ => badSchema(where, "`required` is a list of names")
+                }
+            })
+            _ => badSchema(where, "`required` is a list of names")
+        }
+    }
+    val closed = schema + {additionalProperties: open}
+    if (hasKey(schema, "properties")) { closed + {properties: properties} } else { closed }
+}
+
+val described = fn(kind:str):str {
+    match kind {
+        "object" => "an object"
+        "array" => "a list"
+        "string" => "a string"
+        "number" => "a number"
+        "integer" => "a whole number"
+        "boolean" => "true or false"
+        _ => "null"
+    }
+}
+
+val isKind = fn(value:any|nil, kind:str):bool {
+    match value {
+        _:map => kind == "object"
+        _:list => kind == "array"
+        _:str => kind == "string"
+        n:num => kind == "number" || (kind == "integer" && n % 1 == 0)
+        _:bool => kind == "boolean"
+        _ => kind == "null"
+    }
+}
+
+val joined = fn(path:str, name:str):str { if (path == "") { name } else { "${path}.${name}" } }
+
+// Why `value` does not fit a prepared schema, or nil when it does.
+val problem = fn(value:any|nil, schema:map<str, any|nil>, path:str):str|nil {
+    val here = if (path == "") { "the arguments" } else { path }
+    match schema["type"] {
+        kind:str => if (!isKind(value, kind)) { return "${here} must be ${described(kind)}" }
+        _ => nil
+    }
+    match schema["enum"] {
+        allowed:list => {
+            val values = allowed as list<any|nil>
+            if (!contains(values, value)) {
+                return "${here} must be one of ${strings.join(map(values, fn(each:any|nil):str { json.stringify(each) }), ", ")}"
+            }
+        }
+        _ => nil
+    }
+    match value {
+        n:num => {
+            match schema["minimum"] {
+                low:num => if (n < low) { return "${here} must be at least ${low}" }
+                _ => nil
+            }
+            match schema["maximum"] {
+                high:num => if (n > high) { return "${here} must be at most ${high}" }
+                _ => nil
+            }
+            nil
+        }
+        entries:list => {
+            val items = asMap(schema["items"])
+            if (items == nil) { return nil }
+            var found:str|nil = nil
+            var index = 0
+            each(entries as list<any|nil>, fn(entry:any|nil) {
+                found = found ?? problem(entry, items as map<str, any|nil>, "${here}[${index}]")
+                index = index + 1
+            })
+            found
+        }
+        object:map => objectProblem(object as map<str, any|nil>, schema, path)
+        _ => nil
+    }
+}
+
+val objectProblem = fn(object:map<str, any|nil>, schema:map<str, any|nil>, path:str):str|nil {
+    match schema["required"] {
+        names:list => {
+            val missing = find(names as list<str>, fn(name:str):bool { !hasKey(object, name) })
+            if (missing != nil) { return "${joined(path, missing as str)} is required" }
+        }
+        _ => nil
+    }
+    val properties = asMap(schema["properties"]) ?? {} as map<str, any|nil>
+    if (schema["additionalProperties"] == false) {
+        val unknown = find(keys(object), fn(name:str):bool { !hasKey(properties, name) })
+        if (unknown != nil) { return "${joined(path, unknown as str)} is not an argument this tool takes" }
+    }
+    var found:str|nil = nil
+    each(keys(properties), fn(name:str) {
+        if (found == nil && hasKey(object, name)) {
+            found = problem(object[name], properties[name] as map<str, any|nil>, joined(path, name))
+        }
+    })
+    found
+}
+
+// The server
+
+val listing = fn(tool:Tool, input:map<str, any|nil>):map<str, any|nil> {
+    var annotations:map<str, any|nil> = {}
+    var entry:map<str, any|nil> = {name: tool.name, description: tool.description, inputSchema: input}
+    if (tool.title != nil) {
+        annotations = annotations + {title: tool.title}
+        entry = entry + {title: tool.title}
+    }
+    if (tool.readOnly != nil) { annotations = annotations + {readOnlyHint: tool.readOnly} }
+    if (tool.destructive != nil) { annotations = annotations + {destructiveHint: tool.destructive} }
+    if (tool.openWorld != nil) { annotations = annotations + {openWorldHint: tool.openWorld} }
+    if (len(keys(annotations)) == 0) { entry } else { entry + {annotations: annotations} }
+}
+
+/**
+ * A server of `options.tools`. Throws for a repeated tool name, a name the
+ * protocol does not allow, and a schema that cannot be checked.
+ */
+export val server = fn(options:Options):Server {
+    var schemas:map<str, map<str, any|nil>> = {}
+    val listed = map(options.tools, fn(tool:Tool):map<str, any|nil> {
+        if (!regex.test(tool.name, toolName)) {
+            throw Error(type = "mcp.server", msg = "a tool name is 1 to 128 letters, digits, `_`, `-` or `.`: `${tool.name}`")
+        }
+        if (hasKey(schemas, tool.name)) {
+            throw Error(type = "mcp.server", msg = "two tools are called `${tool.name}`")
+        }
+        val where = "tool ${tool.name}: input"
+        val input = prepare(tool.input, where)
+        if (input["type"] != "object") { badSchema(where, "the arguments are an object: `type` must be \"object\"") }
+        schemas = schemas + {[tool.name]: input}
+        listing(tool, input)
+    })
+    var info:map<str, any|nil> = {name: options.name, version: options.version}
+    if (options.title != nil) { info = info + {title: options.title} }
+    {info: info, instructions: options.instructions, tools: options.tools, listed: listed, schemas: schemas, onError: options.onError}
+}
+
+// Messages
+
+val encoded = fn(id:any|nil, field:str, value:any|nil, status:num):Answer {
+    {reply: json.stringify({jsonrpc: "2.0", id: id, [field]: value}), status: status}
+}
+
+val failure = fn(id:any|nil, code:num, message:str, status:num = 200, data:any|nil = nil):Answer {
+    val error:map<str, any|nil> = {code: code, message: message}
+    encoded(id, "error", if (data == nil) { error } else { error + {data: data} }, status)
+}
+
+val finished = fn(answer:Answer):Message {
+    {done: answer, id: nil, method: "", name: nil, version: nil, params: {}}
+}
+
+val decoded = fn(line:str):{ok:bool, value:any|nil} {
+    defer onerror(error) { return {ok: false, value: nil} }
+    {ok: true, value: json.parseStrict(line, {maxDepth: maxDepth})}
+}
+
+val request = fn(message:map<str, any|nil>):Message {
+    // A message with no method is a client's reply to a request, and this
+    // server sends none.
+    if (!hasKey(message, "method") && (hasKey(message, "result") || hasKey(message, "error"))) {
+        return finished({reply: nil, status: 202})
+    }
+    val id = message["id"]
+    val usable = match id {
+        _:str => true
+        _:num => true
+        _ => false
+    }
+    val answerable:any|nil = if (usable) { id } else { nil }
+    val invalid = fn(why:str):Message { finished(failure(answerable, -32600, why, 400)) }
+    if (message["jsonrpc"] != "2.0") { return invalid("`jsonrpc` must be \"2.0\"") }
+    val method:str = match message["method"] {
+        given:str => given
+        _ => return invalid("a request needs a `method`")
+    }
+    // A notification has no id and is never answered.
+    if (!hasKey(message, "id")) { return finished({reply: nil, status: 202}) }
+    if (!usable) { return invalid("`id` must be a string or a number") }
+    val params:map<str, any|nil> = if (message["params"] == nil) { {} } else {
+        asMap(message["params"]) ?? return finished(failure(id, -32602, "`params` must be an object"))
+    }
+    val meta = asMap(params["_meta"]) ?? {} as map<str, any|nil>
+    val version:str|nil = if (hasKey(meta, versionKey)) {
+        match meta[versionKey] {
+            given:str => if (asMap(meta[capabilitiesKey]) != nil) { given } else {
+                return finished(failure(id, -32602, "`_meta` needs `${capabilitiesKey}`", 400))
+            }
+            _ => return finished(failure(id, -32602, "`${versionKey}` must be a string", 400))
+        }
+    } else { nil }
+    val name:str|nil = match params["name"] {
+        given:str => if (method == "tools/call") { given } else { nil }
+        _ => nil
+    }
+    {done: nil, id: id, method: method, name: name, version: version, params: params}
+}
+
+/** Reads one message, without answering it. */
+export val read = fn(line:str):Message {
+    if (len(line) > maxMessage) { return finished(failure(nil, -32600, "the message is too long", 413)) }
+    val parsed = decoded(line)
+    if (!parsed.ok) { return finished(failure(nil, -32700, "parse error", 400)) }
+    val object = asMap(parsed.value)
+    if (object == nil) { return finished(failure(nil, -32600, "send one JSON-RPC object", 400)) }
+    request(object as map<str, any|nil>)
+}
+
+// A report that cannot be made must not end the server.
+val report = fn(server:Server, name:str, error:any|nil) {
+    defer onerror(failed) { return nil }
+    val custom = server.onError
+    if (custom != nil) { custom(name, error) }
+    else { err.println("mcp: tool ${name} failed: ${error}") }
+}
+
+// The result of a tool, or of the refusal or bad argument that ended it. Gives
+// the answer whole, so that a result that cannot be encoded is caught too.
+val run = fn(server:Server, tool:Tool, arguments:map<str, any|nil>, message:Message, base:map<str, any|nil>):Answer {
+    val refused = fn(why:str):Answer {
+        encoded(message.id, "result", base + {content: [{type: "text", text: why}], isError: true}, 200)
+    }
+    defer onerror(error) {
+        match error {
+            {type: "mcp.refuse", msg: why:str} => return refused(why)
+            _ => {
+                report(server, tool.name, error)
+                return failure(message.id, -32603, "internal error")
+            }
+        }
+    }
+    val wrong = problem(arguments, server.schemas[tool.name] as map<str, any|nil>, "")
+    if (wrong != nil) { return refused(wrong as str) }
+    val result = tool.run(arguments as map<str, json.Json>)
+    var fields:map<str, any|nil> = {content: [{type: "text", text: result.text}], isError: false}
+    // The older versions take an object and nothing else.
+    if (result.structured && (message.version != nil || asMap(result.value) != nil)) {
+        fields = fields + {structuredContent: result.value}
+    }
+    encoded(message.id, "result", base + fields, 200)
+}
+
+val call = fn(server:Server, message:Message, base:map<str, any|nil>):Answer {
+    val name = message.name
+    if (name == nil) { return failure(message.id, -32602, "tools/call needs a tool `name`") }
+    val tool = find(server.tools, fn(candidate:Tool):bool { candidate.name == name })
+    match tool {
+        nil => failure(message.id, -32602, "unknown tool: ${name}")
+        found => {
+            val given = message.params["arguments"]
+            val arguments:map<str, any|nil> = if (given == nil) { {} } else {
+                asMap(given) ?? return failure(message.id, -32602, "`arguments` must be an object")
+            }
+            run(server, found, arguments, message, base)
+        }
+    }
+}
+
+val withInstructions = fn(server:Server, result:map<str, any|nil>):map<str, any|nil> {
+    if (server.instructions == nil) { result } else { result + {instructions: server.instructions} }
+}
+
+/** Answers a message that `read` gave. */
+export val answer = fn(server:Server, message:Message):Answer {
+    if (message.done != nil) { return message.done as Answer }
+    val version = message.version
+    val newer = version != nil
+    if (newer && !contains(modern, version)) {
+        return failure(message.id, -32022, "unsupported protocol version", 400, {supported: versions, requested: version})
+    }
+    // Only the newer versions are told that a result is complete, who sent it
+    // and how long a list may be kept.
+    val base:map<str, any|nil> = if (newer) { {resultType: "complete", _meta: {[serverInfoKey]: server.info}} } else { {} }
+    val cache:map<str, any|nil> = if (newer) { {ttlMs: 0, cacheScope: "private"} } else { {} }
+    val succeed = fn(fields:map<str, any|nil>):Answer { encoded(message.id, "result", base + fields, 200) }
+    val method = message.method
+    if (method == "tools/call") { call(server, message, base) }
+    else if (method == "tools/list") { succeed(cache + {tools: server.listed}) }
+    else if (method == "server/discover" && newer) {
+        succeed(withInstructions(server, cache + {supportedVersions: versions, capabilities: {tools: {}}}))
+    }
+    else if (method == "initialize" && !newer) {
+        val asked = message.params["protocolVersion"]
+        val chosen = find(legacy, fn(candidate:str):bool { candidate == asked }) ?? legacy[0]
+        succeed(withInstructions(server, {protocolVersion: chosen, capabilities: {tools: {}}, serverInfo: server.info}))
+    }
+    else if (method == "ping" && !newer) { succeed({}) }
+    else { failure(message.id, -32601, "method not found: ${method}", if (newer) { 404 } else { 200 }) }
+}
+
+/** Reads one message and answers it. */
+export val handle = fn(server:Server, line:str):Answer { answer(server, read(line)) }
+
+val respond = fn(server:Server, line:str) {
+    if (strings.trim(line) == "") { return nil }
+    val reply = handle(server, line).reply
+    if (reply != nil) { println(reply) }
+}
+
+val listen = fn(server:Server):nil {
+    match stdin.readLine() {
+        line:str => {
+            respond(server, line)
+            recur(server)
+        }
+        _ => nil
+    }
+}
+
+/**
+ * Serves `server` on standard input and output, one message a line, until
+ * input ends. Standard output carries the protocol, so a tool must not print
+ * to it: log with `slug.io.stderr`. Calls are answered one at a time.
+ */
+export val serve = fn(server:Server):nil { listen(server) }

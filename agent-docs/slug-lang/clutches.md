@@ -28,6 +28,7 @@ and ask before building or staging one. An embedded host has its own modules.
 | `slug-io-fs` | `slug.io.fs` | Files and directories, and watching a directory for changes. |
 | `slug-net-fetch` | `slug.net.fetch` | Fetches an address over HTTP or HTTPS, with `curl`. |
 | `slug-net-http` | `slug.net.http` | An HTTP/1.1 server with a router, on TCP. It is not an HTTP client. |
+| `slug-net-mcp` | `slug.net.mcp` | A [Model Context Protocol](https://modelcontextprotocol.io) server that offers tools to an AI agent, over standard input and output. |
 | `slug-net-tcp` | `slug.net.tcp` | TCP servers and clients over IPv4 and IPv6. Waiting parks only the calling task. |
 | `slug-os-process` | `slug.os.process` | Runs a program to its end and collects what it wrote. |
 | `slug-random-secure` | `slug.random.secure` | Unpredictable random numbers and tokens from the operating system. |

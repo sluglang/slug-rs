@@ -1,6 +1,6 @@
 # An MCP server library
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
@@ -25,6 +25,7 @@ implement `server/discover`. A change like this is better made once.
 ## Decision
 
 Two clutches in this repository, written in Slug, with no native code.
+`slug-net-mcp` is built; `slug-net-mcp-http` is not yet.
 
 | Clutch | Module | Depends on | Holds |
 |---|---|---|---|
@@ -91,7 +92,8 @@ project tests its tools through it without a process or a socket.
 ### Protocol versions
 
 The core serves 2026-07-28 and the `initialize` versions 2025-11-25,
-2025-06-18, 2025-03-26 and, for SSG's present clients, 2024-11-05. It tells
+2025-06-18 and, for SSG's present clients, 2024-11-05. 2025-03-26 is left
+out, as that version requires a server to take batched messages. It tells
 them apart by the request, as the specification allows a server to: a request
 with the version in `_meta` is answered by the newer rules, with
 `resultType`, and `ttlMs` and `cacheScope` on the tool list. `initialize` and
@@ -134,13 +136,20 @@ Each waits for a project that needs it.
 - The library is proven only when SSG and Engineering Adventure can each
   delete their protocol code without hooks made for them.
 
-## Open questions
+## Settled while building
 
-- Whether `tool` can take a type, so that the schema and the function's
-  argument type are written once. A generic function cannot check a value
-  against its type parameter today.
-- Whether the reply to an unknown method over HTTP is 404 for both protocols,
-  or 200 for the older one, as Engineering Adventure does now.
+- Tool names may hold a dot, as the specification allows.
+
+- `tool` takes no type for the arguments. Each is declared by its schema and
+  read from a map.
+- Over HTTP an unknown method is 404 for 2026-07-28, as it requires, and 200
+  for the older versions.
+- A server is made of fixed tools. One whose data changes, as SSG's and
+  Engineering Adventure's do, reads it when a tool is called, which needs no
+  hook.
+- The list of versions an unsupported request is answered with, and
+  `server/discover`, name every version served, as the specification's
+  example does.
 
 ## Migration
 

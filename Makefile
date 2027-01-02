@@ -99,7 +99,7 @@ test-native:
 
 # The clutches' own tests, written in Slug and run by `slug test` with this
 # repository as SLUG_HOME; slug.text.markdown's run compiled as well.
-CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-db-sqlite.clutch clutch/slug-os-process.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-net-fetch.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch clutch/slug-archive-zip.clutch
+CLUTCH_SUITES = clutch/slug-core.clutch clutch/slug-io-fs.clutch clutch/slug-db-sqlite.clutch clutch/slug-os-process.clutch clutch/slug-random-secure.clutch clutch/slug-crypto.clutch clutch/slug-net-tcp.clutch clutch/slug-net-http.clutch clutch/slug-net-fetch.clutch clutch/slug-net-mcp.clutch clutch/slug-text-mustache.clutch clutch/slug-text-markdown.clutch clutch/slug-archive-zip.clutch
 
 test-clutches:
 	$(CHECKED_BUILD)

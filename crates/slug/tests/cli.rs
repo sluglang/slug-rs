@@ -63,6 +63,8 @@ mod init;
 mod language_core;
 #[path = "cli/literals.rs"]
 mod literals;
+#[path = "cli/mcp.rs"]
+mod mcp;
 #[path = "cli/module_types.rs"]
 mod module_types;
 #[path = "cli/modules.rs"]
