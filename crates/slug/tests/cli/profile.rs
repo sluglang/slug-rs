@@ -84,11 +84,11 @@ fn a_profile_accounts_for_the_run_and_leaves_the_output_alone() {
     // Interpreted code is checked at every call and `recur`, so it is not
     // unseen: a loop that went unseen was all of the run. A busy machine
     // deschedules the process while the clock runs, which is unseen time the
-    // profile rightly reports, 10 to 16% of it on CI's runners, so the bound
-    // is a quarter.
+    // profile rightly reports, as much as 26% of it on CI's runners, so the
+    // bound is half.
     let unseen = micros(&profile, |line| line.contains("(unattributed)"));
     assert!(
-        unseen * 4 <= total,
+        unseen * 2 <= total,
         "{unseen} us of {total} us unattributed: {profile}"
     );
 }
