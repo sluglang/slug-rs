@@ -755,6 +755,7 @@ pub(super) fn check_assignment(
     }
     if let Some(binding) = environment.lookup_mut(name) {
         binding.callables.clear();
+        binding.ended = None;
         // A value not proven to be of the declared type is checked
         // as it is assigned, and so is of it from then on.
         let checked = binding

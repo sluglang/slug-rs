@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A type error on a `var` whose `nil` test a call or a wait ended now names
+  that call, where it read as if the test had done nothing.
 - A bytes template that begins with a `bytes` field, as
   `0x"${out:bytes}${n:u16be}"`, appends to that value where it is not used
   again, as `+` does. A loop building bytes up that way copied them all each

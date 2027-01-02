@@ -81,7 +81,9 @@ pub(in crate::source) use self::module::is_import_callee;
 use self::module::{
     analyze_expressions, collect_imports, predeclare_functions, unavailable_import_name,
 };
-use self::narrowing::{apply_flow_facts, condition_facts, forget_deferred};
+use self::narrowing::{
+    apply_flow_facts, condition_facts, explain_ended_narrowing, forget_deferred,
+};
 use self::nil_starts::{explain_nil_start, infer_nil_starts};
 use self::operators::{prefix_result, require_operation_operand, slice_result};
 use self::patterns::join_branches;
@@ -230,7 +232,9 @@ fn check_expression(
         // A recursive type shows its structure, so that what inspects an
         // expression's type sees a list or a union rather than the alias.
         let value_type = check_expression_inner(expression, environment, type_parameters)
-            .map_err(|error| error.claimed_by(expression))?
+            .map_err(|error| {
+                explain_ended_narrowing(error.claimed_by(expression), expression, environment)
+            })?
             .unfolded();
         let value_type = fitted_declared_function(expression, value_type, environment);
         environment.record_expression_type(expression.span.clone(), value_type.clone());
@@ -550,7 +554,8 @@ fn check_expression_inner(
                 if let Some(expected) = environment.expected_return() {
                     let actual = as_expected_tuple(&expected, value, actual.clone(), environment);
                     require(&expected, &actual, &value.span).map_err(|error| {
-                        explain_nil_start(error.with_extent(value), value, environment)
+                        let error = explain_nil_start(error.with_extent(value), value, environment);
+                        explain_ended_narrowing(error, value, environment)
                     })?;
                     environment.record_boundary_check(
                         &expression.span,
@@ -601,16 +606,16 @@ fn check_expression_inner(
                 }
                 let result = check_expression(body, environment, type_parameters)?;
                 // Leaving it waits for its tasks.
-                environment.forget_after_wait();
+                environment.forget_after_wait(&expression.span);
                 Ok(result)
             }
             ExprKind::Recur(arguments) => {
                 check_recur(expression, arguments, environment, type_parameters)
             }
             ExprKind::Select(cases) => {
-                environment.forget_after_wait();
+                environment.forget_after_wait(&expression.span);
                 let result = check_select(expression, cases, environment, type_parameters)?;
-                environment.forget_after_wait();
+                environment.forget_after_wait(&expression.span);
                 Ok(result)
             }
             ExprKind::Match { subject, cases } => check_match(

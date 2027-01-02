@@ -1037,3 +1037,57 @@ fn an_unannotated_literal_takes_its_parameters_from_a_polymorphic_type() {
         "must be fn<T>(list<T>):T",
     );
 }
+
+#[test]
+fn a_mismatch_names_the_call_that_ended_a_nil_test() {
+    const DECLARED: &str = "var count:num|nil = 1\n\
+        var other:num|nil = 1\n\
+        val reset = fn():nil { count = nil }\n\
+        val add = fn(n:num):num { n + 1 }\n\
+        val same = fn(n:num|nil):num|nil { n }\n\
+        val check = fn():bool { reset()\n true }\n\
+        val pair = fn(a:num|nil, b:num|nil):nil { nil }\n\
+        val second = fn(a:num|nil, b:num):nil { nil }\n";
+    let message = |body: &str| {
+        compile_with_builtins(&format!("{DECLARED}{body}"))
+            .expect_err("the program is refused")
+            .message
+    };
+    // An argument, an operand, a result from a block or a `return`, a call in
+    // one branch, and a call made in a nursery's task.
+    for body in [
+        "val f = fn() { if (count != nil) { reset()\n add(count) } }\n",
+        "val f = fn() { if (count != nil) { reset()\n count + 1 } }\n",
+        "val f = fn():num { if (count == nil) { return 0 }\n reset()\n count }\n",
+        "val f = fn():num { if (count == nil) { return 0 }\n reset()\n return count }\n",
+        "val f = fn(b:bool) { if (count != nil) { if (b) { reset() }\n add(count) } }\n",
+        "val f = fn() { if (count != nil) { nursery { spawn reset() }\n add(count) } }\n",
+    ] {
+        let message = message(body);
+        assert!(
+            message.contains("`count` no longer holds, since the call at"),
+            "{body}: {message}"
+        );
+    }
+    // A wait, during which a task spawned before the test assigns.
+    let waited = message(
+        "val [tx, ch] = chan()\n\
+         val f = fn() { nursery { spawn reset()\n\
+         if (count != nil) { select { recv ch /> fn(v) { v } }\n add(count) } } }\n",
+    );
+    assert!(waited.contains("another task may assign it"), "{waited}");
+    // Nothing is said where no test was ended, an assignment came since, the
+    // test is over anyway, or what is refused may be something else.
+    for body in [
+        "val f = fn() { add(count) }\n",
+        "val f = fn() { if (count != nil) { reset()\n count = nil\n add(count) } }\n",
+        "val f = fn() { if (count != nil) { reset() }\n add(count) }\n",
+        "val f = fn() { val ok = count != nil && check()\n add(count) }\n",
+        "val f = fn() { if (count != nil) { reset()\n add(same(count)) } }\n",
+        "val f = fn() { if (count != nil) { reset()\n pair(count, \"x\") } }\n",
+        "val f = fn() { if (count != nil) { reset()\n second(count, other) } }\n",
+    ] {
+        let message = message(body);
+        assert!(!message.contains("no longer holds"), "{body}: {message}");
+    }
+}
