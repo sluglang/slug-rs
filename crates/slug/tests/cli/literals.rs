@@ -554,3 +554,36 @@ fn a_case_narrows_its_subject_only_when_every_alternative_does() {
         assert_eq!(stdout, "", "{alternatives}: {stderr}");
     }
 }
+
+#[test]
+fn a_template_never_changes_a_value_something_else_holds() {
+    let (ok, stdout, stderr) = run_template(
+        "shared-append",
+        "val grow = fn(out:bytes):[bytes, bytes, bytes] {\n\
+             val kept = out + 0x\"01\"\n\
+             val a = 0x\"${kept:bytes}02\"\n\
+             val b = 0x\"${kept:bytes}03\"\n\
+             [kept, a, b]\n\
+         }\n\
+         val twice = fn(out:bytes):bytes { 0x\"${out:bytes}${out:bytes}\" }\n\
+         val listed = fn():list<bytes> {\n\
+             val base = 0x\"\" :+ 9\n\
+             val held = [base]\n\
+             val longer = 0x\"${base:bytes}08\"\n\
+             [held[0], longer]\n\
+         }\n\
+         val refused = fn(out:bytes, n:num):bytes {\n\
+             defer onerror(e) { 0x\"ee\" }\n\
+             0x\"${out:bytes}${1:u8}${n:u8}\"\n\
+         }\n\
+         println(grow(0x\"00\"))\n\
+         println(twice(0x\"\" :+ 7))\n\
+         println(listed())\n\
+         println(refused(0x\"\" :+ 5, 300))\n",
+    );
+    assert!(ok, "{stderr}");
+    assert_eq!(
+        stdout,
+        "[0x\"0001\", 0x\"000102\", 0x\"000103\"]\n0x\"0707\"\n[0x\"09\", 0x\"0908\"]\n0x\"ee\"\n"
+    );
+}

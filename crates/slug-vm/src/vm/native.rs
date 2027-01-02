@@ -431,7 +431,7 @@ impl Vm {
         &self,
         caller: &Value,
         op: &Op,
-        operands: Vec<Value>,
+        mut operands: Vec<Value>,
     ) -> Result<Value, Vec<Value>> {
         let Value::Closure(closure) = caller else {
             return Err(operands);
@@ -463,12 +463,12 @@ impl Vm {
                     .and_then(|chunk| chunk.constants.get(*layout))
                 {
                     Some(Constant::Value(Value::Bytes(layout))) => {
-                        crate::bytecode::pack(layout, &operands).ok()
+                        crate::bytecode::pack(layout, &mut operands).ok()
                     }
                     _ => None,
                 };
                 match packed {
-                    Some(bytes) => Ok(Value::Bytes(bytes.into())),
+                    Some(bytes) => Ok(Value::Bytes(bytes)),
                     None => Err(operands),
                 }
             }

@@ -2237,7 +2237,7 @@ impl Vm {
     }
 
     fn pack(&mut self, program: &Program, layout: usize, count: usize) -> VmResult<()> {
-        let values = self.pop_values(count)?;
+        let mut values = self.pop_values(count)?;
         let chunk = self.frames.last().expect("active frame").closure.chunk;
         let Some(crate::Constant::Value(Value::Bytes(layout))) = program
             .chunk(chunk)
@@ -2248,9 +2248,9 @@ impl Vm {
                 "bytes layout constant does not exist".into(),
             ));
         };
-        match crate::bytecode::pack(layout, &values) {
+        match crate::bytecode::pack(layout, &mut values) {
             Ok(bytes) => {
-                self.stack.push(Value::Bytes(bytes.into()));
+                self.stack.push(Value::Bytes(bytes));
                 Ok(())
             }
             Err(crate::bytecode::PackFailure::Value(message)) => {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A bytes template that begins with a `bytes` field, as
+  `0x"${out:bytes}${n:u16be}"`, appends to that value where it is not used
+  again, as `+` does. A loop building bytes up that way copied them all each
+  time.
+
 ## 0.15.0 (2027-01-01)
 
 - **Breaking:** a value that can only be `nil`, tested with `!= nil`, had no
