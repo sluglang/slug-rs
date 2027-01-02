@@ -5,8 +5,9 @@ use slug_vm::Value;
 
 use super::expectation::literal_type;
 use crate::source::{
+    SourceError, SourceErrorCode, SourceSpan,
     ast::{Binary, Expr, ExprKind},
-    environment::Environment,
+    environment::{Ended, Environment},
     semantic::Type,
 };
 
@@ -329,4 +330,58 @@ pub(super) fn apply_flow_facts(environment: &mut Environment, facts: FlowFacts) 
             }
         }
     }
+}
+
+/// Says of a mismatch in `expression` which call or wait ended what was known
+/// of a `var` it reads, as a `nil` test of it, which otherwise reads as if it
+/// had done nothing.
+pub(super) fn explain_ended_narrowing(
+    mut error: SourceError,
+    expression: &Expr,
+    environment: &Environment,
+) -> SourceError {
+    if !matches!(error.code, SourceErrorCode::TypeMismatch)
+        || error.span.as_ref() != Some(&expression.span)
+    {
+        return error;
+    }
+    let Some((name, ended)) = ended_var(expression, &error.message, environment) else {
+        return error;
+    };
+    let SourceSpan { line, column, .. } = ended.at;
+    let cause = if ended.waited {
+        format!("another task may assign it while this one waits at {line}:{column}")
+    } else {
+        format!("the call at {line}:{column} may assign it")
+    };
+    error.message = format!(
+        "{}: what was known of `{name}` no longer holds, since {cause}; test it again afterwards, or bind it to a `val` first",
+        error.message
+    );
+    error
+}
+
+/// A `var` read by `expression`, of the type `message` complains of, whose
+/// narrowing a call or a wait ended.
+fn ended_var(
+    expression: &Expr,
+    message: &str,
+    environment: &Environment,
+) -> Option<(String, Ended)> {
+    crate::source::stack::grow(|| {
+        if let ExprKind::Name(name) = &expression.kind {
+            let binding = environment.lookup(name)?;
+            let declared = binding.declared.as_ref()?;
+            let ended = binding.ended.as_ref()?;
+            return (binding.value_type == *declared && message.contains(&declared.to_string()))
+                .then(|| (name.clone(), (**ended).clone()));
+        }
+        let mut found = None;
+        expression.for_each_child(|child| {
+            if found.is_none() {
+                found = ended_var(child, message, environment);
+            }
+        });
+        found
+    })
 }

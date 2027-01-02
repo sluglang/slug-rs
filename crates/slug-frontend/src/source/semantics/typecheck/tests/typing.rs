@@ -1037,3 +1037,38 @@ fn an_unannotated_literal_takes_its_parameters_from_a_polymorphic_type() {
         "must be fn<T>(list<T>):T",
     );
 }
+
+#[test]
+fn a_mismatch_names_the_call_that_ended_a_nil_test() {
+    const DECLARED: &str = "var count:num|nil = 1\n\
+        val reset = fn():nil { count = nil }\n\
+        val add = fn(n:num):num { n + 1 }\n";
+    let message = |body: &str| {
+        compile_with_builtins(&format!("{DECLARED}{body}"))
+            .expect_err("count may be nil")
+            .message
+    };
+    // An argument, an operand, a result from a block or a `return`, and a
+    // call in one branch.
+    for body in [
+        "val f = fn() { if (count != nil) { reset()\n add(count) } }\n",
+        "val f = fn() { if (count != nil) { reset()\n count + 1 } }\n",
+        "val f = fn():num { if (count == nil) { return 0 }\n reset()\n count }\n",
+        "val f = fn():num { if (count == nil) { return 0 }\n reset()\n return count }\n",
+        "val f = fn(b:bool) { if (count != nil) { if (b) { reset() }\n add(count) } }\n",
+    ] {
+        let message = message(body);
+        assert!(
+            message.contains("what was known of `count` no longer holds, since the call at"),
+            "{body}: {message}"
+        );
+    }
+    // Nothing is said where no test was ended, or an assignment came since.
+    for body in [
+        "val f = fn() { add(count) }\n",
+        "val f = fn() { if (count != nil) { reset()\n count = nil\n add(count) } }\n",
+    ] {
+        let message = message(body);
+        assert!(!message.contains("no longer holds"), "{body}: {message}");
+    }
+}

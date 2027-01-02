@@ -11,6 +11,7 @@ use super::calls::require_generic_result;
 use super::constraints::{parameter_constraints, solved_parameter_types};
 use super::expectation::{as_expected_tuple, expect_down};
 use super::module::named_functions;
+use super::narrowing::explain_ended_narrowing;
 use super::type_relations::is_dynamic_operation_type;
 use super::{check_expression, check_expression_with_flow, require};
 use crate::source::{
@@ -550,7 +551,7 @@ pub(super) fn check_declared_result(
     let result = result_expression(body);
     let completed = as_expected_tuple(expected, result, completed.clone(), environment);
     require(expected, &completed, &result.span).map_err(|error| {
-        let error = error.with_extent(result);
+        let error = explain_ended_narrowing(error.with_extent(result), result, environment);
         if *expected == Type::Nil {
             end_with_nil(error, result)
         } else {

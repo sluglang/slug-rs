@@ -829,7 +829,7 @@ pub(super) fn check_binary(
             // A function written here runs now.
             _ => {
                 let result = check_expression(right, environment, type_parameters);
-                environment.forget_after_wait();
+                environment.forget_after_wait(&right.span);
                 result
             }
         };

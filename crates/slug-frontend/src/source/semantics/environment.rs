@@ -205,6 +205,17 @@ pub(super) struct SemanticBinding {
     /// their predicate holds for, so a predicate that narrows its parameter,
     /// as a tag test does, narrows what they give.
     pub(super) selection: Option<Selection>,
+    /// For a `var`, what ended what was known of it, so that a later mismatch
+    /// can name it. An assignment forgets it.
+    pub(super) ended: Option<Box<Ended>>,
+}
+
+/// A call or a wait that may assign a `var`.
+#[derive(Clone, Debug)]
+pub(super) struct Ended {
+    pub(super) at: SourceSpan,
+    /// Another task assigns it while this one waits, rather than a call.
+    pub(super) waited: bool,
 }
 
 /// What a function known to select by a predicate gives of a list.
@@ -287,6 +298,7 @@ impl SemanticBinding {
             member_facts: HashMap::new(),
             schema_arity: 0,
             selection: None,
+            ended: None,
         }
     }
 
@@ -312,6 +324,7 @@ impl SemanticBinding {
             member_facts: HashMap::new(),
             schema_arity: 0,
             selection: None,
+            ended: None,
         }
     }
 
@@ -345,6 +358,7 @@ impl SemanticBinding {
             member_facts: HashMap::new(),
             schema_arity: 0,
             selection: None,
+            ended: None,
         }
     }
 
@@ -1110,14 +1124,53 @@ impl Environment {
     /// Forgets what is known of each `var` the call at `call` may assign.
     pub(super) fn forget_after_call(&mut self, call: &SourceSpan) {
         let effects = Rc::clone(&self.effects);
-        self.forget_where(|site| site.is_none_or(|site| effects.call_assigns(call, site)));
+        let ended = Ended {
+            at: call.clone(),
+            waited: false,
+        };
+        self.forget_where(Some(&ended), |site| {
+            site.is_none_or(|site| effects.call_assigns(call, site))
+        });
     }
 
     /// Forgets what is known of each `var` another task may assign while this
     /// one waits.
-    pub(super) fn forget_after_wait(&mut self) {
+    pub(super) fn forget_after_wait(&mut self, wait: &SourceSpan) {
         let effects = Rc::clone(&self.effects);
-        self.forget_where(|site| site.is_none_or(|site| effects.wait_assigns(site)));
+        let ended = Ended {
+            at: wait.clone(),
+            waited: true,
+        };
+        self.forget_where(Some(&ended), |site| {
+            site.is_none_or(|site| effects.wait_assigns(site))
+        });
+    }
+
+    /// The names of the `var`s more is known of than their declared types.
+    pub(super) fn narrowed_vars(&self) -> Vec<String> {
+        self.var_names()
+            .into_iter()
+            .filter(|name| {
+                self.lookup(name)
+                    .is_some_and(|binding| binding.declared.as_ref() != Some(&binding.value_type))
+            })
+            .collect()
+    }
+
+    /// Says that the wait at `wait` ended what was known of each of `names`
+    /// that is back to its declared type with no cause yet given.
+    pub(super) fn name_wait(&mut self, names: &[String], wait: &SourceSpan) {
+        for name in names {
+            if let Some(binding) = self.lookup_mut(name)
+                && binding.declared.as_ref() == Some(&binding.value_type)
+                && binding.ended.is_none()
+            {
+                binding.ended = Some(Box::new(Ended {
+                    at: wait.clone(),
+                    waited: true,
+                }));
+            }
+        }
     }
 
     /// Forgets what is known of the `var` `name`.
@@ -1154,10 +1207,11 @@ impl Environment {
                 .filter(|(_, binding)| binding.declared.is_some())
                 .filter_map(|(name, binding)| {
                     let other = other.get(name)?;
-                    (other.value_type != binding.value_type).then(|| {
+                    let newly_ended = binding.ended.is_none() && other.ended.is_some();
+                    (other.value_type != binding.value_type || newly_ended).then(|| {
                         let joined =
                             Type::union([binding.value_type.clone(), other.value_type.clone()]);
-                        (name.clone(), joined)
+                        (name.clone(), joined, other.ended.clone())
                     })
                 })
                 .collect::<Vec<_>>();
@@ -1165,9 +1219,10 @@ impl Environment {
                 continue;
             }
             let scope = Rc::make_mut(scope);
-            for (name, value_type) in changed {
-                Rc::make_mut(scope.get_mut(&name).expect("read from this scope")).value_type =
-                    value_type;
+            for (name, value_type, ended) in changed {
+                let binding = Rc::make_mut(scope.get_mut(&name).expect("read from this scope"));
+                binding.value_type = value_type;
+                binding.ended = ended.or_else(|| binding.ended.take());
             }
         }
     }
@@ -1176,10 +1231,10 @@ impl Environment {
     /// in scope, as a nested function must: it may run after any later
     /// assignment.
     pub(super) fn forget_mutable_facts(&mut self) {
-        self.forget_where(|_| true);
+        self.forget_where(None, |_| true);
     }
 
-    fn forget_where(&mut self, forgets: impl Fn(Option<&VarSite>) -> bool) {
+    fn forget_where(&mut self, ended: Option<&Ended>, forgets: impl Fn(Option<&VarSite>) -> bool) {
         let established = |binding: &SemanticBinding| {
             binding
                 .declared
@@ -1198,6 +1253,7 @@ impl Environment {
                         .declared
                         .clone()
                         .expect("an established fact is about a declared var");
+                    binding.ended = ended.cloned().map(Box::new);
                 }
             }
         }
@@ -1405,16 +1461,21 @@ impl Environment {
                         })
                         .map(|(key, value_type)| (key.clone(), value_type.clone()))
                         .collect::<HashMap<_, _>>();
-                    (binding.value_type != value_type || binding.member_facts != member_facts)
-                        .then(|| (name.clone(), value_type, member_facts))
+                    let ended = right.ended.clone().or_else(|| left.ended.clone());
+                    let newly_ended = binding.ended.is_none() && ended.is_some();
+                    (binding.value_type != value_type
+                        || binding.member_facts != member_facts
+                        || newly_ended)
+                        .then(|| (name.clone(), value_type, member_facts, ended))
                 })
                 .collect::<Vec<_>>();
             if merged.is_empty() {
                 continue;
             }
             let scope = Rc::make_mut(scope);
-            for (name, value_type, member_facts) in merged {
+            for (name, value_type, member_facts, ended) in merged {
                 let binding = Rc::make_mut(scope.get_mut(&name).expect("merged from this scope"));
+                binding.ended = ended.or_else(|| binding.ended.take());
                 binding.value_type = value_type;
                 binding.member_facts = member_facts;
             }
