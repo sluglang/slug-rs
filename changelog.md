@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking:** declaring a function under a name also bound to a function
+  value, as `val {find} = std` and then `val find = fn..`, is a
+  `duplicate_name` error. One replaced the other when it ran, where the checker
+  took both to be overloads, so a call could fail with "selected callable
+  signature is no longer present". Rename one of them.
 - A type error on a `var` whose `nil` test a call or a wait ended now names
   that call, where it read as if the test had done nothing.
 - A bytes template that begins with a `bytes` field, as

@@ -1091,3 +1091,28 @@ fn a_mismatch_names_the_call_that_ended_a_nil_test() {
         assert!(!message.contains("no longer holds"), "{body}: {message}");
     }
 }
+
+#[test]
+fn a_function_declared_over_a_function_value_is_refused() {
+    const TWICE: &str = "val twice = fn(n:num):num { n * 2 }\n";
+    // The value read by name or out of a record, and, at a module's top level,
+    // a function declared before it.
+    for body in [
+        "val g = twice\nval a = g(2)\nval g = fn(s:str):str { s }\n",
+        "val r = {g: twice}\nval {g} = r\nval g = fn(s:str):str { s }\n",
+        "val g = twice\nforeign g = fn(s:str)\n",
+        "val g = fn(s:str):str { s }\nval g = twice\n",
+    ] {
+        let error = compile_with_builtins(&format!("{TWICE}{body}"))
+            .expect_err("the declaration would replace the value");
+        assert_eq!(error.code, SourceErrorCode::DuplicateName, "{body}");
+    }
+    // Functions declared under one name are still overloads, and inside a
+    // function a value declared over one replaces it.
+    for body in [
+        "val g = fn(n:num):num { n }\nval g = fn(s:str):str { s }\nval a = g(1)\nval b = g(\"a\")\n",
+        "val f = fn() {\n val g = fn(s:str):str { s }\n val g = twice\n g(1)\n }\n",
+    ] {
+        compile_with_builtins(&format!("{TWICE}{body}")).expect(body);
+    }
+}

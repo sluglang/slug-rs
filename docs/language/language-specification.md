@@ -1213,7 +1213,12 @@ The `export` modifier makes a top-level binding visible to `import`. Callable
 declarations with the same name form overloads when their signatures are
 distinct. This applies independently in each lexical scope and at module scope;
 later declarations append to the current scope's callable set rather than
-replacing an earlier closure. This includes a local function and a `foreign` declaration. A
+replacing an earlier closure. This includes a local function and a `foreign` declaration.
+A function value that a name was bound to, as by `val g = twice` or
+`val {find} = shapes`, is not a callable declaration: a function declared under
+that name in the same scope would replace the value rather than join it, and is
+a `duplicate_name` error. At a module's top level, where functions are declared
+whatever their order, so is a function value bound to a function's name. A
 duplicate callable signature is an error; a non-callable `val` remains
 immutable.
 
