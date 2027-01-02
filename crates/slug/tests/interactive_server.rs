@@ -198,8 +198,17 @@ fn session_declares_a_name_again_in_a_later_submission_only() {
         submit(&mut server, 5, &session, "x").result,
         completed(serde_json::json!("a"), "idle")
     );
+    // A `{*}` leaves a name an earlier submission bound, for the checker as
+    // when it runs.
+    for (id, source) in [(6, "val a = 5"), (7, "val {*} = {a: \"z\"}")] {
+        assert!(submit(&mut server, id, &session, source).ok, "{source}");
+    }
+    assert_eq!(
+        submit(&mut server, 8, &session, "a + 1").result,
+        completed(serde_json::json!(6), "idle")
+    );
     // One submission is one unit, as a file is.
-    assert!(!submit(&mut server, 6, &session, "val y = 1\nval y = 2").ok);
+    assert!(!submit(&mut server, 9, &session, "val y = 1\nval y = 2").ok);
 }
 
 #[test]

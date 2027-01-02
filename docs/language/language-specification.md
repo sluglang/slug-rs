@@ -964,7 +964,8 @@ is checked once, against one declaration. Only functions and `foreign`
 declarations, which overload one another, share a name, and `export val find =
 find`, which exports a binding as it is. A `{*}` declaration binds its names as
 an `import` does, except that a name the module declared before it keeps that
-declaration, with a warning. Inside a function, a declaration may shadow an
+declaration, with a warning, and of two `{*}` declarations the first keeps a
+name both bind. Inside a function, a declaration may shadow an
 imported name, with a warning, or declare a name again. Each submission to an
 interactive session is a unit of its own, so a later one may declare a name
 again; a function from an earlier one is not checked again.

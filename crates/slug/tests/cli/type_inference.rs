@@ -1022,6 +1022,7 @@ fn a_module_declares_a_name_once() {
         "val r = {f: fn(n:num) { n }}\nval {f} = r\nval f = fn(s:str) { s }\n",
         "val {*} = import(\"slug.std\")\nval f = fn() { range(0, 3) }\nval range = 5\n",
         "val r = {a: 1}\nval {*} = r\nval a = \"x\"\n",
+        "val {*} = import(\"slug.std\")\nenum range { A }\n",
     ] {
         let output = run(source);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1030,6 +1031,10 @@ fn a_module_declares_a_name_once() {
     }
     // A declaration before a `{*}` keeps its name, for the checker as when
     // it runs.
+    // Of two `{*}` declarations, the first keeps a name both bind.
+    let output = run("val {*} = {a: 1}\nval {*} = {a: \"x\"}\nprintln(len(a))\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("semantic error"), "{stderr}");
     let output = run("val range = 5\n\
          val f = fn():num { range + 1 }\n\
          val {*} = import(\"slug.std\")\n\

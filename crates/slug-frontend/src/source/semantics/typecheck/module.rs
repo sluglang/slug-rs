@@ -121,6 +121,7 @@ pub(super) fn reject_redeclared(
 fn declared_names(expression: &Expr) -> (Vec<&str>, Declared) {
     match &expression.kind {
         ExprKind::Foreign { name, .. } => (vec![name], Declared::Function),
+        ExprKind::Enum { name, .. } => (vec![name], Declared::Value),
         ExprKind::Declare { pattern, value, .. } => {
             if matches!((pattern, &value.kind), (Pattern::Binding(name), ExprKind::Name(read)) if name == read)
             {

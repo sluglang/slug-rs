@@ -418,9 +418,13 @@ pub(super) fn bind_semantic_pattern(
             }
             for (name, member) in members {
                 environment.globbed.push(name.clone());
-                // The module's own declaration keeps the name, as it does
-                // when it runs.
-                if environment.module_names.contains(&name) {
+                // The module's own declaration, and whatever bound the name
+                // first, keeps it, as when it runs.
+                if environment.module_names.contains(&name)
+                    || environment
+                        .lookup_in_scope(&name)
+                        .is_some_and(|binding| !binding.implicit)
+                {
                     continue;
                 }
                 environment.declare(name, held(member));
