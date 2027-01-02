@@ -123,6 +123,8 @@ val theHeadersOfANewerRequestMatchItsBody = fn() {
         modern + {"mcp-name": "Echo"},
         modern + {"mcp-name": "=?base64?bm90LWVjaG8=?="},
         modern + {"mcp-name": "=?base64?!!?="},
+        // Prefix and suffix that share a character.
+        modern + {"mcp-name": "=?base64?="},
         sent + {"mcp-method": "tools/call", "mcp-name": "echo"},
         sent + {"mcp-protocol-version": "2026-07-28", "mcp-name": "echo"},
         sent + {"mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call"},
