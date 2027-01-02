@@ -77,9 +77,10 @@ A default is not filled in: the function reads an absent argument as absent.
 | A function that throws anything else | a JSON-RPC internal error with no detail |
 
 The last keeps an application's messages, which may hold secrets, from the
-client. It is passed to an `onError` function the server was built with, so the
-application can record it. Slug cannot write to standard error yet, which is
-where a stdio server would otherwise report it.
+client. The server writes the error to standard error, with
+`slug.io.stderr`, or passes it to an `onError` function the server was built
+with, so the application can record it its own way. The library needs the
+`slug-core` release that adds `slug.io.stderr`.
 
 ### The core does no input or output
 
@@ -99,7 +100,8 @@ with the version in `_meta` is answered by the newer rules, with
 ### Transports
 
 **stdio** reads one message a line and writes one reply a line. A function run
-by a stdio server must not print to standard output, which is the protocol's.
+by a stdio server must not print to standard output, which is the protocol's;
+`slug.io.stderr` is where it logs.
 
 **HTTP** answers `POST` only, with one JSON body: no sessions and no streams.
 It:
