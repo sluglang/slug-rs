@@ -165,8 +165,8 @@ complement. The float types are `f32` and `f64`, also followed by `le` or
 
 A template that begins with a `bytes` field appends the rest to that value
 where the program does not use it again, as `+` does, so a loop may build
-bytes up either way. A `var` a function captures is copied by a template; add
-to one with `+`, as `out = out + 0x"${n:u8}"`.
+bytes up either way. A template copies a module-level `var`, or a `var` a
+function captures; add to one with `+`, as `out = out + 0x"${n:u8}"`.
 
 A field's expression is a `num`, or `bytes` for a `bytes` field, checked when
 the program is compiled; a value of type `any` is narrowed or converted first. A value an integer field is given that is not an
