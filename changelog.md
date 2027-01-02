@@ -4,11 +4,16 @@
 
 - **Breaking:** an enum case with a payload prints as its case and fields, as
   `Result.Ok {"value": 1}`, where it printed as `struct {"value": 1}`.
-- **Breaking:** declaring a function under a name also bound to a function
-  value, as `val {find} = std` and then `val find = fn..`, is a
-  `duplicate_name` error. One replaced the other when it ran, where the checker
-  took both to be overloads, so a call could fail with "selected callable
-  signature is no longer present". Rename one of them.
+- **Breaking:** a module declares each name at its top level once: a second
+  `val`, `var` or `import` of a name, one bound by `{*}` included, is a
+  `duplicate_name` error. Functions still overload one another, a function may
+  declare a name again, and so may a later input to an interactive session. A
+  function was checked against one declaration and read whichever was current,
+  so `val x = 1`, a function using `x`, and then `val x = "a"` failed when it
+  ran. A function declared over a function value, as `val g = twice` and then
+  `val g = fn..`, is refused inside functions too.
+- A name declared before a `{*}` keeps that declaration for the checker, as it
+  does when it runs; the checker took the imported one.
 - A type error on a `var` whose `nil` test a call or a wait ended now names
   that call, where it read as if the test had done nothing.
 - A bytes template that begins with a `bytes` field, as

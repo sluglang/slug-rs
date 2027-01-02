@@ -110,6 +110,7 @@ pub(crate) fn compile_interactive_forms_with_resolver(
 ) -> Result<Vec<InteractiveCompilation>, SourceError> {
     let tokens = Lexer::new(path, source).tokens()?;
     let expressions = Parser::new(tokens).parse()?;
+    typecheck::reject_redeclared_names(&expressions)?;
     let mut state = state.clone();
     let mut compilations = Vec::with_capacity(expressions.len());
     for expression in expressions {
