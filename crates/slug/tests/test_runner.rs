@@ -513,3 +513,22 @@ fn tests_a_project_against_a_fork_of_a_dependency() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_project_without_slug_core_is_told_to_add_it() {
+    // `slug-core` is installed, and still not this project's to import.
+    let home = Home::new("export val one = 1\n", "");
+    home.write("app/project.toml", "name = \"app\"\nversion = \"0.1.0\"\n");
+    home.write(
+        "app/src/add.slug",
+        "@testWith([1, 2], 3)\nval add = fn(a:num, b:num):num { a + b }\n",
+    );
+    let output = home.slug("app", &[]);
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("add it with `slug add slug-core`"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("runner.slug"), "{stderr}");
+}
