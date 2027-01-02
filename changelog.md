@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.15.0 (2027-01-01)
+
 - **Breaking:** a value that can only be `nil`, tested with `!= nil`, had no
   type in the branch that cannot run, so any use of it was accepted:
   `val y = if (x == nil) { "s" } else { x }` could then be passed as a `num`.
@@ -28,6 +30,8 @@
   values, sent the function and all its callers back to the interpreter.
 - The guide to testing a program covers documentation snippets, which were
   described only under the developer commands, and Get started links to it.
+- The catalogue pins `slug-arcade` 0.15.0, whose `columns` draws many
+  one-pixel columns of a canvas in one call. It needs Slug 0.13.2 or later.
 
 ## 0.14.0 (2027-01-01)
 
