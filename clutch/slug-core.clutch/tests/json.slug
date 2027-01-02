@@ -4,6 +4,7 @@
 
 val json = import("slug.fmt.json")
 val {assertEqual, assertThrows} = import("slug.test")
+val time = import("slug.time")
 
 // An integer fits exactly however it is written, so `7.2057594037927933e16`
 // is 72057594037927933; anything else is the nearest binary64 value, and a
@@ -41,6 +42,59 @@ val {assertEqual, assertThrows} = import("slug.test")
     ["100000000000000000000000000000e-30"], 0.1
 )
 val readsHardNumbers = fn(text:str) { json.parse(text) }
+
+// Past 768 significant digits only whether the rest are zero matters. The
+// first two are halfway between 1 and the next number up, the second pushed
+// above it by a digit far beyond that.
+val HALF = "1.00000000000000011102230246251565404236316680908203125"
+
+// (2^53 - 3) * 2^-1075, halfway between two numbers near the smallest normal
+// one: 768 digits, as many as a halfway point can have.
+val LONGEST_HALF = "222507385850720064199176395546258779936602667813027328296362349540005779643539444484102225369938322261431279727704724131030539099297686371887094685146802422296858397735918514102854036197547684430319581327346934820113042116530855453208314936760676083249201067093840472615434740825730172168377656439210106482391161721588524757602313035270771562002841775343298712758123539074213191978739083589771549597066404661620550578925994422322342444472859570416955675758542375241712413480599907313780801813381104948904668664894425583448890100825972149614710420439919855653569753100552319354486638980954850896040660352681852824502078615102443513620912377597978521535770387775045705684361475530270683064113556748943345076587312006145811358486831521563686919762403704226016998291015625"
+
+@test
+val theLongestHalfwayPointRoundsToEven = fn() {
+    assertEqual(json.parse(LONGEST_HALF + "e-1075"), 2.2250738585072004e-308)
+    assertEqual(json.parse(LONGEST_HALF + ("0" * 100) + "e-1175"), 2.2250738585072004e-308)
+    assertEqual(json.parse(LONGEST_HALF + "1e-1076"), 2.225073858507201e-308)
+}
+
+@test
+val longNumbersRoundAsTheirExactValue = fn() {
+    val zeros = "0" * 2000
+    assertEqual(json.parse(HALF + zeros), 1.0)
+    assertEqual(json.parse("-" + HALF + zeros), -1.0)
+    assertEqual(json.parse(HALF + zeros + "1"), 1.0000000000000002)
+    assertEqual(json.parse("-" + HALF + zeros + "1"), -1.0000000000000002)
+    assertEqual(json.parse("0." + ("1" * 65000)), 0.1111111111111111)
+    assertEqual(json.parse("1" * 309 + ("0" * 700) + "e-701"), 1.1111111111111111e+307)
+    assertEqual(json.parse("0." + ("0" * 323) + "2470328229206232720882843964341106861825" + zeros), 0)
+}
+
+val parseNs = fn(number:str):num {
+    val text = "[" + ((number + ",") * 1999) + number + "]"
+    val start = time.monotonicNs()
+    json.parse(text)
+    time.monotonicNs() - start
+}
+
+// A number with a large exponent once cost hundreds of times an ordinary one,
+// so a small document could hold up a program for seconds. The two timings
+// are compared with each other, so that a slow machine does not fail this.
+@test
+val aLargeExponentCostsAboutAsMuchAsAnOrdinaryNumber = fn() {
+    parseNs("1.5")
+    parseNs("1e-300")
+    val ordinary = parseNs("1.5")
+    val large = parseNs("1e-300")
+    assertEqual(large < ordinary * 50, true)
+}
+
+@test
+val numbersTooLargeForBinary64AreRefused = fn() {
+    assertThrows(fn() { json.parse("1.8e308") })
+    assertThrows(fn() { json.parse("1" * 400) })
+}
 
 @test
 val rejectsNumbersTooLargeForBinary64 = fn() {

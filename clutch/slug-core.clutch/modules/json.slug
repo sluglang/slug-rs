@@ -11,6 +11,10 @@ val {ord, chr, sort, toBytes} = import("slug.string")
 // module costs a call for every string written.
 foreign findAnyRaw = fn(data:bytes, set:bytes, from:num):num
 
+// The nearest binary64 value to a number written as digits and an exponent,
+// and whether it is finite.
+foreign parseFloatRaw = fn(text:str):[bool, num]
+
 // The bytes a JSON string must escape: the quote, the backslash, and the
 // control characters.
 val ESCAPED = 0x"225c000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
@@ -76,130 +80,7 @@ val maxDepthOf = fn(options:Options):num {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Arbitrary-precision non-negative integers: little-endian lists of 24-bit
-// limbs with no high zero limbs, so zero is [].
-
-val LIMB_BITS = 24
-val LIMB_MASK = 16777215
-
-// Returns a * m + c for small non-negative integers m and c.
-val bigMulAdd = fn(a:list<num>, m:num, c:num):list<num> {
-    val go = fn(i:num, carry:num, out:list<num>):list<num> {
-        if (i < len(a)) {
-            val x = a[i] * m + carry
-            recur(i + 1, x >> LIMB_BITS, out :+ (x & LIMB_MASK))
-        } else if (carry > 0) {
-            recur(i, carry >> LIMB_BITS, out :+ (carry & LIMB_MASK))
-        } else {
-            out
-        }
-    }
-    go(0, c, [])
-}
-
-val POW10_INT = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000]
-
-val bigMulPow10 = fn(a:list<num>, e:num):list<num> {
-    if (e >= 7) {
-        recur(bigMulAdd(a, 10000000, 0), e - 7)
-    } else if (e == 0) {
-        a
-    } else {
-        bigMulAdd(a, POW10_INT[e], 0)
-    }
-}
-
-val smallBitLen = fn(x:num, bits:num = 0):num {
-    if (x == 0) { bits } else { recur(x >> 1, bits + 1) }
-}
-
-val bigBitLen = fn(a:list<num>):num {
-    if (len(a) == 0) { 0 } else { (len(a) - 1) * LIMB_BITS + smallBitLen(a[-1]) }
-}
-
-val zeros = fn(count:num, out:list<num> = []):list<num> {
-    if (count == 0) { out } else { recur(count - 1, out :+ 0) }
-}
-
-val bigShl = fn(a:list<num>, s:num):list<num> {
-    if (len(a) == 0) {
-        a
-    } else {
-        val bits = s % LIMB_BITS
-        val go = fn(i:num, carry:num, out:list<num>):list<num> {
-            if (i < len(a)) {
-                val x = (a[i] << bits) | carry
-                recur(i + 1, x >> LIMB_BITS, out :+ (x & LIMB_MASK))
-            } else if (carry > 0) {
-                out :+ carry
-            } else {
-                out
-            }
-        }
-        go(0, 0, zeros(int((s - bits) / LIMB_BITS)))
-    }
-}
-
-// Returns -1, 0, or 1 as a is less than, equal to, or greater than b.
-val bigCmp = fn(a:list<num>, b:list<num>):num {
-    if (len(a) != len(b)) {
-        if (len(a) < len(b)) { -1 } else { 1 }
-    } else {
-        val go = fn(i:num):num {
-            if (i < 0) {
-                0
-            } else if (a[i] == b[i]) {
-                recur(i - 1)
-            } else if (a[i] < b[i]) {
-                -1
-            } else {
-                1
-            }
-        }
-        go(len(a) - 1)
-    }
-}
-
-val trimHigh = fn(a:list<num>):list<num> {
-    if (len(a) > 0 && a[-1] == 0) { recur(a[:-1]) } else { a }
-}
-
-// Returns a - b for a >= b.
-val bigSub = fn(a:list<num>, b:list<num>):list<num> {
-    val go = fn(i:num, borrow:num, out:list<num>):list<num> {
-        if (i < len(a)) {
-            val x = a[i] - borrow - (if (i < len(b)) { b[i] } else { 0 })
-            if (x < 0) {
-                recur(i + 1, 1, out :+ (x + 16777216))
-            } else {
-                recur(i + 1, 0, out :+ x)
-            }
-        } else {
-            trimHigh(out)
-        }
-    }
-    go(0, 0, [])
-}
-
 val digitValue = fn(c:str):num { ord(c) - 48 }
-
-// Converts a string of decimal digits to a big integer.
-val bigFromDigits = fn(digits:str):list<num> {
-    val n = len(digits)
-    val chunk = fn(from:num, to:num, acc:num):num {
-        if (from == to) { acc } else { recur(from + 1, to, acc * 10 + digitValue(digits[from])) }
-    }
-    val go = fn(i:num, acc:list<num>):list<num> {
-        if (i >= n) {
-            acc
-        } else {
-            val step = if (i == 0 && n % 7 != 0) { n % 7 } else { 7 }
-            recur(i + step, bigMulAdd(acc, POW10_INT[step], chunk(i, i + step, 0)))
-        }
-    }
-    go(0, [])
-}
 
 // ---------------------------------------------------------------------------
 // Decimal to binary64 conversion
@@ -212,6 +93,10 @@ val POW10_FLOAT = [
 val TWO_52 = 4503599627370496
 val TWO_53 = 9007199254740992
 
+val smallBitLen = fn(x:num, bits:num = 0):num {
+    if (x == 0) { bits } else { recur(x >> 1, bits + 1) }
+}
+
 // Returns x * 2^k, exactly when the result is representable.
 val scale = fn(x:num, k:num):num {
     if (k > 0) {
@@ -223,33 +108,28 @@ val scale = fn(x:num, k:num):num {
     }
 }
 
+// A point halfway between two binary64 values has at most 768 significant
+// digits. That is also all that some C libraries read, Windows's among them.
+val MAX_DIGITS = 768
+
 // Returns the binary64 value nearest to digits * 10^exp, where digits has no
-// leading or trailing zeros, or nil when it is too large for binary64.
+// leading or trailing zeros, or nil when it is too large for binary64. The C
+// library converts it: in Slug, a short number with a large exponent cost as
+// much as hundreds of ordinary ones, and a long one grew with the square of
+// its length.
 val nearestFloat = fn(digits:str, exp:num):num|nil {
-    val num0 = bigFromDigits(digits)
-    val num = if (exp > 0) { bigMulPow10(num0, exp) } else { num0 }
-    val den = if (exp < 0) { bigMulPow10([1], -exp) } else { [1] }
-    val estimate = bigBitLen(num) - bigBitLen(den) - 54
-    val k0 = if (estimate < -1074) { -1074 } else { estimate }
-    // Divide num by den * 2^k0; the quotient is below 2^55.
-    val dividend = if (k0 < 0) { bigShl(num, -k0) } else { num }
-    val divisor = if (k0 > 0) { bigShl(den, k0) } else { den }
-    val shifted = fn(b:num, out:list<list<num>>):list<list<num>> {
-        if (b > 54) { out } else { recur(b + 1, out :+ bigShl(out[-1], 1)) }
+    // The dropped digits are not all zero, so the number is above the digits
+    // kept. A halfway point ends in 0 or 5 when written with this many, so
+    // raising either of those by one says "above" and no other digit has to.
+    val [kept, e] = if (len(digits) > MAX_DIGITS) {
+        val last = digits[MAX_DIGITS - 1]
+        val raised = if (last == "0") { "1" } else if (last == "5") { "6" } else { last }
+        [digits[:MAX_DIGITS - 1] + raised, exp + len(digits) - MAX_DIGITS]
+    } else {
+        [digits, exp]
     }
-    val divisors = shifted(1, [divisor])
-    val divide = fn(b:num, rem:list<num>, q:num):[num, list<num>] {
-        if (b < 0) {
-            [q, rem]
-        } else if (bigCmp(rem, divisors[b]) >= 0) {
-            recur(b - 1, bigSub(rem, divisors[b]), q + (1 << b))
-        } else {
-            recur(b - 1, rem, q)
-        }
-    }
-    val [q, rem] = divide(54, dividend, 0)
-    val remainderHalf = fn():num { bigCmp(bigShl(rem, 1), divisor) }
-    roundToFloat(q, k0, remainderHalf, len(rem) > 0)
+    val [finite, value] = parseFloatRaw("${kept}e${e}")
+    if (finite) { value } else { nil }
 }
 
 // Returns the binary64 value nearest to (q + f) * 2^k0, where 0 <= f < 1,

@@ -72,6 +72,7 @@ toHexRaw = { symbol = "slug_core_to_hex", signature = "(bytes data, out str text
 fromHexRaw = { symbol = "slug_core_from_hex", signature = "(str text, out bytes data) -> i64", thread_safe = true }
 
 [native.functions."slug.fmt.json"]
+parseFloatRaw = { symbol = "slug_core_parse_float", signature = "(str text, out f64 result) -> bool", thread_safe = true }
 findAnyRaw = { symbol = "slug_core_find_any", signature = "(bytes data, bytes set, i64 from) -> i64", thread_safe = true }
 
 [native.functions."slug.string"]
