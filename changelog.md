@@ -8,6 +8,8 @@
   `num|str`. Match the tag, as `["n", v]`, to get one of them. A field a record
   type does not list, and an item of a value of a type parameter, are now
   `any|nil`, to be narrowed before use.
+- `slug test` in a project that does not depend on `slug-core` says so, and how
+  to add it. It reported a type error inside its own runner.
 - A bytes literal can hold typed fields: `0x"${x:u16le}00${y:i32be}"` packs
   numbers into bytes, refusing a value that does not fit its field. It is much
   quicker than appending a byte at a time with `:+`. Fields may also be floats

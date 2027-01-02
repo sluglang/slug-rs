@@ -127,6 +127,9 @@ place of the second source, with the working directory's applied over it.
 [`slug` blocks in the documentation](../language/testing.md#documentation-snippets).
 [Testing a program](../language/testing.md) is the guide to writing both.
 
+The runner is written in Slug and uses `slug-core`, which `slug init` pins; a
+project without it adds it with `slug add slug-core`.
+
 ```text
 slug test [--filter text] [--verbose] [project | module.slug | page.md]
 slug test [--filter text] [--verbose] name.clutch...
