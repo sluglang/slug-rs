@@ -957,13 +957,19 @@ executing the import reports that failure. The unavailable type information
 from that import does not suppress type errors elsewhere in the importing
 source.
 
-A local declaration may shadow an
-imported name, with a warning. A declaration at the top level of a module of a
-name that an `import` of the same module bound, `val people = import(..)` or
-`val {find} = import(..)`, is a `duplicate_name` error at the second
-declaration: it would replace the import wherever the module uses it, or join
-it as an overload the earlier uses did not select. Only `export val find =
-find`, which exports the import as it is, is let be. When multiple imported modules provide the same
+A module declares each name at its top level once: a second declaration of a
+name is a `duplicate_name` error, whether the first was a `val`, a `var`, or an
+`import`. Its functions read a name whenever they are called, while each body
+is checked once, against one declaration. Only functions and `foreign`
+declarations, which overload one another, share a name, and `export val find =
+find`, which exports a binding as it is. A `{*}` declaration binds its names as
+an `import` does, except that a name the module declared before it keeps that
+declaration, with a warning. Inside a function, a declaration may shadow an
+imported name, with a warning, or declare a name again. Each submission to an
+interactive session is a unit of its own, so a later one may declare a name
+again; a function from an earlier one is not checked again.
+
+When multiple imported modules provide the same
 non-function name, the first loaded binding is retained with a warning. Callable
 imports with the same name and signature likewise retain the first loaded
 callable and issue a warning; callables with distinct signatures combine into
@@ -1217,8 +1223,7 @@ replacing an earlier closure. This includes a local function and a `foreign` dec
 A function value that a name was bound to, as by `val g = twice` or
 `val {find} = shapes`, is not a callable declaration: a function declared under
 that name in the same scope would replace the value rather than join it, and is
-a `duplicate_name` error. At a module's top level, where functions are declared
-whatever their order, so is a function value bound to a function's name. A
+a `duplicate_name` error. A
 duplicate callable signature is an error; a non-callable `val` remains
 immutable.
 

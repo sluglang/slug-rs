@@ -733,6 +733,10 @@ pub(super) struct Environment {
     imports: Rc<ImportSnapshots>,
     /// An unavailable `{*}` import may supply names absent from this scope.
     pub(super) deferred_glob: Option<String>,
+    /// The names the module being checked declares at its top level.
+    pub(super) module_names: Rc<HashSet<String>>,
+    /// The names `{*}` has bound since this was last cleared.
+    pub(super) globbed: Vec<String>,
     /// Whether this is the host's `slug.builtin` contract, whose `foreign`
     /// results are proven: the runtime implements them with their types.
     pub(super) builtin_contract: bool,
@@ -784,6 +788,8 @@ impl Environment {
             type_scopes: vec![Rc::new(session.types.clone())],
             imports: Rc::new(imports),
             deferred_glob: None,
+            module_names: Rc::default(),
+            globbed: Vec::new(),
             builtin_contract: false,
             records: Rc::new(RefCell::new(SemanticRecords::default())),
             function: None,

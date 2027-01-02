@@ -417,6 +417,12 @@ pub(super) fn bind_semantic_pattern(
                 environment.deferred_glob = Some(module.clone());
             }
             for (name, member) in members {
+                environment.globbed.push(name.clone());
+                // The module's own declaration keeps the name, as it does
+                // when it runs.
+                if environment.module_names.contains(&name) {
+                    continue;
+                }
                 environment.declare(name, held(member));
             }
             for (name, member) in &binding.type_members {

@@ -19,7 +19,7 @@ use crate::source::{
     ast::{CallArgument, Expr, ExprKind, Pattern},
     environment::{
         Environment, ImportSnapshots, ModuleSnapshot, Selection, SemanticAnalysis, SemanticBinding,
-        SessionSnapshot,
+        SessionSnapshot, TypeMember,
     },
     semantic::{ResourceIdentity, Type, resolve_static_annotation},
 };
@@ -59,44 +59,86 @@ pub(in crate::source) fn is_import_callee(callee: &Expr) -> bool {
     matches!(&callee.kind, ExprKind::Name(name) if name == "import")
 }
 
-/// Refuses a top-level declaration of a name an earlier `import` of the
-/// module bound, whether `val people = import(..)` or `val {find} =
-/// import(..)`. The later declaration would replace the import for every use
-/// in the module, or, of a function, join it as an overload that the earlier
-/// uses did not select, and the errors that follow are far from the cause.
+/// What last bound a name at a module's top level.
+#[derive(Clone, Copy, PartialEq)]
+enum Declared {
+    /// `import`, by name, by destructuring, or by `{*}`.
+    Import,
+    /// A function literal or a `foreign`, which another may overload.
+    Function,
+    Value,
+}
+
+/// Refuses a second top-level declaration of a name, except functions that
+/// overload one another. A module has one of each name when it runs, which its
+/// functions read whenever they are called, while a body is checked once,
+/// against one declaration. `globbed` gives the names each `{*}` bound, by the
+/// index of its declaration; a declaration before it keeps its name.
 /// `export val word = word` is let be: it binds the name to what it already
 /// is, to export it.
-fn reject_rebound_imports(expressions: &[Expr]) -> Result<(), SourceError> {
-    let mut imported: HashSet<&str> = HashSet::new();
-    for expression in expressions {
-        let ExprKind::Declare { pattern, value, .. } = &expression.kind else {
-            continue;
-        };
-        let mut names = Vec::new();
-        pattern_binding_names(pattern, &mut names);
-        if matches!((pattern, &value.kind), (Pattern::Binding(name), ExprKind::Name(read)) if name == read)
-        {
-            continue;
-        }
-        for name in &names {
-            if imported.contains(name.as_str()) {
-                return Err(SourceError::semantic(
-                    SourceErrorCode::DuplicateName,
-                    format!(
-                        "`{name}` is already bound by an import in this module: a second \
-                         declaration of it would replace the import where the module uses \
-                         it, so rename one of them"
-                    ),
-                    expression.span.clone(),
-                )
-                .with_extent(expression));
+pub(super) fn reject_redeclared(
+    expressions: &[Expr],
+    globbed: &HashMap<usize, Vec<String>>,
+) -> Result<(), SourceError> {
+    let mut declared: HashMap<&str, Declared> = HashMap::new();
+    for (index, expression) in expressions.iter().enumerate() {
+        let (names, kind) = declared_names(expression);
+        for name in names {
+            let Some(earlier) = declared.insert(name, kind) else {
+                continue;
+            };
+            if earlier == Declared::Function && kind == Declared::Function {
+                continue;
             }
+            let message = if earlier == Declared::Import {
+                format!(
+                    "`{name}` is already bound by an import in this module: a second \
+                     declaration of it would replace the import where the module uses \
+                     it, so rename one of them"
+                )
+            } else {
+                format!(
+                    "`{name}` is already declared in this module, which declares a name \
+                     once except to overload a function: rename one of them"
+                )
+            };
+            return Err(SourceError::semantic(
+                SourceErrorCode::DuplicateName,
+                message,
+                expression.span.clone(),
+            )
+            .with_extent(expression));
         }
-        if matches!(&value.kind, ExprKind::Call { callee, .. } if is_import_callee(callee)) {
-            imported.extend(names.iter().map(|name| name.as_str()));
+        for name in globbed.get(&index).into_iter().flatten() {
+            declared.entry(name).or_insert(Declared::Import);
         }
     }
     Ok(())
+}
+
+/// The names a top-level expression declares, and as what. None for one that
+/// only exports what a name already is.
+fn declared_names(expression: &Expr) -> (Vec<&str>, Declared) {
+    match &expression.kind {
+        ExprKind::Foreign { name, .. } => (vec![name], Declared::Function),
+        ExprKind::Declare { pattern, value, .. } => {
+            if matches!((pattern, &value.kind), (Pattern::Binding(name), ExprKind::Name(read)) if name == read)
+            {
+                return (Vec::new(), Declared::Value);
+            }
+            let mut names = Vec::new();
+            pattern_binding_names(pattern, &mut names);
+            let kind = match &value.kind {
+                ExprKind::Call { callee, .. } if is_import_callee(callee) => Declared::Import,
+                ExprKind::Function { .. } if matches!(pattern, Pattern::Binding(_)) => {
+                    Declared::Function
+                }
+                _ => Declared::Value,
+            };
+            (names.into_iter().map(String::as_str).collect(), kind)
+        }
+        _ => (Vec::new(), Declared::Value),
+    }
 }
 
 pub(super) fn analyze_expressions(
@@ -106,7 +148,7 @@ pub(super) fn analyze_expressions(
     module_name: Option<&str>,
     interface: bool,
 ) -> Result<SemanticAnalysis, SourceError> {
-    reject_rebound_imports(expressions)?;
+    reject_redeclared(expressions, &HashMap::new())?;
     // A module's own resource and enum types carry the name it is imported
     // by, as its native resources and enum values do at runtime, so its
     // matches on them agree with an importer's.
@@ -119,6 +161,13 @@ pub(super) fn analyze_expressions(
     let mut environment = Environment::with_imports_and_session(imports, session);
     environment.effects = std::rc::Rc::new(crate::source::updates::effects(expressions));
     environment.builtin_contract = module_name == Some("slug.builtin");
+    environment.module_names = std::rc::Rc::new(
+        expressions
+            .iter()
+            .flat_map(|expression| declared_names(expression).0)
+            .map(str::to_owned)
+            .collect(),
+    );
     if let Some(builtins) = environment.import_snapshot("slug.builtin") {
         for name in ["chan", "close", "Error", "print", "println", "len", "keys"] {
             environment.install_implicit_export(&builtins, name);
@@ -143,10 +192,7 @@ pub(super) fn analyze_expressions(
                 expression.span.path.as_ref(),
                 name.clone(),
             ));
-            environment.declare_type(
-                name.clone(),
-                crate::source::environment::TypeMember::Resource(identity),
-            );
+            environment.declare_type(name.clone(), TypeMember::Resource(identity));
             let _ = exported;
         }
     }
@@ -199,14 +245,7 @@ pub(super) fn analyze_expressions(
     // Function bodies are checked on demand: after every value, so a body
     // sees the module's values whatever their order, and before anything
     // that names them, so a call before a declaration has its result.
-    let mut order = ModuleOrder::new(expressions, &|name| names_builtin(&environment, name));
-    for index in order.values_then_functions() {
-        order.check(index, expressions, &mut |expression| {
-            let _ = check_expression_with_flow(expression, &mut environment, &[])?;
-            record_exports(expression, &environment, &mut exports, &mut types);
-            Ok(())
-        })?;
-    }
+    check_in_order(expressions, &mut environment, &mut exports, &mut types)?;
     mark_runtime_schemas(&mut exports, module_name);
     let schemas = exported_schemas(&exports, &types, &environment);
     Ok(environment.analysis(ModuleSnapshot {
@@ -214,6 +253,42 @@ pub(super) fn analyze_expressions(
         types,
         schemas,
     }))
+}
+
+/// Checks a module's expressions in its [`ModuleOrder`], recording what they
+/// export, and that what each `{*}` bound is declared nowhere after it.
+fn check_in_order(
+    expressions: &[Expr],
+    environment: &mut Environment,
+    exports: &mut HashMap<String, SemanticBinding>,
+    types: &mut HashMap<String, TypeMember>,
+) -> Result<(), SourceError> {
+    let mut order = ModuleOrder::new(expressions, &|name| names_builtin(environment, name));
+    let mut globbed = HashMap::new();
+    for index in order.values_then_functions() {
+        order.check(index, expressions, &mut |expression| {
+            environment.globbed.clear();
+            let _ = check_expression_with_flow(expression, environment, &[])?;
+            record_exports(expression, environment, exports, types);
+            if matches!(
+                &expression.kind,
+                ExprKind::Declare {
+                    pattern: Pattern::MapAll,
+                    ..
+                }
+            ) && let Some(index) = expressions
+                .iter()
+                .position(|other| std::ptr::eq(other, expression))
+            {
+                globbed.insert(index, std::mem::take(&mut environment.globbed));
+            }
+            Ok(())
+        })?;
+    }
+    if !globbed.is_empty() {
+        reject_redeclared(expressions, &globbed)?;
+    }
+    Ok(())
 }
 
 /// The interface of a module whose types and signatures `environment`
@@ -542,10 +617,7 @@ pub(super) fn record_exports(
             ..
         } => {
             if let Some(identity) = environment.resource_type(name) {
-                types.insert(
-                    name.clone(),
-                    crate::source::environment::TypeMember::Resource(identity),
-                );
+                types.insert(name.clone(), TypeMember::Resource(identity));
             }
         }
         ExprKind::Enum {

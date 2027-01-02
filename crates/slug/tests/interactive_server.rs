@@ -183,6 +183,26 @@ fn session_redeclaration_replaces_a_mutable_binding_value() {
 }
 
 #[test]
+fn session_declares_a_name_again_in_a_later_submission_only() {
+    let mut server = initialized_server();
+    let session = open_session(&mut server);
+
+    for (id, source) in [(3, "val x = 1"), (4, "val x = \"a\"")] {
+        assert_eq!(
+            submit(&mut server, id, &session, source).result,
+            completed(serde_json::Value::Null, "idle"),
+            "{source}"
+        );
+    }
+    assert_eq!(
+        submit(&mut server, 5, &session, "x").result,
+        completed(serde_json::json!("a"), "idle")
+    );
+    // One submission is one unit, as a file is.
+    assert!(!submit(&mut server, 6, &session, "val y = 1\nval y = 2").ok);
+}
+
+#[test]
 fn session_infers_wrappers_from_retained_callable_signatures() {
     let mut server = initialized_server();
     let session = open_session(&mut server);

@@ -905,13 +905,12 @@ fn a_declaration_of_a_name_the_module_imported_is_refused_where_it_is() {
 }
 
 #[test]
-fn a_name_may_still_be_declared_again_when_no_import_bound_it() {
+fn a_name_is_declared_again_to_overload_export_or_shadow_it() {
     let path = fixture_path("redeclared-names");
     fs::write(
         &path,
         "val string = import(\"slug.string\")\n\
          val x = 1\n\
-         val x = 2\n\
          val f = fn(a:num):num { a }\n\
          val f = fn(a:str):str { a }\n\
          val {trim} = import(\"slug.string\")\n\
@@ -930,7 +929,7 @@ fn a_name_may_still_be_declared_again_when_no_import_bound_it() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"2 1 3 ok\n");
+    assert_eq!(output.stdout, b"1 1 3 ok\n");
 }
 
 #[test]
@@ -1006,4 +1005,40 @@ fn a_var_record_keeps_its_fields() {
          val a:num = seen.a\n");
     assert!(stderr.contains("expected num, got num|nil"), "{stderr}");
     fs::remove_file(path).expect("remove var record fixture");
+}
+
+#[test]
+fn a_module_declares_a_name_once() {
+    let path = fixture_path("declared-once");
+    let run = |source: &str| {
+        fs::write(&path, source).expect("write fixture");
+        slug().arg(&path).output().expect("run slug")
+    };
+    for source in [
+        "val x = 1\nval x = 2\n",
+        "var x = 1\nvar x = 2\n",
+        "val x = 1\nval f = fn():num { x + 1 }\nprintln(f())\nval x = \"a\"\n",
+        "val x = 1\nval {x} = {x: \"a\"}\n",
+        "val r = {f: fn(n:num) { n }}\nval {f} = r\nval f = fn(s:str) { s }\n",
+        "val {*} = import(\"slug.std\")\nval f = fn() { range(0, 3) }\nval range = 5\n",
+        "val r = {a: 1}\nval {*} = r\nval a = \"x\"\n",
+    ] {
+        let output = run(source);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{source}");
+        assert!(stderr.contains("code: duplicate_name"), "{source}{stderr}");
+    }
+    // A declaration before a `{*}` keeps its name, for the checker as when
+    // it runs.
+    let output = run("val range = 5\n\
+         val f = fn():num { range + 1 }\n\
+         val {*} = import(\"slug.std\")\n\
+         println(f(), range)\n");
+    fs::remove_file(&path).expect("remove fixture");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"6 5\n");
 }
