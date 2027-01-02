@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A fork in a compiled `.cslug` program could not call `len`, `println` or any
+  other builtin.
+- `slug.io.stderr`, in `slug-core`, writes to standard error with `print` and
+  `println`, as `val err = import("slug.io.stderr")`.
 - **Breaking:** declaring a function under a name also bound to a function
   value, as `val {find} = std` and then `val find = fn..`, is a
   `duplicate_name` error. One replaced the other when it ran, where the checker

@@ -4,6 +4,7 @@ version = "0.14.0"
 [modules]
 "slug.std" = { source = "modules/std.slug" }
 "slug.io.stdin" = { source = "modules/stdin.slug" }
+"slug.io.stderr" = { source = "modules/stderr.slug" }
 "slug.os.signal" = { source = "modules/signal.slug" }
 "slug.math" = { source = "modules/math.slug" }
 "slug.string" = { source = "modules/string.slug" }
@@ -34,6 +35,9 @@ sources = ["native/source/core.c"]
 
 [native.functions."slug.io.stdin"]
 startReaderRaw = { symbol = "slug_core_start_reader", signature = "(producer lines) -> i32" }
+
+[native.functions."slug.io.stderr"]
+writeRaw = { symbol = "slug_core_write_stderr", signature = "(str text) -> i32", thread_safe = true }
 
 [native.functions."slug.os.signal"]
 notifyRaw = { symbol = "slug_core_notify_signals", signature = "(i64 kinds, producer events) -> i32" }

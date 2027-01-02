@@ -18,6 +18,9 @@
  * immediately. A second call returns SLUG_CORE_READER_RUNNING. */
 int32_t slug_core_start_reader(slug_producer *lines);
 
+/* Writes `text` to standard error, and returns 0, or 1 when it cannot. */
+int32_t slug_core_write_stderr(const char *text, size_t length);
+
 /* slug_core_notify_signals kinds, as bits, and results. */
 #define SLUG_CORE_SIGNAL_INT 1
 #define SLUG_CORE_SIGNAL_TERM 2

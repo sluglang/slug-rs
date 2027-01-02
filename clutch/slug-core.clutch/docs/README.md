@@ -1,7 +1,7 @@
 # slug-core
 
 Collections, strings, bytes, numbers, JSON and TOML, regular expressions, test assertions, clocks,
-seeded random numbers, standard input, and stop signals.
+seeded random numbers, standard input and error, and stop signals.
 
 | Module | Page |
 |---|---|
@@ -15,6 +15,7 @@ seeded random numbers, standard input, and stop signals.
 | `slug.test` | [Tests](testing.md) |
 | `slug.time`, `slug.time.calendar`, `slug.random` | [Time, dates and seeded randomness](time-and-random.md) |
 | `slug.io.stdin` | [Standard input](standard-input.md) |
+| `slug.io.stderr` | [Standard error](standard-error.md) |
 | `slug.os.signal` | [Signals](signals.md) |
 
 ## Example
